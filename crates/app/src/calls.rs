@@ -696,10 +696,13 @@ impl App {
             .frame(egui::Frame::new().fill(rgb(t.bg_panel)).inner_margin(Margin::symmetric(16, 10)))
             .show(root, |ui| {
                 // Header: the big title, and at the right edge
-                // a search icon (the reference pattern). The
-                // search field unfolds under the header while
-                // open; the panel's other modes keep their
-                // always-open pill.
+                // the New call primary button and a search icon
+                // (the reference pattern). The search field
+                // unfolds under the header while open; the
+                // panel's other modes keep their always-open
+                // pill. The New call button is the picker's only
+                // portrait trigger: it took the shortcut
+                // circles row's place when that row went away.
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(crate::i18n::t("nav.calls"))
@@ -707,6 +710,16 @@ impl App {
                             .color(rgb(t.text_primary)),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if crate::widgets::button(
+                            ui,
+                            t,
+                            &crate::i18n::t("calls.new_call"),
+                            crate::widgets::Btn::Primary,
+                        )
+                        .clicked()
+                        {
+                            new_call = true;
+                        }
                         if crate::widgets::icon_button(
                             ui,
                             t,

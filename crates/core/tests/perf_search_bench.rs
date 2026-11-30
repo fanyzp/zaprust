@@ -1,16 +1,22 @@
 //! Measurement harness for the chat search hot paths.
 //! Run explicitly, with the counting allocator's unsafe code
 //! capped in for this harness only (the workspace forbids it).
+//! The allocator is gated on the perf-bench feature AND the
+//! custom cfg zaprust_perf_bench, which only the documented
+//! invocation below sets. That keeps the harness inert under
+//! CI's --all-features clippy run, which must never compile
+//! the forbidden unsafe code.
 //! The allocation counter is process-global, so the two benches
 //! must never run concurrently: run each bench in its own
 //! process invocation, naming exactly one test, like this:
-//! `RUSTFLAGS="--cap-lints allow" cargo test -p core --features perf-bench --test perf_search_bench -- --ignored --nocapture --exact bench_filter_chats_search`
+//! `RUSTFLAGS="--cap-lints allow --cfg zaprust_perf_bench" cargo test -p core --features perf-bench --test perf_search_bench -- --ignored --nocapture --exact bench_filter_chats_search`
 //! (or pass `--test-threads=1` when running both). Numbers
 //! gathered any other way mix both benches' allocations into
 //! each delta and are not trustworthy.
-//! Without the feature the harness still compiles and runs, but
-//! reports zero allocations (the counting allocator is unsafe
-//! code the workspace forbids in normal builds).
+//! Without the feature and the cfg the harness still compiles
+//! and runs, but reports zero allocations (the counting
+//! allocator is unsafe code the workspace forbids in normal
+//! builds).
 //! Debug profile numbers are debug-profile numbers; the allocation
 //! counts are profile independent.
 //! Corrected isolated measurements (folk-upstash-31, debug
@@ -31,19 +37,19 @@
 //! wall-clock regression does not carry over to release, so no
 //! further optimization of the search scan was needed.
 
-#![cfg_attr(not(feature = "perf-bench"), allow(unused_imports, dead_code))]
+#![cfg_attr(not(all(feature = "perf-bench", zaprust_perf_bench)), allow(unused_imports, dead_code))]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-#[cfg(feature = "perf-bench")]
+#[cfg(all(feature = "perf-bench", zaprust_perf_bench))]
 static ALLOCS: AtomicUsize = AtomicUsize::new(0);
 
-#[cfg(feature = "perf-bench")]
+#[cfg(all(feature = "perf-bench", zaprust_perf_bench))]
 struct Counting;
 
-#[cfg(feature = "perf-bench")]
+#[cfg(all(feature = "perf-bench", zaprust_perf_bench))]
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         ALLOCS.fetch_add(1, Ordering::Relaxed);
@@ -54,16 +60,16 @@ unsafe impl GlobalAlloc for Counting {
     }
 }
 
-#[cfg(feature = "perf-bench")]
+#[cfg(all(feature = "perf-bench", zaprust_perf_bench))]
 #[global_allocator]
 static GLOBAL: Counting = Counting;
 
-#[cfg(feature = "perf-bench")]
+#[cfg(all(feature = "perf-bench", zaprust_perf_bench))]
 fn allocs_now() -> usize {
     ALLOCS.load(Ordering::Relaxed)
 }
 
-#[cfg(not(feature = "perf-bench"))]
+#[cfg(not(all(feature = "perf-bench", zaprust_perf_bench)))]
 fn allocs_now() -> usize {
     0
 }

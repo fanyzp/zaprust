@@ -20,7 +20,9 @@ default = []
 keyring-store = ["dep:keyring"]
 # Enables the allocation-counting allocator in the ignored
 # perf_search_bench harness. Off by default; the harness also
-# needs RUSTFLAGS="--cap-lints allow" for its unsafe code.
+# needs the zaprust_perf_bench cfg and a lint cap for its
+# unsafe code, both set only by its documented invocation:
+# RUSTFLAGS="--cap-lints allow --cfg zaprust_perf_bench".
 perf-bench = []
 
 [dependencies]

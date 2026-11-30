@@ -689,10 +689,11 @@ const VOICE_PILL_H: f32 = 22.0;
 /// corner, reserved out of the voice row's right side: the
 /// chevron's zone starts 30 px left of the bubble's right edge
 /// and the content ends 9 px short of it, so the row's own
-/// controls (the speed pill, the download chip) stop 20 px
-/// short of the content's right edge and never sit under the
+/// controls (the speed pill, the download chip) stop 24 px
+/// short of the content's right edge, which puts their right
+/// edge 3 px clear of the zone, and never sit under the
 /// chevron, whose click would otherwise steal theirs.
-const CHEVRON_LANE: f32 = 20.0;
+const CHEVRON_LANE: f32 = 24.0;
 
 /// The speed pill's rect for a voice bubble whose content origin is
 /// `(x, y)` with inner width `inner_w`.

@@ -868,7 +868,6 @@ const SYNCED_RECENTS_CAP: usize = 40;
 /// Converts a sticker image (the packs render PNG) into the WebP
 /// form WhatsApp stickers use: square 512x512, transparent
 /// background preserved, image fitted inside without distortion.
-
 pub(crate) fn sticker_webp(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let img = image::load_from_memory(bytes).map_err(|e| format!("not a readable image: {e}"))?;
     let fitted = img.resize(512, 512, image::imageops::FilterType::Lanczos3);

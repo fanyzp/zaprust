@@ -715,15 +715,6 @@ impl App {
         }
     }
 
-    /// The disappearing-messages timer of the chat behind a
-    /// live JID (`0` when unknown or off).
-    pub(crate) fn ephemeral_secs_for_jid(&self, jid: &str) -> u32 {
-        self.live
-            .as_ref()
-            .and_then(|s| s.jids.iter().find(|(_, j)| *j == jid).map(|(id, _)| *id))
-            .map_or(0, |id| self.ephemeral_secs_of(id))
-    }
-
     /// The disappearing-messages timer of one chat (`0` when the
     /// chat is unknown or its timer is off).
     pub(crate) fn ephemeral_secs_of(&self, chat_id: u64) -> u32 {

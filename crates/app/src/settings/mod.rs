@@ -23,7 +23,7 @@ mod storage;
 
 use crate::state::{App, Notice};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_4_5, SP_SECTION};
-use crate::widgets::{avatar, form_row, number_field, radio_row, select, text_field_password};
+use crate::widgets::{avatar, radio_row};
 use core::theme::ThemeId;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
@@ -532,24 +532,6 @@ pub(super) fn row_hl_stacked(
 ) {
     let rect = row_with_stacked(ui, t, title, desc, control);
     paint_highlight(ui, hl, motion, id, rect, t);
-}
-
-/// `form_row` plus the search-jump highlight for the row with
-/// registry id `id`.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn form_row_hl<R>(
-    ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
-    id: &str,
-    t: core::theme::Tokens,
-    label: &str,
-    hint: Option<&str>,
-    add: impl FnOnce(&mut egui::Ui) -> R,
-) -> R {
-    let (r, rect) = form_row(ui, t, label, hint, add);
-    paint_highlight(ui, hl, motion, id, rect, t);
-    r
 }
 
 /// The category icon for a settings tab id, shared by the

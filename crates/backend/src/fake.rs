@@ -206,6 +206,18 @@ pub struct FakeBackend {
     /// `ZAPRUST_FAKE_FAIL` environment variable (comma-separated
     /// kind names) so failure states are reachable in QA captures.
     pub fail_next: Vec<&'static str>,
+    /// Simulated round-trip delay before a fetched history
+    /// page lands, so the app's loading state is a real state
+    /// and not a one-frame flash. Tests that assert page
+    /// ordering rather than the loading state set it to zero
+    /// instead of paying the delay once per page.
+    pub history_page_delay: Duration,
+    /// Divides the demo script's step offsets before they are
+    /// waited out. The app demo keeps 1 (the schedule plays in
+    /// real time); tests raise it so waiting for a scripted
+    /// event does not cost the schedule's real seconds while
+    /// the same events land in the same order.
+    pub script_rate: u32,
 }
 
 /// The failure-injection list the app demo starts with, from
@@ -227,14 +239,28 @@ impl FakeBackend {
     /// "linked" screenshots.
     #[must_use]
     pub fn auto() -> Self {
-        Self { auto_connect: true, command_log: None, demo_script: false, fail_next: Vec::new() }
+        Self {
+            auto_connect: true,
+            command_log: None,
+            demo_script: false,
+            fail_next: Vec::new(),
+            history_page_delay: Duration::from_millis(900),
+            script_rate: 1,
+        }
     }
 
     /// A fake that waits at the pairing step, for the QR/code
     /// screenshots and for tests of the waiting states.
     #[must_use]
     pub fn waiting() -> Self {
-        Self { auto_connect: false, command_log: None, demo_script: false, fail_next: Vec::new() }
+        Self {
+            auto_connect: false,
+            command_log: None,
+            demo_script: false,
+            fail_next: Vec::new(),
+            history_page_delay: Duration::from_millis(900),
+            script_rate: 1,
+        }
     }
 
     /// A fake that records privacy-relevant commands into `log`.
@@ -245,6 +271,8 @@ impl FakeBackend {
             command_log: Some(log),
             demo_script: false,
             fail_next: Vec::new(),
+            history_page_delay: Duration::from_millis(900),
+            script_rate: 1,
         }
     }
 
@@ -253,7 +281,14 @@ impl FakeBackend {
     /// linked script lands.
     #[must_use]
     pub fn demo() -> Self {
-        Self { auto_connect: true, command_log: None, demo_script: true, fail_next: env_failures() }
+        Self {
+            auto_connect: true,
+            command_log: None,
+            demo_script: true,
+            fail_next: env_failures(),
+            history_page_delay: Duration::from_millis(900),
+            script_rate: 1,
+        }
     }
 }
 
@@ -2814,14 +2849,20 @@ fn defer_read_receipt(events: EventSink, chat_jid: String, message_id: String, a
 /// until the script ends or `alive` drops (backend shutdown).
 /// Waits in short slices so a shutdown lands promptly instead of
 /// after the current step's full delay.
-fn demo_script_ticker(events: EventSink, alive: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+fn demo_script_ticker(
+    events: EventSink,
+    alive: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    rate: u32,
+) {
+    let rate = rate.max(1);
     let start = std::time::Instant::now();
     for step in demo_script() {
+        let at = step.at / rate;
         loop {
             if !alive.load(std::sync::atomic::Ordering::Relaxed) {
                 return;
             }
-            let remaining = step.at.saturating_sub(start.elapsed());
+            let remaining = at.saturating_sub(start.elapsed());
             if remaining.is_zero() {
                 break;
             }
@@ -3027,9 +3068,10 @@ impl Backend for FakeBackend {
                             script_started = true;
                             let tick_events = events.clone();
                             let alive = call_alive.clone();
+                            let rate = self.script_rate;
                             std::thread::Builder::new()
                                 .name("zaprust-fake-demo-script".to_owned())
-                                .spawn(move || demo_script_ticker(tick_events, alive))
+                                .spawn(move || demo_script_ticker(tick_events, alive, rate))
                                 .ok();
                         }
                     }
@@ -3047,9 +3089,10 @@ impl Backend for FakeBackend {
                             script_started = true;
                             let tick_events = events.clone();
                             let alive = call_alive.clone();
+                            let rate = self.script_rate;
                             std::thread::Builder::new()
                                 .name("zaprust-fake-demo-script".to_owned())
-                                .spawn(move || demo_script_ticker(tick_events, alive))
+                                .spawn(move || demo_script_ticker(tick_events, alive, rate))
                                 .ok();
                         }
                     }
@@ -6320,10 +6363,11 @@ impl Backend for FakeBackend {
                     let (page, end) = older_page(&chat_jid, &oldest_message_id);
                     let tick_events = events.clone();
                     let alive = call_alive.clone();
+                    let page_delay = self.history_page_delay;
                     std::thread::Builder::new()
                         .name("zaprust-fake-history-page".to_owned())
                         .spawn(move || {
-                            std::thread::sleep(Duration::from_millis(900));
+                            std::thread::sleep(page_delay);
                             if !alive.load(std::sync::atomic::Ordering::Relaxed) {
                                 return;
                             }
@@ -7619,11 +7663,15 @@ mod tests {
 
     #[test]
     fn demo_backend_emits_scripted_events_after_linking() {
-        let ch = start(FakeBackend::demo());
+        // The script schedule is compressed 20x (typing at
+        // 0.2s, the first message at 0.35s): the same events
+        // land in the same order, the wait just does not cost
+        // the schedule's real seconds.
+        let fake = FakeBackend { script_rate: 20, ..FakeBackend::demo() };
+        let ch = start(fake);
         ch.commands.send(BackendCommand::ConnectQr).unwrap();
-        // Drain until the first scheduled message lands (the
-        // script opens with typing at 4s, the message at 7s; the
-        // budget is generous for a loaded machine).
+        // Drain until the first scheduled message lands; the
+        // budget is generous for a loaded machine.
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         loop {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
@@ -8451,7 +8499,10 @@ mod tests {
 
     #[test]
     fn older_pages_land_in_order_and_the_last_ends_history() {
-        let ch = start(FakeBackend::auto());
+        // Page ordering is the subject, not the simulated
+        // round-trip delay, so this fake answers at once.
+        let fake = FakeBackend { history_page_delay: Duration::ZERO, ..FakeBackend::auto() };
+        let ch = start(fake);
         linked(&ch);
         // Page A, anchored on the oldest scripted message.
         ch.commands

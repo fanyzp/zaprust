@@ -244,6 +244,13 @@ impl crate::state::App {
         answered: bool,
         at: i64,
     ) {
+        // A call that waited behind the active one is resolved
+        // by this outcome too: it stops waiting here (no end
+        // event follows an elsewhere outcome for it), and the
+        // record below is its history entry.
+        if self.calls.pending_incoming.as_ref().is_some_and(|p| p.call_id == call_id) {
+            self.calls.pending_incoming = None;
+        }
         if self.on_call_ended_elsewhere(call_id, answered) {
             self.record_ended_call(call_id, chat_jid, 0);
         } else if !self.calls.active.as_ref().is_some_and(|c| c.call_id == call_id) {
@@ -279,6 +286,52 @@ impl crate::state::App {
             missed: true,
             duration_secs: 0,
             started_at: at,
+        });
+    }
+
+    /// Records the call on screen at a session boundary (the
+    /// backend crashed, or the session is being torn down):
+    /// no end event can ever arrive for it now, so without
+    /// this the call leaves no history entry at all. The
+    /// record is the one the normal end path would have
+    /// written, built from the call's tracked state at its
+    /// last reported duration. A call with no chat behind it
+    /// (a call-link join) records nothing, the same exclusion
+    /// the end path applies.
+    pub(super) fn record_active_call_at_boundary(&mut self) {
+        let Some(call) = &self.calls.active else {
+            return;
+        };
+        let (call_id, chat_id, seconds) = (call.call_id.clone(), call.chat_id, call.seconds);
+        let Some(chat_jid) =
+            self.live.as_ref().and_then(|session| session.jids.get(&chat_id)).cloned()
+        else {
+            return;
+        };
+        self.record_ended_call(&call_id, &chat_jid, seconds);
+    }
+
+    /// A call that rang while another call held the card has
+    /// ended without ever being presented: it goes into the
+    /// history as missed (it rang here and was not answered
+    /// here) and stops waiting for a presentation that can no
+    /// longer be answered. If the call was already recorded
+    /// (it ended elsewhere first), the write is a no-op and
+    /// only the waiting ends.
+    pub(super) fn settle_pending_incoming(&mut self, call_id: &str, chat_jid: &str) {
+        if !self.calls.pending_incoming.as_ref().is_some_and(|p| p.call_id == call_id) {
+            return;
+        }
+        let pending = self.calls.pending_incoming.take().expect("checked above");
+        self.record_call(backend::CallRecord {
+            id: 0,
+            call_id: call_id.to_owned(),
+            chat_jid: chat_jid.to_owned(),
+            video: pending.video,
+            outgoing: false,
+            missed: true,
+            duration_secs: 0,
+            started_at: pending.started_at,
         });
     }
 
@@ -1589,15 +1642,27 @@ impl crate::state::App {
                     // Every (re)connect starts a catch-up: the
                     // backend reports progress and completion as
                     // sync events, and the status row shows the
-                    // sync until it completes (audit S12).
-                    session.syncing = true;
-                    session.sync_last_activity = Some(std::time::Instant::now());
-                    // A (re)connect starts a new sync episode:
-                    // no reported percentage and no completion
-                    // hold carry over from the previous one.
-                    session.sync_percent = None;
-                    session.sync_completed_at = None;
-                    session.sync_finishing = false;
+                    // sync until it completes (audit S12). The
+                    // episode is armed here only when this
+                    // session has not completed a sync yet: the
+                    // library can deliver SyncCompleted before
+                    // the Connected that nominally opens the
+                    // episode, and re-arming then would resurrect
+                    // a retired row (and wipe the completion
+                    // hold) until the 180 s quiet fallback. A
+                    // genuine later catch-up announces itself
+                    // through SyncProgress, which arms its own
+                    // episode and resets the same fields.
+                    if !session.synced_once {
+                        session.syncing = true;
+                        session.sync_last_activity = Some(std::time::Instant::now());
+                        // A (re)connect starts a new sync episode:
+                        // no reported percentage and no completion
+                        // hold carry over from the previous one.
+                        session.sync_percent = None;
+                        session.sync_completed_at = None;
+                        session.sync_finishing = false;
+                    }
                     session.clear_qr();
                     // A used code must never resurface on the
                     // connect screen.
@@ -3616,6 +3681,20 @@ impl crate::state::App {
                     self.new_chat.error = Some(message);
                 }
             }
+            BackendEvent::ContactSaved { phone, request_id } => {
+                // Only the form's own outstanding save moves:
+                // a landed save continues into the lookup that
+                // opens the chat (see apply_contact_saved).
+                self.apply_contact_saved(&phone, request_id);
+            }
+            BackendEvent::ContactSaveFailed { phone, message, request_id } => {
+                if self.new_chat.saving.as_ref().map(|(p, id)| (p.as_str(), *id))
+                    == Some((phone.as_str(), request_id))
+                {
+                    self.new_chat.saving = None;
+                    self.new_chat.save_error = Some(message);
+                }
+            }
             BackendEvent::MediaRefreshed { chat_jid, message_id: pid, direct_path } => {
                 // The media-retry flow re-uploaded this message's
                 // media under a fresh CDN path: update the
@@ -4302,8 +4381,16 @@ impl crate::state::App {
                 // The crash killed the call with its worker: the
                 // call's handle is gone, so no event can ever
                 // settle or end it, and a surviving card would
-                // block every later call.
+                // block every later call. Its history entry is
+                // written first, from its tracked state: this
+                // boundary is the only end the call will get. A
+                // call that was only waiting behind it died
+                // unpresented with the same worker; it leaves no
+                // entry (it was never presented, and its end
+                // cannot be told from a crash artifact).
+                self.record_active_call_at_boundary();
                 self.calls.active = None;
+                self.calls.pending_incoming = None;
                 self.calls.media = crate::call_ui::CallMediaState::default();
                 self.calls.invite_open = false;
                 if restarted {
@@ -4476,6 +4563,9 @@ impl crate::state::App {
                     if !link_call {
                         self.record_ended_call(&call_id, &chat_jid, seconds);
                     }
+                    // An end for the call that waited behind
+                    // the card settles it as missed.
+                    self.settle_pending_incoming(&call_id, &chat_jid);
                 }
             }
             BackendEvent::CallParticipants { participants } => {
@@ -10919,6 +11009,32 @@ mod burst_drain_tests {
         assert!(session.synced_once);
     }
 
+    /// The library can deliver the completion before the
+    /// Connected event that nominally starts the episode
+    /// (both were observed in the same millisecond on a
+    /// fresh pairing). The trailing Connected must not
+    /// re-arm the sync row or clear the completion hold:
+    /// the row retires at the completion, not 180 s later
+    /// at the quiet fallback.
+    #[test]
+    pub(super) fn connected_after_sync_completed_does_not_rearm_the_sync_row() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        tx.send(BackendEvent::SyncCompleted).unwrap();
+        tx.send(BackendEvent::Connected { account: "Test account".to_owned() }).unwrap();
+        drain_all(&mut app, &ctx);
+        let session = app.live.as_ref().unwrap();
+        assert!(session.synced_once);
+        assert!(
+            !session.syncing,
+            "a trailing Connected re-armed a completed sync: the row would sit for 180 s"
+        );
+        assert!(
+            session.sync_completed_at.is_some(),
+            "the completion hold survives the trailing Connected"
+        );
+        assert_eq!(session.sync_percent, Some(100));
+    }
+
     /// An episode whose completion never
     /// arrives still ends at the quiet bound, even while
     /// unrelated work sits in the event queue and a batch flush
@@ -11952,6 +12068,130 @@ mod burst_drain_tests {
         drain_all(&mut app, &ctx);
         assert!(app.new_chat.error.is_none(), "a stale outcome changes nothing");
         assert_eq!(app.new_chat.checking.as_deref(), Some("10000000007"));
+    }
+
+    /// The new-contact form's Save action dispatches exactly
+    /// one SaveContact with the names as collected, and the
+    /// landed save continues into the lookup that opens the
+    /// chat: the two backend steps read as the one action the
+    /// button promises.
+    #[test]
+    pub(super) fn new_contact_save_dispatches_then_saved_opens_the_chat() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        app.new_chat.open = true;
+        app.new_chat.step = crate::state::NewChatStep::ContactForm;
+        app.new_chat.phone = "+1 (000) 000-0099".to_owned();
+        app.new_chat.first_name = "Nadia".to_owned();
+        app.new_chat.surname = "Rahman".to_owned();
+        app.new_chat.also_save = true;
+        app.do_new_contact_save();
+        match cmd_rx.try_recv() {
+            Ok(BackendCommand::SaveContact {
+                phone,
+                full_name,
+                first_name,
+                save_on_primary,
+                request_id,
+            }) => {
+                assert_eq!(phone, "+1 (000) 000-0099");
+                assert_eq!(full_name, "Nadia Rahman");
+                assert_eq!(first_name, "Nadia");
+                assert!(save_on_primary);
+                assert_eq!(request_id, 1, "the session's first save carries id 1");
+            }
+            other => panic!("expected a SaveContact, got {other:?}"),
+        }
+        assert_eq!(app.new_chat.saving, Some(("+1 (000) 000-0099".to_owned(), 1)));
+        assert!(cmd_rx.try_recv().is_err(), "nothing else leaves before the save answers");
+        tx.send(BackendEvent::ContactSaved {
+            phone: "+1 (000) 000-0099".to_owned(),
+            request_id: 1,
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(app.new_chat.saving.is_none(), "the save flag clears");
+        match cmd_rx.try_recv() {
+            Ok(BackendCommand::LookupContact { phone }) => {
+                assert_eq!(phone, "+1 (000) 000-0099");
+            }
+            other => panic!("expected the follow-up LookupContact, got {other:?}"),
+        }
+        assert_eq!(app.new_chat.checking.as_deref(), Some("+1 (000) 000-0099"));
+    }
+
+    /// The form's Message action starts the chat through the
+    /// lookup alone: no save leaves, even with the name
+    /// fields filled.
+    #[test]
+    pub(super) fn new_contact_message_looks_up_without_saving() {
+        let (mut app, _tx, _ctx, cmd_rx) = live_app();
+        app.new_chat.open = true;
+        app.new_chat.step = crate::state::NewChatStep::ContactForm;
+        app.new_chat.phone = "10000000099".to_owned();
+        app.new_chat.first_name = "Nadia".to_owned();
+        app.do_new_contact_message();
+        match cmd_rx.try_recv() {
+            Ok(BackendCommand::LookupContact { phone }) => {
+                assert_eq!(phone, "10000000099");
+            }
+            other => panic!("expected a LookupContact, got {other:?}"),
+        }
+        assert!(cmd_rx.try_recv().is_err(), "no save follows a Message");
+        assert!(app.new_chat.saving.is_none());
+    }
+
+    /// A failed save stays in the form with its reason, and
+    /// only the form's own outstanding save can fail it: a
+    /// stale failure for a replaced input changes nothing. A
+    /// save with no first name never leaves at all.
+    #[test]
+    pub(super) fn new_contact_save_failure_stays_in_the_form() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        app.new_chat.open = true;
+        app.new_chat.step = crate::state::NewChatStep::ContactForm;
+        app.new_chat.phone = "10000000099".to_owned();
+        // No first name yet: the save refuses locally.
+        app.do_new_contact_save();
+        assert!(cmd_rx.try_recv().is_err(), "a nameless save never leaves");
+        assert!(app.new_chat.save_error.is_some(), "the refusal says why");
+        app.new_chat.first_name = "Nadia".to_owned();
+        app.do_new_contact_save();
+        assert!(matches!(cmd_rx.try_recv(), Ok(BackendCommand::SaveContact { .. })));
+        assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
+        // A failure for another number is not this form's.
+        tx.send(BackendEvent::ContactSaveFailed {
+            phone: "10000000007".to_owned(),
+            message: "stale".to_owned(),
+            request_id: 1,
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
+        assert!(app.new_chat.save_error.is_none(), "a stale failure changes nothing");
+        // Neither is a failure for the same number under a
+        // different request id (a late answer to an earlier,
+        // abandoned save of the same number).
+        tx.send(BackendEvent::ContactSaveFailed {
+            phone: "10000000099".to_owned(),
+            message: "stale".to_owned(),
+            request_id: 99,
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
+        assert!(app.new_chat.save_error.is_none(), "a stale failure changes nothing");
+        tx.send(BackendEvent::ContactSaveFailed {
+            phone: "10000000099".to_owned(),
+            message: "the server refused".to_owned(),
+            request_id: 1,
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(app.new_chat.saving.is_none());
+        assert_eq!(app.new_chat.save_error.as_deref(), Some("the server refused"));
+        assert!(app.new_chat.open, "the form stays open on a failed save");
+        assert_eq!(app.new_chat.step, crate::state::NewChatStep::ContactForm);
+        assert!(app.new_chat.checking.is_none(), "no lookup follows a failed save");
     }
 
     /// v1.6.8: our own group picture write reconciles through
@@ -16557,6 +16797,59 @@ mod chat_state_routing_tests {
         assert_eq!(store_row(&app).preview, "v2", "and the archive agrees");
     }
 
+    /// A confirmed send gains its clock time at the
+    /// bind, and the chat row advances to the sent
+    /// message: before the fix the echo kept the
+    /// placeholder time forever (only a receipt filled
+    /// it) and the row stayed on the previous message
+    /// until some later upsert moved it.
+    #[test]
+    pub(super) fn a_confirmed_send_gains_its_time_and_advances_the_chat_row() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+            "b-id",
+            CHAT_JID,
+            Some("Sender".to_owned()),
+            "older text",
+            BASE_TS + 100,
+            false,
+        )))
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        let echo_id = crate::live::message_id(CHAT_JID, "proto-e");
+        let mut echo = Message::mine(echo_id, "my reply".to_owned(), "\u{2026}");
+        echo.delivery = Some(Delivery::Sending);
+        app.push_local_message(chat_id, BASE_TS + 300, echo);
+        tx.send(BackendEvent::MessageSent {
+            chat_jid: CHAT_JID.to_owned(),
+            message_id: "proto-e".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        let session = app.live.as_ref().unwrap();
+        let row = session
+            .messages
+            .get(&chat_id)
+            .and_then(|rows| rows.iter().find(|(_, m)| m.id == echo_id))
+            .expect("the bound echo is still in the mirror");
+        assert_eq!(
+            row.1.time,
+            crate::live::fmt_time(BASE_TS + 300),
+            "the confirmed echo shows the time it was sent"
+        );
+        let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+        assert_eq!(chat.preview, "my reply", "the row preview advances to the sent message");
+        assert_eq!(
+            chat.time,
+            crate::live::fmt_time(BASE_TS + 300),
+            "the row time advances to the sent message"
+        );
+        assert_eq!(chat.preview_delivery, Some(Delivery::Sent));
+        assert!(chat.preview_mine);
+    }
+
     /// A MessageSent fallback bind
     /// that renames the memo's source echo retargets the
     /// memo to the new id.
@@ -17746,6 +18039,146 @@ mod chat_state_routing_tests {
         let call = app.calls.active.as_ref().expect("the call stands");
         assert!(!call.action_pending, "a failed Decline dispatch arms no pending latch");
         assert!(!call.declined, "a failed Decline dispatch marks nothing declined");
+    }
+
+    /// A phase report for a different call must not release
+    /// this call's action latch: the latch means "my action
+    /// on THIS call is unconfirmed", and a foreign call's
+    /// events confirm nothing about it. A second call ringing
+    /// behind this one is exactly the foreign event that
+    /// occurs in practice.
+    #[test]
+    pub(super) fn a_foreign_call_changed_keeps_the_action_latch() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        app.on_incoming_call("call-1", chat_id, false, false);
+        app.accept_active_call();
+        let call = app.calls.active.as_ref().expect("the call stands");
+        assert!(call.action_pending, "control: the accept arms the latch");
+        tx.send(call_changed("call-2", backend::CallPhase::Active, 0, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        let call = app.calls.active.as_ref().expect("the call stands");
+        assert_eq!(call.call_id, "call-1", "the foreign event does not touch the call");
+        assert!(call.action_pending, "a foreign call's phase report releases nothing");
+        // Control: this call's own phase report releases it.
+        tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        let call = app.calls.active.as_ref().expect("the call stands");
+        assert!(!call.action_pending, "the call's own phase report releases the latch");
+    }
+
+    /// A second call ringing while a call is active is
+    /// presented when the active call's card clears: the
+    /// backend held its offer, so the ring the user never saw
+    /// still gets its chance instead of vanishing with the
+    /// first call's card.
+    #[test]
+    pub(super) fn a_second_call_is_presented_when_the_active_card_clears() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        app.on_incoming_call("call-1", chat_id, false, false);
+        app.accept_active_call();
+        tx.send(call_changed("call-1", backend::CallPhase::Active, 12, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        // The second call rings behind the active one.
+        app.on_incoming_call("call-2", chat_id, true, false);
+        let call = app.calls.active.as_ref().expect("the first call stands");
+        assert_eq!(call.call_id, "call-1", "the active call is not displaced");
+        // The first call ends; its summary card shows.
+        tx.send(call_changed("call-1", backend::CallPhase::Ended, 12, Some("Call ended"))).unwrap();
+        drain_all(&mut app, &ctx);
+        let call = app.calls.active.as_ref().expect("the summary stands");
+        assert_eq!(call.phase, crate::call_ui::CallUiPhase::Ended);
+        // The summary's auto-dismiss backstop fires (its
+        // twenty seconds are long past): the waiting call's
+        // ring takes the cleared card's place.
+        if let Some(call) = &mut app.calls.active {
+            call.ended_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(21));
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1200.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.draw_call_overlay(ctx));
+        out.textures_delta.clear();
+        let call = app.calls.active.as_ref().expect("the waiting call is presented");
+        assert_eq!(call.call_id, "call-2");
+        assert_eq!(call.phase, crate::call_ui::CallUiPhase::Incoming);
+        assert!(call.video, "the waiting call keeps its kind");
+    }
+
+    /// A call that is live when the backend crashes leaves
+    /// its history entry: the crash is the only end this call
+    /// gets, so the boundary writes the record from the
+    /// call's tracked state at its last reported duration.
+    /// The harness archive starts seeded with other calls'
+    /// records (one of them also named call-1), so the live
+    /// call gets an id of its own and the assertions filter
+    /// to it.
+    #[test]
+    pub(super) fn a_call_live_at_a_crash_is_recorded() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        app.on_incoming_call("call-crash-1", chat_id, false, false);
+        app.accept_active_call();
+        tx.send(call_changed("call-crash-1", backend::CallPhase::Active, 65, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(
+            super::burst_drain_tests::archived_calls(&app)
+                .iter()
+                .all(|r| r.call_id != "call-crash-1"),
+            "control: the live call is not recorded mid-call"
+        );
+        tx.send(BackendEvent::Crashed { summary: "worker died".to_owned(), restarted: false })
+            .unwrap();
+        drain_all(&mut app, &ctx);
+        let records: Vec<_> = super::burst_drain_tests::archived_calls(&app)
+            .into_iter()
+            .filter(|r| r.call_id == "call-crash-1")
+            .collect();
+        assert_eq!(records.len(), 1, "the crashed call leaves exactly one record: {records:?}");
+        assert_eq!(records[0].duration_secs, 65, "at its last reported duration");
+        assert!(!records[0].missed, "a connected call is not a missed one");
+        assert!(app.calls.active.is_none(), "the dead call's card still clears");
+    }
+
+    /// Logging out mid-call records the call in the archive
+    /// before the session goes: the archive on disk is what
+    /// survives a logout, and no end event can arrive after
+    /// teardown.
+    #[test]
+    pub(super) fn a_call_live_at_logout_is_recorded_in_the_archive() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        let dir =
+            std::env::temp_dir().join(format!("zaprust-call-logout-record-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("archive.db");
+        let _ = std::fs::remove_file(&path);
+        let key = [7u8; 32];
+        app.live.as_mut().unwrap().store = Some(store::Store::open(&path, &key).unwrap());
+        // An id of its own: the harness seed already recorded
+        // a call-1, and the dedup set would (rightly) refuse a
+        // second record under the same id.
+        app.on_incoming_call("call-logout-1", chat_id, false, false);
+        app.accept_active_call();
+        tx.send(call_changed("call-logout-1", backend::CallPhase::Active, 30, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        app.end_live_session();
+        let reopened = store::Store::open(&path, &key).unwrap();
+        let records = reopened.call_history().unwrap();
+        assert_eq!(records.len(), 1, "the archive holds the call after logout: {records:?}");
+        assert_eq!(records[0].call_id, "call-logout-1");
+        assert_eq!(records[0].duration_secs, 30);
+        assert!(!records[0].missed, "a connected call is not a missed one");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Stages a group call whose waiting room holds one

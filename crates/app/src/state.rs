@@ -139,6 +139,12 @@ pub(crate) struct Args {
     /// QA hook (--blocked): open Settings on the
     /// blocked-contacts page (screenshots).
     blocked_page: bool,
+    /// QA hook (--new-chat): open the unified new-chat popup
+    /// on its contact picker step (screenshots).
+    new_chat_open: bool,
+    /// QA hook (--new-contact): open the unified new-chat
+    /// popup on its new-contact form step (screenshots).
+    new_contact_form: bool,
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
     error_notice: bool,
@@ -196,6 +202,8 @@ impl Args {
             lock_prompt: false,
             locked_open: false,
             blocked_page: false,
+            new_chat_open: false,
+            new_contact_form: false,
             error_notice: false,
             saturation: 1.0,
             contrast: 1.0,
@@ -293,6 +301,12 @@ impl Args {
                 }
                 "--blocked" => {
                     args.blocked_page = true;
+                }
+                "--new-chat" => {
+                    args.new_chat_open = true;
+                }
+                "--new-contact" => {
+                    args.new_contact_form = true;
                 }
                 "--error-notice" => {
                     args.error_notice = true;
@@ -621,15 +635,38 @@ pub(crate) fn layout_mode_for_size(width: f32, height: f32) -> LayoutMode {
     }
 }
 
-/// The layout mode for the shell's content rect, which egui
-/// reports in points at the pixels-per-point currently in
-/// effect. Scaling the points back by that factor recovers the
-/// window's physical pixel size, and the mode is decided on
-/// the physical size: deciding on points would let the density
-/// setting move the breakpoint (a scaled-down desktop window
-/// would read as a phone, a scaled-up phone as a desktop).
-pub(crate) fn layout_mode_for_content(content: egui::Vec2, pixels_per_point: f32) -> LayoutMode {
-    layout_mode_for_size(content.x * pixels_per_point, content.y * pixels_per_point)
+/// The layout mode for the shell's content rect. The width
+/// budget is spent in points, so the mode is decided in
+/// points too: the size the budget would see in the two-pane
+/// mode (whose density factor is 1.0). The content rect
+/// arrives in points rendered under the current mode's
+/// density factor, so scaling by that factor recovers the
+/// budget-space size. Judging by that size keeps the decision
+/// stable (the small modes' density step can never flip the
+/// mode back and forth across the breakpoint), and a window
+/// on a scaled display whose points fall below the breakpoint
+/// goes single-pane instead of crushing both panes against
+/// minimums that cannot fit in the points available.
+pub(crate) fn layout_mode_for_content(content: egui::Vec2, density_now: f32) -> LayoutMode {
+    layout_mode_for_size(content.x * density_now, content.y * density_now)
+}
+
+/// The list panel's effective width for a window of
+/// `window_width`: the user's dragged split position when one
+/// is stored, otherwise the automatic budget
+/// ([`list_panel_width`]). Either way the result is clamped
+/// to the panel's bounds and yields to the conversation's
+/// minimum: however wide the split sits, the chat column
+/// keeps [`CHAT_MIN_WIDTH`] while the window is in two-pane
+/// territory, and the split widens back toward the stored
+/// position as the window grows again.
+pub(crate) fn effective_list_width(window_width: f32, preferred: Option<f32>) -> f32 {
+    let want = match preferred {
+        Some(p) => p.clamp(LIST_PANEL_MIN, LIST_PANEL_MAX),
+        None => list_panel_width(window_width),
+    };
+    let room = (window_width - RAIL_WIDTH - CHAT_MIN_WIDTH).max(LIST_PANEL_MIN);
+    want.min(room)
 }
 
 impl LayoutMode {
@@ -841,6 +878,8 @@ pub(crate) struct AnimState {
     pub(crate) send_pulse: Option<crate::motion::Anim>,
     /// Whether the picker was open last frame (open-edge detect).
     pub(crate) picker_was_open: bool,
+    /// The picker tab shown last frame (tab-edge detect).
+    pub(crate) picker_tab_was: String,
     /// The picker is playing its exit run: still drawn, fading
     /// and sinking, until the run completes.
     pub(crate) picker_closing: bool,
@@ -889,10 +928,6 @@ pub(crate) struct CallsState {
     pub(crate) search: String,
     /// The Calls panel's Missed chip state.
     pub(crate) missed_only: bool,
-    /// The Calls favorites filter: only entries whose chat is
-    /// marked favorite. Toggled by the shortcut row's favorites
-    /// circle, which both the panel and portrait carry.
-    pub(crate) favorites_only: bool,
     /// The portrait Calls screen's search field is expanded
     /// (its header carries a search icon, the phone pattern,
     /// instead of the always-open pill the panel shows in the
@@ -916,6 +951,12 @@ pub(crate) struct CallsState {
     pub(crate) picker_search: String,
     /// The one live call's UI state, if any (see call_ui.rs).
     pub(crate) active: Option<crate::call_ui::CallUi>,
+    /// An incoming call that rang while another call held the
+    /// card: the backend holds its offer, so it waits here to
+    /// be presented when the card clears (see call_ui.rs).
+    /// Only the first such call is kept, the same rule the
+    /// backend applies to its ringing slot.
+    pub(crate) pending_incoming: Option<crate::call_ui::PendingIncoming>,
     /// The call-link create dialog is open.
     pub(crate) link_create_open: bool,
     /// The kind the create dialog will make (video or audio).
@@ -1411,16 +1452,54 @@ pub(crate) struct GroupsState {
     pub(crate) create_members: String,
 }
 
-/// New-chat-by-number dialog state (design standard section
-/// 23): a chat-list dialog in the create/join family. The three
-/// lookup outcomes stay distinct in the state itself: a check
-/// in flight, a definitive not-on-WhatsApp answer, and a
-/// failed lookup (an error, never reported as not found).
+/// Which step of the unified new-chat popup is showing: the
+/// contact picker (search, the New group and Add contact
+/// actions, the self-chat entry, the contact list) or the
+/// new-contact form the Add contact action opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NewChatStep {
+    /// The contact picker.
+    Picker,
+    /// The new-contact form.
+    ContactForm,
+}
+
+/// One row of the new-chat popup's contact list: a person the
+/// user can start a chat with, merged from the saved contacts
+/// and the roster's existing direct chats. `chat_id` is set
+/// when the roster already holds the person's chat (a click
+/// selects it directly); otherwise the click resolves the
+/// number through the lookup path. `phone` carries the
+/// number's digits when known (the row's subtitle and the
+/// lookup input); it is empty for a roster chat whose address
+/// the session has not reported.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct NewChatContact {
+    /// Display name.
+    pub(crate) name: String,
+    /// The person's phone number digits, when known.
+    pub(crate) phone: String,
+    /// The roster chat to select on click, when one exists.
+    pub(crate) chat_id: Option<u64>,
+}
+
+/// The unified new-chat popup's state: one popup for starting
+/// a chat, creating a group, and adding a contact (the flows
+/// the chat list used to split across separate dialogs). The
+/// three lookup outcomes stay distinct in the state itself: a
+/// check in flight, a definitive not-on-WhatsApp answer, and
+/// a failed lookup (an error, never reported as not found).
 pub(crate) struct NewChatState {
-    /// The dialog is open.
+    /// The popup is open.
     pub(crate) open: bool,
+    /// The step the popup is showing.
+    pub(crate) step: NewChatStep,
+    /// The picker step's contact search text.
+    pub(crate) search: String,
     /// The phone number as typed (any formatting; the backend
-    /// boundary normalizes it).
+    /// boundary normalizes it). The new-contact form's field,
+    /// and the input a picker-row lookup runs for a contact
+    /// with no roster chat yet.
     pub(crate) phone: String,
     /// The number whose lookup is in flight, as typed. The
     /// outcome events carry the number back, and only an
@@ -1430,6 +1509,29 @@ pub(crate) struct NewChatState {
     pub(crate) not_found: Option<String>,
     /// The lookup failed, in user words, shown inline.
     pub(crate) error: Option<String>,
+    /// New-contact form: the contact's first name (the
+    /// display name is derived from it).
+    pub(crate) first_name: String,
+    /// New-contact form: the contact's surname.
+    pub(crate) surname: String,
+    /// New-contact form: also save the contact to the
+    /// phone's own address book, not only to the WhatsApp
+    /// contact list.
+    pub(crate) also_save: bool,
+    /// The contact save in flight: the number as typed and
+    /// the request id the dispatch carried. The save outcome
+    /// events carry both back, and only an outcome matching
+    /// the pair moves the form (a late answer to an
+    /// abandoned save of the same number cannot be mistaken
+    /// for the current one).
+    pub(crate) saving: Option<(String, u64)>,
+    /// The per-session save counter: bumped on every save
+    /// dispatch, never reset, so request ids never repeat
+    /// within a session.
+    pub(crate) save_seq: u64,
+    /// The contact save failed, in user words, shown inline
+    /// in the form.
+    pub(crate) save_error: Option<String>,
 }
 
 /// A cross-message text selection: the anchor and
@@ -2349,6 +2451,12 @@ pub(crate) struct App {
     /// behavior (pane swapping, the back chevron, the full-width
     /// profile dock) applies there too.
     pub(crate) portrait: bool,
+    /// The user's dragged split position for the list panel,
+    /// in points: set by the shell's splitter drag, persisted
+    /// in settings.json, and clamped back into the width
+    /// budget on every frame (see [`effective_list_width`]).
+    /// None is the automatic budget position.
+    pub(crate) list_panel_pref: Option<f32>,
     /// Single-pane navigation: a conversation is open over the
     /// list. Set whenever a chat is selected, cleared by the
     /// conversation's back affordance and by rail navigation.
@@ -3389,13 +3497,13 @@ impl App {
                 recorded_ids: std::collections::HashSet::new(),
                 search: String::new(),
                 missed_only: args.calls_missed,
-                favorites_only: false,
                 search_open: false,
                 picker_open: args.calls_picker,
                 outgoing_video: false,
                 outgoing_link: false,
                 picker_search: String::new(),
                 active: None,
+                pending_incoming: None,
                 link_create_open: false,
                 link_create_video: true,
                 link_created: None,
@@ -3457,6 +3565,7 @@ impl App {
             sidebar_collapsed: args.sidebar_collapsed,
             single_pane: false,
             portrait: false,
+            list_panel_pref: None,
             conversation_open: false,
             settings_page_open: false,
             settings_painted_frame: None,
@@ -3621,11 +3730,23 @@ impl App {
                 create_members: String::new(),
             },
             new_chat: NewChatState {
-                open: false,
+                open: args.new_chat_open || args.new_contact_form,
+                step: if args.new_contact_form {
+                    NewChatStep::ContactForm
+                } else {
+                    NewChatStep::Picker
+                },
+                search: String::new(),
                 phone: String::new(),
                 checking: None,
                 not_found: None,
                 error: None,
+                first_name: String::new(),
+                surname: String::new(),
+                also_save: true,
+                saving: None,
+                save_seq: 0,
+                save_error: None,
             },
             business: BusinessState::new(),
             blocked_chats: std::collections::HashSet::new(),
@@ -3662,6 +3783,7 @@ impl App {
                 chat_fade: None,
                 send_pulse: None,
                 picker_was_open: false,
+                picker_tab_was: String::new(),
                 picker_closing: false,
                 chat_fade_pending: false,
                 started: 0,
@@ -4721,6 +4843,41 @@ mod tests {
         );
     }
 
+    /// The dragged list-panel split position persists in
+    /// the settings document and loads back clamped to the
+    /// panel's bounds; without a drag the document carries
+    /// no position and the load keeps the automatic budget.
+    #[test]
+    fn list_panel_split_round_trips_through_the_settings_document() {
+        let mut app = demo_app();
+        app.list_panel_pref = Some(350.0);
+        let doc = app.settings_json();
+        assert_eq!(doc["list_panel_width"], serde_json::json!(350.0));
+
+        let mut fresh = reload_from_document(&doc);
+        fresh.list_panel_pref = None;
+        fresh.apply_settings_document(&doc);
+        assert_eq!(fresh.list_panel_pref, Some(350.0));
+
+        // A hand-edited position outside the bounds loads
+        // clamped, never verbatim.
+        let mut wild = doc.clone();
+        wild["list_panel_width"] = serde_json::json!(900.0);
+        fresh.apply_settings_document(&wild);
+        assert_eq!(fresh.list_panel_pref, Some(super::LIST_PANEL_MAX));
+
+        // No drag, no key, no stored position. The fixture
+        // is cleared explicitly first: demo_app loads the
+        // real settings file, which may carry a split the
+        // developer dragged outside the test suite.
+        let mut plain = demo_app();
+        plain.list_panel_pref = None;
+        let doc = plain.settings_json();
+        assert!(doc["list_panel_width"].is_null());
+        fresh.apply_settings_document(&doc);
+        assert_eq!(fresh.list_panel_pref, None);
+    }
+
     /// The active preset persists beside the theme
     /// choice, resolves through the preset table on load, and a
     /// stale preset name degrades to no-preset instead of
@@ -5459,31 +5616,70 @@ mod tests {
     }
 
     /// The mode is decided on the window's PHYSICAL size: the
-    /// content rect arrives in points at the pixels-per-point
-    /// in effect, so a scaled portrait window (fewer physical
-    /// pixels than points) still reads as portrait, and a
-    /// scaled desktop window still reads as two-pane. The
-    /// graded sizes are checked at the portrait density, where
-    /// points run about 11% larger than pixels.
+    /// content rect arrives in points rendered under the
+    /// current mode's density, and the mode is decided on the
+    /// budget-space size those points recover to, so a window
+    /// on a scaled display whose points fall below the
+    /// breakpoint goes single-pane instead of crushing both
+    /// panes, and the small modes' density step can never
+    /// flip the decision back and forth across the breakpoint.
     #[test]
-    fn layout_mode_decides_on_physical_size() {
+    fn layout_mode_decides_on_budget_points() {
         use super::layout_mode_for_content;
         use egui::Vec2;
-        // 390x844 physical at the portrait density (0.9):
-        // the content rect is 433x938 points, still portrait.
+        // A portrait phone at the portrait density (0.9):
+        // the content rect is 433x938 points, recovering to
+        // 390x844 in budget space, still portrait.
         assert_eq!(
             layout_mode_for_content(Vec2::new(390.0 / 0.9, 844.0 / 0.9), 0.9),
             LayoutMode::Portrait
         );
-        // 1180x820 physical at a user scale of 1.15: the
-        // content rect is 1026x713 points, under the breakpoint
-        // in points, but the physical window is a desktop one.
-        assert_eq!(
-            layout_mode_for_content(Vec2::new(1180.0 / 1.15, 820.0 / 1.15), 1.15),
-            LayoutMode::TwoPane
-        );
-        // At 1.0 the content size is the physical size.
+        // The scaled-desktop crush: a window of 1085 physical
+        // pixels at 1.25 display scaling has 868 points, under
+        // the breakpoint in the points the budget spends, so
+        // it goes single-pane even though the physical size
+        // clears the breakpoint.
+        assert_eq!(layout_mode_for_content(Vec2::new(868.0, 700.0), 1.0), LayoutMode::SinglePane);
+        // Stability from the single-pane side: at the
+        // single-pane density (0.95) the same window renders
+        // at 947 points, which must NOT flip it back to
+        // two-pane (947 x 0.95 = 900, still under).
+        assert_eq!(layout_mode_for_content(Vec2::new(947.0, 700.0), 0.95), LayoutMode::SinglePane);
+        // Just past the breakpoint in budget space it does
+        // switch (958 x 0.95 = 910.1).
+        assert_eq!(layout_mode_for_content(Vec2::new(958.0, 700.0), 0.95), LayoutMode::TwoPane);
+        // At 1.0 the content size is the budget size.
         assert_eq!(layout_mode_for_content(Vec2::new(844.0, 390.0), 1.0), LayoutMode::SinglePane);
+    }
+
+    /// The effective list width: the automatic budget without
+    /// a stored split position, the stored position respected
+    /// inside its bounds and clamped outside them, and the
+    /// conversation's minimum always protected, with the
+    /// stored position widening back as the window grows.
+    #[test]
+    fn effective_list_width_honors_split_and_chat_minimum() {
+        use super::{
+            effective_list_width, CHAT_MIN_WIDTH, LIST_PANEL_MAX, LIST_PANEL_MIN, RAIL_WIDTH,
+        };
+        // No stored position: the automatic budget, unchanged.
+        assert_eq!(effective_list_width(1440.0, None), LIST_PANEL_MAX);
+        assert_eq!(effective_list_width(1024.0, None), 414.0);
+        // A stored position inside the bounds is respected.
+        assert_eq!(effective_list_width(1440.0, Some(320.0)), 320.0);
+        // A stored position outside the bounds is clamped.
+        assert_eq!(effective_list_width(1440.0, Some(200.0)), LIST_PANEL_MIN);
+        assert_eq!(effective_list_width(2000.0, Some(900.0)), LIST_PANEL_MAX);
+        // A wide stored position yields so the conversation
+        // keeps its minimum, at and below the breakpoint area.
+        assert_eq!(
+            effective_list_width(1024.0, Some(LIST_PANEL_MAX)),
+            1024.0 - RAIL_WIDTH - CHAT_MIN_WIDTH
+        );
+        assert_eq!(effective_list_width(910.0, Some(LIST_PANEL_MAX)), LIST_PANEL_MIN);
+        // And it widens back toward the stored position as
+        // the window grows again.
+        assert_eq!(effective_list_width(1200.0, Some(LIST_PANEL_MAX)), LIST_PANEL_MAX);
     }
 
     /// The density composition: the user's font-size percent

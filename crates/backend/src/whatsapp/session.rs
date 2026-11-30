@@ -19,8 +19,8 @@ use crate::{
 #[cfg(feature = "calls")]
 use super::calls::{
     accept_incoming_call, create_call_link, handle_call_event, join_call_link, offer_call_id,
-    preview_call_link, set_call_video, start_group_call, start_outgoing_call, CallActive,
-    CallIncoming, CallJoining,
+    preview_call_link, reject_incoming_call, set_call_video, start_group_call, start_outgoing_call,
+    CallActive, CallIncoming, CallJoining,
 };
 use super::send::{
     delete_status, outgoing_contact_message, outgoing_location_message, outgoing_text_message,
@@ -1957,6 +1957,52 @@ pub(super) async fn run_async(
     // no longer stalls sends to every other chat.
     let send_queues = std::sync::Arc::new(std::sync::Mutex::new(ChatSendQueues::new()));
 
+    // Contact saves run on one ordered queue, drained by a
+    // single task: saves then commit in dispatch order, so an
+    // earlier save for a number cannot land after a later one
+    // and silently revert the name the later save stored (the
+    // app discards the stale outcome event, which would
+    // otherwise hide the revert completely).
+    let (save_tx, mut save_rx) =
+        tokio::sync::mpsc::unbounded_channel::<(String, String, String, bool, u64)>();
+    {
+        let client = client.clone();
+        let events = events.clone();
+        tokio::spawn(async move {
+            while let Some((phone, full_name, first_name, save_on_primary, request_id)) =
+                save_rx.recv().await
+            {
+                match crate::phone_digits(&phone) {
+                    None => events.emit(BackendEvent::ContactSaveFailed {
+                        phone,
+                        message: "That does not look like a phone number: \
+                                  use the full international format, digits only."
+                            .to_owned(),
+                        request_id,
+                    }),
+                    Some(digits) => {
+                        match super::profile::save_contact(
+                            &client,
+                            &digits,
+                            &full_name,
+                            &first_name,
+                            save_on_primary,
+                        )
+                        .await
+                        {
+                            Ok(()) => events.emit(BackendEvent::ContactSaved { phone, request_id }),
+                            Err(message) => events.emit(BackendEvent::ContactSaveFailed {
+                                phone,
+                                message,
+                                request_id,
+                            }),
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     // Dispatch contract: non-send commands run one at a time, in
     // arrival order, and chat sends run one at a time PER CHAT,
     // in the order the dispatch loop received them. Per-chat
@@ -3117,32 +3163,18 @@ pub(super) async fn run_async(
                 }
                 #[cfg(feature = "calls")]
                 BackendCommand::RejectCall => {
-                    let stored = lock_cache(&call_incoming).take();
-                    match stored {
-                        Some(event) => {
-                            if let Event::IncomingCall(ic) = &*event {
-                                let (call_id, chat) = offer_call_id(ic);
-                                match client.voip().reject(ic).await {
-                                    Ok(()) => events.emit(BackendEvent::CallChanged {
-                                        call_id,
-                                        chat_jid: chat,
-                                        phase: crate::CallPhase::Ended,
-                                        seconds: 0,
-                                        reason: Some("Declined".to_owned()),
-                                    }),
-                                    Err(e) => events.emit(BackendEvent::Error {
-                                        message: format!(
-                                            "Rejecting the call failed: {}",
-                                            error_words(&e)
-                                        ),
-                                    }),
-                                }
-                            }
+                    let client = client.clone();
+                    reject_incoming_call(&call_incoming, &events, move |event| async move {
+                        match &*event {
+                            Event::IncomingCall(ic) => client
+                                .voip()
+                                .reject(ic)
+                                .await
+                                .map_err(|e| error_words(&e).to_owned()),
+                            _ => Ok(()),
                         }
-                        None => events.emit(BackendEvent::Error {
-                            message: "There is no incoming call to reject.".to_owned(),
-                        }),
-                    }
+                    })
+                    .await;
                 }
                 #[cfg(feature = "calls")]
                 BackendCommand::EndCall => {
@@ -5419,6 +5451,21 @@ pub(super) async fn run_async(
                             }
                         }
                     });
+                }
+                BackendCommand::SaveContact {
+                    phone,
+                    full_name,
+                    first_name,
+                    save_on_primary,
+                    request_id,
+                } => {
+                    // Contact save (see the command's docs): the
+                    // command joins the ordered save queue (see
+                    // its setup above), whose single drain task
+                    // runs the app-state round trip and emits
+                    // the outcome.
+                    let _ =
+                        save_tx.send((phone, full_name, first_name, save_on_primary, request_id));
                 }
                 BackendCommand::SetPrivacy { category, value } => {
                     use whatsapp_rust::privacy_settings::{PrivacyCategory, PrivacyValue};

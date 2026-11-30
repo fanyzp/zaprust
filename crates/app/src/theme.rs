@@ -5,9 +5,8 @@ use eframe::egui::{self, Color32, Stroke};
 
 /// Canonical corner radii (design standard, Rifan's system):
 /// panels and cards 20, small surfaces 12, micro surfaces 8,
-/// pills and avatars fully round. The message bubble keeps its
-/// own grid-locked radius (BUBBLE_RADIUS, 15) as a named
-/// exception.
+/// pills and avatars fully round. The message bubble radius
+/// (BUBBLE_RADIUS) sits on the small step of this scale.
 pub(crate) const RADIUS_PANEL: u8 = 20;
 pub(crate) const RADIUS_SMALL: u8 = 12;
 pub(crate) const RADIUS_MICRO: u8 = 8;
@@ -137,13 +136,6 @@ pub(crate) fn card_shadow(t: Tokens) -> egui::Shadow {
 /// instead of being pasted onto it. The bubble fill itself
 /// stays flat.
 pub(crate) fn bubble_shadow(t: Tokens) -> egui::Shadow {
-    emboss_shadow(t)
-}
-
-/// The composer pill's shadow: the emboss treatment's soft
-/// under-shadow, the same tier the cards and bubbles wear, so
-/// the conversation's raised surfaces share one treatment.
-pub(crate) fn composer_shadow(t: Tokens) -> egui::Shadow {
     emboss_shadow(t)
 }
 

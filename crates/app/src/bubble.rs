@@ -1899,11 +1899,13 @@ pub(crate) fn message_bubble(
                 + 6.0
                 + list_block_h(ui, sections, button_label, footer, wrap_w, text_color, secondary);
         }
-        MessageKind::Unsupported { label } => {
-            // The not-supported line is the bubble's text; the
-            // payload label rides under it as a secondary line
-            // when it names something more specific than the
-            // line itself already says.
+        MessageKind::Unsupported { .. } => {
+            // The not-supported line is the whole text, in the
+            // official client's form: one line, no per-kind
+            // subtitle under it. (The conversation stream
+            // renders this kind as a centered system row; this
+            // arm covers any other surface that still paints
+            // it as a bubble.)
             body_galley = layout_text(
                 ui,
                 &crate::i18n::t("conversation.unsupported"),
@@ -1913,12 +1915,6 @@ pub(crate) fn message_bubble(
             );
             content_w = content_w.max(body_galley.size().x);
             kind_h = body_galley.size().y;
-            if !label.is_empty() {
-                let label_g =
-                    layout_text(ui, label, FontId::proportional(12.0), secondary, inner_max);
-                content_w = content_w.max(label_g.size().x);
-                kind_h += 2.0 + label_g.size().y;
-            }
         }
     }
 
@@ -3853,11 +3849,11 @@ pub(crate) fn message_bubble(
                     painter.galley(Pos2::new(x, cy + 2.0), g, rgb(t.text_faint));
                 }
             }
-            MessageKind::Unsupported { label } => {
-                // The explicit not-supported line, in the
+            MessageKind::Unsupported { .. } => {
+                // The explicit not-supported line alone, in the
                 // secondary color because it is the client's
-                // notice, not the sender's words; the payload
-                // label under it names what actually arrived.
+                // notice, not the sender's words. No per-kind
+                // subtitle: the official client shows none.
                 let g = layout_text(
                     ui,
                     &crate::i18n::t("conversation.unsupported"),
@@ -3865,18 +3861,7 @@ pub(crate) fn message_bubble(
                     secondary,
                     inner_w,
                 );
-                let line_h = g.size().y;
                 painter.galley(Pos2::new(x, y), g, secondary);
-                if !label.is_empty() {
-                    let g = layout_text(
-                        ui,
-                        label,
-                        FontId::proportional(12.0),
-                        rgb(t.text_faint),
-                        inner_w,
-                    );
-                    painter.galley(Pos2::new(x, y + line_h + 2.0), g, rgb(t.text_faint));
-                }
             }
         }
 

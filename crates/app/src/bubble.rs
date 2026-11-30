@@ -970,10 +970,15 @@ pub(crate) const BUBBLE_RADIUS: u8 = 12;
 /// corner on the sender's side, so one half overlaps the
 /// rounded corner and the other half points outward, the
 /// treatment rendered in the qc1637 K2 parity candidate.
-/// WhatsApp does not publish its exact tail dimensions, so
-/// the size is UNVERIFIED against the official client; the
-/// scale matches that parity render.
-const TAIL_HALF_DIAGONAL: f32 = 5.5;
+/// The size has a floor from the corner radius: the diamond
+/// must reach the rounded fill along the corner diagonal,
+/// whose inset is BUBBLE_RADIUS * (1 - 1/sqrt(2)) per axis,
+/// so the half diagonal must exceed twice that inset (about
+/// 7.03 at radius 12) or a notch of background shows between
+/// the tail and the bubble. WhatsApp does not publish its
+/// exact tail dimensions, so beyond that floor the size is
+/// UNVERIFIED against the official client.
+const TAIL_HALF_DIAGONAL: f32 = 7.5;
 
 /// The four points of the tail diamond for a bubble rect,
 /// centered on the top-right corner for an outgoing bubble
@@ -4061,6 +4066,28 @@ mod tests {
             assert_eq!(bottom - top, TAIL_HALF_DIAGONAL * 2.0);
             assert_eq!(top, rect.top() - TAIL_HALF_DIAGONAL);
             assert_eq!(bottom, rect.top() + TAIL_HALF_DIAGONAL);
+        }
+    }
+
+    #[test]
+    fn tail_diamond_overlaps_the_rounded_corner() {
+        // The diamond must stay attached to the bubble: the
+        // rounded corner's own diagonal point (where the fill
+        // begins along the corner diagonal) has to lie inside
+        // the diamond, or a notch of background opens between
+        // the tail and the bubble along the diagonal.
+        let rect = Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(220.0, 60.0));
+        let inset = BUBBLE_RADIUS as f32 * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
+        for outgoing in [true, false] {
+            let corner =
+                if outgoing { Pos2::new(rect.right(), rect.top()) } else { Pos2::new(rect.left(), rect.top()) };
+            let inward = if outgoing { -1.0 } else { 1.0 };
+            let arc_point = Pos2::new(corner.x + inward * inset, corner.y + inset);
+            let manhattan = (arc_point.x - corner.x).abs() + (arc_point.y - corner.y).abs();
+            assert!(
+                manhattan <= TAIL_HALF_DIAGONAL,
+                "the corner arc point sits inside the tail diamond: {manhattan} <= {TAIL_HALF_DIAGONAL}"
+            );
         }
     }
 

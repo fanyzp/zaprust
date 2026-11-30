@@ -1312,7 +1312,6 @@ fn row_with(
     resp.response.rect
 }
 
-
 /// Whether a two-button control of the given width must
 /// stack under its row's label: side by side it paints
 /// left from the row's right edge, and a control wider

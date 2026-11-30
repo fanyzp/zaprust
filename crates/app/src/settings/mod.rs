@@ -22,7 +22,7 @@ mod shortcuts;
 mod storage;
 
 use crate::state::{App, Notice};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_4_5, SP_SECTION};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_SECTION};
 use crate::widgets::{avatar, radio_row};
 use core::theme::ThemeId;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
@@ -58,20 +58,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "dark light auto mode gelap terang nord monokai gray whatsapp preset palette",
     },
     SettingEntry {
-        id: "appearance.saturation",
-        tab: "Appearance",
-        title_en: "Saturation",
-        title_id: "Saturasi",
-        keywords: "color intensity slider warna",
-    },
-    SettingEntry {
-        id: "appearance.contrast",
-        tab: "Appearance",
-        title_en: "Contrast",
-        title_id: "Kontras",
-        keywords: "color slider warna",
-    },
-    SettingEntry {
         id: "appearance.font_size",
         tab: "Appearance",
         title_en: "Font size",
@@ -105,13 +91,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Enter sends",
         title_id: "Enter sends",
         keywords: "ctrl enter keyboard kirim",
-    },
-    SettingEntry {
-        id: "chats.spell_check",
-        tab: "Chats",
-        title_en: "Spell check",
-        title_id: "Pemeriksa ejaan",
-        keywords: "spelling dictionary underline misspelled ejaan kamus garis bawah salah eja",
     },
     SettingEntry {
         id: "chats.keep_archived",
@@ -154,13 +133,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Read receipts",
         title_id: "Read receipts",
         keywords: "blue ticks centang biru dibaca",
-    },
-    SettingEntry {
-        id: "privacy.typing",
-        tab: "Privacy & Security",
-        title_en: "Typing indicators",
-        title_id: "Typing indicators",
-        keywords: "typing presence mengetik",
     },
     SettingEntry {
         id: "privacy.link_previews",
@@ -391,13 +363,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "author fanyzp pembuat",
     },
     SettingEntry {
-        id: "about.contributors",
-        tab: "About",
-        title_en: "Contributors",
-        title_id: "Contributors",
-        keywords: "solo project kontributor",
-    },
-    SettingEntry {
         id: "about.report_bug",
         tab: "About",
         title_en: "Report a bug",
@@ -580,7 +545,7 @@ impl App {
                     // header and list share one flat panel, and
                     // spacing separates them (design standard,
                     // hairline discipline).
-                    ui.add_space(SP_4_5);
+                    ui.add_space(SP_3);
                 }
                 for item in panel_items(title) {
                     let selected = title == "Settings" && self.settings_tab == item;
@@ -860,7 +825,7 @@ impl App {
                             }
                         });
                     }
-                    ui.add_space(SP_4_5);
+                    ui.add_space(SP_3);
                 });
             },
         );
@@ -1250,8 +1215,8 @@ fn segmented(
 /// reference client's settings rhythm (rows in a section
 /// carry no hairlines; the hairline belongs between
 /// sections, where settings_card closes the group). The
-/// total matches the spacing the old in-group hairline
-/// occupied, so row rhythm does not shift.
+/// compact pass (owner, 1 Dec 2026) halves the break from
+/// 16 px to 8 px.
 fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
     divider_inset(ui, t, 0.0);
 }
@@ -1261,15 +1226,16 @@ fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
 /// timer rows 34); with the in-group hairline gone it only
 /// keeps the call sites' spacing.
 fn divider_inset(ui: &mut egui::Ui, _t: core::theme::Tokens, _inset: f32) {
-    ui.add_space(SP_4);
+    ui.add_space(SP_2);
 }
 
 /// The height the row grammar gives a label column: the
 /// title (16 px) and the description (14 px), the reference
 /// client's settings text pairing, each wrapped at the
-/// column's capped width, with 10 px of air above and
-/// below, floored at 52 px so a bare title row still reads
-/// as a settings row instead of a line of text.
+/// column's capped width, with 6 px of air above and
+/// below (compact pass, owner, 1 Dec 2026), floored at
+/// 44 px so a bare title row still reads as a settings row
+/// instead of a line of text.
 fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
     let (title_h, desc_h) = ui.ctx().fonts_mut(|f| {
         let title_h = {
@@ -1294,7 +1260,7 @@ fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
         };
         (title_h, desc_h)
     });
-    (title_h + desc_h + 20.0).max(52.0)
+    (title_h + desc_h + 12.0).max(44.0)
 }
 
 /// A settings row: title + description on the left, control on
@@ -1341,16 +1307,6 @@ fn row_with(
         },
     );
     resp.response.rect
-}
-
-/// The calibration slider's rail width inside its field:
-/// the field minus the value box's reserve, floored only at
-/// a usable minimum. The old floor of 80 px made rail plus
-/// value box wider than the field at the minimum window,
-/// so the value painted past the card and the scroll
-/// viewport clipped it.
-pub(super) fn slider_rail_width(field_w: f32) -> f32 {
-    (field_w - 72.0).max(24.0)
 }
 
 /// Whether a two-button control of the given width must
@@ -1503,7 +1459,7 @@ fn row_with_wrapped_text(
     let control_w = width - label_w - 8.0;
     let height = row_height(ui, title, desc, label_w)
         .max(wrapped_text_height(ui, text, size, control_w) + 16.0)
-        .max(52.0);
+        .max(44.0);
     let resp = ui.allocate_ui_with_layout(
         Vec2::new(width, height),
         egui::Layout::left_to_right(egui::Align::Center),
@@ -1835,18 +1791,6 @@ mod tests {
     }
 
     #[test]
-    fn slider_rail_width_keeps_rail_and_value_inside_the_field() {
-        // The minimum window's field is 112 wide: the rail
-        // takes what the value reserve leaves, so rail plus
-        // value box stay inside the field.
-        assert_eq!(slider_rail_width(112.0), 40.0);
-        // Roomy fields keep the established rail exactly.
-        assert_eq!(slider_rail_width(472.0), 400.0);
-        // A degenerate field still yields a usable rail.
-        assert_eq!(slider_rail_width(60.0), 24.0);
-    }
-
-    #[test]
     fn single_control_row_stacks_when_the_control_reaches_the_title() {
         // The About version-check row at the minimum
         // window: title 101.4 + gap 8 + button 134 over a
@@ -1959,6 +1903,57 @@ mod tests {
         assert!(
             result_ids("pengecualian").contains(&("Privacy & Security", "privacy.status_privacy"))
         );
+    }
+
+    #[test]
+    fn removed_contributors_row_is_not_searchable() {
+        // The About page dropped its Contributors row (it
+        // repeated the Repository link), but the registry
+        // entry stayed behind: search offered a result whose
+        // activation switched the page and armed a highlight
+        // for a row that does not exist. The entry is gone;
+        // the queries that used to find it, in both
+        // languages, must not surface it.
+        for query in ["contributors", "kontributor", "solo project"] {
+            assert!(
+                !result_ids(query).iter().any(|(_, id)| *id == "about.contributors"),
+                "the removed row must not surface for {query:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_registry_entry_is_painted_by_a_page() {
+        // The registry's contract (see SettingEntry): entries
+        // exist only for rows the pages actually render, and
+        // a search activation highlights the row through the
+        // id the page paints. An entry no page paints is a
+        // dead result: the jump switches the page and arms a
+        // highlight nothing ever shows or consumes. The
+        // painted ids live in the page sources (the Shortcuts
+        // page paints the ids from the SHORTCUTS table, so
+        // that file is part of the corpus).
+        let corpus = concat!(
+            include_str!("about.rs"),
+            include_str!("appearance.rs"),
+            include_str!("blocked.rs"),
+            include_str!("business.rs"),
+            include_str!("chats.rs"),
+            include_str!("features.rs"),
+            include_str!("notifications.rs"),
+            include_str!("privacy.rs"),
+            include_str!("shortcuts.rs"),
+            include_str!("storage.rs"),
+            include_str!("../shortcuts.rs"),
+        );
+        for entry in SETTINGS_REGISTRY {
+            let quoted = format!("\"{}\"", entry.id);
+            assert!(
+                corpus.contains(&quoted),
+                "registry entry {} is painted by no settings page",
+                entry.id
+            );
+        }
     }
 
     #[test]

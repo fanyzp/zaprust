@@ -477,6 +477,39 @@ pub(super) async fn lookup_contact(client: &Client, digits: &str) -> ContactOutc
     }
 }
 
+/// Saves one contact (digits only, international form; the
+/// caller normalized it) through the chat-actions facade: the
+/// contact app-state mutation the official clients write, so
+/// the name syncs to the user's other linked devices and,
+/// when `save_on_primary` is set, lands in the phone's own
+/// address book. The names go out verbatim, as the form
+/// collected them. The outcome is the save's own: success, or
+/// the failure in user words.
+pub(super) async fn save_contact(
+    client: &Client,
+    digits: &str,
+    full_name: &str,
+    first_name: &str,
+    save_on_primary: bool,
+) -> Result<(), String> {
+    let Ok(jid) = format!("{digits}@s.whatsapp.net").parse::<Jid>() else {
+        return Err(
+            "That does not look like a phone number: use the full international format, digits only."
+                .to_owned(),
+        );
+    };
+    client
+        .chat_actions()
+        .save_contact(
+            &jid,
+            Some(full_name.to_owned()),
+            Some(first_name.to_owned()),
+            save_on_primary,
+        )
+        .await
+        .map_err(|e| format!("The contact could not be saved: {}", super::util::error_words(&e)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

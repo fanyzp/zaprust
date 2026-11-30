@@ -790,16 +790,19 @@ fn paint_tile_badge(ui: &egui::Ui, painter: &egui::Painter, tile: Rect, label: &
 /// media even before it is opened.
 const VIEW_ONCE_THUMB: f32 = 52.0;
 
-/// Paints a view-once photo or video row: a 52 px thumbnail
-/// at the left, the looks-one glyph and the label at its
-/// right, and the "View once" sub-line under the label until
-/// the message is opened. The thumbnail paints the message's
-/// own wire thumbnail under a wash of the bubble's fill: egui
-/// has no blur pass, so the frosted wash is what keeps the
-/// sealed media unreadable while still showing it is there.
-/// With no thumbnail texture at paint time the same footprint
-/// paints as a plain inner-card block, so the row's geometry
-/// never depends on whether the texture has landed.
+/// Paints a view-once photo or video row on the paths where
+/// the message can still be opened (the demo fixtures): a
+/// 52 px thumbnail at the left, the looks-one glyph and the
+/// label at its right, and the "View once" sub-line under the
+/// label until the message is opened. The thumbnail paints
+/// the message's own wire thumbnail under a wash of the
+/// bubble's fill: egui has no blur pass, so the frosted wash
+/// is what keeps the media unreadable while still showing it
+/// is there. With no thumbnail texture at paint time the same
+/// footprint paints as a plain inner-card block, so the row's
+/// geometry never depends on whether the texture has landed.
+/// The sealed live path never reaches this row: it paints
+/// the special-message row (see `paint_view_once_special_row`).
 #[allow(clippy::too_many_arguments)]
 fn paint_view_once_row(
     ui: &egui::Ui,
@@ -812,12 +815,7 @@ fn paint_view_once_row(
     tex: Option<egui::TextureId>,
     label: &str,
     opened: bool,
-    unavailable: bool,
 ) {
-    // The unavailable placeholder never paints the wire
-    // thumbnail: on a linked device the sealed content stays
-    // on the phone, thumbnail included.
-    let tex = if unavailable { None } else { tex };
     let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(VIEW_ONCE_THUMB));
     painter.rect_filled(thumb, CornerRadius::same(8), inner_card_fill(t, mine));
     if let Some(tex) = tex {
@@ -834,7 +832,7 @@ fn paint_view_once_row(
             Color32::from_rgba_unmultiplied(bubble.0, bubble.1, bubble.2, 150),
         );
     }
-    let icon_color = if opened || unavailable { rgb(t.text_faint) } else { rgb(t.accent) };
+    let icon_color = if opened { rgb(t.text_faint) } else { rgb(t.accent) };
     let center = Pos2::new(x + VIEW_ONCE_THUMB + 18.0, y + VIEW_ONCE_THUMB / 2.0);
     crate::icons::draw(
         painter,
@@ -848,16 +846,7 @@ fn paint_view_once_row(
     let text_x = x + VIEW_ONCE_THUMB + 30.0;
     let g = layout_text(ui, label, FontId::proportional(15.0), label_color, inner_w - (text_x - x));
     painter.galley(Pos2::new(text_x, y + 8.0), g, label_color);
-    if unavailable {
-        let g = layout_text(
-            ui,
-            &crate::i18n::t("view_once.unavailable"),
-            FontId::proportional(10.0),
-            rgb(t.text_faint),
-            inner_w - (text_x - x),
-        );
-        painter.galley(Pos2::new(text_x, y + 29.0), g, rgb(t.text_faint));
-    } else if !opened {
+    if !opened {
         let g = layout_text(
             ui,
             "View once",
@@ -867,6 +856,51 @@ fn paint_view_once_row(
         );
         painter.galley(Pos2::new(text_x, y + 29.0), g, rgb(t.text_faint));
     }
+}
+
+/// The sealed view-once message's row geometry: the looks-one
+/// glyph at the left and the standard sentence wrapped beside
+/// it, the special-message presentation a linked device gets
+/// (no thumbnail block, no open action: the content opens
+/// only on the phone). Returns the row's content width and
+/// height at the given wrap width, shared by the measure and
+/// paint passes so they always agree.
+fn view_once_special_size(ui: &egui::Ui, sentence: &str, wrap: f32) -> (f32, f32) {
+    let g = layout_text(
+        ui,
+        sentence,
+        FontId::proportional(15.0),
+        Color32::WHITE,
+        (wrap - 34.0).max(40.0),
+    );
+    (34.0 + g.size().x, g.size().y + 6.0)
+}
+
+/// Paints the sealed view-once special row (see
+/// [`view_once_special_size`]): the glyph in the accent, the
+/// sentence in the primary text color, wrapped to at most
+/// two lines inside the bubble at bubble widths.
+fn paint_view_once_special_row(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    x: f32,
+    y: f32,
+    inner_w: f32,
+    t: Tokens,
+    sentence: &str,
+) {
+    let accent = rgb(t.accent);
+    crate::icons::draw(
+        painter,
+        crate::icons::Icon::LooksOne,
+        Pos2::new(x + 13.0, y + 15.0),
+        crate::icons::SIZE_CONTROL,
+        accent,
+        accent,
+    );
+    let color = rgb(t.text_primary);
+    let g = layout_text(ui, sentence, FontId::proportional(15.0), color, (inner_w - 34.0).max(40.0));
+    painter.galley(Pos2::new(x + 32.0, y + 3.0), g, color);
 }
 
 /// Paints the collapsed receipt of a spent view-once message
@@ -1453,6 +1487,23 @@ pub(crate) fn message_bubble(
     // match). The bool is `is_video` (the tile's aspect source).
     let mut media_caption: Option<(String, bool)> = None;
     match &msg.kind {
+        MessageKind::Unavailable => {
+            // The undecryptable placeholder: the standard
+            // sentence, derived from the kind (the body is
+            // empty by construction), in the oblique face and
+            // the secondary color, never the sender's text
+            // styling. It registers no selection and offers
+            // no content action.
+            body_galley = layout_text(
+                ui,
+                &crate::i18n::t("message.undecryptable"),
+                FontId::new(crate::theme::TEXT_BODY, egui::FontFamily::Name("oblique".into())),
+                secondary,
+                inner_max,
+            );
+            content_w = content_w.max(body_galley.size().x);
+            kind_h = body_galley.size().y;
+        }
         MessageKind::Text | MessageKind::System => {
             let est = crate::markdown::measure_for(
                 ui,
@@ -1480,6 +1531,17 @@ pub(crate) fn message_bubble(
             }
             kind_h = body_galley.size().y + embed.as_ref().map_or(0.0, |e| e.card_h + 6.0);
         }
+        MessageKind::Image { caption: _, view_once: true }
+            if media.view_once_unavailable && !media.view_once_opened =>
+        {
+            // Sealed on this device: the special-message row,
+            // not a media card (see paint_view_once_special_row).
+            let sentence = crate::i18n::t("view_once.photo");
+            let (w, h) = view_once_special_size(ui, &sentence, inner_max);
+            body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
+            content_w = content_w.max(w);
+            kind_h = h;
+        }
         MessageKind::Image { caption: _, view_once: true } => {
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
             content_w = content_w.max(222.0);
@@ -1506,7 +1568,15 @@ pub(crate) fn message_bubble(
             kind_h = h;
         }
         MessageKind::Video { caption, view_once, .. } => {
-            if *view_once {
+            if *view_once && media.view_once_unavailable && !media.view_once_opened {
+                // Sealed on this device: the special-message
+                // row, not a media card.
+                let sentence = crate::i18n::t("view_once.video");
+                let (w, h) = view_once_special_size(ui, &sentence, inner_max);
+                body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
+                content_w = content_w.max(w);
+                kind_h = h;
+            } else if *view_once {
                 body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
                 content_w = content_w.max(222.0);
                 kind_h = VIEW_ONCE_THUMB;
@@ -1535,11 +1605,13 @@ pub(crate) fn message_bubble(
             if media.view_once && media.view_once_unavailable && !media.view_once_opened =>
         {
             // A view-once voice note on the live path is the
-            // unavailable placeholder row, not a player:
+            // sealed special-message row, not a player:
             // view-once content stays on the phone.
+            let sentence = crate::i18n::t("view_once.voice");
+            let (w, h) = view_once_special_size(ui, &sentence, inner_max);
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
-            content_w = content_w.max(222.0);
-            kind_h = VIEW_ONCE_THUMB;
+            content_w = content_w.max(w);
+            kind_h = h;
         }
         MessageKind::Voice { .. } => {
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
@@ -2381,6 +2453,20 @@ pub(crate) fn message_bubble(
         let msg_tags = media.tags.clone();
 
         match &msg.kind {
+            MessageKind::Unavailable => {
+                // The undecryptable placeholder paints its
+                // sentence directly: no markdown, no selection
+                // registration, no highlights, so the stream's
+                // text machinery never treats it as content.
+                let g = layout_text(
+                    ui,
+                    &crate::i18n::t("message.undecryptable"),
+                    FontId::new(crate::theme::TEXT_BODY, egui::FontFamily::Name("oblique".into())),
+                    secondary,
+                    inner_w,
+                );
+                painter.galley(Pos2::new(x, y), g, secondary);
+            }
             MessageKind::Text | MessageKind::System => {
                 // The link embed rides above the body text, the
                 // way Telegram stacks it: the card is the
@@ -2422,6 +2508,22 @@ pub(crate) fn message_bubble(
                 );
                 painter.galley(Pos2::new(x, y), g, text_color);
             }
+            MessageKind::Image { caption: _, view_once: true }
+                if media.view_once_unavailable && !media.view_once_opened =>
+            {
+                // Sealed on this device: the special-message
+                // row (icon and standard sentence), no
+                // thumbnail block, no open action.
+                paint_view_once_special_row(
+                    ui,
+                    painter,
+                    x,
+                    y,
+                    inner_w,
+                    t,
+                    &crate::i18n::t("view_once.photo"),
+                );
+            }
             MessageKind::Image { caption: _, view_once: true } => {
                 // View-once: a blurred thumbnail, an icon and a
                 // label until opened; after that only the greyed
@@ -2438,7 +2540,6 @@ pub(crate) fn message_bubble(
                     media.photo_thumb.or(media.photo),
                     if opened { "Opened" } else { "Photo" },
                     opened,
-                    media.view_once_unavailable && !opened,
                 );
             }
             MessageKind::Image { caption, view_once: false } => {
@@ -2596,7 +2697,19 @@ pub(crate) fn message_bubble(
                 }
             }
             MessageKind::Video { caption, view_once, secs } => {
-                if *view_once {
+                if *view_once && media.view_once_unavailable && !media.view_once_opened {
+                    // Sealed on this device: the special-message
+                    // row, no thumbnail block, no open action.
+                    paint_view_once_special_row(
+                        ui,
+                        painter,
+                        x,
+                        y,
+                        inner_w,
+                        t,
+                        &crate::i18n::t("view_once.video"),
+                    );
+                } else if *view_once {
                     let opened = media.view_once_opened;
                     paint_view_once_row(
                         ui,
@@ -2609,7 +2722,6 @@ pub(crate) fn message_bubble(
                         media.video_thumb,
                         if opened { "Opened" } else { "Video" },
                         opened,
-                        media.view_once_unavailable && !opened,
                     );
                 } else {
                     let tile_h = photo_tile_h(media.video_aspect, inner_w);
@@ -2687,18 +2799,14 @@ pub(crate) fn message_bubble(
             MessageKind::Voice { .. }
                 if media.view_once && media.view_once_unavailable && !media.view_once_opened =>
             {
-                paint_view_once_row(
+                paint_view_once_special_row(
                     ui,
                     painter,
                     x,
                     y,
                     inner_w,
                     t,
-                    mine,
-                    None,
-                    "Voice message",
-                    false,
-                    true,
+                    &crate::i18n::t("view_once.voice"),
                 );
             }
             MessageKind::Voice { secs, waveform } => {
@@ -4029,10 +4137,39 @@ mod tests {
     use super::{
         carousel_block_h, chevron_rect, clock_span, doc_card_h, doc_dl_rect, human_size,
         is_placeholder_time, list_row_h_for, meta_display_text, meta_glyph_reserve,
-        poll_option_row_h, preview_site, tick_span, voice_wave_rect, DOC_CARD_PAD_X,
-        DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, META_GLYPH_SIZE, VOICE_DL, VOICE_PILL_W,
+        poll_option_row_h, preview_site, tick_span, view_once_special_size, voice_wave_rect,
+        DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, META_GLYPH_SIZE, VOICE_DL,
+        VOICE_PILL_W,
     };
     use eframe::egui::{Pos2, Rect, Vec2};
+
+    /// The sealed view-once special row wraps its sentence
+    /// to two lines at the widest bubble width (never the
+    /// old fixed 222 px media card, never taller), and to
+    /// one line when the bubble is wide enough to hold it.
+    #[test]
+    fn view_once_special_row_wraps_to_two_lines_at_bubble_width() {
+        let ctx = eframe::egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let sentence = "View once photo. For your privacy, it opens only on your phone.";
+        let mut at_cap = None;
+        let mut wide = None;
+        let out = ctx.run_pass(eframe::egui::RawInput::default(), |ctx| {
+            eframe::egui::CentralPanel::default().show(ctx, |ui| {
+                at_cap = Some(view_once_special_size(ui, sentence, 340.0));
+                wide = Some(view_once_special_size(ui, sentence, 900.0));
+            });
+        });
+        out.textures_delta.clear();
+        let (cap_w, cap_h) = at_cap.expect("measured at the cap");
+        assert!(cap_w <= 340.0, "the row fits the bubble cap, got {cap_w}");
+        // Two lines of 15 px text plus the row's breathing
+        // room: clearly more than one line, never three.
+        assert!(cap_h > 30.0 && cap_h < 52.0, "two lines at the cap, got {cap_h}");
+        let (wide_w, wide_h) = wide.expect("measured wide");
+        assert!(wide_h < cap_h, "one line when wide ({wide_h} < {cap_h})");
+        assert!(wide_w > cap_w, "the wide row is the sentence's natural width");
+    }
 
     #[test]
     fn file_card_insets_its_row_on_every_side() {

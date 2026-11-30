@@ -229,7 +229,10 @@
 "video.demo_unavailable" = "Video tidak dapat diputar dalam mode uji."
 "photo.view_once_not_loaded" = "Foto itu tidak dapat dimuat, jadi belum terpakai. Kamu bisa mencoba membukanya lagi nanti."
 "video.view_once_not_loaded" = "Video itu tidak dapat dimuat, jadi belum terpakai. Kamu bisa mencoba membukanya lagi nanti."
-"view_once.unavailable" = "Lihat di ponselmu"
+"view_once.photo" = "Foto sekali lihat. Demi privasimu, foto ini hanya bisa dibuka di ponselmu."
+"view_once.video" = "Video sekali lihat. Demi privasimu, video ini hanya bisa dibuka di ponselmu."
+"view_once.voice" = "Pesan suara sekali lihat. Demi privasimu, pesan ini hanya bisa dibuka di ponselmu."
+"message.undecryptable" = "Pesan ini tidak dapat didekripsi. Pesan ini mungkin akan muncul lagi saat ponselmu terhubung kembali."
 
 # ---- settings shell ----
 "settings.title" = "Pengaturan"

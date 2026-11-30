@@ -238,9 +238,9 @@ impl App {
     }
 
     /// The new-chat floating action button: floats at the chat
-    /// list's bottom right, above the floating bar. It triggers
-    /// the chat list header's own compose action (the
-    /// create-group dialog state), never a second flow.
+    /// list's bottom right, above the floating bar. It opens
+    /// the unified new-chat popup, the same flow the chat list
+    /// header's compose action opens, never a second flow.
     pub(crate) fn draw_new_chat_fab(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let motion = self.motion;
@@ -272,10 +272,10 @@ impl App {
                     clicked = true;
                 }
                 resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("chats.new_group"));
+                    .on_hover_text(crate::i18n::t("chats.new_chat"));
             });
         if clicked {
-            self.groups.create_open = true;
+            self.new_chat.open = true;
         }
     }
 

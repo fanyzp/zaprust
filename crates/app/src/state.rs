@@ -139,6 +139,12 @@ pub(crate) struct Args {
     /// QA hook (--blocked): open Settings on the
     /// blocked-contacts page (screenshots).
     blocked_page: bool,
+    /// QA hook (--new-chat): open the unified new-chat popup
+    /// on its contact picker step (screenshots).
+    new_chat_open: bool,
+    /// QA hook (--new-contact): open the unified new-chat
+    /// popup on its new-contact form step (screenshots).
+    new_contact_form: bool,
 }
 
 impl Args {
@@ -193,6 +199,8 @@ impl Args {
             lock_prompt: false,
             locked_open: false,
             blocked_page: false,
+            new_chat_open: false,
+            new_contact_form: false,
             saturation: 1.0,
             contrast: 1.0,
             preset: None,
@@ -289,6 +297,12 @@ impl Args {
                 }
                 "--blocked" => {
                     args.blocked_page = true;
+                }
+                "--new-chat" => {
+                    args.new_chat_open = true;
+                }
+                "--new-contact" => {
+                    args.new_contact_form = true;
                 }
                 "--demo" => {
                     // Offline demo dataset, no network, no backend.
@@ -1373,16 +1387,54 @@ pub(crate) struct GroupsState {
     pub(crate) create_members: String,
 }
 
-/// New-chat-by-number dialog state (design standard section
-/// 23): a chat-list dialog in the create/join family. The three
-/// lookup outcomes stay distinct in the state itself: a check
-/// in flight, a definitive not-on-WhatsApp answer, and a
-/// failed lookup (an error, never reported as not found).
+/// Which step of the unified new-chat popup is showing: the
+/// contact picker (search, the New group and Add contact
+/// actions, the self-chat entry, the contact list) or the
+/// new-contact form the Add contact action opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NewChatStep {
+    /// The contact picker.
+    Picker,
+    /// The new-contact form.
+    ContactForm,
+}
+
+/// One row of the new-chat popup's contact list: a person the
+/// user can start a chat with, merged from the saved contacts
+/// and the roster's existing direct chats. `chat_id` is set
+/// when the roster already holds the person's chat (a click
+/// selects it directly); otherwise the click resolves the
+/// number through the lookup path. `phone` carries the
+/// number's digits when known (the row's subtitle and the
+/// lookup input); it is empty for a roster chat whose address
+/// the session has not reported.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct NewChatContact {
+    /// Display name.
+    pub(crate) name: String,
+    /// The person's phone number digits, when known.
+    pub(crate) phone: String,
+    /// The roster chat to select on click, when one exists.
+    pub(crate) chat_id: Option<u64>,
+}
+
+/// The unified new-chat popup's state: one popup for starting
+/// a chat, creating a group, and adding a contact (the flows
+/// the chat list used to split across separate dialogs). The
+/// three lookup outcomes stay distinct in the state itself: a
+/// check in flight, a definitive not-on-WhatsApp answer, and
+/// a failed lookup (an error, never reported as not found).
 pub(crate) struct NewChatState {
-    /// The dialog is open.
+    /// The popup is open.
     pub(crate) open: bool,
+    /// The step the popup is showing.
+    pub(crate) step: NewChatStep,
+    /// The picker step's contact search text.
+    pub(crate) search: String,
     /// The phone number as typed (any formatting; the backend
-    /// boundary normalizes it).
+    /// boundary normalizes it). The new-contact form's field,
+    /// and the input a picker-row lookup runs for a contact
+    /// with no roster chat yet.
     pub(crate) phone: String,
     /// The number whose lookup is in flight, as typed. The
     /// outcome events carry the number back, and only an
@@ -1392,6 +1444,22 @@ pub(crate) struct NewChatState {
     pub(crate) not_found: Option<String>,
     /// The lookup failed, in user words, shown inline.
     pub(crate) error: Option<String>,
+    /// New-contact form: the contact's first name (the
+    /// display name is derived from it).
+    pub(crate) first_name: String,
+    /// New-contact form: the contact's surname.
+    pub(crate) surname: String,
+    /// New-contact form: also save the contact to the
+    /// phone's own address book, not only to the WhatsApp
+    /// contact list.
+    pub(crate) also_save: bool,
+    /// The number whose contact save is in flight, as typed.
+    /// The save outcome events carry the number back, and
+    /// only an outcome for this exact input moves the form.
+    pub(crate) saving: Option<String>,
+    /// The contact save failed, in user words, shown inline
+    /// in the form.
+    pub(crate) save_error: Option<String>,
 }
 
 /// A cross-message text selection: the anchor and
@@ -3536,11 +3604,22 @@ impl App {
                 create_members: String::new(),
             },
             new_chat: NewChatState {
-                open: false,
+                open: args.new_chat_open || args.new_contact_form,
+                step: if args.new_contact_form {
+                    NewChatStep::ContactForm
+                } else {
+                    NewChatStep::Picker
+                },
+                search: String::new(),
                 phone: String::new(),
                 checking: None,
                 not_found: None,
                 error: None,
+                first_name: String::new(),
+                surname: String::new(),
+                also_save: true,
+                saving: None,
+                save_error: None,
             },
             business: BusinessState::new(),
             blocked_chats: std::collections::HashSet::new(),

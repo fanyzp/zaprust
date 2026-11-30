@@ -18,6 +18,7 @@ mod replay;
 mod session;
 mod zip;
 
+pub(crate) use actions::filter_new_chat_contacts;
 pub(crate) use business::{
     format_money, label_color, quick_reply_fragment, quick_reply_matches, quick_reply_matches_for,
     recent_sticker_suppressed,

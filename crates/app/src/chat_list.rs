@@ -465,18 +465,6 @@ impl App {
                             if crate::widgets::icon_button(
                                 ui,
                                 t,
-                                crate::icons::Icon::Edit,
-                                28.0,
-                                &crate::i18n::t("chats.new_group"),
-                                None,
-                            )
-                            .clicked()
-                            {
-                                self.groups.create_open = true;
-                            }
-                            if crate::widgets::icon_button(
-                                ui,
-                                t,
                                 crate::icons::Icon::ChevronLeft,
                                 28.0,
                                 &crate::i18n::t("chats.collapse"),
@@ -1371,7 +1359,7 @@ impl App {
 impl App {
     /// The portrait chat list header: the app name on the left
     /// and a kebab menu on the right carrying the destinations
-    /// the rail holds in the other modes (New group, Starred,
+    /// the rail holds in the other modes (New chat, Starred,
     /// Settings), the phone pattern of one title and one menu.
     /// On a filtered page (Channels, Groups, Archived) the
     /// header is instead a back chevron and the destination's
@@ -1379,7 +1367,6 @@ impl App {
     /// chevron is the way back to the chat list.
     fn draw_chat_list_header_portrait(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let mut go: Option<crate::state::Screen> = None;
-        let mut new_group = false;
         let mut new_chat = false;
         ui.horizontal(|ui| {
             if self.screen.is_filtered_list() {
@@ -1437,18 +1424,6 @@ impl App {
                         if crate::widgets::menu_item_icon(
                             ui,
                             t,
-                            Some(crate::icons::Icon::Edit),
-                            &crate::i18n::t("chats.new_group"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            new_group = true;
-                            ui.close();
-                        }
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
                             Some(crate::icons::Icon::Star),
                             &crate::i18n::t("nav.starred"),
                             None,
@@ -1478,9 +1453,6 @@ impl App {
                 );
             });
         });
-        if new_group {
-            self.groups.create_open = true;
-        }
         if new_chat {
             self.new_chat.open = true;
         }

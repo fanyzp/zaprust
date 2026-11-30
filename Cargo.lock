@@ -190,6 +190,7 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "unicode-segmentation",
  "ureq",
  "zbus 4.4.0",
  "zip",

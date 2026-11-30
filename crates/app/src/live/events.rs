@@ -16353,6 +16353,59 @@ mod chat_state_routing_tests {
         assert_eq!(store_row(&app).preview, "v2", "and the archive agrees");
     }
 
+    /// A confirmed send gains its clock time at the
+    /// bind, and the chat row advances to the sent
+    /// message: before the fix the echo kept the
+    /// placeholder time forever (only a receipt filled
+    /// it) and the row stayed on the previous message
+    /// until some later upsert moved it.
+    #[test]
+    pub(super) fn a_confirmed_send_gains_its_time_and_advances_the_chat_row() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+            "b-id",
+            CHAT_JID,
+            Some("Sender".to_owned()),
+            "older text",
+            BASE_TS + 100,
+            false,
+        )))
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        let echo_id = crate::live::message_id(CHAT_JID, "proto-e");
+        let mut echo = Message::mine(echo_id, "my reply".to_owned(), "\u{2026}");
+        echo.delivery = Some(Delivery::Sending);
+        app.push_local_message(chat_id, BASE_TS + 300, echo);
+        tx.send(BackendEvent::MessageSent {
+            chat_jid: CHAT_JID.to_owned(),
+            message_id: "proto-e".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        let session = app.live.as_ref().unwrap();
+        let row = session
+            .messages
+            .get(&chat_id)
+            .and_then(|rows| rows.iter().find(|(_, m)| m.id == echo_id))
+            .expect("the bound echo is still in the mirror");
+        assert_eq!(
+            row.1.time,
+            crate::live::fmt_time(BASE_TS + 300),
+            "the confirmed echo shows the time it was sent"
+        );
+        let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+        assert_eq!(chat.preview, "my reply", "the row preview advances to the sent message");
+        assert_eq!(
+            chat.time,
+            crate::live::fmt_time(BASE_TS + 300),
+            "the row time advances to the sent message"
+        );
+        assert_eq!(chat.preview_delivery, Some(Delivery::Sent));
+        assert!(chat.preview_mine);
+    }
+
     /// A MessageSent fallback bind
     /// that renames the memo's source echo retargets the
     /// memo to the new id.

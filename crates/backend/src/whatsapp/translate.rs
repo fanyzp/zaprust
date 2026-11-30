@@ -973,12 +973,13 @@ impl IdentityBook {
             if let (Some(pn), Some(lid)) = (&contact.pn_jid, &contact.lid_jid) {
                 book.learn_pair(&bare_jid(lid), &bare_jid(pn));
             }
+            let usable = |n: &String| !n.trim().is_empty() && !is_masked_phone_title(n);
             let name = contact
                 .full_name
                 .clone()
-                .filter(|n| !n.trim().is_empty())
-                .or_else(|| contact.first_name.clone().filter(|n| !n.trim().is_empty()))
-                .or_else(|| contact.username.clone().filter(|n| !n.trim().is_empty()));
+                .filter(|n| usable(n))
+                .or_else(|| contact.first_name.clone().filter(|n| usable(n)))
+                .or_else(|| contact.username.clone().filter(|n| usable(n)));
             if let Some(name) = name {
                 if let Some(pn) = &contact.pn_jid {
                     book.saved.insert(bare_jid(pn), name.clone());
@@ -6907,6 +6908,42 @@ mod live_pairing_fix_tests {
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].jid, "6281234567890@s.whatsapp.net");
         assert_eq!(saved[0].name, "Saved Sarah");
+    }
+
+    /// A contact record whose full name is the server-masked
+    /// phone form has not provided that name: candidate
+    /// selection falls through to the next real candidate, and
+    /// a record with no real candidate seeds no saved name at
+    /// all (so the mask never reaches the saved report).
+    #[test]
+    fn masked_full_name_falls_through_to_the_next_candidate() {
+        let masked =
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
+        let mut sync = wa::HistorySync::default();
+        sync.inline_contacts = vec![
+            {
+                let mut c = wa::InlineContact::default();
+                c.pn_jid = Some("6281234567849@s.whatsapp.net".to_owned());
+                c.full_name = Some(masked.to_owned());
+                c.first_name = Some("Maulana".to_owned());
+                c
+            },
+            {
+                let mut c = wa::InlineContact::default();
+                c.pn_jid = Some("6285550001112@s.whatsapp.net".to_owned());
+                c.full_name = Some(
+                    "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}12"
+                        .to_owned(),
+                );
+                c
+            },
+        ];
+        let book = super::IdentityBook::from_sync(&sync);
+        assert_eq!(book.author_label("6281234567849@s.whatsapp.net"), "Maulana");
+        assert_eq!(book.author_label("6285550001112@s.whatsapp.net"), "+6285550001112");
+        let saved = book.saved_contacts();
+        assert_eq!(saved.len(), 1, "only the real name is reported: {saved:?}");
+        assert_eq!(saved[0].name, "Maulana");
     }
 
     /// Absorbing a payload book keeps the resolution order: a

@@ -1273,6 +1273,10 @@ fn reaction_strip_layout(pill_widths: &[f32], max_w: f32) -> Vec<(usize, f32)> {
     let mut row = 0;
     let mut x = 0.0;
     for &w in pill_widths {
+        if x > 0.0 && x + w > max_w {
+            row += 1;
+            x = 0.0;
+        }
         out.push((row, x));
         x += w + REACTION_PILL_GAP;
     }
@@ -1923,6 +1927,9 @@ pub(crate) fn message_bubble(
     let align_layout =
         if mine { Layout::right_to_left(Align::Min) } else { Layout::left_to_right(Align::Min) };
     let mut action = None;
+    // Rows the reaction strip wraps into, learned by the
+    // paint pass; extra rows reserve their height below.
+    let mut reaction_rows = 1usize;
     ui.with_layout(align_layout, |ui| {
         // Every bubble senses clicks: primary drives voice /
         // view-once / poll voting, secondary opens the context menu.
@@ -3877,21 +3884,39 @@ pub(crate) fn message_bubble(
         }
 
         if !msg.reactions.is_empty() {
-            let mut rx = rect.left() + 8.0;
-            let ry = rect.bottom() - 9.0;
-            for (emoji, count) in &msg.reactions {
-                let label = format!("{emoji} {count}");
-                let w = measure_text(ui, &label, small_font.clone()) + 13.0;
-                let pill = Rect::from_min_size(Pos2::new(rx, ry), Vec2::new(w, 18.0));
+            // The strip wraps at the bubble's width: a pill
+            // that no longer fits starts a new row below, so
+            // the strip never runs past the bubble's edge.
+            let pills: Vec<(String, f32)> = msg
+                .reactions
+                .iter()
+                .map(|(emoji, count)| {
+                    let label = format!("{emoji} {count}");
+                    let w = measure_text(ui, &label, small_font.clone()) + 13.0;
+                    (label, w)
+                })
+                .collect();
+            let widths: Vec<f32> = pills.iter().map(|(_, w)| *w).collect();
+            let max_w = (rect.width() - REACTION_STRIP_INSET * 2.0).max(0.0);
+            let strip = reaction_strip_layout(&widths, max_w);
+            let first_y = rect.bottom() - 9.0;
+            for ((label, w), &(row, x_off)) in pills.iter().zip(&strip) {
+                let pill = Rect::from_min_size(
+                    Pos2::new(
+                        rect.left() + REACTION_STRIP_INSET + x_off,
+                        first_y + row as f32 * REACTION_ROW_PITCH,
+                    ),
+                    Vec2::new(*w, REACTION_PILL_H),
+                );
                 painter.rect_filled(
                     pill,
                     CornerRadius::same((pill.height() / 2.0).round() as u8),
                     rgb(t.bg_panel_alt),
                 );
-                let g = layout_text(ui, &label, small_font.clone(), text_color, w);
-                painter.galley(Pos2::new(rx + 6.5, ry + 3.0), g, text_color);
-                rx += w + 5.0;
+                let g = layout_text(ui, label, small_font.clone(), text_color, *w);
+                painter.galley(Pos2::new(pill.left() + 6.5, pill.top() + 3.0), g, text_color);
             }
+            reaction_rows = strip.last().map_or(1, |last| last.0 + 1);
         }
 
         // Hover chevron: a small disc that fades in at the
@@ -3918,6 +3943,13 @@ pub(crate) fn message_bubble(
             }
         }
     });
+    // Wrapped reaction rows hang below the bubble past the
+    // first row's overhang: reserve their height so what
+    // follows clears the strip. The stream's reacted spacing
+    // covers the first row, exactly as before.
+    if reaction_rows > 1 {
+        ui.add_space((reaction_rows - 1) as f32 * REACTION_ROW_PITCH);
+    }
     action
 }
 

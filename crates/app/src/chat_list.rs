@@ -2031,8 +2031,8 @@ fn hit_date(timestamp: i64) -> String {
     // active locale, so an English-literal match silently
     // dropped today's clock (and yesterday's word) for every
     // other language.
-    let day = timestamp.div_euclid(86_400);
-    let today = (crate::state::now_unix() / 86_400) as i64;
+    let day = crate::live::local_day(timestamp);
+    let today = crate::live::local_day(crate::state::now_unix() as i64);
     match day - today {
         0 => crate::live::fmt_time(timestamp),
         -1 => crate::i18n::t("time.yesterday"),

@@ -2076,10 +2076,111 @@ pub(crate) fn human_error(message: &str) -> String {
     }
 }
 
-/// Unix seconds → "HH:MM" in UTC (display only).
-pub(crate) fn fmt_time(timestamp: i64) -> String {
-    let secs = timestamp.rem_euclid(86_400);
+/// The device's local zone, resolved once: the `TZ`
+/// environment variable when it names an IANA zone, else
+/// the system zone. `None` when neither resolves, in
+/// which case every helper below falls back to UTC.
+fn local_zone() -> Option<tz::TimeZoneRef<'static>> {
+    static ZONE: std::sync::OnceLock<Option<tz::TimeZoneRef<'static>>> = std::sync::OnceLock::new();
+    *ZONE.get_or_init(|| {
+        if let Ok(tz) = std::env::var("TZ") {
+            let name = tz.trim().trim_start_matches(':');
+            if !name.is_empty() {
+                if let Some(zone) = tzdb::tz_by_name(name) {
+                    return Some(zone);
+                }
+                // A TZ that names a zoneinfo file path
+                // rather than a bare zone name.
+                if let Some(idx) = name.rfind("zoneinfo/") {
+                    if let Some(zone) = tzdb::tz_by_name(&name[idx + "zoneinfo/".len()..]) {
+                        return Some(zone);
+                    }
+                }
+            }
+        }
+        tzdb::local_tz()
+    })
+}
+
+/// Seconds the zone is ahead of UTC at `timestamp`
+/// (negative when behind), DST included.
+fn utc_offset_in_zone(timestamp: i64, zone: Option<tz::TimeZoneRef<'static>>) -> i64 {
+    zone.and_then(|zone| zone.find_local_time_type(timestamp).ok())
+        .map_or(0, |local| i64::from(local.ut_offset()))
+}
+
+/// Seconds the local zone is ahead of UTC at
+/// `timestamp`; 0 when the zone cannot be determined.
+pub(crate) fn local_utc_offset_seconds(timestamp: i64) -> i64 {
+    utc_offset_in_zone(timestamp, local_zone())
+}
+
+/// The local calendar day containing `timestamp`, as a
+/// count of days since the unix epoch on the local
+/// grid: the day a local reader would name for it.
+fn local_day_in_zone(timestamp: i64, zone: Option<tz::TimeZoneRef<'static>>) -> i64 {
+    (timestamp + utc_offset_in_zone(timestamp, zone)).div_euclid(86_400)
+}
+
+/// [`local_day_in_zone`] for the device's local zone.
+pub(crate) fn local_day(timestamp: i64) -> i64 {
+    local_day_in_zone(timestamp, local_zone())
+}
+
+/// The unix instant a local wall-clock reading names,
+/// in the given zone. The input is a wall time encoded
+/// as if it were UTC (the shape
+/// `core::rich::parse_event_datetime` returns for the
+/// event form's date and time fields).
+///
+/// A reading near a DST transition can name two
+/// instants (the fall-back hour happens twice) or none
+/// (the spring-forward hour is skipped). The candidates
+/// come from every offset in force around the reading:
+/// an exact occurrence wins, the earliest when there
+/// are two; with no occurrence the reading shifts
+/// forward out of the gap, the way the platform
+/// calendars resolve it, so it displays as the reading
+/// plus the skipped hour instead of an hour before it.
+fn unix_from_wall_in_zone(wall: i64, zone: Option<tz::TimeZoneRef<'static>>) -> i64 {
+    let mut offsets: Vec<i64> = Vec::new();
+    for probe in [wall - 86_400, wall, wall + 86_400] {
+        let offset = utc_offset_in_zone(probe, zone);
+        if !offsets.contains(&offset) {
+            offsets.push(offset);
+        }
+    }
+    let mut candidates: Vec<i64> = offsets.iter().map(|offset| wall - offset).collect();
+    candidates.sort_unstable();
+    candidates.dedup();
+    let renders = |ts: i64| ts + utc_offset_in_zone(ts, zone);
+    if let Some(ts) = candidates.iter().copied().find(|ts| renders(*ts) == wall) {
+        return ts;
+    }
+    if let Some(ts) =
+        candidates.iter().copied().filter(|ts| renders(*ts) > wall).min_by_key(|ts| renders(*ts))
+    {
+        return ts;
+    }
+    wall - utc_offset_in_zone(wall, zone)
+}
+
+/// [`unix_from_wall_in_zone`] for the device's local zone.
+pub(crate) fn unix_from_local_wall(wall: i64) -> i64 {
+    unix_from_wall_in_zone(wall, local_zone())
+}
+
+/// Unix seconds → "HH:MM" in the given zone (display only).
+fn fmt_time_in_zone(timestamp: i64, zone: Option<tz::TimeZoneRef<'static>>) -> String {
+    let secs = (timestamp + utc_offset_in_zone(timestamp, zone)).rem_euclid(86_400);
     format!("{:02}:{:02}", secs / 3600, (secs % 3600) / 60)
+}
+
+/// Unix seconds → "HH:MM" in the local zone (display
+/// only): a message sent at 15:28 local reads 15:28,
+/// like on every other client.
+pub(crate) fn fmt_time(timestamp: i64) -> String {
+    fmt_time_in_zone(timestamp, local_zone())
 }
 
 pub(crate) const MONTH_NAMES: [&str; 12] = [
@@ -2113,15 +2214,17 @@ pub(crate) fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
-/// The day-separator label for a unix timestamp: "Today" or
-/// "Yesterday" relative to the current day, else the full date
-/// ("14 November 2026"). Day boundaries follow the same UTC day
-/// grid [`fmt_time`] uses, so a message's day label always
-/// agrees with its clock time. Display form: the relative
-/// words and the month name follow the active locale.
-pub(crate) fn fmt_day(timestamp: i64) -> String {
-    let day = timestamp.div_euclid(86_400);
-    let today = (crate::state::now_unix() / 86_400) as i64;
+/// The day-separator label core, with the zone and the
+/// current instant passed in so tests can pin both:
+/// "Today" or "Yesterday" relative to the current local
+/// day, else the full date ("14 November 2026"). Day
+/// boundaries follow the same local day grid [`fmt_time`]
+/// uses, so a message's day label always agrees with its
+/// clock time. Display form: the relative words and the
+/// month name follow the active locale.
+fn fmt_day_in_zone(timestamp: i64, now: i64, zone: Option<tz::TimeZoneRef<'static>>) -> String {
+    let day = local_day_in_zone(timestamp, zone);
+    let today = local_day_in_zone(now, zone);
     match day - today {
         0 => crate::i18n::t("time.today"),
         -1 => crate::i18n::t("time.yesterday"),
@@ -2130,6 +2233,11 @@ pub(crate) fn fmt_day(timestamp: i64) -> String {
             format!("{d} {} {y}", crate::i18n::month_name(m))
         }
     }
+}
+
+/// The day-separator label for a unix timestamp.
+pub(crate) fn fmt_day(timestamp: i64) -> String {
+    fmt_day_in_zone(timestamp, crate::state::now_unix() as i64, local_zone())
 }
 
 /// The canonical form of [`fmt_day`]: the relative words are
@@ -2142,10 +2250,11 @@ pub(crate) fn fmt_day(timestamp: i64) -> String {
 /// through every match and the message sorts as the oldest day
 /// and loses its clock in compact rows. Paint surfaces turn a
 /// stored label back into the reader's language with
-/// [`day_label_display`].
+/// [`day_label_display`]. The day DECISION uses the same local
+/// grid as [`fmt_day`]; only the words are canonical.
 pub(crate) fn fmt_day_canonical(timestamp: i64) -> String {
-    let day = timestamp.div_euclid(86_400);
-    let today = (crate::state::now_unix() / 86_400) as i64;
+    let day = local_day(timestamp);
+    let today = local_day(crate::state::now_unix() as i64);
     match day - today {
         0 => "Today".to_owned(),
         -1 => "Yesterday".to_owned(),
@@ -2183,15 +2292,15 @@ pub(crate) fn day_label_display(label: &str) -> String {
 /// The event card's when line for a unix-second start (and
 /// optional end): "29 November 2026 · 19:00", with the end
 /// appended as " – 22:00" on the same day or with its own
-/// date across days. Same UTC grid as [`fmt_day`]/[`fmt_time`].
+/// date across days. Same local grid as [`fmt_day`]/[`fmt_time`].
 pub(crate) fn fmt_event_when(start_time: i64, end_time: i64) -> String {
     let one = |ts: i64| {
-        let (y, m, d) = civil_from_days(ts.div_euclid(86_400));
+        let (y, m, d) = civil_from_days(local_day(ts));
         format!("{d} {} {y} · {}", crate::i18n::month_name(m), fmt_time(ts))
     };
     match end_time {
         0 => one(start_time),
-        end if end.div_euclid(86_400) == start_time.div_euclid(86_400) => {
+        end if local_day(end) == local_day(start_time) => {
             format!("{} – {}", one(start_time), fmt_time(end))
         }
         end => format!("{} – {}", one(start_time), one(end)),
@@ -2199,11 +2308,12 @@ pub(crate) fn fmt_event_when(start_time: i64, end_time: i64) -> String {
 }
 
 /// Splits a unix-second instant into the event form's strict
-/// text fields (`YYYY-MM-DD`, `HH:MM`), the inverse of
-/// `core::rich::parse_event_datetime`, for pre-filling the
-/// edit form.
+/// text fields (`YYYY-MM-DD`, `HH:MM`) in local time, the
+/// inverse of `core::rich::parse_event_datetime` read as a
+/// local wall time (see [`unix_from_local_wall`]), for
+/// pre-filling the edit form.
 pub(crate) fn fmt_event_form_fields(timestamp: i64) -> (String, String) {
-    let (y, m, d) = civil_from_days(timestamp.div_euclid(86_400));
+    let (y, m, d) = civil_from_days(local_day(timestamp));
     (format!("{y:04}-{m:02}-{d:02}"), fmt_time(timestamp))
 }
 
@@ -2211,14 +2321,92 @@ pub(crate) fn fmt_event_form_fields(timestamp: i64) -> (String, String) {
 /// shape the demo data uses: today and yesterday get their
 /// word, older reports get the full date.
 fn last_seen_label(timestamp: i64) -> String {
-    let day = timestamp.div_euclid(86_400);
-    let today = (crate::state::now_unix() / 86_400) as i64;
+    let day = local_day(timestamp);
+    let today = local_day(crate::state::now_unix() as i64);
     let time = fmt_time(timestamp);
     match day - today {
         0 => crate::i18n::tf("presence.last_seen_today", "time", &time),
         -1 => crate::i18n::tf("presence.last_seen_yesterday", "time", &time),
         _ => crate::i18n::tf("presence.last_seen_date", "date", &fmt_day(timestamp))
             .replace("{time}", &time),
+    }
+}
+
+#[cfg(test)]
+mod time_format_tests {
+    use super::{
+        fmt_day_in_zone, fmt_time_in_zone, local_day_in_zone, unix_from_wall_in_zone,
+        utc_offset_in_zone,
+    };
+
+    fn zone(name: &str) -> Option<tz::TimeZoneRef<'static>> {
+        tzdb::tz_by_name(name)
+    }
+
+    /// The reported case: a message the phone shows at
+    /// 15:28 in Makassar (UTC+8) read 08:28 here, because
+    /// the clock ran on the UTC grid.
+    #[test]
+    fn fmt_time_renders_the_local_wall_clock() {
+        // 2026-11-30 08:28:00 UTC.
+        let ts = 1_796_027_280;
+        assert_eq!(fmt_time_in_zone(ts, zone("Asia/Makassar")), "16:28");
+        assert_eq!(fmt_time_in_zone(ts, zone("UTC")), "08:28");
+    }
+
+    /// Zones with DST move with the season: the same UTC
+    /// noon is 07:00 in a New York winter and 08:00 in
+    /// summer.
+    #[test]
+    fn fmt_time_follows_dst() {
+        // 2026-01-15 and 2026-07-15, both 12:00:00 UTC.
+        assert_eq!(fmt_time_in_zone(1_768_478_400, zone("America/New_York")), "07:00");
+        assert_eq!(fmt_time_in_zone(1_784_116_800, zone("America/New_York")), "08:00");
+        assert_eq!(utc_offset_in_zone(1_768_478_400, zone("America/New_York")), -18_000);
+        assert_eq!(utc_offset_in_zone(1_784_116_800, zone("America/New_York")), -14_400);
+    }
+
+    /// A message at 00:30 local belongs to the new local
+    /// day even though UTC still calls it the day before:
+    /// its separator must read Today, not a stale date.
+    #[test]
+    fn fmt_day_uses_the_local_day_boundary() {
+        // 2026-11-30 17:30 UTC is 2026-12-01 00:30 in
+        // Makassar; "now" is 2026-12-01 04:00 UTC, noon
+        // the same local day.
+        let ts = 1_796_059_800;
+        let now = 1_796_097_600;
+        assert_eq!(local_day_in_zone(ts, zone("Asia/Makassar")), 20_788);
+        assert_eq!(fmt_day_in_zone(ts, now, zone("Asia/Makassar")), "Today");
+        assert_eq!(fmt_day_in_zone(ts, now, zone("UTC")), "Yesterday");
+    }
+
+    /// A wall reading in the spring-forward gap does
+    /// not exist; it resolves forward out of the gap,
+    /// so 02:30 on 2026-03-08 in New York lands on the
+    /// instant that displays as 03:30, not 01:30.
+    #[test]
+    fn wall_times_in_the_dst_gap_shift_forward() {
+        // 2026-03-08 02:30 encoded as if UTC.
+        let wall = 1_772_937_000;
+        let ts = unix_from_wall_in_zone(wall, zone("America/New_York"));
+        assert_eq!(ts, 1_772_955_000);
+        assert_eq!(fmt_time_in_zone(ts, zone("America/New_York")), "03:30");
+    }
+
+    /// A wall reading in the fall-back hour names two
+    /// instants; the conversion takes the first, and a
+    /// plain reading elsewhere round-trips exactly.
+    #[test]
+    fn wall_times_in_the_dst_fold_take_the_first_occurrence() {
+        // 2026-11-01 01:30 encoded as if UTC.
+        let wall = 1_793_496_600;
+        let ts = unix_from_wall_in_zone(wall, zone("America/New_York"));
+        assert_eq!(ts, 1_793_511_000);
+        assert_eq!(utc_offset_in_zone(ts, zone("America/New_York")), -14_400);
+        assert_eq!(fmt_time_in_zone(ts, zone("America/New_York")), "01:30");
+        // 2026-11-30 16:28 in Makassar is 08:28 UTC.
+        assert_eq!(unix_from_wall_in_zone(1_796_056_080, zone("Asia/Makassar")), 1_796_027_280);
     }
 }
 

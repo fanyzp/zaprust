@@ -93,13 +93,13 @@ fn format_duration_label(secs: u32) -> String {
 /// The row's right-aligned day: "Today" or "Yesterday" while
 /// the timestamp falls on those days, the weekday name after
 /// that, all in the active locale. The relative days are
-/// decided on the day grid itself, never by matching the day
-/// formatter's words (those follow the locale, so an
+/// decided on the local day grid itself, never by matching
+/// the day formatter's words (those follow the locale, so an
 /// English-literal match sent today's calls to the weekday
 /// branch in every other language).
 fn relative_day(timestamp: i64) -> String {
-    let day = timestamp.div_euclid(86_400);
-    let today = (crate::state::now_unix() / 86_400) as i64;
+    let day = crate::live::local_day(timestamp);
+    let today = crate::live::local_day(crate::state::now_unix() as i64);
     match day - today {
         0 => crate::i18n::t("time.today"),
         -1 => crate::i18n::t("time.yesterday"),

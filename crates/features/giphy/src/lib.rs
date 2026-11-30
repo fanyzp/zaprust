@@ -162,7 +162,7 @@ pub enum GiphyError {
 }
 
 /// Converts a reqwest error into a transport error with the
-/// request URL stripped (SEC-09). reqwest errors otherwise embed
+/// request URL stripped. reqwest errors otherwise embed
 /// the full URL ("error sending request for url (...)"), which for
 /// this feature contains `api_key=<the user's GIPHY key>`; that
 /// string is shown to the user and pasted into bug reports.
@@ -237,8 +237,7 @@ pub fn search(
 }
 
 /// Resolves the fetch parameters from stored values (validated
-/// against the same ranges the old manifest schema declared):
-/// `(result_limit, rating)`.
+/// against fixed ranges): `(result_limit, rating)`.
 #[must_use]
 pub fn fetch_params(values: &serde_json::Map<String, serde_json::Value>) -> (u32, String) {
     let limit = values
@@ -284,7 +283,7 @@ pub fn fetch_mp4(url: &str) -> Result<Vec<u8>, GiphyError> {
 /// validated and resolved once through `core::net`, and the
 /// client is pinned to exactly those addresses, so the name is
 /// never resolved a second time at connect and a rebinding answer
-/// cannot slip a private address past the check (SEC-F05).
+/// cannot slip a private address past the check.
 /// IP-literal hosts need no pin; there is no name to rebind.
 fn pinned_media_client(url: &str) -> Result<reqwest::blocking::Client, GiphyError> {
     let target = core::net::validated_target(url).ok_or(GiphyError::UrlRejected)?;
@@ -302,11 +301,11 @@ fn pinned_media_client(url: &str) -> Result<reqwest::blocking::Client, GiphyErro
 }
 
 /// Fetches media bytes from a URL that came out of a provider
-/// response, hardened per security audit SEC-F02/SEC-F03 with the
-/// same pattern as the link-preview fetch: the URL must pass the
-/// shared public-address validation (`core::net`), redirects are
+/// response, hardened with the same pattern as the link-preview
+/// fetch: the URL must pass the shared public-address
+/// validation (`core::net`), redirects are
 /// followed manually so every hop is re-validated and pinned to
-/// its validated addresses (SEC-F05), and the body read stops at
+/// its validated addresses, and the body read stops at
 /// `max_bytes` instead of buffering without a cap. Without this, a
 /// crafted provider response could make the app request internal
 /// network addresses or download without bound.
@@ -417,7 +416,7 @@ mod tests {
 
     #[test]
     fn transport_errors_never_contain_the_key_or_url() {
-        // SEC-09 regression: force a transport failure against a
+        // Regression: force a transport failure against a
         // URL whose query carries a (fake) key, via a port that is
         // closed by construction (bound, then released). The error
         // shown to the user must contain neither the key nor the
@@ -435,7 +434,7 @@ mod tests {
 
     #[test]
     fn media_fetch_rejects_unsafe_urls_before_connecting() {
-        // SEC-F02 regression: URLs out of a provider response must
+        // Regression: URLs out of a provider response must
         // be validated before any connection is attempted, so these
         // fail with UrlRejected deterministically, without network.
         for bad in [
@@ -458,7 +457,7 @@ mod tests {
 
     #[test]
     fn pinned_client_builds_for_a_public_literal() {
-        // SEC-F05: client construction itself needs no network;
+        // Client construction itself needs no network;
         // a public literal passes validation and builds, while
         // non-public targets fail as UrlRejected before any
         // connection could be attempted.

@@ -4,7 +4,10 @@ version.workspace = true
 publish = false
 description = "ZapRust application: a thin egui shell over core. Ships the zaprust binary."
 edition.workspace = true
-rust-version.workspace = true
+# The app floor is 1.89, above the workspace 1.85:
+# File::try_lock, which the single-instance guard
+# uses, is stable only since 1.89.
+rust-version = "1.89"
 license.workspace = true
 authors.workspace = true
 repository.workspace = true

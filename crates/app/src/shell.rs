@@ -801,7 +801,7 @@ impl App {
                     ui.add_space(SP_2);
                     ui.hyperlink_to(
                         RichText::new("GitHub").size(15.0).color(rgb(t.text_secondary)),
-                        "https://github.com/fanyzp/zaprust",
+                        "https://github.com/t3z4/zaprust",
                     );
                 });
             },

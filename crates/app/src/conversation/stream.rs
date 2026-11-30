@@ -236,6 +236,7 @@ impl App {
                     key_by_name,
                     sender_colors,
                     display_bodies,
+                    display_spans,
                     iterations,
                     iter_of_msg,
                     msg_index_of_id,
@@ -972,6 +973,10 @@ impl App {
                                 group_first,
                                 avatar_column: group_incoming,
                                 show_avatar: group_incoming && group_last,
+                                mention_spans: display_spans
+                                    .get(&msg.id)
+                                    .cloned()
+                                    .unwrap_or_default(),
                                 event_guests: self
                                     .event_guests
                                     .get(&bubble_msg.id)
@@ -1576,6 +1581,26 @@ const REACTED_SPACE: f32 = 12.0;
 /// span: a raw LID is an internal identifier and never paints.
 /// Longer user parts are replaced first, so one mention's
 /// number can never partially rewrite another's.
+/// The display text one mentioned JID substitutes to: the
+/// directory's name for the JID when it has one, else the
+/// formatted number for a phone-form JID, else a masked span
+/// for a LID. `None` for a JID form nothing can display.
+fn mention_replacement(
+    jid: &str,
+    names: &std::collections::HashMap<String, String>,
+) -> Option<String> {
+    let user = jid.split('@').next().unwrap_or(jid);
+    if user.is_empty() {
+        return None;
+    }
+    match names.get(jid) {
+        Some(name) if !name.is_empty() => Some(format!("@{name}")),
+        _ if jid.ends_with("@s.whatsapp.net") => Some(format!("@+{user}")),
+        _ if jid.ends_with("@lid") => Some("@••••••".to_owned()),
+        _ => None,
+    }
+}
+
 pub(crate) fn substitute_mentions(
     body: &str,
     mentions: &[String],
@@ -1589,15 +1614,26 @@ pub(crate) fn substitute_mentions(
         if user.is_empty() {
             continue;
         }
-        let replacement = match names.get(jid) {
-            Some(name) if !name.is_empty() => format!("@{name}"),
-            _ if jid.ends_with("@s.whatsapp.net") => format!("@+{user}"),
-            _ if jid.ends_with("@lid") => "@••••••".to_owned(),
-            _ => continue,
-        };
+        let Some(replacement) = mention_replacement(jid, names) else { continue };
         out = out.replace(&format!("@{user}"), &replacement);
     }
     out
+}
+
+/// The mention spans a message's display body carries, in
+/// the exact text [`substitute_mentions`] put there: the
+/// paint layer longest-matches these against the body, so a
+/// multi-word display name highlights as one mention instead
+/// of only its first word. Longest first, deduplicated.
+pub(crate) fn mention_display_spans(
+    mentions: &[String],
+    names: &std::collections::HashMap<String, String>,
+) -> Vec<String> {
+    let mut spans: Vec<String> =
+        mentions.iter().filter_map(|jid| mention_replacement(jid, names)).collect();
+    spans.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
+    spans.dedup();
+    spans
 }
 
 /// The stream pre-pass tables, computed once per
@@ -1614,6 +1650,7 @@ struct StreamPrepass {
     key_by_name: std::collections::HashMap<String, String>,
     sender_colors: std::collections::HashMap<String, Color32>,
     display_bodies: std::collections::HashMap<u64, String>,
+    display_spans: std::collections::HashMap<u64, Vec<String>>,
     iterations: Vec<(usize, usize)>,
     iter_of_msg: Vec<usize>,
     msg_index_of_id: std::collections::HashMap<u64, usize>,
@@ -1838,8 +1875,12 @@ impl App {
         // person's display name (the session's name directory),
         // so a mention never renders as a raw LID or number the
         // roster can name.
-        let display_bodies: std::collections::HashMap<u64, String> = {
-            let mut map = std::collections::HashMap::new();
+        let (display_bodies, display_spans): (
+            std::collections::HashMap<u64, String>,
+            std::collections::HashMap<u64, Vec<String>>,
+        ) = {
+            let mut bodies = std::collections::HashMap::new();
+            let mut spans = std::collections::HashMap::new();
             if let Some(session) = &self.live {
                 // The name directory is fed under both JID
                 // forms by the backend's identity book, so a
@@ -1850,12 +1891,21 @@ impl App {
                     if let Some(mentions) = session.message_mentions.get(&m.id) {
                         let body = substitute_mentions(&m.body, mentions, names);
                         if body != m.body {
-                            map.insert(m.id, body);
+                            bodies.insert(m.id, body);
+                        }
+                        // The spans the substituted body
+                        // carries, for the paint layer's
+                        // longest match: without them a
+                        // multi-word name highlights only on
+                        // its first word.
+                        let msg_spans = mention_display_spans(mentions, names);
+                        if !msg_spans.is_empty() {
+                            spans.insert(m.id, msg_spans);
                         }
                     }
                 }
             }
-            map
+            (bodies, spans)
         };
         // Windowing pre-pass: the paint loop's
         // iterations (one per message, an album run counting
@@ -1885,6 +1935,7 @@ impl App {
             key_by_name,
             sender_colors,
             display_bodies,
+            display_spans,
             iterations,
             iter_of_msg,
             msg_index_of_id,
@@ -2278,8 +2329,8 @@ fn unread_divider_row(ui: &mut egui::Ui, t: Tokens, count: u32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        assign_sender_colors, clock_minutes, prepass_fold, presentation_engages,
-        scroll_gesture_active, substitute_mentions, time_chip_between,
+        assign_sender_colors, clock_minutes, mention_display_spans, prepass_fold,
+        presentation_engages, scroll_gesture_active, substitute_mentions, time_chip_between,
     };
     use core::model::Message;
     use core::theme::Tokens;
@@ -2324,6 +2375,53 @@ mod tests {
             substitute_mentions("ping @6281234567890", &mentions, &names),
             "ping @+6281234567890"
         );
+    }
+
+    /// The spans handed to the paint layer are exactly the
+    /// texts the substitution put into the body, longest
+    /// first: the evidence message resolves two multi-word
+    /// names (suffix and punctuation included) and one
+    /// number-form mention the directory cannot name, which
+    /// falls back to the formatted number.
+    #[test]
+    fn mention_spans_carry_full_names_and_number_fallback() {
+        let mut names = std::collections::HashMap::new();
+        names.insert("6281111111111@s.whatsapp.net".to_owned(), "Fahri Maulana - IF'26".to_owned());
+        names.insert("6282222222222@s.whatsapp.net".to_owned(), "Rizky Banyu - IF'26".to_owned());
+        let mentions = vec![
+            "6281111111111@s.whatsapp.net".to_owned(),
+            "6285196519731@s.whatsapp.net".to_owned(),
+            "6282222222222@s.whatsapp.net".to_owned(),
+        ];
+        let body = "@6281111111111 @6285196519731 @6282222222222 wokk";
+        assert_eq!(
+            substitute_mentions(body, &mentions, &names),
+            "@Fahri Maulana - IF'26 @+6285196519731 @Rizky Banyu - IF'26 wokk"
+        );
+        assert_eq!(
+            mention_display_spans(&mentions, &names),
+            vec![
+                "@Fahri Maulana - IF'26".to_owned(),
+                "@Rizky Banyu - IF'26".to_owned(),
+                "@+6285196519731".to_owned(),
+            ]
+        );
+    }
+
+    /// A number-form mention of a participant the identity
+    /// book DOES know resolves to that display name (span
+    /// included), never to the raw number: the number fallback
+    /// is only for participants the book cannot name.
+    #[test]
+    fn mention_spans_resolve_known_number_to_display_name() {
+        let mut names = std::collections::HashMap::new();
+        names.insert("6285196519731@s.whatsapp.net".to_owned(), "Evan - IF'26".to_owned());
+        let mentions = vec!["6285196519731@s.whatsapp.net".to_owned()];
+        assert_eq!(
+            substitute_mentions("@6285196519731 WOKKK", &mentions, &names),
+            "@Evan - IF'26 WOKKK"
+        );
+        assert_eq!(mention_display_spans(&mentions, &names), vec!["@Evan - IF'26".to_owned()]);
     }
 
     /// The pre-pass memo key must be stable for an unchanged

@@ -388,6 +388,13 @@ pub struct Message {
     pub pinned: bool,
     /// Whether this message was forwarded into the chat.
     pub forwarded: bool,
+    /// How many chats this message was forwarded through
+    /// before it arrived, from the wire context. At five and
+    /// above the message is labelled "Forwarded many times",
+    /// the label WhatsApp itself uses from a chain of five
+    /// chats (the backend crate holds the threshold constant).
+    #[serde(default)]
+    pub forwarding_score: u32,
     /// Unix second at which this message disappears, for chats
     /// with a disappearing-messages timer. `0` means the message
     /// never expires (every message sent before a timer was set,
@@ -420,6 +427,7 @@ impl Message {
             kept: false,
             pinned: false,
             forwarded: false,
+            forwarding_score: 0,
             expires_at: 0,
         }
     }
@@ -451,6 +459,7 @@ impl Message {
             kept: false,
             pinned: false,
             forwarded: false,
+            forwarding_score: 0,
             expires_at: 0,
         }
     }
@@ -1218,6 +1227,7 @@ pub fn demo_conversation() -> Vec<Message> {
             kept: false,
             pinned: false,
             forwarded: false,
+            forwarding_score: 0,
             expires_at: 0,
         },
         Message::theirs(

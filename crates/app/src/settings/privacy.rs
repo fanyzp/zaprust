@@ -371,7 +371,20 @@ impl App {
             }
         });
         ui.add_space(SP_4);
-        self.lock_code_section(ui, t);
+        // The lock section is a search target (privacy.lock_code):
+        // the jump's highlight paints over the section's scope,
+        // like the default timer's and the status section's.
+        let scoped = ui.scope(|ui| {
+            self.lock_code_section(ui, t);
+        });
+        paint_highlight(
+            ui,
+            &mut self.settings_highlight,
+            self.motion,
+            "privacy.lock_code",
+            scoped.response.rect,
+            t,
+        );
         ui.add_space(SP_4);
         group_label(ui, t, "Security");
         settings_card(ui, t, |ui| {

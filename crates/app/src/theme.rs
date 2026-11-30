@@ -139,13 +139,6 @@ pub(crate) fn bubble_shadow(t: Tokens) -> egui::Shadow {
     emboss_shadow(t)
 }
 
-/// The composer pill's shadow: the emboss treatment's soft
-/// under-shadow, the same tier the cards and bubbles wear, so
-/// the conversation's raised surfaces share one treatment.
-pub(crate) fn composer_shadow(t: Tokens) -> egui::Shadow {
-    emboss_shadow(t)
-}
-
 /// Paints the emboss top edge: a 1 px hairline along a raised
 /// surface's top inner edge, inset by the corner radius so it
 /// follows the surface's shape, in the stamped treatment's

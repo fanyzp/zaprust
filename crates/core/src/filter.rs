@@ -58,6 +58,24 @@ impl ChatFilter {
     }
 }
 
+/// Case-insensitive substring test where `needle` is already
+/// lowercased. The ASCII path searches bytes in place, so a search
+/// over a roster allocates nothing per chat; non-ASCII text falls
+/// back to the allocating Unicode lowercase, exactly as before.
+fn contains_folded(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if haystack.is_ascii() && needle.is_ascii() {
+        haystack
+            .as_bytes()
+            .windows(needle.len())
+            .any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+    } else {
+        haystack.to_lowercase().contains(needle)
+    }
+}
+
 /// Filters and searches chats, keeping pinned chats first and otherwise
 /// preserving the input order (which the provider keeps recency-sorted).
 ///
@@ -71,9 +89,9 @@ pub fn filter_chats<'a>(chats: &'a [Chat], filter: ChatFilter, query: &str) -> V
         .filter(|c| filter.matches(c))
         .filter(|c| {
             query.is_empty()
-                || c.title.to_lowercase().contains(&query)
-                || c.preview.to_lowercase().contains(&query)
-                || c.preview_sender.as_deref().is_some_and(|s| s.to_lowercase().contains(&query))
+                || contains_folded(&c.title, &query)
+                || contains_folded(&c.preview, &query)
+                || c.preview_sender.as_deref().is_some_and(|s| contains_folded(s, &query))
         })
         .collect();
     // Stable partition: pinned first, original order kept inside each part.
@@ -162,7 +180,7 @@ pub fn visible_text(message: &crate::model::Message) -> &str {
 #[must_use]
 pub fn message_text_matches(message: &crate::model::Message, query: &str) -> bool {
     let needle = query.trim().to_lowercase();
-    !needle.is_empty() && !message.deleted && visible_text(message).to_lowercase().contains(&needle)
+    !needle.is_empty() && !message.deleted && contains_folded(visible_text(message), &needle)
 }
 
 /// Call history for the Calls panel: newest first, optionally
@@ -321,6 +339,33 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 mod tests {
     use super::*;
     use crate::model::demo_chats;
+
+    #[test]
+    fn folded_search_matches_the_lowercase_definition() {
+        // The ASCII fast path and the Unicode fallback must agree
+        // with the old definition: lowercase both sides, substring.
+        let cases: [(&str, &str, bool); 10] = [
+            ("Hello World", "hello", true),
+            ("Hello World", "WORLD", true),
+            ("Hello World", "mars", false),
+            ("plain", "", true),
+            ("", "x", false),
+            ("Résumé Café", "café", true),
+            ("Résumé Café", "RÉSUMÉ", true),
+            ("Straße", "strasse", false),
+            ("İSTANBUL", "istanbul", false),
+            ("MixedCASE Text", "case tex", true),
+        ];
+        for (haystack, raw_needle, expected) in cases {
+            let needle = raw_needle.trim().to_lowercase();
+            assert_eq!(
+                contains_folded(haystack, &needle),
+                haystack.to_lowercase().contains(&needle),
+                "definition agreement for {haystack:?} / {raw_needle:?}"
+            );
+            assert_eq!(contains_folded(haystack, &needle), expected, "{haystack:?} / {raw_needle:?}");
+        }
+    }
 
     #[test]
     fn channel_chats_live_only_in_the_channels_filter() {

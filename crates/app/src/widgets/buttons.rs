@@ -172,13 +172,15 @@ pub(crate) const BADGE_HEIGHT: f32 = 20.0;
 pub(crate) const BADGE_FONT: f32 = 12.0;
 /// Badge horizontal padding, per side.
 pub(crate) const BADGE_PAD_X: f32 = 6.0;
-/// Chip height: WhatsApp's filter chip is a 32 px pill
-/// carrying 14 px text.
-pub(crate) const CHIP_HEIGHT: f32 = 32.0;
+/// Chip height: the compact pass (owner, 1 Dec 2026) takes
+/// the filter chip from a 32 px pill to 28 px, the height the
+/// chat list's chip strip already reserves, carrying 14 px
+/// text.
+pub(crate) const CHIP_HEIGHT: f32 = 28.0;
 /// Chip text size.
 pub(crate) const CHIP_FONT: f32 = 14.0;
 /// Chip horizontal padding, per side.
-pub(crate) const CHIP_PAD_X: f32 = 14.0;
+pub(crate) const CHIP_PAD_X: f32 = 12.0;
 
 /// The measured size of one count badge at `scale` (the chat
 /// row's pop animation scales the badge; every other caller

@@ -834,6 +834,8 @@ pub(crate) struct AnimState {
     pub(crate) send_pulse: Option<crate::motion::Anim>,
     /// Whether the picker was open last frame (open-edge detect).
     pub(crate) picker_was_open: bool,
+    /// The picker tab shown last frame (tab-edge detect).
+    pub(crate) picker_tab_was: String,
     /// The picker is playing its exit run: still drawn, fading
     /// and sinking, until the run completes.
     pub(crate) picker_closing: bool,
@@ -3577,6 +3579,7 @@ impl App {
                 chat_fade: None,
                 send_pulse: None,
                 picker_was_open: false,
+                picker_tab_was: String::new(),
                 picker_closing: false,
                 chat_fade_pending: false,
                 started: 0,

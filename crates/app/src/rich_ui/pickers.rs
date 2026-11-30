@@ -4,10 +4,11 @@ use super::*;
 
 impl App {
     /// Re-reads the local sticker packs from disk into
-    /// the picker's cache. Called when the picker opens
-    /// and after a pack is created, filled, or deleted;
-    /// the draw path itself never lists the packs, so an
-    /// open picker costs no filesystem work per frame.
+    /// the picker's cache. Called when the picker opens,
+    /// when the stickers tab is switched to, and after a
+    /// pack is created, filled, or deleted; the draw path
+    /// itself never lists the packs, so an open picker
+    /// costs no filesystem work per frame.
     pub(crate) fn refresh_sticker_packs(&mut self) {
         let root = crate::extras::feature_state_dir().join("stickers");
         let _ = stickers::ensure_default_pack(&root);
@@ -36,6 +37,19 @@ impl App {
             self.anim.picker = Some(self.fresh_anim(crate::motion::dur::EXIT, ctx));
             self.anim.picker_closing = true;
         }
+        // Switching to the stickers tab re-reads the packs
+        // too: it is the user's next look at the list, so a
+        // listing that failed at open time (or packs that
+        // changed outside the app) recovers there instead
+        // of waiting for a reopen, still without any
+        // per-frame disk work.
+        if self.picker.open
+            && self.picker.tab == "stickers"
+            && self.anim.picker_tab_was != "stickers"
+        {
+            self.refresh_sticker_packs();
+        }
+        self.anim.picker_tab_was = self.picker.tab.clone();
         self.anim.picker_was_open = self.picker.open;
         if !self.picker.open && !self.anim.picker_closing {
             return;

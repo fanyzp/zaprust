@@ -1180,6 +1180,11 @@ impl App {
                     }
                     Err(e) => {
                         self.notice = Some(Notice::error(e));
+                        // A delete that failed partway may
+                        // still have removed files; the
+                        // cache re-reads so what is listed
+                        // matches what is on disk.
+                        self.refresh_sticker_packs();
                     }
                 }
             }

@@ -2141,11 +2141,7 @@ pub(crate) fn civil_from_days(z: i64) -> (i64, u32, u32) {
 /// current instant passed in so tests can pin both:
 /// "Today" or "Yesterday" relative to the current local
 /// day, else the full date ("14 November 2026").
-fn fmt_day_in_zone(
-    timestamp: i64,
-    now: i64,
-    zone: Option<tzdb::TimeZoneRef<'static>>,
-) -> String {
+fn fmt_day_in_zone(timestamp: i64, now: i64, zone: Option<tzdb::TimeZoneRef<'static>>) -> String {
     let day = local_day_in_zone(timestamp, zone);
     let today = local_day_in_zone(now, zone);
     match day - today {

@@ -1524,13 +1524,15 @@ impl Store {
     /// the row does not exist.
     fn read_message_flags(conn: &Connection, chat_jid: &str, id: &str) -> Result<i64, StoreError> {
         use rusqlite::OptionalExtension;
-        let flags: Option<i64> = conn
-            .query_row(
-                "SELECT flags FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-                |row| row.get(0),
-            )
-            .optional()?;
+        // Cached statement: this read runs once per message
+        // write and once per app-side flag fold, so re-parsing
+        // the SQL on every call was a measurable share of a
+        // history-sync burst's cost (see the first-sync profile
+        // on fanyzp/fix-first-sync).
+        let mut stmt =
+            conn.prepare_cached("SELECT flags FROM messages WHERE chat_jid = ?1 AND id = ?2")?;
+        let flags: Option<i64> =
+            stmt.query_row(params![chat_jid, id], |row| row.get(0)).optional()?;
         Ok(flags.unwrap_or(0))
     }
 
@@ -1542,12 +1544,12 @@ impl Store {
         id: &str,
     ) -> Result<Option<MessageData>, StoreError> {
         use rusqlite::OptionalExtension;
-        let data_text: Option<String> = conn
-            .query_row(
-                "SELECT data FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-                |row| row.get::<_, Option<String>>(0),
-            )
+        // Cached statement, like `read_message_flags`: this
+        // read runs on every message write.
+        let mut stmt =
+            conn.prepare_cached("SELECT data FROM messages WHERE chat_jid = ?1 AND id = ?2")?;
+        let data_text: Option<String> = stmt
+            .query_row(params![chat_jid, id], |row| row.get::<_, Option<String>>(0))
             .optional()?
             .flatten();
         match data_text {
@@ -1593,6 +1595,31 @@ impl Store {
         // still refresh), and a secret or creator the rewrite
         // does not carry falls back to the stored one.
         let mut stored_kind = stored_kind;
+        // One fetch of the stored row serves every merge leg
+        // below (thumbnail preservation, delivery floor, flag
+        // floor, poll and event merges): this write used to run
+        // a separate SELECT for the payload and another for the
+        // flag word on every row, and a history-sync burst pays
+        // that per message. Each leg below keeps the error
+        // behavior it had when it read the row itself: the
+        // strict legs fail on a corrupt payload, the delivery
+        // leg tolerates it.
+        let (existing_text, stored_flags) = {
+            use rusqlite::OptionalExtension;
+            let mut stmt = conn.prepare_cached(
+                "SELECT data, flags FROM messages WHERE chat_jid = ?1 AND id = ?2",
+            )?;
+            let row: Option<(Option<String>, i64)> = stmt
+                .query_row(params![msg.chat_jid, msg.id], |row| {
+                    Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?))
+                })
+                .optional()?;
+            match row {
+                Some((text, flags)) => (text, flags),
+                None => (None, 0),
+            }
+        };
+        let parse_existing = |text: &str| Self::parse_message_data(text, &msg.chat_jid, &msg.id);
         // A fetched poster lands in the archive through
         // set_video_thumbnail, not through the message mirror
         // (whose thumbnail field stays empty for a video whose
@@ -1605,16 +1632,18 @@ impl Store {
                 msg.kind,
                 backend::LiveMessageKind::Media { media: backend::MediaKind::Video, .. }
             ) {
-            Self::read_message_data(conn, &msg.chat_jid, &msg.id)?
-                .and_then(|data| data.video_thumbnail)
+            match &existing_text {
+                Some(text) => parse_existing(text)?.video_thumbnail,
+                None => None,
+            }
         } else {
             None
         };
         // Delivery is synced state: a rewrite carrying a lesser
         // (or no) state must never lower what the archive knows.
-        let stored_delivery = Self::read_message_data(conn, &msg.chat_jid, &msg.id)
-            .ok()
-            .flatten()
+        let stored_delivery = existing_text
+            .as_deref()
+            .and_then(|text| parse_existing(text).ok())
             .and_then(|data| data.delivery);
         let delivery = backend::DeliveryState::max_opt(msg.delivery, stored_delivery);
         // The flag word is floored by the stored word the same
@@ -1631,11 +1660,15 @@ impl Store {
         // through `update_message_flag`, one bit at a time, so
         // the floor costs no legitimate clear; it closes the
         // entry-less clobber.
-        let flags = flags | Self::read_message_flags(conn, &msg.chat_jid, &msg.id)?;
+        let flags = flags | stored_flags;
         let mut poll_ballots: Vec<(String, Vec<usize>)> = msg.poll_ballots.clone();
         let existing_poll = if matches!(stored_kind, Some(backend::LiveMessageKind::Poll { .. })) {
-            Self::read_message_data(conn, &msg.chat_jid, &msg.id)?
-                .filter(|data| matches!(data.kind, Some(backend::LiveMessageKind::Poll { .. })))
+            match &existing_text {
+                Some(text) => Some(parse_existing(text)?).filter(|data| {
+                    matches!(data.kind, Some(backend::LiveMessageKind::Poll { .. }))
+                }),
+                None => None,
+            }
         } else {
             None
         };
@@ -1663,8 +1696,12 @@ impl Store {
         let mut event_ballots: Vec<(String, backend::EventRsvp)> = msg.event_ballots.clone();
         let existing_event = if matches!(stored_kind, Some(backend::LiveMessageKind::Event { .. }))
         {
-            Self::read_message_data(conn, &msg.chat_jid, &msg.id)?
-                .filter(|data| matches!(data.kind, Some(backend::LiveMessageKind::Event { .. })))
+            match &existing_text {
+                Some(text) => Some(parse_existing(text)?).filter(|data| {
+                    matches!(data.kind, Some(backend::LiveMessageKind::Event { .. }))
+                }),
+                None => None,
+            }
         } else {
             None
         };
@@ -1744,7 +1781,11 @@ impl Store {
             StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
         })?;
         let search_text = search_text_value(stored_body, &data);
-        conn.execute(
+        // Cached statement: this is the largest SQL text in the
+        // store and it runs once per message write; re-parsing
+        // it on every row was the single biggest measured share
+        // of a history-sync burst's store cost.
+        let mut stmt = conn.prepare_cached(
             "INSERT INTO messages (chat_jid, id, sender, body, timestamp, from_me, data, flags, expires_at, search_text)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(chat_jid, id) DO UPDATE SET
@@ -1760,19 +1801,19 @@ impl Store {
                 flags = excluded.flags,
                 expires_at = excluded.expires_at,
                 search_text = excluded.search_text",
-            params![
-                msg.chat_jid,
-                msg.id,
-                msg.sender,
-                stored_body,
-                msg.timestamp,
-                i64::from(msg.from_me),
-                data_json,
-                flags,
-                msg.expires_at,
-                search_text,
-            ],
         )?;
+        stmt.execute(params![
+            msg.chat_jid,
+            msg.id,
+            msg.sender,
+            stored_body,
+            msg.timestamp,
+            i64::from(msg.from_me),
+            data_json,
+            flags,
+            msg.expires_at,
+            search_text,
+        ])?;
         Ok(())
     }
 

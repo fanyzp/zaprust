@@ -242,22 +242,34 @@ fn session_bus_reachable() -> bool {
     std::path::Path::new(&runtime_dir).join("bus").exists()
 }
 
+/// How long one host-property read may take before it
+/// counts as no host. The bus library has no call
+/// timeout: a watcher that stays connected but stops
+/// replying would otherwise block the read forever and
+/// freeze the last answer into the shared flag, so the
+/// reads run on a helper thread and this deadline is
+/// what the monitor actually waits on.
+#[cfg(target_os = "linux")]
+const HOST_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Polls the StatusNotifier watcher's
 /// IsStatusNotifierHostRegistered property into the
 /// shared flag until told to stop. Any failure (no
 /// session bus, no watcher, a watcher that does not
-/// answer) reads as no host: the safe direction, since a
-/// window that cannot prove it would be displayed must
-/// not hide. When the hosting disappears under a window
-/// hidden in this tray, the monitor brings the window
-/// back itself, acting on the window through the egui
-/// context the way the tray menu's Open does: a hidden
-/// window's frame step may not run soon enough to be
-/// the only rescue.
+/// answer, a read past its deadline) reads as no host:
+/// the safe direction, since a window that cannot prove
+/// it would be displayed must not hide. When the hosting
+/// disappears under a window hidden in this tray, the
+/// monitor brings the window back itself, acting on the
+/// window through the egui context the way the tray
+/// menu's Open does: a hidden window's frame step may
+/// not run soon enough to be the only rescue. A quit in
+/// flight is never fought: no resurface then.
 #[cfg(target_os = "linux")]
 fn spawn_host_monitor(
     host: Arc<AtomicBool>,
     hidden: Arc<AtomicBool>,
+    quit: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     ctx: egui::Context,
 ) {
@@ -271,19 +283,46 @@ fn spawn_host_monitor(
         if !session_bus_reachable() {
             return;
         }
-        let connection = std::panic::catch_unwind(zbus::blocking::Connection::session)
-            .ok()
-            .and_then(|result| result.ok());
+        // The reader thread owns the connection and does
+        // the blocking reads; the monitor only ever waits
+        // on it with a deadline, so a wedged watcher can
+        // stall the reader but never the answer. Reads are
+        // numbered, and a late answer to an older read is
+        // dropped rather than mistaken for the current one.
+        let (ask_tx, ask_rx) = std::sync::mpsc::channel::<u64>();
+        let (tell_tx, tell_rx) = std::sync::mpsc::channel::<(u64, bool)>();
+        std::thread::spawn(move || {
+            let connection = std::panic::catch_unwind(zbus::blocking::Connection::session)
+                .ok()
+                .and_then(|result| result.ok());
+            while let Ok(seq) = ask_rx.recv() {
+                let registered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    connection.as_ref().and_then(host_registered)
+                }))
+                .ok()
+                .flatten()
+                .unwrap_or(false);
+                if tell_tx.send((seq, registered)).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut seq = 0_u64;
         while !stop.load(Ordering::Relaxed) {
-            let registered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                connection.as_ref().and_then(host_registered)
-            }))
-            .ok()
-            .flatten()
-            .unwrap_or(false);
+            seq += 1;
+            if ask_tx.send(seq).is_err() {
+                return;
+            }
+            let registered = match tell_rx.recv_timeout(HOST_READ_TIMEOUT) {
+                Ok((answered, value)) if answered == seq => value,
+                _ => false,
+            };
             if registered != host.load(Ordering::Relaxed) {
                 host.store(registered, Ordering::Relaxed);
-                if !registered && hidden.swap(false, Ordering::Relaxed) {
+                if !registered
+                    && !quit.load(Ordering::Relaxed)
+                    && hidden.swap(false, Ordering::Relaxed)
+                {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
@@ -333,7 +372,13 @@ impl App {
             let host = Arc::new(AtomicBool::new(false));
             let hidden = Arc::new(AtomicBool::new(false));
             let monitor_stop = Arc::new(AtomicBool::new(false));
-            spawn_host_monitor(host.clone(), hidden.clone(), monitor_stop.clone(), ctx.clone());
+            spawn_host_monitor(
+                host.clone(),
+                hidden.clone(),
+                self.quit_requested.clone(),
+                monitor_stop.clone(),
+                ctx.clone(),
+            );
             let state = TrayState {
                 ctx: ctx.clone(),
                 unread: total_unread(&self.chats),

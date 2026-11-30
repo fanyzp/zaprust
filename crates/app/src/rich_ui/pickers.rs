@@ -642,7 +642,14 @@ impl App {
                         self.picker.sticker_new_pack.clear();
                         self.refresh_sticker_packs();
                     }
-                    Err(e) => self.notice = Some(Notice::error(e)),
+                    Err(e) => {
+                        self.notice = Some(Notice::error(e));
+                        // A create that failed partway can
+                        // leave the pack directory behind;
+                        // the cache re-reads so the row
+                        // exists and can be deleted.
+                        self.refresh_sticker_packs();
+                    }
                 }
             }
         });
@@ -1228,7 +1235,7 @@ mod tests {
     fn refresh_sticker_packs_reflects_the_disk() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
         let root = crate::extras::feature_state_dir().join("stickers");
         let name = format!("refresh-probe-{}", std::process::id());
         let dir = stickers::create_pack(&root, &name).expect("the probe pack is created");

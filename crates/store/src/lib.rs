@@ -1449,36 +1449,46 @@ impl Store {
         // The sender_jid column is generated from the payload
         // and indexed (schema v15): this match is an index
         // lookup, where the json_extract form it replaces
-        // scanned the whole messages table per naming.
+        // scanned the whole messages table per naming. The
+        // formatted number is in the match set as an exact
+        // value: a label already healed to the number (the
+        // mapping-learned broadcast writes it) must still give
+        // way to a real name, and an exact full number can only
+        // ever be this sender.
+        let bare_user = sender_jid.split('@').next().unwrap_or(sender_jid);
+        let bare_user = bare_user.split(':').next().unwrap_or(bare_user);
+        let formatted = format!("+{bare_user}");
         let changed = conn.execute(
             "UPDATE messages SET sender = ?2
              WHERE sender_jid = ?1
              AND sender IS NOT NULL
              AND ((length(sender) >= 9 AND sender NOT GLOB '*[^0-9]*')
                   OR sender LIKE '% ••• %'
+                  OR sender = ?3
                   OR (sender LIKE '+%' AND (sender LIKE '%•%' OR sender LIKE '%∙%'
                       OR sender LIKE '%․%' OR sender LIKE '%█%' OR sender LIKE '%·%'
                       OR sender LIKE '%●%' OR sender LIKE '%∗%')))",
-            params![sender_jid, name],
+            params![sender_jid, name, formatted],
         )?;
         // The preview may carry the sender's raw user part
         // (archives written before the masked fallback), the
-        // masked form, or the server-masked form of the number;
-        // all are the same unresolved placeholder. The server
-        // form is matched by its exact candidates for this
-        // sender, never by shape alone, so one person's mask
-        // cannot be confused with another's.
+        // masked form, the formatted number, or the
+        // server-masked form of the number; all are the same
+        // unresolved placeholder. The server form is matched
+        // by its exact candidates for this sender, never by
+        // shape alone, so one person's mask cannot be confused
+        // with another's.
         let raw = sender_jid.split('@').next().unwrap_or(sender_jid);
         let masked = masked_identifier(sender_jid);
         let mut preview_sql = String::from(
-            "UPDATE chats SET preview_sender = ?2 WHERE preview_sender = ?1 OR preview_sender = ?3",
+            "UPDATE chats SET preview_sender = ?2 WHERE preview_sender = ?1 OR preview_sender = ?3 OR preview_sender = ?4",
         );
-        let mut preview_params: Vec<&str> = vec![raw, name, &masked];
+        let mut preview_params: Vec<&str> = vec![raw, name, &masked, &formatted];
         let user = sender_jid.split('@').next().unwrap_or(sender_jid);
         let user = user.split(':').next().unwrap_or(user);
         let candidates = server_masked_candidates(user);
         for (i, candidate) in candidates.iter().enumerate() {
-            preview_sql.push_str(&format!(" OR preview_sender = ?{}", i + 4));
+            preview_sql.push_str(&format!(" OR preview_sender = ?{}", i + 5));
             preview_params.push(candidate.as_str());
         }
         conn.execute(&preview_sql, rusqlite::params_from_iter(preview_params.iter()))?;
@@ -6021,10 +6031,27 @@ mod tests {
         );
         msg.sender_jid = Some(dm.to_owned());
         store.upsert_message(&msg, 0).unwrap();
+        // A label already healed to the formatted number (the
+        // mapping-learned broadcast writes exactly that) is the
+        // same placeholder one step further along: a real name
+        // must still replace it.
+        let mut msg2 = LiveMessage::text(
+            "m2",
+            group,
+            Some("+6281234567849".to_owned()),
+            "halo lagi",
+            1_700_000_200,
+            false,
+        );
+        msg2.sender_jid = Some(dm.to_owned());
+        store.upsert_message(&msg2, 0).unwrap();
         let changed = store.rename_sender(dm, "Maulana").unwrap();
-        assert_eq!(changed, 1, "a server-masked sender label rewrites like a raw one");
+        assert_eq!(changed, 2, "masked and formatted sender labels both rewrite");
         let rows = store.messages(group).unwrap();
-        assert_eq!(rows[0].0.sender.as_deref(), Some("Maulana"));
+        assert!(
+            rows.iter().all(|(m, _)| m.sender.as_deref() == Some("Maulana")),
+            "every label for the sender healed: {rows:?}"
+        );
     }
 
     /// The rename fixture, built identically for the batch and

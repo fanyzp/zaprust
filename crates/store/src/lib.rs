@@ -1283,9 +1283,17 @@ impl Store {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
              ON CONFLICT(jid) DO UPDATE SET
                 title = CASE WHEN ((length(excluded.title) >= 9 AND excluded.title NOT GLOB '*[^0-9]*')
-                                    OR excluded.title LIKE '% ••• %')
+                                    OR excluded.title LIKE '% ••• %'
+                                    OR (excluded.title LIKE '+%' AND (excluded.title LIKE '%•%'
+                                        OR excluded.title LIKE '%∙%' OR excluded.title LIKE '%․%'
+                                        OR excluded.title LIKE '%█%' OR excluded.title LIKE '%·%'
+                                        OR excluded.title LIKE '%●%' OR excluded.title LIKE '%∗%')))
                                   AND NOT ((length(chats.title) >= 9 AND chats.title NOT GLOB '*[^0-9]*')
-                                           OR chats.title LIKE '% ••• %')
+                                           OR chats.title LIKE '% ••• %'
+                                           OR (chats.title LIKE '+%' AND (chats.title LIKE '%•%'
+                                               OR chats.title LIKE '%∙%' OR chats.title LIKE '%․%'
+                                               OR chats.title LIKE '%█%' OR chats.title LIKE '%·%'
+                                               OR chats.title LIKE '%●%' OR chats.title LIKE '%∗%')))
                              THEN chats.title ELSE excluded.title END,
                 kind = excluded.kind,
                 preview = CASE WHEN excluded.timestamp >= chats.timestamp
@@ -1343,6 +1351,9 @@ impl Store {
              AND (title = ''
                   OR (length(title) >= 9 AND title NOT GLOB '*[^0-9]*')
                   OR title LIKE '% ••• %'
+                  OR (title LIKE '+%' AND (title LIKE '%•%' OR title LIKE '%∙%'
+                      OR title LIKE '%․%' OR title LIKE '%█%' OR title LIKE '%·%'
+                      OR title LIKE '%●%' OR title LIKE '%∗%'))
                   OR (length(title) >= 10 AND title LIKE '+%'
                       AND substr(title, 2) NOT GLOB '*[^0-9]*'))",
             params![chat_jid, title],
@@ -1438,24 +1449,49 @@ impl Store {
         // The sender_jid column is generated from the payload
         // and indexed (schema v15): this match is an index
         // lookup, where the json_extract form it replaces
-        // scanned the whole messages table per naming.
+        // scanned the whole messages table per naming. The
+        // formatted number is in the match set as an exact
+        // value: a label already healed to the number (the
+        // mapping-learned broadcast writes it) must still give
+        // way to a real name, and an exact full number can only
+        // ever be this sender.
+        let bare_user = sender_jid.split('@').next().unwrap_or(sender_jid);
+        let bare_user = bare_user.split(':').next().unwrap_or(bare_user);
+        let formatted = format!("+{bare_user}");
         let changed = conn.execute(
             "UPDATE messages SET sender = ?2
              WHERE sender_jid = ?1
              AND sender IS NOT NULL
              AND ((length(sender) >= 9 AND sender NOT GLOB '*[^0-9]*')
-                  OR sender LIKE '% ••• %')",
-            params![sender_jid, name],
+                  OR sender LIKE '% ••• %'
+                  OR sender = ?3
+                  OR (sender LIKE '+%' AND (sender LIKE '%•%' OR sender LIKE '%∙%'
+                      OR sender LIKE '%․%' OR sender LIKE '%█%' OR sender LIKE '%·%'
+                      OR sender LIKE '%●%' OR sender LIKE '%∗%')))",
+            params![sender_jid, name, formatted],
         )?;
         // The preview may carry the sender's raw user part
-        // (archives written before the masked fallback) or the
-        // masked form; both are the same unresolved placeholder.
+        // (archives written before the masked fallback), the
+        // masked form, the formatted number, or the
+        // server-masked form of the number; all are the same
+        // unresolved placeholder. The server form is matched
+        // by its exact candidates for this sender, never by
+        // shape alone, so one person's mask cannot be confused
+        // with another's.
         let raw = sender_jid.split('@').next().unwrap_or(sender_jid);
         let masked = masked_identifier(sender_jid);
-        conn.execute(
-            "UPDATE chats SET preview_sender = ?2 WHERE preview_sender = ?1 OR preview_sender = ?3",
-            params![raw, name, masked],
-        )?;
+        let mut preview_sql = String::from(
+            "UPDATE chats SET preview_sender = ?2 WHERE preview_sender = ?1 OR preview_sender = ?3 OR preview_sender = ?4",
+        );
+        let mut preview_params: Vec<&str> = vec![raw, name, &masked, &formatted];
+        let user = sender_jid.split('@').next().unwrap_or(sender_jid);
+        let user = user.split(':').next().unwrap_or(user);
+        let candidates = server_masked_candidates(user);
+        for (i, candidate) in candidates.iter().enumerate() {
+            preview_sql.push_str(&format!(" OR preview_sender = ?{}", i + 5));
+            preview_params.push(candidate.as_str());
+        }
+        conn.execute(&preview_sql, rusqlite::params_from_iter(preview_params.iter()))?;
         Ok(Some(changed))
     }
 
@@ -1524,13 +1560,15 @@ impl Store {
     /// the row does not exist.
     fn read_message_flags(conn: &Connection, chat_jid: &str, id: &str) -> Result<i64, StoreError> {
         use rusqlite::OptionalExtension;
-        let flags: Option<i64> = conn
-            .query_row(
-                "SELECT flags FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-                |row| row.get(0),
-            )
-            .optional()?;
+        // Cached statement: this read runs once per message
+        // write and once per app-side flag fold, so re-parsing
+        // the SQL on every call was a measurable share of a
+        // history-sync burst's cost (see the first-sync profile
+        // on fanyzp/fix-first-sync).
+        let mut stmt =
+            conn.prepare_cached("SELECT flags FROM messages WHERE chat_jid = ?1 AND id = ?2")?;
+        let flags: Option<i64> =
+            stmt.query_row(params![chat_jid, id], |row| row.get(0)).optional()?;
         Ok(flags.unwrap_or(0))
     }
 
@@ -1542,12 +1580,12 @@ impl Store {
         id: &str,
     ) -> Result<Option<MessageData>, StoreError> {
         use rusqlite::OptionalExtension;
-        let data_text: Option<String> = conn
-            .query_row(
-                "SELECT data FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-                |row| row.get::<_, Option<String>>(0),
-            )
+        // Cached statement, like `read_message_flags`: this
+        // read runs on every message write.
+        let mut stmt =
+            conn.prepare_cached("SELECT data FROM messages WHERE chat_jid = ?1 AND id = ?2")?;
+        let data_text: Option<String> = stmt
+            .query_row(params![chat_jid, id], |row| row.get::<_, Option<String>>(0))
             .optional()?
             .flatten();
         match data_text {
@@ -1593,6 +1631,31 @@ impl Store {
         // still refresh), and a secret or creator the rewrite
         // does not carry falls back to the stored one.
         let mut stored_kind = stored_kind;
+        // One fetch of the stored row serves every merge leg
+        // below (thumbnail preservation, delivery floor, flag
+        // floor, poll and event merges): this write used to run
+        // a separate SELECT for the payload and another for the
+        // flag word on every row, and a history-sync burst pays
+        // that per message. Each leg below keeps the error
+        // behavior it had when it read the row itself: the
+        // strict legs fail on a corrupt payload, the delivery
+        // leg tolerates it.
+        let (existing_text, stored_flags) = {
+            use rusqlite::OptionalExtension;
+            let mut stmt = conn.prepare_cached(
+                "SELECT data, flags FROM messages WHERE chat_jid = ?1 AND id = ?2",
+            )?;
+            let row: Option<(Option<String>, i64)> = stmt
+                .query_row(params![msg.chat_jid, msg.id], |row| {
+                    Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?))
+                })
+                .optional()?;
+            match row {
+                Some((text, flags)) => (text, flags),
+                None => (None, 0),
+            }
+        };
+        let parse_existing = |text: &str| Self::parse_message_data(text, &msg.chat_jid, &msg.id);
         // A fetched poster lands in the archive through
         // set_video_thumbnail, not through the message mirror
         // (whose thumbnail field stays empty for a video whose
@@ -1605,16 +1668,18 @@ impl Store {
                 msg.kind,
                 backend::LiveMessageKind::Media { media: backend::MediaKind::Video, .. }
             ) {
-            Self::read_message_data(conn, &msg.chat_jid, &msg.id)?
-                .and_then(|data| data.video_thumbnail)
+            match &existing_text {
+                Some(text) => parse_existing(text)?.video_thumbnail,
+                None => None,
+            }
         } else {
             None
         };
         // Delivery is synced state: a rewrite carrying a lesser
         // (or no) state must never lower what the archive knows.
-        let stored_delivery = Self::read_message_data(conn, &msg.chat_jid, &msg.id)
-            .ok()
-            .flatten()
+        let stored_delivery = existing_text
+            .as_deref()
+            .and_then(|text| parse_existing(text).ok())
             .and_then(|data| data.delivery);
         let delivery = backend::DeliveryState::max_opt(msg.delivery, stored_delivery);
         // The flag word is floored by the stored word the same
@@ -1631,11 +1696,15 @@ impl Store {
         // through `update_message_flag`, one bit at a time, so
         // the floor costs no legitimate clear; it closes the
         // entry-less clobber.
-        let flags = flags | Self::read_message_flags(conn, &msg.chat_jid, &msg.id)?;
+        let flags = flags | stored_flags;
         let mut poll_ballots: Vec<(String, Vec<usize>)> = msg.poll_ballots.clone();
         let existing_poll = if matches!(stored_kind, Some(backend::LiveMessageKind::Poll { .. })) {
-            Self::read_message_data(conn, &msg.chat_jid, &msg.id)?
-                .filter(|data| matches!(data.kind, Some(backend::LiveMessageKind::Poll { .. })))
+            match &existing_text {
+                Some(text) => Some(parse_existing(text)?).filter(|data| {
+                    matches!(data.kind, Some(backend::LiveMessageKind::Poll { .. }))
+                }),
+                None => None,
+            }
         } else {
             None
         };
@@ -1663,8 +1732,12 @@ impl Store {
         let mut event_ballots: Vec<(String, backend::EventRsvp)> = msg.event_ballots.clone();
         let existing_event = if matches!(stored_kind, Some(backend::LiveMessageKind::Event { .. }))
         {
-            Self::read_message_data(conn, &msg.chat_jid, &msg.id)?
-                .filter(|data| matches!(data.kind, Some(backend::LiveMessageKind::Event { .. })))
+            match &existing_text {
+                Some(text) => Some(parse_existing(text)?).filter(|data| {
+                    matches!(data.kind, Some(backend::LiveMessageKind::Event { .. }))
+                }),
+                None => None,
+            }
         } else {
             None
         };
@@ -1687,11 +1760,31 @@ impl Store {
             }
             event_ballots = existing.event_ballots.clone();
         }
+        // Reactions merge like polls: a rewrite of the creation
+        // (a history re-sync, a receipt-driven re-upsert) carries
+        // no reactions, because reactions arrive as their own
+        // updates and are archived through
+        // `set_message_reactions`. Letting the rewrite's empty
+        // summary overwrite the row would erase every reaction
+        // the message has collected, so the archived summary
+        // survives a rewrite that states none; a rewrite that
+        // states one (a channel aggregate) wins, and my own
+        // reaction falls back to the stored one the same way.
+        let stored_reactions = Self::read_message_data(conn, &msg.chat_jid, &msg.id).ok().flatten();
+        let reactions = if msg.reactions.is_empty() {
+            stored_reactions.as_ref().map(|data| data.reactions.clone()).unwrap_or_default()
+        } else {
+            msg.reactions.clone()
+        };
+        let my_reaction = msg
+            .my_reaction
+            .clone()
+            .or_else(|| stored_reactions.as_ref().and_then(|data| data.my_reaction.clone()));
         let data = MessageData {
             kind: stored_kind,
             sender_jid: msg.sender_jid.clone(),
-            reactions: msg.reactions.clone(),
-            my_reaction: msg.my_reaction.clone(),
+            reactions,
+            my_reaction,
             quoted_sender: msg.quoted_sender.clone(),
             quoted_body: msg.quoted_body.clone(),
             link_preview: msg.link_preview.clone(),
@@ -1744,7 +1837,11 @@ impl Store {
             StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
         })?;
         let search_text = search_text_value(stored_body, &data);
-        conn.execute(
+        // Cached statement: this is the largest SQL text in the
+        // store and it runs once per message write; re-parsing
+        // it on every row was the single biggest measured share
+        // of a history-sync burst's store cost.
+        let mut stmt = conn.prepare_cached(
             "INSERT INTO messages (chat_jid, id, sender, body, timestamp, from_me, data, flags, expires_at, search_text)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(chat_jid, id) DO UPDATE SET
@@ -1760,19 +1857,19 @@ impl Store {
                 flags = excluded.flags,
                 expires_at = excluded.expires_at,
                 search_text = excluded.search_text",
-            params![
-                msg.chat_jid,
-                msg.id,
-                msg.sender,
-                stored_body,
-                msg.timestamp,
-                i64::from(msg.from_me),
-                data_json,
-                flags,
-                msg.expires_at,
-                search_text,
-            ],
         )?;
+        stmt.execute(params![
+            msg.chat_jid,
+            msg.id,
+            msg.sender,
+            stored_body,
+            msg.timestamp,
+            i64::from(msg.from_me),
+            data_json,
+            flags,
+            msg.expires_at,
+            search_text,
+        ])?;
         Ok(())
     }
 
@@ -3141,6 +3238,34 @@ impl Store {
         Ok(written)
     }
 
+    /// Sets one archived message's reaction summary and my own
+    /// reaction: reactions arrive as their own updates, never on
+    /// a message upsert, so this is the only path that archives
+    /// them; without it a restart reloads the message with no
+    /// reactions no matter how many it collected. The summary is
+    /// written exactly (an empty summary clears the row's
+    /// reactions: the last actor removing theirs is a real
+    /// state, not silence). Returns false when the message has
+    /// no archived row.
+    ///
+    /// # Errors
+    /// [`StoreError`] on SQLite failures or a corrupt payload.
+    pub fn set_message_reactions(
+        &self,
+        chat_jid: &str,
+        id: &str,
+        reactions: &[(String, u32)],
+        my_reaction: Option<&str>,
+    ) -> Result<bool, StoreError> {
+        self.note_revision();
+        let written =
+            Self::write_message_reactions(&self.conn, chat_jid, id, reactions, my_reaction)?;
+        if written {
+            self.note_write_commit();
+        }
+        Ok(written)
+    }
+
     /// Sets one message's archived delivery state EXACTLY,
     /// without the monotonic rule of [`Store::set_message_delivery`]:
     /// the caller is the app's own outbox recording a LOCAL
@@ -3260,6 +3385,46 @@ impl Store {
             params![data_json, chat_jid, id],
         )?;
         Ok(true)
+    }
+
+    fn write_message_reactions(
+        conn: &Connection,
+        chat_jid: &str,
+        id: &str,
+        reactions: &[(String, u32)],
+        my_reaction: Option<&str>,
+    ) -> Result<bool, StoreError> {
+        let mut data = match Self::read_message_data(conn, chat_jid, id)? {
+            Some(data) => data,
+            None => {
+                // The same plain-row case as the body writer:
+                // the message exists but carries no payload yet.
+                // A missing row is not an error, just nothing to
+                // update.
+                let exists: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM messages WHERE chat_jid = ?1 AND id = ?2)",
+                    params![chat_jid, id],
+                    |row| row.get(0),
+                )?;
+                if !exists {
+                    return Ok(false);
+                }
+                MessageData::default()
+            }
+        };
+        if data.reactions == reactions && data.my_reaction.as_deref() == my_reaction {
+            return Ok(false);
+        }
+        data.reactions = reactions.to_vec();
+        data.my_reaction = my_reaction.map(ToOwned::to_owned);
+        let data_json = serde_json::to_string(&data).map_err(|e| {
+            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+        })?;
+        let changed = conn.execute(
+            "UPDATE messages SET data = ?1 WHERE chat_jid = ?2 AND id = ?3",
+            params![data_json, chat_jid, id],
+        )?;
+        Ok(changed > 0)
     }
 
     fn write_message_body(
@@ -3703,13 +3868,67 @@ fn is_raw_identifier(text: &str) -> bool {
 /// The SQL guards express this as `LIKE '% ••• %'`.
 fn is_masked_identifier(text: &str) -> bool {
     let digits = text.strip_prefix('+').unwrap_or(text);
-    let Some((head, tail)) = digits.split_once(" ••• ") else {
+    if let Some((head, tail)) = digits.split_once(" ••• ") {
+        if head.len() == 3
+            && head.bytes().all(|b| b.is_ascii_digit())
+            && tail.len() == 4
+            && tail.bytes().all(|b| b.is_ascii_digit())
+        {
+            return true;
+        }
+    }
+    is_server_masked_phone(text)
+}
+
+/// Whether a display string is a server-masked phone number:
+/// a `+`, then only digits and mask glyphs, with at least four
+/// digits and at least three mask glyphs. This is the shape
+/// the WhatsApp server itself gives an unsaved contact in
+/// history and participant payloads (country code and the
+/// last two digits visible, every middle digit replaced by
+/// one mask glyph whose codepoint varies by payload). It is
+/// an unresolved placeholder exactly like the local masked
+/// form. The SQL guards express it as a `+` prefix plus a
+/// mask-glyph LIKE clause (see `rename_chat`).
+fn is_server_masked_phone(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('+') else {
         return false;
     };
-    head.len() == 3
-        && head.bytes().all(|b| b.is_ascii_digit())
-        && tail.len() == 4
-        && tail.bytes().all(|b| b.is_ascii_digit())
+    let mut digits = 0usize;
+    let mut masks = 0usize;
+    for c in rest.chars() {
+        if c.is_ascii_digit() {
+            digits += 1;
+        } else if matches!(c, '•' | '∙' | '․' | '·' | '●' | '∗' | '█') {
+            masks += 1;
+        } else {
+            return false;
+        }
+    }
+    digits >= 4 && masks >= 3
+}
+
+/// The exact server-masked forms a JID's user part can wear:
+/// the first two and last two digits with every middle digit
+/// replaced by one mask glyph, for each glyph spelling the
+/// payloads use. Value-matched rewrites (a chat's preview
+/// sender) compare against these so one person's mask can
+/// never be confused with another's.
+fn server_masked_candidates(user: &str) -> Vec<String> {
+    if user.len() < 7 || !user.bytes().all(|b| b.is_ascii_digit()) {
+        return Vec::new();
+    }
+    ['•', '∙', '․', '█', '·', '●', '∗']
+        .into_iter()
+        .map(|glyph| {
+            format!(
+                "+{}{}{}",
+                &user[..2],
+                glyph.to_string().repeat(user.len() - 4),
+                &user[user.len() - 2..]
+            )
+        })
+        .collect()
 }
 
 /// Whether a display string is an unresolved placeholder: a raw
@@ -5910,6 +6129,64 @@ mod tests {
         assert_eq!(changed, 1, "a masked sender label rewrites like a raw one");
         let rows = store.messages(group).unwrap();
         assert_eq!(rows[0].0.sender.as_deref(), Some("Bima Prasetyo"));
+    }
+
+    /// The server-masked phone form (country code and last two
+    /// digits visible, every middle digit one mask glyph) is
+    /// the same unresolved placeholder as the local mask: a
+    /// chat titled with it heals to a name, it is refused as a
+    /// rename input, a server-masked upsert never stamps over
+    /// a resolved name, and a stored sender label in that form
+    /// rewrites on a naming.
+    #[test]
+    fn renames_heal_server_masked_labels_too() {
+        let store = Store::open_in_memory().unwrap();
+        let dm = "6281234567849@s.whatsapp.net";
+        let server_masked =
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
+        store.upsert_chat(&titled_chat(dm, server_masked)).unwrap();
+        assert!(store.rename_chat(dm, "Maulana").unwrap(), "a server-masked title heals");
+        assert!(
+            !store.rename_chat(dm, server_masked).unwrap(),
+            "a server mask is refused as a rename input"
+        );
+        store.upsert_chat(&titled_chat(dm, server_masked)).unwrap();
+        let chats = store.chats().unwrap();
+        let row = chats.iter().find(|c| c.jid == dm).unwrap();
+        assert_eq!(row.title, "Maulana", "a server-masked upsert never stamps over a name");
+
+        let group = "120363430176830546@g.us";
+        let mut msg = LiveMessage::text(
+            "m1",
+            group,
+            Some(server_masked.to_owned()),
+            "halo",
+            1_700_000_100,
+            false,
+        );
+        msg.sender_jid = Some(dm.to_owned());
+        store.upsert_message(&msg, 0).unwrap();
+        // A label already healed to the formatted number (the
+        // mapping-learned broadcast writes exactly that) is the
+        // same placeholder one step further along: a real name
+        // must still replace it.
+        let mut msg2 = LiveMessage::text(
+            "m2",
+            group,
+            Some("+6281234567849".to_owned()),
+            "halo lagi",
+            1_700_000_200,
+            false,
+        );
+        msg2.sender_jid = Some(dm.to_owned());
+        store.upsert_message(&msg2, 0).unwrap();
+        let changed = store.rename_sender(dm, "Maulana").unwrap();
+        assert_eq!(changed, 2, "masked and formatted sender labels both rewrite");
+        let rows = store.messages(group).unwrap();
+        assert!(
+            rows.iter().all(|(m, _)| m.sender.as_deref() == Some("Maulana")),
+            "every label for the sender healed: {rows:?}"
+        );
     }
 
     /// The rename fixture, built identically for the batch and

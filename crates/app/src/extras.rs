@@ -228,29 +228,24 @@ impl App {
         let mut had_giphy = false;
         self.read_receipts = v["read_receipts"].as_bool().unwrap_or(true);
         self.enter_sends = v["enter_sends"].as_bool().unwrap_or(true);
-        self.spell_check = v["spell_check"].as_bool().unwrap_or(true);
-        if let Some(words) = v["spell_personal"].as_array() {
-            self.spell_personal =
-                words.iter().filter_map(|w| w.as_str().map(ToOwned::to_owned)).collect();
-            self.spell_personal_text = self.spell_personal.join(", ");
-        }
         self.keep_archived = v["keep_archived"].as_bool().unwrap_or(true);
         self.default_ephemeral_secs = v["default_ephemeral_secs"].as_u64().unwrap_or(0) as u32;
         self.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
-        self.typing_indicators = v["typing_indicators"].as_bool().unwrap_or(true);
         self.link_previews = v["link_previews"].as_bool().unwrap_or(true);
-        if let Some(s) = v["saturation"].as_f64() {
-            self.saturation = s as f32;
-        }
-        if let Some(c) = v["contrast"].as_f64() {
-            self.contrast = c as f32;
-        }
         if let Some(z) = v["zoom_percent"].as_u64() {
             // The same clamp the Appearance control
             // applies, so a hand-edited file cannot push
             // the render scale outside the offered range.
             self.zoom_percent = (z as u32).clamp(80, 120);
         }
+        // The dragged list-panel split position: clamped to
+        // the panel's bounds, the same range the splitter
+        // drag applies, so a hand-edited file cannot park the
+        // split outside them. An absent key is the automatic
+        // width budget.
+        self.list_panel_pref = v["list_panel_width"]
+            .as_f64()
+            .map(|w| (w as f32).clamp(crate::state::LIST_PANEL_MIN, crate::state::LIST_PANEL_MAX));
         // The theme choice: ThemeId's own deserialization
         // maps retired palette names and anything unrecognized
         // onto Dark instead of failing, so any string the file
@@ -481,15 +476,10 @@ impl App {
             "doc_version": SETTINGS_DOC_VERSION,
             "read_receipts": self.read_receipts,
             "enter_sends": self.enter_sends,
-            "spell_check": self.spell_check,
-            "spell_personal": self.spell_personal,
             "keep_archived": self.keep_archived,
             "default_ephemeral_secs": self.default_ephemeral_secs,
             "chat_doodle": self.chat_doodle,
-            "typing_indicators": self.typing_indicators,
             "link_previews": self.link_previews,
-            "saturation": self.saturation,
-            "contrast": self.contrast,
             "zoom_percent": self.zoom_percent,
             "theme": self.theme_choice,
             "theme_preset": self.theme_preset,
@@ -519,6 +509,10 @@ impl App {
             // the legacy copy older builds wrote, on the next
             // save.
             "motion": self.motion.as_str(),
+            // The dragged list-panel split position: null
+            // while the user has never dragged, which the
+            // loader reads as the automatic width budget.
+            "list_panel_width": self.list_panel_pref,
             "language": self.language,
             "update_last_check": self.update.last_check,
             "update_auto_check": self.update.auto_check,
@@ -627,9 +621,11 @@ impl App {
             }
             let mut failed = false;
             let mut replaced = false;
+            let mut saw_items = false;
             for msg in drained {
                 match msg {
                     GiphyMsg::Items(Ok(items)) => {
+                        saw_items = true;
                         self.picker.giphy_items = items;
                         // A result has arrived, even an empty
                         // one: the tab stops reading as loading.
@@ -638,6 +634,7 @@ impl App {
                         replaced = self.load_visible_giphy_previews(ctx);
                     }
                     GiphyMsg::Items(Err(e)) => {
+                        saw_items = true;
                         // An error is a response too: the wait
                         // is over, whatever it brought.
                         self.picker.giphy_responded = true;
@@ -662,6 +659,19 @@ impl App {
                         }
                     }
                 }
+            }
+            if disconnected && !saw_items && !self.picker.giphy_responded {
+                // The fetch worker died without reporting (a
+                // panic, a spawn that never started): the wait
+                // is over, so end it with an error, exactly as
+                // the media fetch poll below does, instead of
+                // leaving the tab on its loading row forever.
+                // The preview worker cannot land here: it only
+                // starts after an Items result has set
+                // giphy_responded, so its disconnect is the
+                // ordinary end of a preview batch.
+                self.picker.giphy_responded = true;
+                self.notice = Some(Notice::error("GIF: the fetch worker stopped.".to_owned()));
             }
             if failed || (disconnected && !replaced) {
                 self.picker.giphy_rx = None;
@@ -975,7 +985,7 @@ impl App {
         // day label the stream would file it under the previous
         // separator.
         system_msg.time = crate::live::fmt_time(now_unix() as i64);
-        system_msg.day = crate::live::fmt_day(now_unix() as i64);
+        system_msg.day = crate::live::fmt_day_canonical(now_unix() as i64);
         if self.live_mode {
             self.push_local_message(chat_id, now_unix() as i64, system_msg);
             if self.selected_chat == chat_id {

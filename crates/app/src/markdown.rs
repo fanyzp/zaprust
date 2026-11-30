@@ -20,7 +20,23 @@ struct Style {
 }
 
 fn parse(text: &str) -> Vec<(String, Style)> {
+    parse_mentions(text, &[])
+}
+
+/// Like [`parse`], with the message's resolved mention spans
+/// (each the full display text of one mention, leading `@`
+/// included, e.g. `@Fahri Maulana - IF'26` or `@+6281234567890`).
+/// At an `@` boundary a known span wins by longest match, so a
+/// multi-word display name highlights whole instead of only its
+/// first word; text the spans do not cover keeps the plain
+/// single-token and number-form rules.
+fn parse_mentions(text: &str, spans: &[String]) -> Vec<(String, Style)> {
     let chars: Vec<char> = text.chars().collect();
+    // Longest first, as char vectors for direct comparison
+    // against the text's own char vector.
+    let mut span_chars: Vec<Vec<char>> = spans.iter().map(|s| s.chars().collect()).collect();
+    span_chars.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    span_chars.retain(|s| s.len() > 1 && s[0] == '@');
     let mut out: Vec<(String, Style)> = Vec::new();
     let mut cur = String::new();
     let mut i = 0;
@@ -31,8 +47,48 @@ fn parse(text: &str) -> Vec<(String, Style)> {
     };
     while i < chars.len() {
         let c = chars[i];
-        // Mentions: `@word` at a word boundary (WhatsApp highlights these).
+        // Mentions at a word boundary (WhatsApp highlights these).
         if c == '@' && (i == 0 || chars[i - 1].is_whitespace()) {
+            // A resolved span for this message, longest match:
+            // the whole display name is the mention, however
+            // many words it has.
+            let span_len = span_chars
+                .iter()
+                .find(|s| {
+                    chars[i..].starts_with(s.as_slice())
+                        && chars
+                            .get(i + s.len())
+                            .is_none_or(|next| !next.is_alphanumeric() && *next != '_')
+                })
+                .map(Vec::len);
+            if let Some(len) = span_len {
+                flush(&mut out, &mut cur, Style::default());
+                out.push((
+                    chars[i..i + len].iter().collect(),
+                    Style { mention: true, ..Style::default() },
+                ));
+                i += len;
+                continue;
+            }
+            // Number form: `@+<digits>`, the way a phone mention
+            // is written and the way the display fallback formats
+            // one. The `+` is part of the mention; without this
+            // rule the token scan below stops before it starts
+            // and the number paints as raw text.
+            if i + 2 < chars.len() && chars[i + 1] == '+' && chars[i + 2].is_ascii_digit() {
+                let mut j = i + 2;
+                while j < chars.len() && chars[j].is_ascii_digit() {
+                    j += 1;
+                }
+                flush(&mut out, &mut cur, Style::default());
+                out.push((
+                    chars[i..j].iter().collect(),
+                    Style { mention: true, ..Style::default() },
+                ));
+                i = j;
+                continue;
+            }
+            // Single token: `@word`.
             let mut j = i + 1;
             while j < chars.len()
                 && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '.')
@@ -98,6 +154,24 @@ struct JobCacheKey {
     code_bg: u32,
     mention_color: u32,
     leading_bits: u32,
+    /// The resolved mention spans the job was built with:
+    /// two bodies with the same text but different spans lay
+    /// out differently, so the spans ride in the key.
+    spans_hash: u64,
+}
+
+/// FNV fold of a mention span set, for [`JobCacheKey`].
+fn spans_hash(spans: &[String]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for span in spans {
+        for b in span.as_bytes() {
+            hash ^= u64::from(*b);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+        hash ^= 0xff;
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
 }
 
 thread_local! {
@@ -126,6 +200,7 @@ fn job_cached(
     code_bg: Color32,
     mention_color: Color32,
     leading: Option<f32>,
+    mention_spans: &[String],
 ) -> egui::text::LayoutJob {
     let key = JobCacheKey {
         msg_id,
@@ -135,12 +210,13 @@ fn job_cached(
         code_bg: u32::from_be_bytes(code_bg.to_srgba_unmultiplied()),
         mention_color: u32::from_be_bytes(mention_color.to_srgba_unmultiplied()),
         leading_bits: leading.map_or(0, f32::to_bits),
+        spans_hash: spans_hash(mention_spans),
     };
     JOB_CACHE.with(|cache| {
         if let Some(job) = cache.borrow().get(&key) {
             return job.clone();
         }
-        let built = job(text, size, color, code_bg, mention_color, leading);
+        let built = job_mentions(text, size, color, code_bg, mention_color, leading, mention_spans);
         let mut cache = cache.borrow_mut();
         if cache.len() >= JOB_CACHE_CAP {
             cache.clear();
@@ -202,6 +278,21 @@ fn job(
     mention_color: Color32,
     leading: Option<f32>,
 ) -> egui::text::LayoutJob {
+    job_mentions(text, size, color, code_bg, mention_color, leading, &[])
+}
+
+/// Like [`job`], with the message's resolved mention spans
+/// (see [`parse_mentions`]).
+#[allow(clippy::too_many_arguments)]
+fn job_mentions(
+    text: &str,
+    size: f32,
+    color: Color32,
+    code_bg: Color32,
+    mention_color: Color32,
+    leading: Option<f32>,
+    mention_spans: &[String],
+) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     let plain = FontId::proportional(size);
     let mut in_fence = false;
@@ -251,10 +342,30 @@ fn job(
                         ..Default::default()
                     },
                 );
-                append_inline(&mut job, item, size, color, code_bg, mention_color, leading, &plain);
+                append_inline(
+                    &mut job,
+                    item,
+                    size,
+                    color,
+                    code_bg,
+                    mention_color,
+                    leading,
+                    &plain,
+                    mention_spans,
+                );
             }
             BlockLine::Text(line) => {
-                append_inline(&mut job, line, size, color, code_bg, mention_color, leading, &plain);
+                append_inline(
+                    &mut job,
+                    line,
+                    size,
+                    color,
+                    code_bg,
+                    mention_color,
+                    leading,
+                    &plain,
+                    mention_spans,
+                );
             }
         }
     }
@@ -280,8 +391,9 @@ fn append_inline(
     mention_color: Color32,
     leading: Option<f32>,
     plain: &FontId,
+    mention_spans: &[String],
 ) {
-    for (segment, style) in parse(text) {
+    for (segment, style) in parse_mentions(text, mention_spans) {
         let format = if style.mention {
             TextFormat {
                 font_id: FontId::new(size, FontFamily::Name("bold".into())),
@@ -383,7 +495,39 @@ pub(crate) fn galley_leading_for(
     wrap: f32,
     leading: Option<f32>,
 ) -> Arc<Galley> {
-    let mut layout = job_cached(msg_id, text, size, color, code_bg, mention_color, leading);
+    galley_leading_for_mentions(
+        ui,
+        msg_id,
+        text,
+        size,
+        color,
+        code_bg,
+        mention_color,
+        wrap,
+        leading,
+        &[],
+    )
+}
+
+/// Like [`galley_leading_for`], with the message's resolved
+/// mention spans (see [`parse_mentions`]): the bubble body
+/// path passes the spans its message resolved to, so a
+/// multi-word display name highlights whole.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn galley_leading_for_mentions(
+    ui: &egui::Ui,
+    msg_id: u64,
+    text: &str,
+    size: f32,
+    color: Color32,
+    code_bg: Color32,
+    mention_color: Color32,
+    wrap: f32,
+    leading: Option<f32>,
+    mention_spans: &[String],
+) -> Arc<Galley> {
+    let mut layout =
+        job_cached(msg_id, text, size, color, code_bg, mention_color, leading, mention_spans);
     layout.wrap.max_width = wrap;
     layout.wrap.break_anywhere = false;
     ui.ctx().fonts_mut(|f| f.layout_job(layout))
@@ -407,11 +551,43 @@ pub(crate) fn measure_for(
         .x
 }
 
+/// Like [`measure_for`], with the message's resolved mention
+/// spans: the measure must parse with the same spans the
+/// paint pass uses, or the two would disagree on the body's
+/// width.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn measure_for_mentions(
+    ui: &egui::Ui,
+    msg_id: u64,
+    text: &str,
+    size: f32,
+    color: Color32,
+    code_bg: Color32,
+    mention_color: Color32,
+    mention_spans: &[String],
+) -> f32 {
+    galley_leading_for_mentions(
+        ui,
+        msg_id,
+        text,
+        size,
+        color,
+        code_bg,
+        mention_color,
+        f32::INFINITY,
+        None,
+        mention_spans,
+    )
+    .size()
+    .x
+}
+
 #[cfg(test)]
 mod tests {
     use super::block_line;
     use super::job;
     use super::parse;
+    use super::parse_mentions;
     use super::BlockLine;
     use super::Style;
     use eframe::egui::{Color32, FontFamily};
@@ -602,6 +778,78 @@ mod tests {
         // An @ inside a word (email-like) is not a mention.
         let parts = parse("send it to a@b.id please");
         assert!(parts.iter().all(|p| !p.1.mention));
+    }
+
+    /// The owner evidence, end to end at this layer: the
+    /// substituted body of a group message whose mentions
+    /// resolved to multi-word display names (suffix and
+    /// punctuation included) plus one number-form mention.
+    /// Every mention highlights whole; the trailing plain word
+    /// does not.
+    #[test]
+    fn parses_full_multiword_mention_spans() {
+        let spans = vec![
+            "@Fahri Maulana - IF'26".to_owned(),
+            "@Rizky Banyu - IF'26".to_owned(),
+            "@+6285196519731".to_owned(),
+        ];
+        let parts = parse_mentions(
+            "@Fahri Maulana - IF'26 @+6285196519731 @Rizky Banyu - IF'26 wokk",
+            &spans,
+        );
+        let mentions: Vec<&str> =
+            parts.iter().filter(|p| p.1.mention).map(|p| p.0.as_str()).collect();
+        assert_eq!(
+            mentions,
+            vec!["@Fahri Maulana - IF'26", "@+6285196519731", "@Rizky Banyu - IF'26"]
+        );
+        // The whole message is one number-form mention.
+        let parts = parse_mentions("@+6285196519731", &spans);
+        assert_eq!(parts.len(), 1);
+        assert!(parts[0].1.mention);
+    }
+
+    /// Longest match wins when one resolved name prefixes
+    /// another, and a span only matches where it stands whole:
+    /// a name that merely prefixes the text's next word does
+    /// not swallow it.
+    #[test]
+    fn mention_spans_match_longest_and_whole() {
+        let spans = vec!["@Rizky".to_owned(), "@Rizky Banyu".to_owned()];
+        let parts = parse_mentions("@Rizky Banyu ok", &spans);
+        assert_eq!(parts[0].0, "@Rizky Banyu");
+        assert!(parts[0].1.mention);
+        let parts = parse_mentions("@RizkyBanyu ok", &spans);
+        assert_eq!(parts[0].0, "@RizkyBanyu");
+    }
+
+    /// A number-form mention highlights with no span knowledge
+    /// at all: the `@+<digits>` form is how a phone mention is
+    /// written, and it used to paint as raw text because the
+    /// token scan rejected the `+`.
+    #[test]
+    fn parses_number_form_mentions() {
+        let parts = parse("@+6285196519731");
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].0, "@+6285196519731");
+        assert!(parts[0].1.mention);
+        let parts = parse("cc @+6285196519731 wokk");
+        assert!(parts.iter().any(|p| p.1.mention && p.0 == "@+6285196519731"));
+        // A bare `+` or an @ inside a word is still not a mention.
+        let parts = parse("a+b and a@b.id");
+        assert!(parts.iter().all(|p| !p.1.mention));
+    }
+
+    /// Without recorded spans, a multi-word name is NOT
+    /// extended: only the first token tags, exactly as before.
+    /// Multi-word highlighting is earned by a recorded
+    /// participant mention, never guessed from the text.
+    #[test]
+    fn unrecorded_multiword_text_is_not_extended() {
+        let parts = parse("@Fahri Maulana - IF'26 wokk");
+        let mentions: Vec<&str> =
+            parts.iter().filter(|p| p.1.mention).map(|p| p.0.as_str()).collect();
+        assert_eq!(mentions, vec!["@Fahri"]);
     }
 
     #[test]

@@ -45,6 +45,14 @@ fn current() -> &'static RwLock<&'static str> {
     CURRENT.get_or_init(|| RwLock::new("en"))
 }
 
+/// Serializes the tests that flip the global locale: tests
+/// run in parallel threads, and a test that resolves strings
+/// under Indonesian must not overlap another test doing the
+/// same (or asserting English output). Every test that calls
+/// [`set_locale`] holds this lock for its whole body.
+#[cfg(test)]
+pub(crate) static LOCALE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Sets the active locale (unknown ids fall back to English).
 pub(crate) fn set_locale(id: &str) {
     let id = if LOCALES.iter().any(|(l, _)| *l == id) { id } else { "en" };
@@ -88,6 +96,32 @@ pub(crate) fn t(key: &str) -> String {
 #[must_use]
 pub(crate) fn tf(key: &str, name: &str, value: &str) -> String {
     t(key).replace(&format!("{{{name}}}"), value)
+}
+
+/// The active locale's name for a month (1 = January). The
+/// names live in the locale files (`time.month_<n>`) so a date
+/// never renders another language's months; an out-of-range
+/// month yields an empty string rather than a raw key.
+#[must_use]
+pub(crate) fn month_name(month: u32) -> String {
+    if (1..=12).contains(&month) {
+        t(&format!("time.month_{month}"))
+    } else {
+        String::new()
+    }
+}
+
+/// The active locale's name for a weekday (0 = Sunday, the
+/// order the call-history rows index by). Names live in the
+/// locale files (`time.weekday_<n>`); an out-of-range weekday
+/// yields an empty string rather than a raw key.
+#[must_use]
+pub(crate) fn weekday_name(weekday: u32) -> String {
+    if weekday <= 6 {
+        t(&format!("time.weekday_{weekday}"))
+    } else {
+        String::new()
+    }
 }
 
 #[cfg(test)]
@@ -157,7 +191,36 @@ mod tests {
     }
 
     #[test]
+    fn month_and_weekday_names_resolve_in_both_locales() {
+        let _lock = super::LOCALE_TEST_LOCK.lock().unwrap();
+        // Every month and weekday name must exist in both
+        // locale files: a missing one would render the raw key
+        // ("time.month_3") inside a date. Resolve under each
+        // locale, restore English, then assert, so the global
+        // locale never leaks into other tests.
+        let mut seen: Vec<(String, String, String)> = Vec::new();
+        for id in ["en", "id"] {
+            set_locale(id);
+            for m in 1..=12u32 {
+                seen.push((format!("m{m}"), id.to_owned(), month_name(m)));
+            }
+            for w in 0..=6u32 {
+                seen.push((format!("w{w}"), id.to_owned(), weekday_name(w)));
+            }
+        }
+        set_locale("en");
+        for (which, id, name) in &seen {
+            assert!(!name.is_empty(), "{which} is empty in {id}");
+            assert!(!name.starts_with("time."), "{which} resolved to its raw key in {id}: {name}");
+        }
+        assert_eq!(month_name(0), "", "month 0 has no name");
+        assert_eq!(month_name(13), "", "month 13 has no name");
+        assert_eq!(weekday_name(7), "", "weekday 7 has no name");
+    }
+
+    #[test]
     fn locale_switching_resolves_translations_and_unknown_keys() {
+        let _lock = super::LOCALE_TEST_LOCK.lock().unwrap();
         // Resolve everything first and restore the locale
         // before asserting, so a failure here can never leak
         // the Indonesian locale into other tests sharing this

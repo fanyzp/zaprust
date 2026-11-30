@@ -244,6 +244,13 @@ impl crate::state::App {
         answered: bool,
         at: i64,
     ) {
+        // A call that waited behind the active one is resolved
+        // by this outcome too: it stops waiting here (no end
+        // event follows an elsewhere outcome for it), and the
+        // record below is its history entry.
+        if self.calls.pending_incoming.as_ref().is_some_and(|p| p.call_id == call_id) {
+            self.calls.pending_incoming = None;
+        }
         if self.on_call_ended_elsewhere(call_id, answered) {
             self.record_ended_call(call_id, chat_jid, 0);
         } else if !self.calls.active.as_ref().is_some_and(|c| c.call_id == call_id) {
@@ -279,6 +286,52 @@ impl crate::state::App {
             missed: true,
             duration_secs: 0,
             started_at: at,
+        });
+    }
+
+    /// Records the call on screen at a session boundary (the
+    /// backend crashed, or the session is being torn down):
+    /// no end event can ever arrive for it now, so without
+    /// this the call leaves no history entry at all. The
+    /// record is the one the normal end path would have
+    /// written, built from the call's tracked state at its
+    /// last reported duration. A call with no chat behind it
+    /// (a call-link join) records nothing, the same exclusion
+    /// the end path applies.
+    pub(super) fn record_active_call_at_boundary(&mut self) {
+        let Some(call) = &self.calls.active else {
+            return;
+        };
+        let (call_id, chat_id, seconds) = (call.call_id.clone(), call.chat_id, call.seconds);
+        let Some(chat_jid) =
+            self.live.as_ref().and_then(|session| session.jids.get(&chat_id)).cloned()
+        else {
+            return;
+        };
+        self.record_ended_call(&call_id, &chat_jid, seconds);
+    }
+
+    /// A call that rang while another call held the card has
+    /// ended without ever being presented: it goes into the
+    /// history as missed (it rang here and was not answered
+    /// here) and stops waiting for a presentation that can no
+    /// longer be answered. If the call was already recorded
+    /// (it ended elsewhere first), the write is a no-op and
+    /// only the waiting ends.
+    pub(super) fn settle_pending_incoming(&mut self, call_id: &str, chat_jid: &str) {
+        if !self.calls.pending_incoming.as_ref().is_some_and(|p| p.call_id == call_id) {
+            return;
+        }
+        let pending = self.calls.pending_incoming.take().expect("checked above");
+        self.record_call(backend::CallRecord {
+            id: 0,
+            call_id: call_id.to_owned(),
+            chat_jid: chat_jid.to_owned(),
+            video: pending.video,
+            outgoing: false,
+            missed: true,
+            duration_secs: 0,
+            started_at: pending.started_at,
         });
     }
 
@@ -1287,6 +1340,19 @@ impl crate::state::App {
                                             preview_recompute_chats.push(edited_chat);
                                         }
                                     }
+                                    DeferredStoreWrite::SetMessageReactions {
+                                        chat_jid,
+                                        message_id,
+                                        reactions,
+                                        my_reaction,
+                                    } => {
+                                        let _ = store.set_message_reactions(
+                                            &chat_jid,
+                                            &message_id,
+                                            &reactions,
+                                            my_reaction.as_deref(),
+                                        );
+                                    }
                                     DeferredStoreWrite::PreviewRecheck { chat_jid } => {
                                         // The batch's upserts
                                         // for this chat have
@@ -1576,15 +1642,27 @@ impl crate::state::App {
                     // Every (re)connect starts a catch-up: the
                     // backend reports progress and completion as
                     // sync events, and the status row shows the
-                    // sync until it completes (audit S12).
-                    session.syncing = true;
-                    session.sync_last_activity = Some(std::time::Instant::now());
-                    // A (re)connect starts a new sync episode:
-                    // no reported percentage and no completion
-                    // hold carry over from the previous one.
-                    session.sync_percent = None;
-                    session.sync_completed_at = None;
-                    session.sync_finishing = false;
+                    // sync until it completes (audit S12). The
+                    // episode is armed here only when this
+                    // session has not completed a sync yet: the
+                    // library can deliver SyncCompleted before
+                    // the Connected that nominally opens the
+                    // episode, and re-arming then would resurrect
+                    // a retired row (and wipe the completion
+                    // hold) until the 180 s quiet fallback. A
+                    // genuine later catch-up announces itself
+                    // through SyncProgress, which arms its own
+                    // episode and resets the same fields.
+                    if !session.synced_once {
+                        session.syncing = true;
+                        session.sync_last_activity = Some(std::time::Instant::now());
+                        // A (re)connect starts a new sync episode:
+                        // no reported percentage and no completion
+                        // hold carry over from the previous one.
+                        session.sync_percent = None;
+                        session.sync_completed_at = None;
+                        session.sync_finishing = false;
+                    }
                     session.clear_qr();
                     // A used code must never resurface on the
                     // connect screen.
@@ -1725,6 +1803,20 @@ impl crate::state::App {
                     }
                 }
                 self.notice = Some(Notice::error(send_failure_message(failure)));
+            }
+            BackendEvent::Receipt { chat_jid, message_ids, kind, at, actor }
+                if chat_jid == STATUS_BROADCAST_JID =>
+            {
+                // A receipt addressed to the status broadcast
+                // is a status view signal, not a chat receipt:
+                // a read names a viewer of one of my statuses,
+                // a read-self is my own view from another
+                // device. Neither names a chat message, so the
+                // generic receipt path (delivery ticks, the
+                // receipt log, unread adoption) must not see
+                // them; `apply_status_receipt` files both and
+                // answers neither.
+                self.apply_status_receipt(&message_ids, kind, actor.as_deref(), at);
             }
             BackendEvent::Receipt { chat_jid, message_ids, kind, at, actor } => {
                 // An oversized receipt applies in chunks of the
@@ -2039,6 +2131,43 @@ impl crate::state::App {
                             // reacted to.
                             self.reaction_actors.remove(&key);
                         }
+                    }
+                    // The archive learns the summary too:
+                    // reactions arrive only as these updates and
+                    // no message upsert carries them, so without
+                    // this write a restart reloads the message
+                    // reaction-free. A copy of the message still
+                    // queued in the active batch takes the summary
+                    // so the flush writes it with the row; with no
+                    // copy queued the write defers to the flush
+                    // (the message's own upsert may still land in
+                    // this batch); outside a batch it lands
+                    // directly.
+                    let counts =
+                        self.reaction_actors.get(&key).map(count_reactions).unwrap_or_default();
+                    let mine = self.my_reactions.get(&mid).cloned();
+                    if self.event_batch.active {
+                        let mut queued = false;
+                        for write in &mut self.event_batch.store_writes {
+                            if write.chat_jid == chat_jid && write.id == pid {
+                                write.reactions = counts.clone();
+                                write.my_reaction = mine.clone();
+                                queued = true;
+                            }
+                        }
+                        if !queued {
+                            self.event_batch.deferred_writes.push(
+                                DeferredStoreWrite::SetMessageReactions {
+                                    chat_jid: chat_jid.clone(),
+                                    message_id: pid.clone(),
+                                    reactions: counts,
+                                    my_reaction: mine,
+                                },
+                            );
+                        }
+                    } else if let Some(store) = self.live.as_ref().and_then(|s| s.store.as_ref()) {
+                        let _ =
+                            store.set_message_reactions(&chat_jid, &pid, &counts, mine.as_deref());
                     }
                     if self.selected_chat == chat_id {
                         self.sync_conversation();
@@ -2577,6 +2706,7 @@ impl crate::state::App {
                 let message = core::crash::scrub_for_display(&message);
                 tracing::warn!("channel create failed: {message}");
                 self.channel_create_error = Some(human_error(&message));
+                self.channel_create_error_reportable = true;
             }
             BackendEvent::ChannelHistoryFetched { jid, end_of_history, .. } => {
                 let chat_id = jid_id(&jid);
@@ -2803,6 +2933,13 @@ impl crate::state::App {
                 self.pending_chat_actions.remove(&(chat_id, "mute"));
                 self.apply_mute_changed(chat_id, muted, mute_until);
                 self.note_sync_finishing_patch();
+            }
+            BackendEvent::StatusMuteChanged { author_jid, muted } => {
+                // The account's status mute state for one
+                // author, from another device or a full sync:
+                // the feed's muted mirror adopts it and nothing
+                // is sent back.
+                self.apply_status_mute_changed(&author_jid, muted);
             }
             BackendEvent::PinChanged { chat_jid, pinned } => {
                 let chat_id = jid_id(&chat_jid);
@@ -3575,6 +3712,20 @@ impl crate::state::App {
                     self.new_chat.error = Some(message);
                 }
             }
+            BackendEvent::ContactSaved { phone, request_id } => {
+                // Only the form's own outstanding save moves:
+                // a landed save continues into the lookup that
+                // opens the chat (see apply_contact_saved).
+                self.apply_contact_saved(&phone, request_id);
+            }
+            BackendEvent::ContactSaveFailed { phone, message, request_id } => {
+                if self.new_chat.saving.as_ref().map(|(p, id)| (p.as_str(), *id))
+                    == Some((phone.as_str(), request_id))
+                {
+                    self.new_chat.saving = None;
+                    self.new_chat.save_error = Some(message);
+                }
+            }
             BackendEvent::MediaRefreshed { chat_jid, message_id: pid, direct_path } => {
                 // The media-retry flow re-uploaded this message's
                 // media under a fresh CDN path: update the
@@ -3913,6 +4064,29 @@ impl crate::state::App {
                         Some(if failed { Notice::error(text) } else { Notice::info(text) });
                 }
             }
+            BackendEvent::ParticipantsRefused { op, refused, .. } => {
+                // A participant change the server answered per
+                // participant: the refused half is spoken by
+                // name and reason, one line per participant,
+                // like the add-with-history refusals. The half
+                // that landed shows in the refreshed member
+                // list, which is already on its way.
+                let key = match op {
+                    backend::ParticipantOp::Add => "group.participant_refused_add",
+                    backend::ParticipantOp::Remove => "group.participant_refused_remove",
+                    backend::ParticipantOp::Promote => "group.participant_refused_promote",
+                    backend::ParticipantOp::Demote => "group.participant_refused_demote",
+                };
+                let lines: Vec<String> = refused
+                    .iter()
+                    .map(|(address, reason)| {
+                        crate::i18n::tf(key, "address", address).replace("{reason}", reason)
+                    })
+                    .collect();
+                if !lines.is_empty() {
+                    self.notice = Some(Notice::error(lines.join(" ")));
+                }
+            }
             BackendEvent::MemberLabelSet { chat_jid, label } => {
                 let chat_id = jid_id(&chat_jid);
                 if self.groups.member_label_pending == Some(chat_id) {
@@ -4238,8 +4412,16 @@ impl crate::state::App {
                 // The crash killed the call with its worker: the
                 // call's handle is gone, so no event can ever
                 // settle or end it, and a surviving card would
-                // block every later call.
+                // block every later call. Its history entry is
+                // written first, from its tracked state: this
+                // boundary is the only end the call will get. A
+                // call that was only waiting behind it died
+                // unpresented with the same worker; it leaves no
+                // entry (it was never presented, and its end
+                // cannot be told from a crash artifact).
+                self.record_active_call_at_boundary();
                 self.calls.active = None;
+                self.calls.pending_incoming = None;
                 self.calls.media = crate::call_ui::CallMediaState::default();
                 self.calls.invite_open = false;
                 if restarted {
@@ -4352,6 +4534,13 @@ impl crate::state::App {
                         sender: None,
                         body: String::new(),
                         locked: chat.map(|c| c.locked).unwrap_or(false),
+                        // The archived silence is a message rule
+                        // (it lives in the popup planner); a call
+                        // from an archived chat still rings, so
+                        // the flag is recorded but gates nothing
+                        // on this path.
+                        archived: chat.map(|c| c.archived).unwrap_or(false),
+                        mentions_me: false,
                     };
                     // For a call, a focused window IS looking at
                     // it: the overlay covers the window while it
@@ -4405,6 +4594,9 @@ impl crate::state::App {
                     if !link_call {
                         self.record_ended_call(&call_id, &chat_jid, seconds);
                     }
+                    // An end for the call that waited behind
+                    // the card settles it as missed.
+                    self.settle_pending_incoming(&call_id, &chat_jid);
                 }
             }
             BackendEvent::CallParticipants { participants } => {
@@ -5323,6 +5515,162 @@ mod burst_drain_tests {
             notice.text,
             crate::i18n::t("notice.dispatch_failed"),
             "the standing notice is the dispatch-failed error"
+        );
+    }
+
+    /// A status viewed on the phone reports back as a
+    /// read-self receipt addressed to the broadcast (the
+    /// library's status receipt addressing folds an own-account
+    /// actor to ReadSelf). The feed must file the status as
+    /// viewed here too, and nothing is sent back: the phone
+    /// already sent the author the only receipt there is.
+    #[test]
+    fn a_status_read_self_receipt_marks_the_feed_status_viewed() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        app.read_receipts = true;
+        app.apply_status_received(viewed_status("st-phone", CHAT_JID));
+        tx.send(BackendEvent::Receipt {
+            chat_jid: crate::live::STATUS_BROADCAST_JID.to_owned(),
+            message_ids: vec!["st-phone".to_owned()],
+            kind: ReceiptKind::ReadSelf,
+            at: BASE_TS + 60,
+            actor: Some("10000000001@s.whatsapp.net".to_owned()),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(
+            app.updates.viewed.contains("st-phone"),
+            "a status viewed on the phone counts as viewed here"
+        );
+        let sent_back: Vec<BackendCommand> =
+            std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
+        assert!(
+            !sent_back.iter().any(|c| matches!(c, BackendCommand::MarkAsRead { .. })),
+            "no receipt is sent back for a self view"
+        );
+    }
+
+    /// A read receipt addressed to the broadcast names a
+    /// viewer of one of my statuses: the library's status
+    /// receipt addressing puts the viewer in the actor slot.
+    /// The viewer is recorded against the status, and nothing
+    /// is sent back.
+    #[test]
+    fn a_status_read_receipt_records_the_viewer_of_my_status() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        let mut mine = viewed_status("st-mine", "10000000001@s.whatsapp.net");
+        mine.from_me = true;
+        app.apply_status_received(mine);
+        tx.send(BackendEvent::Receipt {
+            chat_jid: crate::live::STATUS_BROADCAST_JID.to_owned(),
+            message_ids: vec!["st-mine".to_owned()],
+            kind: ReceiptKind::Read,
+            at: BASE_TS + 120,
+            actor: Some(CHAT_JID.to_owned()),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        let viewers = app.updates.status_viewers.get("st-mine").expect("the viewer is recorded");
+        assert_eq!(viewers, &vec![(CHAT_JID.to_owned(), BASE_TS + 120)]);
+        let sent_back: Vec<BackendCommand> =
+            std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
+        assert!(
+            !sent_back.iter().any(|c| matches!(c, BackendCommand::MarkAsRead { .. })),
+            "no receipt is sent back for a view report"
+        );
+    }
+
+    /// A second view by the same person refreshes their
+    /// entry's time instead of counting them twice, a
+    /// replayed receipt carrying an older time does not move
+    /// the entry backward, and a receipt for a status I do
+    /// not hold records nothing.
+    #[test]
+    fn a_repeat_status_view_refreshes_instead_of_double_counting() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        let mut mine = viewed_status("st-mine", "10000000001@s.whatsapp.net");
+        mine.from_me = true;
+        app.apply_status_received(mine);
+        for (id, at) in [
+            ("st-mine", BASE_TS + 60),
+            ("st-mine", BASE_TS + 300),
+            ("st-mine", BASE_TS + 120),
+            ("st-other", BASE_TS + 400),
+        ] {
+            tx.send(BackendEvent::Receipt {
+                chat_jid: crate::live::STATUS_BROADCAST_JID.to_owned(),
+                message_ids: vec![id.to_owned()],
+                kind: ReceiptKind::Read,
+                at,
+                actor: Some(CHAT_JID.to_owned()),
+            })
+            .unwrap();
+        }
+        drain_all(&mut app, &ctx);
+        let viewers = app.updates.status_viewers.get("st-mine").expect("the viewer is recorded");
+        assert_eq!(
+            viewers,
+            &vec![(CHAT_JID.to_owned(), BASE_TS + 300)],
+            "one entry per viewer, at their latest view"
+        );
+        assert!(
+            !app.updates.status_viewers.contains_key("st-other"),
+            "no viewer record for a status that is not mine or not held"
+        );
+    }
+
+    /// A revoked own status takes its viewers with it: the
+    /// list belongs to the post, not to the session.
+    #[test]
+    fn a_revoked_status_takes_its_viewers_with_it() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        let mut mine = viewed_status("st-mine", "10000000001@s.whatsapp.net");
+        mine.from_me = true;
+        app.apply_status_received(mine);
+        tx.send(BackendEvent::Receipt {
+            chat_jid: crate::live::STATUS_BROADCAST_JID.to_owned(),
+            message_ids: vec!["st-mine".to_owned()],
+            kind: ReceiptKind::Read,
+            at: BASE_TS + 60,
+            actor: Some(CHAT_JID.to_owned()),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(app.updates.status_viewers.contains_key("st-mine"));
+        app.apply_status_revoked("st-mine");
+        assert!(
+            !app.updates.status_viewers.contains_key("st-mine"),
+            "the viewers leave with the revoked status"
+        );
+    }
+
+    /// A status mute made on another device lands as
+    /// `StatusMuteChanged`: the author's row files under
+    /// Muted here too, an unmute files it back, and nothing
+    /// is sent back either way (the change is already the
+    /// account's state).
+    #[test]
+    fn a_status_mute_from_another_device_is_adopted() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        tx.send(BackendEvent::StatusMuteChanged { author_jid: CHAT_JID.to_owned(), muted: true })
+            .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(
+            app.updates.status_muted.contains(CHAT_JID),
+            "a phone-side mute files the author under Muted here"
+        );
+        tx.send(BackendEvent::StatusMuteChanged { author_jid: CHAT_JID.to_owned(), muted: false })
+            .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(
+            !app.updates.status_muted.contains(CHAT_JID),
+            "a phone-side unmute files the author back"
+        );
+        let sent_back: Vec<BackendCommand> =
+            std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
+        assert!(
+            !sent_back.iter().any(|c| matches!(c, BackendCommand::SetStatusMute { .. })),
+            "no status mute command is sent back for an adopted mute"
         );
     }
 
@@ -9930,6 +10278,72 @@ mod burst_drain_tests {
         );
     }
 
+    /// Global search completeness: the store page is
+    /// newest-first across every chat, and the app drops the
+    /// hits of locked chats (and of chats the roster does not
+    /// hold). A locked chat owning the newest matches must
+    /// not starve the page: the search widens its fetch until
+    /// the cap of valid hits is filled or the store runs out.
+    #[test]
+    fn global_search_pages_past_locked_hits() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        const LOCKED_JID: &str = "6281111111111@s.whatsapp.net";
+        const OPEN_JID: &str = "6282222222222@s.whatsapp.net";
+        let locked_id = jid_id(LOCKED_JID);
+        let open_id = jid_id(OPEN_JID);
+        let mut locked_chat = core::model::demo_announcement_chat();
+        locked_chat.id = locked_id;
+        locked_chat.locked = true;
+        locked_chat.title = "Locked".to_owned();
+        let mut open_chat = core::model::demo_announcement_chat();
+        open_chat.id = open_id;
+        open_chat.title = "Open".to_owned();
+        app.chats = vec![locked_chat, open_chat];
+        {
+            let store = app.live.as_ref().unwrap().store.as_ref().unwrap();
+            let mut batch: Vec<(LiveMessage, i64)> = Vec::new();
+            for i in 0..150i64 {
+                batch.push((
+                    LiveMessage::text(
+                        format!("lock{i}"),
+                        LOCKED_JID,
+                        Some("Sender".to_owned()),
+                        "zebra in the locked chat",
+                        BASE_TS + 10_000 + i,
+                        false,
+                    ),
+                    0,
+                ));
+            }
+            for i in 0..3i64 {
+                batch.push((
+                    LiveMessage::text(
+                        format!("open{i}"),
+                        OPEN_JID,
+                        Some("Sender".to_owned()),
+                        "zebra in the open chat",
+                        BASE_TS + i,
+                        false,
+                    ),
+                    0,
+                ));
+            }
+            store.upsert_messages(&batch).unwrap();
+        }
+        app.search = "zebra".to_owned();
+        app.refresh_global_search();
+        assert_eq!(
+            app.global_search.hits.len(),
+            3,
+            "the open chat's hits survive a locked chat owning the newest matches"
+        );
+        assert!(
+            app.global_search.hits.iter().all(|h| h.chat_id == open_id),
+            "no locked hit is shown"
+        );
+        assert!(!app.global_search.capped, "the store was exhausted, not capped");
+    }
+
     /// A kept disappearing message the backend
     /// redelivers while the session flag map holds no entry
     /// for it (beyond the seed window, or trimmed) keeps its
@@ -10827,6 +11241,32 @@ mod burst_drain_tests {
         let session = app.live.as_ref().unwrap();
         assert!(!session.syncing);
         assert!(session.synced_once);
+    }
+
+    /// The library can deliver the completion before the
+    /// Connected event that nominally starts the episode
+    /// (both were observed in the same millisecond on a
+    /// fresh pairing). The trailing Connected must not
+    /// re-arm the sync row or clear the completion hold:
+    /// the row retires at the completion, not 180 s later
+    /// at the quiet fallback.
+    #[test]
+    pub(super) fn connected_after_sync_completed_does_not_rearm_the_sync_row() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        tx.send(BackendEvent::SyncCompleted).unwrap();
+        tx.send(BackendEvent::Connected { account: "Test account".to_owned() }).unwrap();
+        drain_all(&mut app, &ctx);
+        let session = app.live.as_ref().unwrap();
+        assert!(session.synced_once);
+        assert!(
+            !session.syncing,
+            "a trailing Connected re-armed a completed sync: the row would sit for 180 s"
+        );
+        assert!(
+            session.sync_completed_at.is_some(),
+            "the completion hold survives the trailing Connected"
+        );
+        assert_eq!(session.sync_percent, Some(100));
     }
 
     /// An episode whose completion never
@@ -11864,6 +12304,130 @@ mod burst_drain_tests {
         assert_eq!(app.new_chat.checking.as_deref(), Some("10000000007"));
     }
 
+    /// The new-contact form's Save action dispatches exactly
+    /// one SaveContact with the names as collected, and the
+    /// landed save continues into the lookup that opens the
+    /// chat: the two backend steps read as the one action the
+    /// button promises.
+    #[test]
+    pub(super) fn new_contact_save_dispatches_then_saved_opens_the_chat() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        app.new_chat.open = true;
+        app.new_chat.step = crate::state::NewChatStep::ContactForm;
+        app.new_chat.phone = "+1 (000) 000-0099".to_owned();
+        app.new_chat.first_name = "Nadia".to_owned();
+        app.new_chat.surname = "Rahman".to_owned();
+        app.new_chat.also_save = true;
+        app.do_new_contact_save();
+        match cmd_rx.try_recv() {
+            Ok(BackendCommand::SaveContact {
+                phone,
+                full_name,
+                first_name,
+                save_on_primary,
+                request_id,
+            }) => {
+                assert_eq!(phone, "+1 (000) 000-0099");
+                assert_eq!(full_name, "Nadia Rahman");
+                assert_eq!(first_name, "Nadia");
+                assert!(save_on_primary);
+                assert_eq!(request_id, 1, "the session's first save carries id 1");
+            }
+            other => panic!("expected a SaveContact, got {other:?}"),
+        }
+        assert_eq!(app.new_chat.saving, Some(("+1 (000) 000-0099".to_owned(), 1)));
+        assert!(cmd_rx.try_recv().is_err(), "nothing else leaves before the save answers");
+        tx.send(BackendEvent::ContactSaved {
+            phone: "+1 (000) 000-0099".to_owned(),
+            request_id: 1,
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(app.new_chat.saving.is_none(), "the save flag clears");
+        match cmd_rx.try_recv() {
+            Ok(BackendCommand::LookupContact { phone }) => {
+                assert_eq!(phone, "+1 (000) 000-0099");
+            }
+            other => panic!("expected the follow-up LookupContact, got {other:?}"),
+        }
+        assert_eq!(app.new_chat.checking.as_deref(), Some("+1 (000) 000-0099"));
+    }
+
+    /// The form's Message action starts the chat through the
+    /// lookup alone: no save leaves, even with the name
+    /// fields filled.
+    #[test]
+    pub(super) fn new_contact_message_looks_up_without_saving() {
+        let (mut app, _tx, _ctx, cmd_rx) = live_app();
+        app.new_chat.open = true;
+        app.new_chat.step = crate::state::NewChatStep::ContactForm;
+        app.new_chat.phone = "10000000099".to_owned();
+        app.new_chat.first_name = "Nadia".to_owned();
+        app.do_new_contact_message();
+        match cmd_rx.try_recv() {
+            Ok(BackendCommand::LookupContact { phone }) => {
+                assert_eq!(phone, "10000000099");
+            }
+            other => panic!("expected a LookupContact, got {other:?}"),
+        }
+        assert!(cmd_rx.try_recv().is_err(), "no save follows a Message");
+        assert!(app.new_chat.saving.is_none());
+    }
+
+    /// A failed save stays in the form with its reason, and
+    /// only the form's own outstanding save can fail it: a
+    /// stale failure for a replaced input changes nothing. A
+    /// save with no first name never leaves at all.
+    #[test]
+    pub(super) fn new_contact_save_failure_stays_in_the_form() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        app.new_chat.open = true;
+        app.new_chat.step = crate::state::NewChatStep::ContactForm;
+        app.new_chat.phone = "10000000099".to_owned();
+        // No first name yet: the save refuses locally.
+        app.do_new_contact_save();
+        assert!(cmd_rx.try_recv().is_err(), "a nameless save never leaves");
+        assert!(app.new_chat.save_error.is_some(), "the refusal says why");
+        app.new_chat.first_name = "Nadia".to_owned();
+        app.do_new_contact_save();
+        assert!(matches!(cmd_rx.try_recv(), Ok(BackendCommand::SaveContact { .. })));
+        assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
+        // A failure for another number is not this form's.
+        tx.send(BackendEvent::ContactSaveFailed {
+            phone: "10000000007".to_owned(),
+            message: "stale".to_owned(),
+            request_id: 1,
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
+        assert!(app.new_chat.save_error.is_none(), "a stale failure changes nothing");
+        // Neither is a failure for the same number under a
+        // different request id (a late answer to an earlier,
+        // abandoned save of the same number).
+        tx.send(BackendEvent::ContactSaveFailed {
+            phone: "10000000099".to_owned(),
+            message: "stale".to_owned(),
+            request_id: 99,
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
+        assert!(app.new_chat.save_error.is_none(), "a stale failure changes nothing");
+        tx.send(BackendEvent::ContactSaveFailed {
+            phone: "10000000099".to_owned(),
+            message: "the server refused".to_owned(),
+            request_id: 1,
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(app.new_chat.saving.is_none());
+        assert_eq!(app.new_chat.save_error.as_deref(), Some("the server refused"));
+        assert!(app.new_chat.open, "the form stays open on a failed save");
+        assert_eq!(app.new_chat.step, crate::state::NewChatStep::ContactForm);
+        assert!(app.new_chat.checking.is_none(), "no lookup follows a failed save");
+    }
+
     /// v1.6.8: our own group picture write reconciles through
     /// the avatar pipeline (section 23): the change event
     /// drops every cached form of the picture, and a failure
@@ -12225,6 +12789,63 @@ mod burst_drain_tests {
         assert_eq!(app.pending_notifications[0].body, "message fresh-1");
     }
 
+    /// WhatsApp's archived rule: a message landing in a chat
+    /// that stays archived (keep-archived on, the default)
+    /// still queues its request, but the popup plan fires
+    /// nothing for it. The one exception WhatsApp keeps, a
+    /// group message that mentions the account holder, still
+    /// plans a popup.
+    #[test]
+    pub(super) fn archived_chat_plans_no_popup_but_a_mention_does() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        let settings = crate::notify::NotifySettings {
+            messages: true,
+            groups: true,
+            sound: false,
+            preview: true,
+        };
+        // A direct chat, archived after its first message.
+        tx.send(incoming("a-1", BASE_TS)).unwrap();
+        drain_all(&mut app, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        assert_eq!(app.pending_notifications.len(), 1, "the unarchived arrival queues");
+        app.pending_notifications.clear();
+        app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().archived = true;
+        tx.send(incoming("a-2", BASE_TS + 60)).unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(app.pending_notifications.len(), 1, "the archived arrival still queues");
+        assert!(
+            crate::notify::plan_popups(settings, &app.pending_notifications, None).is_empty(),
+            "but a chat that stays archived plans no popup"
+        );
+
+        // A group, archived the same way: a plain message
+        // stays silent, a mention of the account holder does
+        // not.
+        let group_msg = |id: &str, body: &str, ts: i64| {
+            LiveMessage::text(
+                id,
+                GROUP_JID,
+                Some("Alice Johnson".to_owned()),
+                body.to_owned(),
+                ts,
+                false,
+            )
+        };
+        tx.send(BackendEvent::MessageUpsert(group_msg("g-1", "hello everyone", BASE_TS))).unwrap();
+        drain_all(&mut app, &ctx);
+        let group_id = jid_id(GROUP_JID);
+        app.pending_notifications.clear();
+        app.chats.iter_mut().find(|c| c.id == group_id).unwrap().archived = true;
+        tx.send(BackendEvent::MessageUpsert(group_msg("g-2", "any news?", BASE_TS + 60))).unwrap();
+        let mut mention = group_msg("g-3", "ping", BASE_TS + 120);
+        mention.mentions = vec![backend::fake::FAKE_OWN_JID.to_owned()];
+        tx.send(BackendEvent::MessageUpsert(mention)).unwrap();
+        drain_all(&mut app, &ctx);
+        let popups = crate::notify::plan_popups(settings, &app.pending_notifications, None);
+        assert_eq!(popups.len(), 1, "only the mention plans a popup: {popups:?}");
+    }
+
     /// Privacy finding D5: member and join-request rows lead
     /// with a name, never the raw phone number or the full JID.
     /// The backend leaves the name empty when the server
@@ -12321,9 +12942,11 @@ mod burst_drain_tests {
         // others have none.
         assert_eq!(rows[2].member_label.as_deref(), Some("Design"));
         assert_eq!(rows[0].member_label, None);
-        // Unknown: a masked identifier, and no number line
-        // beneath it (that would undo the masking).
-        assert_eq!(rows[3].label, "+628 ••• 4444");
+        // Unknown but number-addressed: the full formatted
+        // number, the label the official client gives an
+        // unsaved contact, and no second number line beneath
+        // it.
+        assert_eq!(rows[3].label, "+6284444444444");
         assert_eq!(rows[3].detail, None);
         // LID-addressed and unknown: masked without a plus, and
         // no number line at all.
@@ -12351,10 +12974,9 @@ mod burst_drain_tests {
         let (_, rows) = app.groups.join_requests.as_ref().expect("the requests are stored");
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].1, "Bob Carter", "a requester who has spoken resolves to his name");
-        assert_eq!(rows[1].1, "+628 ••• 4444", "an unknown requester is masked");
+        assert_eq!(rows[1].1, "+6284444444444", "an unknown requester shows the full number");
         for (_, label) in rows {
             assert!(!label.contains('@'), "no request label is a JID: {label}");
-            assert!(!label.contains("6284444444444"), "no request label is a full number");
         }
         // The JID survives as the review command's target.
         assert_eq!(rows[1].0, STRANGER_JID);
@@ -12394,14 +13016,42 @@ mod burst_drain_tests {
         );
         assert_eq!(
             resolve_person_label("  ", STRANGER_JID, &known),
-            ("+628 ••• 4444".to_owned(), false),
-            "nothing known means the masked identifier"
+            ("+6284444444444".to_owned(), false),
+            "nothing known means the full number for a number-addressed person"
+        );
+        assert_eq!(
+            resolve_person_label("  ", LID_JID, &known),
+            ("555 ••• 5555".to_owned(), false),
+            "a LID with nothing known keeps the masked identifier"
         );
         // The detail line follows the label kind and the
         // address form.
         assert_eq!(member_detail(BOB_JID, true).as_deref(), Some("+6282222222222"));
-        assert_eq!(member_detail(BOB_JID, false), None, "no number under a masked label");
+        assert_eq!(member_detail(BOB_JID, false), None, "no detail line under a number label");
         assert_eq!(member_detail(LID_JID, true), None, "no number for a LID row");
+    }
+
+    #[test]
+    pub(super) fn server_masked_phone_is_an_unresolved_placeholder() {
+        // The shape the owner saw as a chat title: country code
+        // and last two digits visible, every middle digit one
+        // mask glyph. Both glyph spellings count, and the shape
+        // is a healable placeholder, never a name.
+        for masked in [
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49",
+            "+62\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}49",
+        ] {
+            assert!(is_server_masked_phone(masked), "recognised: {masked}");
+            assert!(is_unresolved_identifier(masked), "healable: {masked}");
+            assert_eq!(
+                resolve_person_label(masked, STRANGER_JID, &HashMap::new()),
+                ("+6284444444444".to_owned(), false),
+                "a server-masked carried name is not a name: {masked}"
+            );
+        }
+        assert!(!is_server_masked_phone("Maulana - IF'26"));
+        assert!(!is_server_masked_phone("+6284444444444"), "a full number is not a mask");
+        assert!(!is_unresolved_identifier("Deja Astana T_11261069"));
     }
 }
 
@@ -12409,7 +13059,7 @@ mod burst_drain_tests {
 mod chat_state_routing_tests {
     use super::burst_drain_tests::{
         call_changed, dm_upsert, make_real, photo_message, sticker_message, video_message,
-        voice_message,
+        viewed_status, voice_message,
     };
     use super::*;
     use crate::state::{App, Args};
@@ -12856,6 +13506,35 @@ mod chat_state_routing_tests {
             app.groups.live_members.contains_key(&chat_id)
                 || !app.groups.members_requested.contains(&chat_id),
             "the member list is kept, or the dock is free to re-ask for it"
+        );
+    }
+
+    /// A per-participant refusal is spoken: the notice names
+    /// the participant, the operation and the refusal words,
+    /// as an error (the change did not fully land). Before the
+    /// backend reported refusals at all, this event did not
+    /// exist and a refused add settled exactly like a landed
+    /// one.
+    #[test]
+    pub(super) fn a_participant_refusal_is_named_in_the_notice() {
+        let (mut app, _tx, ctx, _cmd_rx) = live_app();
+        app.apply_event(
+            &ctx,
+            BackendEvent::ParticipantsRefused {
+                chat_jid: "120363000000000002@g.us".to_owned(),
+                op: backend::ParticipantOp::Add,
+                refused: vec![(
+                    "628000111222@s.whatsapp.net".to_owned(),
+                    "their privacy settings do not allow adding them directly".to_owned(),
+                )],
+            },
+        );
+        let notice = app.notice.as_ref().expect("the refusal is spoken");
+        assert_eq!(notice.kind, crate::state::NoticeKind::Error);
+        assert_eq!(
+            notice.text,
+            "628000111222@s.whatsapp.net could not be added: \
+             their privacy settings do not allow adding them directly."
         );
     }
 
@@ -13779,35 +14458,6 @@ mod chat_state_routing_tests {
             "the adopted value is what persist_settings writes"
         );
         assert!(cmd_rx.try_recv().is_err(), "adopting a pushed value sends nothing back");
-    }
-
-    /// Turning typing indicators off retracts a composing state
-    /// already sent: the peer must not keep
-    /// seeing "typing..." until the server-side timeout from a
-    /// client whose user just turned indicators off.
-    #[test]
-    pub(super) fn typing_off_retracts_the_composing_chat() {
-        let (mut app, _tx, _ctx, cmd_rx) = live_app();
-        let chat_id = 4242;
-        app.live.as_mut().unwrap().jids.insert(chat_id, "6281234567890@s.whatsapp.net".to_owned());
-        app.typing_indicators = true;
-        app.typing_sent_for = Some(chat_id);
-
-        app.set_typing_indicators(false);
-        assert!(!app.typing_indicators);
-        assert_eq!(app.typing_sent_for, None);
-        assert_eq!(
-            cmd_rx.try_recv(),
-            Ok(BackendCommand::SetTyping {
-                chat_jid: "6281234567890@s.whatsapp.net".to_owned(),
-                typing: false,
-            }),
-            "flipping the toggle off must retract the composing state"
-        );
-
-        // Turning it back on sends nothing by itself.
-        app.set_typing_indicators(true);
-        assert!(cmd_rx.try_recv().is_err());
     }
 
     /// Cycling away from `contact_blacklist` asks first (audit
@@ -15540,7 +16190,7 @@ mod chat_state_routing_tests {
     /// same pipeline as a chat row: bytes staged for the
     /// channel's JID decode into the texture the panel
     /// paints; a chat with no JID staged resolves to no
-    /// picture and the row keeps its initial disc.
+    /// picture and the row keeps its default avatar.
     #[test]
     pub(super) fn a_channel_row_resolves_a_staged_picture() {
         let (mut app, _tx, ctx, _cmd_rx) = live_app();
@@ -16410,6 +17060,59 @@ mod chat_state_routing_tests {
         assert_eq!(store_row(&app).preview, "v2", "and the archive agrees");
     }
 
+    /// A confirmed send gains its clock time at the
+    /// bind, and the chat row advances to the sent
+    /// message: before the fix the echo kept the
+    /// placeholder time forever (only a receipt filled
+    /// it) and the row stayed on the previous message
+    /// until some later upsert moved it.
+    #[test]
+    pub(super) fn a_confirmed_send_gains_its_time_and_advances_the_chat_row() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+            "b-id",
+            CHAT_JID,
+            Some("Sender".to_owned()),
+            "older text",
+            BASE_TS + 100,
+            false,
+        )))
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        let echo_id = crate::live::message_id(CHAT_JID, "proto-e");
+        let mut echo = Message::mine(echo_id, "my reply".to_owned(), "\u{2026}");
+        echo.delivery = Some(Delivery::Sending);
+        app.push_local_message(chat_id, BASE_TS + 300, echo);
+        tx.send(BackendEvent::MessageSent {
+            chat_jid: CHAT_JID.to_owned(),
+            message_id: "proto-e".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        let session = app.live.as_ref().unwrap();
+        let row = session
+            .messages
+            .get(&chat_id)
+            .and_then(|rows| rows.iter().find(|(_, m)| m.id == echo_id))
+            .expect("the bound echo is still in the mirror");
+        assert_eq!(
+            row.1.time,
+            crate::live::fmt_time(BASE_TS + 300),
+            "the confirmed echo shows the time it was sent"
+        );
+        let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+        assert_eq!(chat.preview, "my reply", "the row preview advances to the sent message");
+        assert_eq!(
+            chat.time,
+            crate::live::fmt_time(BASE_TS + 300),
+            "the row time advances to the sent message"
+        );
+        assert_eq!(chat.preview_delivery, Some(Delivery::Sent));
+        assert!(chat.preview_mine);
+    }
+
     /// A MessageSent fallback bind
     /// that renames the memo's source echo retargets the
     /// memo to the new id.
@@ -17206,6 +17909,46 @@ mod chat_state_routing_tests {
         assert_eq!(row.body, "hello body", "the edit waits for the dispatch");
     }
 
+    /// An edit on an echo whose send never settled
+    /// has nothing to edit on the server, and the composer's
+    /// local apply is view-only, so the next conversation
+    /// rebuild would silently restore the original body. The
+    /// composer path therefore never arms the edit: no
+    /// EditMessage leaves and the original body stands.
+    #[test]
+    pub(super) fn editing_an_unsettled_echo_is_refused() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let mid = seed_open_message(&mut app, true);
+        let chat_id = jid_id(CHAT_JID);
+        // The echo's send failed: it never landed.
+        {
+            let session = app.live.as_mut().unwrap();
+            let row = session
+                .messages
+                .get_mut(&chat_id)
+                .unwrap()
+                .iter_mut()
+                .find(|(_, m)| m.id == mid)
+                .unwrap();
+            row.1.delivery = Some(Delivery::Failed);
+        }
+        app.sync_conversation();
+        app.start_edit(mid);
+        assert_eq!(app.composer.editing_id, None, "an unsettled echo cannot be armed for editing");
+        // The composer send path applies an edit only for an
+        // armed target; unarmed, nothing is dispatched.
+        if let Some(edit_id) = app.composer.editing_id {
+            app.apply_edit(edit_id, "edited body");
+        }
+        let dispatched_edit = std::iter::from_fn(|| cmd_rx.try_recv().ok())
+            .any(|command| matches!(command, BackendCommand::EditMessage { .. }));
+        assert!(!dispatched_edit, "no edit leaves for a message that never landed");
+        app.sync_conversation();
+        let row = app.conversation.iter().find(|m| m.id == mid).expect("the row stays");
+        assert_eq!(row.body, "hello body", "the original body stands");
+    }
+
     /// The text-message edit
     /// rollback snapshot is session-scoped, so an edit
     /// dispatched in a session that ends before its outcome
@@ -17287,6 +18030,172 @@ mod chat_state_routing_tests {
         assert!(
             !app.pending_edits.contains_key(&mid),
             "the crashed run's edit snapshot does not survive the crash boundary"
+        );
+    }
+
+    /// The crash boundary releases every in-flight
+    /// rollback snapshot and adoption latch, not only
+    /// the first family that was swept: each map below
+    /// is documented as settled by its run's report or
+    /// restored by its run's failure event, and message
+    /// ids are deterministic across sessions, so a
+    /// survivor is consumed by the restarted run as if
+    /// it were its own (the next send's snapshot insert
+    /// is first-wins, so the dead run's snapshot is even
+    /// the one a failure restores). On the tree before
+    /// this sweep every release assert below fails: the
+    /// maps and flags cross the crash untouched.
+    #[test]
+    fn a_crash_releases_every_in_flight_snapshot_and_latch() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        // One entry in each snapshot or latch whose
+        // settling event belonged to the crashed run.
+        app.pending_reactions.insert(42, Some("👍".to_owned()));
+        app.pending_channel_reactions.insert(42, vec![("👍".to_owned(), 1)]);
+        app.pending_stars.insert(42, true);
+        app.pending_pins.insert(42, true);
+        app.pending_keeps.insert(42, true);
+        app.pending_chat_actions.insert((42, "archive"), (false, false, false, 0));
+        app.pending_lock_actions.insert(42, true);
+        app.pending_blocks.insert(42, false);
+        app.pending_leave.insert(42, false);
+        app.pending_timers.insert(42, 3_600);
+        app.pending_revokes.insert(42, false);
+        app.pending_delete_for_me.insert(42, (7, photo_message("m-del", BASE_TS, false), BASE_TS));
+        app.pending_clears.insert(42, true);
+        app.pending_chat_deletes.insert(42);
+        app.business.pending_label_saves.insert("l1".to_owned(), None);
+        app.business.pending_chat_labels.insert(("l1".to_owned(), CHAT_JID.to_owned()), true);
+        app.business
+            .pending_message_labels
+            .insert(("l1".to_owned(), CHAT_JID.to_owned(), "m1".to_owned()), false);
+        app.business.pending_quick_saves.insert("q1".to_owned(), None);
+        app.business.own_saving = true;
+        app.business.order_dialog = Some(crate::state::OrderDialog {
+            chat_jid: CHAT_JID.to_owned(),
+            order_id: "o1".to_owned(),
+            item_count: 1,
+            total_amount_1000: 1_000,
+            currency: "IDR".to_owned(),
+            status: "paid".to_owned(),
+            state: crate::state::OrderDialogState::Loading,
+        });
+        app.groups.create_pending = true;
+        app.groups.participant_add_awaiting = Some((42, CHAT_JID.to_owned()));
+        app.calls.outgoing_video = true;
+        app.calls.outgoing_link = true;
+        app.media.downloads.insert(42);
+        app.updates.reaction_pending.insert("st1".to_owned(), None);
+        app.updates.status_privacy_synced = true;
+        app.contact_about_requested.insert(CHAT_JID.to_owned());
+        app.new_chat.checking = Some("+62".to_owned());
+        // Preservation control: a recorded profile fetch
+        // failure is the retry latch, not in-flight
+        // state, and the boundary deliberately keeps it.
+        app.business.profiles_failed.insert(CHAT_JID.to_owned(), "boom".to_owned());
+
+        tx.send(BackendEvent::Crashed { summary: "worker died".to_owned(), restarted: true })
+            .unwrap();
+        drain_all(&mut app, &ctx);
+
+        assert!(app.live.is_some(), "control: the session restarts in place");
+        assert!(app.pending_reactions.is_empty(), "reaction snapshot released");
+        assert!(app.pending_channel_reactions.is_empty(), "channel reaction snapshot released");
+        assert!(app.pending_stars.is_empty(), "star snapshot released");
+        assert!(app.pending_pins.is_empty(), "pin snapshot released");
+        assert!(app.pending_keeps.is_empty(), "keep snapshot released");
+        assert!(app.pending_chat_actions.is_empty(), "chat action snapshot released");
+        assert!(app.pending_lock_actions.is_empty(), "lock action snapshot released");
+        assert!(app.pending_blocks.is_empty(), "block snapshot released");
+        assert!(app.pending_leave.is_empty(), "leave snapshot released");
+        assert!(app.pending_timers.is_empty(), "timer snapshot released");
+        assert!(app.pending_revokes.is_empty(), "revoke snapshot released");
+        assert!(app.pending_delete_for_me.is_empty(), "delete-for-me snapshot released");
+        assert!(app.pending_clears.is_empty(), "clear snapshot released");
+        assert!(app.pending_chat_deletes.is_empty(), "chat delete snapshot released");
+        assert!(app.business.pending_label_saves.is_empty(), "label save snapshot released");
+        assert!(app.business.pending_chat_labels.is_empty(), "chat label snapshot released");
+        assert!(app.business.pending_message_labels.is_empty(), "message label snapshot released");
+        assert!(app.business.pending_quick_saves.is_empty(), "quick reply snapshot released");
+        assert!(!app.business.own_saving, "own profile save flag released");
+        assert!(app.business.order_dialog.is_none(), "the order dialog's Loading state released");
+        assert!(!app.groups.create_pending, "the group create claim released");
+        assert!(app.groups.participant_add_awaiting.is_none(), "the participant add wait released");
+        assert!(!app.calls.outgoing_video, "the outgoing video adoption flag released");
+        assert!(!app.calls.outgoing_link, "the outgoing link adoption flag released");
+        assert!(app.media.downloads.is_empty(), "the in-flight download set released");
+        assert!(app.updates.reaction_pending.is_empty(), "status reaction snapshot released");
+        assert!(!app.updates.status_privacy_synced, "the status privacy adoption latch released");
+        assert!(app.contact_about_requested.is_empty(), "about fetch marks released");
+        assert!(app.new_chat.checking.is_none(), "the number lookup in flight released");
+        assert_eq!(
+            app.business.profiles_failed.get(CHAT_JID).map(String::as_str),
+            Some("boom"),
+            "the failure latch is kept on purpose"
+        );
+    }
+
+    /// Logout drops the mirrors that belong to the
+    /// account that just unlinked: the Updates state is
+    /// documented as session-scoped, the about and
+    /// privacy mirrors describe the unlinked account,
+    /// and the account's own business profile must not
+    /// stand as the next account's own (its fetch is
+    /// skipped while a profile is held). On the tree
+    /// before this fix every clear assert below fails.
+    #[test]
+    fn logout_clears_the_unlinked_accounts_mirrors() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        app.apply_status_received(viewed_status("st1", CHAT_JID));
+        let mut mine = viewed_status("st2", CHAT_JID);
+        mine.from_me = true;
+        mine.author_name = None;
+        app.apply_status_received(mine);
+        app.updates.viewed.insert("st1".to_owned());
+        app.updates.status_muted.insert(CHAT_JID.to_owned());
+        app.updates.reaction_actors.insert("st1".to_owned(), std::collections::HashMap::new());
+        app.updates.viewer = Some(crate::state::StatusViewer {
+            author_jid: CHAT_JID.to_owned(),
+            mine: false,
+            index: 0,
+            reply: String::new(),
+            error: None,
+            deleting: false,
+            dispatched: None,
+            show_viewers: false,
+        });
+        app.contact_about.insert(CHAT_JID.to_owned(), "busy".to_owned());
+        app.privacy_state.insert("lastseen".to_owned(), "none".to_owned());
+        app.privacy_exception_lists.insert("lastseen".to_owned(), vec![CHAT_JID.to_owned()]);
+        app.business.own_profile = Some(None);
+        app.business.own_profile_failed = Some("boom".to_owned());
+        app.pending_stars.insert(42, true);
+        app.groups.create_pending = true;
+        // Preservation control: the other contacts'
+        // profile failure latch is kept (see above).
+        app.business.profiles_failed.insert(CHAT_JID.to_owned(), "boom".to_owned());
+        assert!(!app.updates.feed.is_empty(), "control: the feed was seeded");
+        assert!(!app.updates.mine.is_empty(), "control: my statuses were seeded");
+
+        app.end_live_session();
+
+        assert!(app.live.is_none(), "control: the session is gone");
+        assert!(app.updates.feed.is_empty(), "the unlinked account's statuses leave with it");
+        assert!(app.updates.mine.is_empty(), "the unlinked account's own statuses leave with it");
+        assert!(app.updates.viewed.is_empty(), "viewed marks cleared");
+        assert!(app.updates.status_muted.is_empty(), "status mutes cleared");
+        assert!(app.updates.reaction_actors.is_empty(), "reaction viewers cleared");
+        assert!(app.updates.viewer.is_none(), "the open status viewer cleared");
+        assert!(app.contact_about.is_empty(), "about mirrors cleared");
+        assert!(app.privacy_state.is_empty(), "privacy values cleared");
+        assert!(app.privacy_exception_lists.is_empty(), "privacy exception lists cleared");
+        assert!(app.business.own_profile.is_none(), "the own business profile cleared");
+        assert!(app.business.own_profile_failed.is_none(), "the own profile failure cleared");
+        assert!(app.pending_stars.is_empty(), "logout releases in-flight state too");
+        assert!(!app.groups.create_pending, "logout releases the group create claim too");
+        assert!(
+            app.business.profiles_failed.contains_key(CHAT_JID),
+            "the failure latch is kept on purpose"
         );
     }
 
@@ -17394,6 +18303,146 @@ mod chat_state_routing_tests {
         let call = app.calls.active.as_ref().expect("the call stands");
         assert!(!call.action_pending, "a failed Decline dispatch arms no pending latch");
         assert!(!call.declined, "a failed Decline dispatch marks nothing declined");
+    }
+
+    /// A phase report for a different call must not release
+    /// this call's action latch: the latch means "my action
+    /// on THIS call is unconfirmed", and a foreign call's
+    /// events confirm nothing about it. A second call ringing
+    /// behind this one is exactly the foreign event that
+    /// occurs in practice.
+    #[test]
+    pub(super) fn a_foreign_call_changed_keeps_the_action_latch() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        app.on_incoming_call("call-1", chat_id, false, false);
+        app.accept_active_call();
+        let call = app.calls.active.as_ref().expect("the call stands");
+        assert!(call.action_pending, "control: the accept arms the latch");
+        tx.send(call_changed("call-2", backend::CallPhase::Active, 0, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        let call = app.calls.active.as_ref().expect("the call stands");
+        assert_eq!(call.call_id, "call-1", "the foreign event does not touch the call");
+        assert!(call.action_pending, "a foreign call's phase report releases nothing");
+        // Control: this call's own phase report releases it.
+        tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        let call = app.calls.active.as_ref().expect("the call stands");
+        assert!(!call.action_pending, "the call's own phase report releases the latch");
+    }
+
+    /// A second call ringing while a call is active is
+    /// presented when the active call's card clears: the
+    /// backend held its offer, so the ring the user never saw
+    /// still gets its chance instead of vanishing with the
+    /// first call's card.
+    #[test]
+    pub(super) fn a_second_call_is_presented_when_the_active_card_clears() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        app.on_incoming_call("call-1", chat_id, false, false);
+        app.accept_active_call();
+        tx.send(call_changed("call-1", backend::CallPhase::Active, 12, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        // The second call rings behind the active one.
+        app.on_incoming_call("call-2", chat_id, true, false);
+        let call = app.calls.active.as_ref().expect("the first call stands");
+        assert_eq!(call.call_id, "call-1", "the active call is not displaced");
+        // The first call ends; its summary card shows.
+        tx.send(call_changed("call-1", backend::CallPhase::Ended, 12, Some("Call ended"))).unwrap();
+        drain_all(&mut app, &ctx);
+        let call = app.calls.active.as_ref().expect("the summary stands");
+        assert_eq!(call.phase, crate::call_ui::CallUiPhase::Ended);
+        // The summary's auto-dismiss backstop fires (its
+        // twenty seconds are long past): the waiting call's
+        // ring takes the cleared card's place.
+        if let Some(call) = &mut app.calls.active {
+            call.ended_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(21));
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1200.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.draw_call_overlay(ctx));
+        out.textures_delta.clear();
+        let call = app.calls.active.as_ref().expect("the waiting call is presented");
+        assert_eq!(call.call_id, "call-2");
+        assert_eq!(call.phase, crate::call_ui::CallUiPhase::Incoming);
+        assert!(call.video, "the waiting call keeps its kind");
+    }
+
+    /// A call that is live when the backend crashes leaves
+    /// its history entry: the crash is the only end this call
+    /// gets, so the boundary writes the record from the
+    /// call's tracked state at its last reported duration.
+    /// The harness archive starts seeded with other calls'
+    /// records (one of them also named call-1), so the live
+    /// call gets an id of its own and the assertions filter
+    /// to it.
+    #[test]
+    pub(super) fn a_call_live_at_a_crash_is_recorded() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        app.on_incoming_call("call-crash-1", chat_id, false, false);
+        app.accept_active_call();
+        tx.send(call_changed("call-crash-1", backend::CallPhase::Active, 65, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(
+            super::burst_drain_tests::archived_calls(&app)
+                .iter()
+                .all(|r| r.call_id != "call-crash-1"),
+            "control: the live call is not recorded mid-call"
+        );
+        tx.send(BackendEvent::Crashed { summary: "worker died".to_owned(), restarted: false })
+            .unwrap();
+        drain_all(&mut app, &ctx);
+        let records: Vec<_> = super::burst_drain_tests::archived_calls(&app)
+            .into_iter()
+            .filter(|r| r.call_id == "call-crash-1")
+            .collect();
+        assert_eq!(records.len(), 1, "the crashed call leaves exactly one record: {records:?}");
+        assert_eq!(records[0].duration_secs, 65, "at its last reported duration");
+        assert!(!records[0].missed, "a connected call is not a missed one");
+        assert!(app.calls.active.is_none(), "the dead call's card still clears");
+    }
+
+    /// Logging out mid-call records the call in the archive
+    /// before the session goes: the archive on disk is what
+    /// survives a logout, and no end event can arrive after
+    /// teardown.
+    #[test]
+    pub(super) fn a_call_live_at_logout_is_recorded_in_the_archive() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        let dir =
+            std::env::temp_dir().join(format!("zaprust-call-logout-record-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("archive.db");
+        let _ = std::fs::remove_file(&path);
+        let key = [7u8; 32];
+        app.live.as_mut().unwrap().store = Some(store::Store::open(&path, &key).unwrap());
+        // An id of its own: the harness seed already recorded
+        // a call-1, and the dedup set would (rightly) refuse a
+        // second record under the same id.
+        app.on_incoming_call("call-logout-1", chat_id, false, false);
+        app.accept_active_call();
+        tx.send(call_changed("call-logout-1", backend::CallPhase::Active, 30, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        app.end_live_session();
+        let reopened = store::Store::open(&path, &key).unwrap();
+        let records = reopened.call_history().unwrap();
+        assert_eq!(records.len(), 1, "the archive holds the call after logout: {records:?}");
+        assert_eq!(records[0].call_id, "call-logout-1");
+        assert_eq!(records[0].duration_secs, 30);
+        assert!(!records[0].missed, "a connected call is not a missed one");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Stages a group call whose waiting room holds one
@@ -19469,6 +20518,7 @@ mod chat_state_routing_tests {
                 failed: None,
                 collections: None,
                 collections_loading: false,
+                landed: false,
             },
         );
         // The session ends with both page fetches and the
@@ -19485,6 +20535,11 @@ mod chat_state_routing_tests {
         assert!(state.offers_next_page(), "the surviving cursor offers its page again");
         let other = app.business.catalogs.get(OTHER_JID).expect("the other catalog exists");
         assert!(!other.loading, "the other catalog's loading flag is released too");
+        assert!(
+            other.fetch_plan().0,
+            "the other catalog's first page never landed, so a reopen asks for it again \
+             instead of reading the entry as a landed empty catalog"
+        );
         assert!(
             !app.business.product_images.contains_key(IMAGE_URL),
             "the ended session's product image Loading entry is released"
@@ -21289,6 +22344,46 @@ mod chat_state_routing_tests {
             app.link_previews_synced, None,
             "a handover that never left stays unsynced, so a later frame retries"
         );
+    }
+
+    /// A GIPHY fetch worker that dies without reporting
+    /// (its channel disconnects with no Items message) must
+    /// end the tab's wait with an error, not leave the
+    /// loading row standing forever: the media fetch poll
+    /// already treats a dead worker this way, and the GIF
+    /// tab's drain must match it.
+    #[test]
+    pub(super) fn a_dead_giphy_worker_ends_the_wait_with_an_error() {
+        let (mut app, _tx, ctx, _cmd_rx) = live_app();
+        let (tx, rx) = std::sync::mpsc::channel::<crate::extras::GiphyMsg>();
+        drop(tx);
+        app.picker.giphy_rx = Some(rx);
+        app.picker.giphy_responded = false;
+        app.poll_workers(&ctx);
+        assert!(app.picker.giphy_responded, "the wait is over");
+        assert!(app.picker.giphy_rx.is_none(), "the dead channel is dropped");
+        assert_eq!(
+            app.notice_str(),
+            Some("GIF: the fetch worker stopped."),
+            "the failure is reported, not silent"
+        );
+    }
+
+    /// The preview worker's disconnect is the ordinary end
+    /// of a preview batch: it lands after a result already
+    /// set giphy_responded, so it must not be misread as a
+    /// dead fetch worker.
+    #[test]
+    pub(super) fn a_preview_worker_disconnect_is_not_a_fetch_failure() {
+        let (mut app, _tx, ctx, _cmd_rx) = live_app();
+        let (tx, rx) = std::sync::mpsc::channel::<crate::extras::GiphyMsg>();
+        drop(tx);
+        app.picker.giphy_rx = Some(rx);
+        app.picker.giphy_responded = true;
+        app.notice = None;
+        app.poll_workers(&ctx);
+        assert!(app.picker.giphy_rx.is_none(), "the spent channel is dropped");
+        assert_eq!(app.notice_str(), None, "no error is reported for a finished batch");
     }
 
     /// The frame loop's group

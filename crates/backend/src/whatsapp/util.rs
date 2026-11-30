@@ -647,9 +647,50 @@ pub(super) fn error_words<E: std::fmt::Display + ?Sized>(error: &E) -> &'static 
         "it is too large"
     } else if m.contains("invalid") && (m.contains("jid") || m.contains("address")) {
         "the address was not accepted"
+    } else if m.contains("bootstrap has not completed") || m.contains("no app state sync key") {
+        // The app-state (syncd) patch a chat action sends cannot
+        // be built until the collection's initial sync has
+        // landed: the library refuses it while the bootstrap is
+        // incomplete, and before that it may not even hold a sync
+        // key. Both are the same user situation, a mark or other
+        // chat action attempted while chats are still syncing.
+        "chats are still syncing; wait for the sync to finish and try again"
+    } else if m.contains("still conflicting") || m.contains("conflicted on") {
+        // The library rebuilt the patch against the winning
+        // device's base on every attempt and still lost: another
+        // device kept changing the same chat at the same time.
+        "the chat kept changing on another device at the same time; try again"
+    } else if m.contains("collection mismatch") || m.contains("unreadable app-state patch response")
+    {
+        "WhatsApp sent a reply that could not be read; try again"
     } else {
         "it failed; try again"
     }
+}
+
+/// The error words for one app-state (syncd) chat action, the
+/// failure domain of `mark_chat_as_read` and its siblings. Most
+/// of that domain classifies through [`error_words`] like every
+/// other backend error. The one shape it cannot carry is a
+/// server rejection: the library's message ends with the
+/// server's own error (`rejected: fatal error 404: ...`,
+/// `rejected: retryable error 503: ...`), and the fixed
+/// fragments would either flatten it to the generic fallback or
+/// misread a code inside it (a 404 rejection is not a thing
+/// that "no longer exists"). A rejection therefore keeps the
+/// server's words as the reason, which is the actual reason the
+/// action failed; the raw error is still logged at the boundary
+/// by [`error_words`]'s contract, mirrored here for this path.
+pub(super) fn app_state_error_words<E: std::fmt::Display + ?Sized>(error: &E) -> String {
+    let raw = error.to_string();
+    if let Some((_, tail)) = raw.split_once("rejected:") {
+        let tail = tail.trim();
+        if !tail.is_empty() {
+            tracing::warn!("backend error at the boundary: {raw}");
+            return format!("WhatsApp rejected it: {tail}");
+        }
+    }
+    error_words(error).to_owned()
 }
 
 /// Classifies a typed library send error into the structured
@@ -1939,6 +1980,84 @@ pub(super) async fn download_fields_to_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The mark-as-read banner the owner screenshotted read
+    /// "Marking the chat as read failed: it failed; try again":
+    /// every app-state error the library can return for
+    /// `mark_chat_as_read` whose words matched none of the
+    /// classifier's patterns fell through to the generic
+    /// fragment. The inputs below are the library's exact
+    /// Display strings for that call (AppStateError and the
+    /// anyhow errors of send_app_state_patch at the pinned
+    /// whatsapp-rust rev), and each must now name its actual
+    /// reason instead of the nested generic.
+    #[test]
+    fn app_state_error_words_name_the_actual_reason() {
+        // The patch cannot be built until the collection's
+        // bootstrap sync completes, the state in the owner's
+        // screenshot (the banner over "Syncing chats...").
+        assert_eq!(
+            app_state_error_words(
+                &"app-state patch for regular_low not attempted: its bootstrap has not completed"
+                    .to_owned()
+            ),
+            "chats are still syncing; wait for the sync to finish and try again"
+        );
+        // The same syncing window, one step earlier: no sync
+        // key has been issued yet.
+        assert_eq!(
+            app_state_error_words(
+                &"invalid app-state request: no app state sync key available".to_owned()
+            ),
+            "chats are still syncing; wait for the sync to finish and try again"
+        );
+        // The conflict rebuild loop exhausted its attempts.
+        assert_eq!(
+            app_state_error_words(
+                &"app-state patch for regular_low still conflicting after 5 attempts".to_owned()
+            ),
+            "the chat kept changing on another device at the same time; try again"
+        );
+        // A server rejection keeps the server's own error as
+        // the reason, code included.
+        assert_eq!(
+            app_state_error_words(
+                &"app-state patch for regular_low rejected: retryable error 503: try again later"
+                    .to_owned()
+            ),
+            "WhatsApp rejected it: retryable error 503: try again later"
+        );
+        // A 404 rejection is a rejection, not a thing that "no
+        // longer exists": the rejection path wins over the
+        // generic classifier's code sniffing.
+        assert_eq!(
+            app_state_error_words(
+                &"app-state patch for regular_low rejected: fatal error 404: item-not-found"
+                    .to_owned()
+            ),
+            "WhatsApp rejected it: fatal error 404: item-not-found"
+        );
+        // The typed offline error still classifies as before.
+        assert_eq!(
+            app_state_error_words(&"no usable connection for the app-state request".to_owned()),
+            "the connection had a problem; check the internet and try again"
+        );
+        // No app-state input may degrade to the generic
+        // fragment the owner screenshotted.
+        for raw in [
+            "app-state patch for regular_low not attempted: its bootstrap has not completed",
+            "invalid app-state request: no app state sync key available",
+            "app-state patch for regular_low still conflicting after 5 attempts",
+            "app-state patch response collection mismatch: requested regular_low, got regular_high",
+            "unreadable app-state patch response for regular_low",
+        ] {
+            assert_ne!(
+                app_state_error_words(&raw.to_owned()),
+                "it failed; try again",
+                "raw: {raw}"
+            );
+        }
+    }
 
     fn image_proto() -> wa::Message {
         let mut msg = wa::Message::default();

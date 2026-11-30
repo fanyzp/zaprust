@@ -36,10 +36,7 @@ pub fn export_markdown(chat: &Chat, messages: &[Message], exported_at: &str) -> 
     if !chat.subtitle.is_empty() {
         out.push_str(&format!("_{}_\n\n", chat.subtitle));
     }
-    out.push_str(&format!(
-        "Exported by ZapRust · {exported_at} · {} messages\n\n---\n\n",
-        messages.len()
-    ));
+    out.push_str(&format!("{exported_at} · {} messages\n\n---\n\n", messages.len()));
     for msg in messages {
         if msg.kind == MessageKind::System {
             out.push_str(&format!("> _{}_\n\n", msg.body));
@@ -67,11 +64,7 @@ pub fn export_markdown(chat: &Chat, messages: &[Message], exported_at: &str) -> 
 pub fn export_text(chat: &Chat, messages: &[Message], exported_at: &str) -> String {
     let messages: Vec<&Message> = messages.iter().filter(|m| !m.is_view_once()).collect();
     let mut out = String::new();
-    out.push_str(&format!(
-        "{}, exported by ZapRust · {exported_at} · {} messages\n\n",
-        chat.title,
-        messages.len()
-    ));
+    out.push_str(&format!("{} · {exported_at} · {} messages\n\n", chat.title, messages.len()));
     for msg in messages {
         if msg.kind == MessageKind::System {
             out.push_str(&format!("--- {} ---\n", msg.body));
@@ -196,7 +189,10 @@ mod tests {
         let msgs = vec![edited, deleted, retained];
         let md = export_markdown(&chats[0], &msgs, "2026-11-14");
         // Metadata header: chat name, export date, message count.
-        assert!(md.contains("Exported by ZapRust · 2026-11-14 · 3 messages"), "{md}");
+        // No brand stamp: the official client's export files
+        // carry no attribution line.
+        assert!(md.contains("2026-11-14 · 3 messages"), "{md}");
+        assert!(!md.contains("ZapRust"), "brand stamp in the export: {md}");
         // Order is preserved.
         let a = md.find("schedule moved").expect("first");
         let b = md.find("this message was deleted").expect("second");
@@ -246,7 +242,8 @@ mod tests {
         let msgs = vec![vo_photo, vo_video, photo, text];
         let md = export_markdown(&chats[0], &msgs, "2026-11-14");
         // Only the ordinary photo and the text message are exported.
-        assert!(md.contains("Exported by ZapRust · 2026-11-14 · 2 messages"), "{md}");
+        assert!(md.contains("2026-11-14 · 2 messages"), "{md}");
+        assert!(!md.contains("ZapRust"), "brand stamp in the export: {md}");
         assert!(md.contains("[photo: hello]"), "{md}");
         assert!(md.contains("see you at eight"), "{md}");
         // No trace of the view-once messages: no caption, no

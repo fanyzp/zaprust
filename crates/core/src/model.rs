@@ -224,12 +224,14 @@ pub enum MessageKind {
     /// are fetched on demand like a photo's, through the sticker
     /// fetch path.
     Sticker,
-    /// A message whose content this client cannot render. It
-    /// still files as a real message bubble (sender, timestamp,
-    /// an explicit not-supported line), because it is a message
-    /// someone sent; the label names the payload kind the
-    /// translation identified, and the message body holds the
-    /// same label for previews and search.
+    /// A message whose content this client cannot render. In
+    /// the conversation it reads as one quiet centered system
+    /// line carrying the not-supported notice, the official
+    /// client's form for such a message: no participant bubble,
+    /// no sender header, no per-kind subtitle. The label names
+    /// the payload kind the translation identified, and the
+    /// message body holds the same label for previews, search
+    /// and export, so what arrived stays identifiable there.
     Unsupported {
         /// The payload kind's label (e.g. "Template message").
         label: String,

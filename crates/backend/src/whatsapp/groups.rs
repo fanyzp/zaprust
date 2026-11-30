@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use whatsapp_rust::prelude::*;
+use whatsapp_rust::wacore::iq::groups::ParticipantChangeResponse;
 
 use super::util::{error_words, parse_address};
 use crate::{BackendEvent, EventSink, HistoryMessageRecord, HistoryShareReport};
@@ -89,6 +90,49 @@ fn skip_reason_words(reason: whatsapp_rust::GroupHistorySkipReason) -> String {
         Reason::NoEligibleMessages => "there are no recent text messages to share".to_owned(),
         _ => "history sharing was skipped".to_owned(),
     }
+}
+
+/// One refused participant change in words the app can show
+/// as it is. The server answers participant changes per
+/// participant with an error code (the library's
+/// `ParticipantChangeResponse`): a refusal for one participant
+/// does not fail the whole change, so the words name what
+/// happened to that one participant. Codes this build does
+/// not know pass through raw, like the history share's
+/// fallback reasons.
+pub(super) fn participant_refusal_words(op: crate::ParticipantOp, code: &str) -> String {
+    use crate::ParticipantOp as Op;
+    match (op, code) {
+        (Op::Add, "403") => "their privacy settings do not allow adding them directly".to_owned(),
+        (Op::Add, "404") => "not on WhatsApp".to_owned(),
+        (Op::Add, "409") => "already a member".to_owned(),
+        (_, "403") => "you do not have permission to make that change".to_owned(),
+        (_, "404") => "not a member of this group".to_owned(),
+        (_, "409") => "the server reported a conflict".to_owned(),
+        _ => code.to_owned(),
+    }
+}
+
+/// The refused half of a participant change's per-participant
+/// results: (participant JID, refusal words) pairs for every
+/// change the server refused, in result order. An empty vec
+/// means the change landed for everyone.
+pub(super) fn participant_refusals(
+    op: crate::ParticipantOp,
+    results: &[ParticipantChangeResponse],
+) -> Vec<(String, String)> {
+    results
+        .iter()
+        .filter(|change| !change.is_ok())
+        .map(|change| {
+            let code = change
+                .error
+                .clone()
+                .or_else(|| change.status.clone())
+                .unwrap_or_else(|| "refused".to_owned());
+            (change.jid.to_string(), participant_refusal_words(op, &code))
+        })
+        .collect()
 }
 
 /// Maps the library's share outcome onto the contract report.
@@ -368,5 +412,72 @@ pub(super) async fn fetch_reported_messages(
             Err(e) => fail(format!("Fetching the reports failed: {}", error_words(&e))),
         },
         Err(e) => fail(format!("Invalid group address: {}", error_words(&e))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{participant_refusal_words, participant_refusals, ParticipantChangeResponse};
+    use crate::ParticipantOp as Op;
+    use whatsapp_rust::wacore::protocol::ProtocolNode;
+    use whatsapp_rust::wacore_binary::builder::NodeBuilder;
+
+    // Builds a response value the way it arrives: parsed from
+    // the wire-shaped participant node, like the library's own
+    // parser tests do.
+    fn response(jid: &str, error: Option<&str>) -> ParticipantChangeResponse {
+        let mut builder = NodeBuilder::new("participant").attr("jid", jid);
+        if let Some(error) = error {
+            builder = builder.attr("error", error);
+        }
+        ParticipantChangeResponse::try_from_node(&builder.build()).unwrap()
+    }
+
+    #[test]
+    fn refusals_keep_only_the_failed_participants() {
+        let responses = [
+            response("628111@s.whatsapp.net", None),
+            response("628222@s.whatsapp.net", Some("403")),
+            response("628333@s.whatsapp.net", Some("404")),
+        ];
+        assert_eq!(
+            participant_refusals(Op::Add, &responses),
+            vec![
+                (
+                    "628222@s.whatsapp.net".to_string(),
+                    "their privacy settings do not allow adding them directly".to_string(),
+                ),
+                ("628333@s.whatsapp.net".to_string(), "not on WhatsApp".to_string(),),
+            ]
+        );
+        assert!(participant_refusals(Op::Add, &responses[..1]).is_empty());
+    }
+
+    #[test]
+    fn add_refusals_name_the_privacy_and_existence_cases() {
+        assert_eq!(
+            participant_refusal_words(Op::Add, "403"),
+            "their privacy settings do not allow adding them directly"
+        );
+        assert_eq!(participant_refusal_words(Op::Add, "404"), "not on WhatsApp");
+        assert_eq!(participant_refusal_words(Op::Add, "409"), "already a member");
+    }
+
+    #[test]
+    fn change_refusals_name_permission_and_membership() {
+        for op in [Op::Remove, Op::Promote, Op::Demote] {
+            assert_eq!(
+                participant_refusal_words(op, "403"),
+                "you do not have permission to make that change"
+            );
+            assert_eq!(participant_refusal_words(op, "404"), "not a member of this group");
+            assert_eq!(participant_refusal_words(op, "409"), "the server reported a conflict");
+        }
+    }
+
+    #[test]
+    fn unknown_refusal_codes_pass_through_raw() {
+        assert_eq!(participant_refusal_words(Op::Add, "601"), "601");
+        assert_eq!(participant_refusal_words(Op::Remove, "refused"), "refused");
     }
 }

@@ -126,17 +126,36 @@ impl PartialOrd for Version {
 /// is a prefix of a longer one ranks lower.
 fn cmp_prerelease(a: &[String], b: &[String]) -> Ordering {
     for (x, y) in a.iter().zip(b.iter()) {
-        let ord = match (x.parse::<u64>(), y.parse::<u64>()) {
-            (Ok(m), Ok(n)) => m.cmp(&n),
-            (Ok(_), Err(_)) => Ordering::Less,
-            (Err(_), Ok(_)) => Ordering::Greater,
-            (Err(_), Err(_)) => x.cmp(y),
+        let ord = match (is_numeric_id(x), is_numeric_id(y)) {
+            (true, true) => cmp_numeric_id(x, y),
+            (true, false) => Ordering::Less,
+            (false, true) => Ordering::Greater,
+            (false, false) => x.cmp(y),
         };
         if ord != Ordering::Equal {
             return ord;
         }
     }
     a.len().cmp(&b.len())
+}
+
+/// True when a prerelease identifier is numeric in the SemVer
+/// sense: ASCII digits only. A `u64` parse is not the test: it
+/// accepts a leading `+`, and it overflows on long digit strings,
+/// which used to make a huge numeric identifier fall back to
+/// lexicographic comparison against other numeric identifiers
+/// and order wrong (a 23-digit string of 9s ranked above 10^23).
+fn is_numeric_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Numeric comparison of two digit strings of any length: strip
+/// leading zeros, then the longer string is the larger number,
+/// and equal lengths compare lexicographically.
+fn cmp_numeric_id(a: &str, b: &str) -> Ordering {
+    let a = a.trim_start_matches('0');
+    let b = b.trim_start_matches('0');
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
 }
 
 /// One downloadable file attached to a GitHub release.
@@ -616,6 +635,27 @@ mod tests {
         assert!(Version::parse("v1.0.x").is_none());
         assert!(Version::parse("1.0.0.1").is_none());
         assert_eq!(v022.to_string(), "0.22.0");
+    }
+
+    #[test]
+    fn prerelease_numeric_ids_compare_at_any_length() {
+        // Both identifiers overflow u64, so a parse-based numeric
+        // test used to demote them to lexicographic comparison,
+        // where the string of 9s beats the power of ten. Numerically
+        // 10^23 is the larger one.
+        let nines = Version::parse("1.0.0-99999999999999999999999").unwrap();
+        let ten23 = Version::parse("1.0.0-100000000000000000000000").unwrap();
+        assert_eq!(nines.cmp(&ten23), Ordering::Less);
+        assert!(ten23.is_newer_than(&nines));
+        // A huge numeric identifier still ranks below an
+        // alphanumeric one, as SemVer requires of numeric ids.
+        let alpha = Version::parse("1.0.0-alpha").unwrap();
+        assert_eq!(nines.cmp(&alpha), Ordering::Less);
+        // Leading zeros do not change the numeric value.
+        assert_eq!(
+            Version::parse("1.0.0-007").unwrap().cmp(&Version::parse("1.0.0-7").unwrap()),
+            Ordering::Equal
+        );
     }
 
     #[test]

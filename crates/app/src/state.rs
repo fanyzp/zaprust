@@ -1552,10 +1552,7 @@ pub(crate) struct ProductImageMap {
 
 impl ProductImageMap {
     pub(crate) fn new() -> Self {
-        Self {
-            entries: std::collections::HashMap::new(),
-            order: std::collections::VecDeque::new(),
-        }
+        Self { entries: std::collections::HashMap::new(), order: std::collections::VecDeque::new() }
     }
 
     pub(crate) fn insert(
@@ -1582,10 +1579,7 @@ impl ProductImageMap {
         self.entries.contains_key(url)
     }
 
-    pub(crate) fn retain(
-        &mut self,
-        mut keep: impl FnMut(&String, &mut ProductImageState) -> bool,
-    ) {
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(&String, &mut ProductImageState) -> bool) {
         self.entries.retain(|k, v| keep(k, v));
         self.order.retain(|k| self.entries.contains_key(k));
     }

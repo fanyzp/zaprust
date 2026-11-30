@@ -1541,13 +1541,7 @@ fn header_avatar(
 ) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
     if own_account {
-        crate::widgets::paint_chat_avatar_photo_own(
-            ui.painter(),
-            rect.center(),
-            20.0,
-            chat,
-            photo,
-        );
+        crate::widgets::paint_chat_avatar_photo_own(ui.painter(), rect.center(), 20.0, chat, photo);
     } else {
         crate::widgets::paint_chat_avatar_photo(ui.painter(), rect.center(), 20.0, chat, photo);
     }

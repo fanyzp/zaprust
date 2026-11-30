@@ -2279,13 +2279,9 @@ pub(crate) fn message_bubble(
                 (Some(_), Some(tex)) => {
                     crate::widgets::paint_photo_avatar(painter, center, 13.0, tex)
                 }
-                (Some(name), None) => crate::widgets::paint_avatar(
-                    painter,
-                    center,
-                    13.0,
-                    false,
-                    sender_seed(name),
-                ),
+                (Some(name), None) => {
+                    crate::widgets::paint_avatar(painter, center, 13.0, false, sender_seed(name))
+                }
                 (None, _) => crate::widgets::paint_avatar(painter, center, 13.0, false, 0),
             }
         }

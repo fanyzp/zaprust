@@ -1262,7 +1262,8 @@ mod tests {
         let hashes: Vec<String> = (0..10).map(|i| format!("hash-{i}")).collect();
         let scan = scan_of(&hashes);
         let plan = synced_sticker_fetch_plan(&hashes, &scan, |h| h != "hash-0" && h != "hash-1", 0);
-        assert_eq!(plan.len(), 8);
+        assert_eq!(plan.len(), SYNCED_STICKER_FETCH_BUDGET);
+        assert_eq!(plan[0].0, "hash-2", "skipped hashes consume no budget");
         assert!(plan.iter().all(|(h, _)| h != "hash-0" && h != "hash-1"));
     }
 

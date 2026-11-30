@@ -94,6 +94,13 @@ impl App {
                             let (c, r) = crate::crash_ui::error_action_row(ui, rgb(t.accent));
                             copy_report |= c;
                             send_report |= r;
+                            if self.error_copied_fresh() {
+                                ui.label(
+                                    RichText::new(crate::i18n::t("error.copied"))
+                                        .size(12.0)
+                                        .color(rgb(t.text_secondary)),
+                                );
+                            }
                         }
                         OrderDialogState::Loaded(order) => {
                             for item in &order.items {
@@ -178,7 +185,7 @@ impl App {
         if let Some(report) = &failed_report {
             if copy_report {
                 ctx.copy_text(report.to_text());
-                self.notice = Some(crate::state::Notice::info(crate::i18n::t("error.copied")));
+                self.error_copied_at = Some(std::time::Instant::now());
             } else if send_report {
                 crate::crash_ui::open_or_copy_ctx(self, ctx, &report.issue_url());
             }

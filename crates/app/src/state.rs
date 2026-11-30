@@ -1746,6 +1746,11 @@ pub(crate) struct BusinessState {
     pub(crate) label_editor: Option<LabelForm>,
     /// The label editor's inline failure.
     pub(crate) label_editor_error: Option<String>,
+    /// Whether the label editor's inline failure came from
+    /// the backend (true) rather than local validation
+    /// (false); only backend failures offer the error
+    /// report actions.
+    pub(crate) label_editor_error_reportable: bool,
     /// The quick reply editor's draft, when open.
     pub(crate) quick_editor: Option<QuickReplyForm>,
     /// The quick reply editor's inline failure.
@@ -1802,6 +1807,7 @@ impl BusinessState {
             label_picker: None,
             label_editor: None,
             label_editor_error: None,
+            label_editor_error_reportable: false,
             quick_editor: None,
             quick_editor_error: None,
             profiles: std::collections::HashMap::new(),
@@ -2512,6 +2518,11 @@ pub(crate) struct App {
     /// Transient user-facing notice (backend errors, feature
     /// crashes, export results). Shown as a dismissible banner.
     pub(crate) notice: Option<Notice>,
+    /// When the user last chose "Copy error details" on an
+    /// error surface. The surface shows a short copied
+    /// confirmation next to its actions while this is fresh,
+    /// and the error itself stays on screen.
+    pub(crate) error_copied_at: Option<std::time::Instant>,
     /// A crash report from a previous run that the user has not
     /// dismissed yet (crash-safety flow).
     pub(crate) crash_report: Option<core::crash::CrashReport>,
@@ -3028,8 +3039,13 @@ pub(crate) struct App {
     pub(crate) channel_create_name: String,
     /// The "New channel" form's description field.
     pub(crate) channel_create_desc: String,
-    /// The "New channel" form's inline validation error.
+    /// The "New channel" form's inline error: local
+    /// validation or a backend failure.
     pub(crate) channel_create_error: Option<String>,
+    /// Whether the channel create error came from the
+    /// backend (true) rather than local validation (false);
+    /// only backend failures offer the error report actions.
+    pub(crate) channel_create_error_reportable: bool,
     /// The channel info panel is open for this chat id.
     pub(crate) channel_info_for: Option<u64>,
     /// The channel poll composer's target chat id, while the
@@ -3674,6 +3690,7 @@ impl App {
             } else {
                 None
             },
+            error_copied_at: None,
             crash_report: core::crash::unseen_report(&backend::data_dir().join("crashes")),
             crash_details_open: false,
             crash_copied: false,
@@ -3873,6 +3890,7 @@ impl App {
             channel_create_name: String::new(),
             channel_create_desc: String::new(),
             channel_create_error: None,
+            channel_create_error_reportable: false,
             channel_info_for: None,
             channel_poll_for: None,
             channel_poll_question: String::new(),

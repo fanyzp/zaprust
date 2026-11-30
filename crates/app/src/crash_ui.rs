@@ -73,12 +73,20 @@ fn error_text_action(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> bo
 }
 
 impl App {
+    /// Whether the "copied" confirmation is still fresh
+    /// enough to show next to an error surface's actions.
+    pub(crate) fn error_copied_fresh(&self) -> bool {
+        matches!(self.error_copied_at, Some(at) if at.elapsed() < std::time::Duration::from_secs(4))
+    }
+
     /// The shared auditable-error affordance: the two actions
     /// every error surface offers, rendered the same way
     /// everywhere. Copy puts the composed report on the
-    /// clipboard and confirms with an Info notice; Report opens
-    /// the prefilled GitHub issue in the browser (through the
-    /// shared open-or-copy helper) and sends nothing by itself.
+    /// clipboard and confirms inline, next to the actions, so
+    /// the error itself stays on screen and can still be
+    /// reported afterwards; Report opens the prefilled GitHub
+    /// issue in the browser (through the shared open-or-copy
+    /// helper) and sends nothing by itself.
     pub(crate) fn draw_error_actions(
         &mut self,
         ui: &mut egui::Ui,
@@ -87,11 +95,18 @@ impl App {
         context: &str,
     ) {
         let report = self.error_report_for(message, source, context);
-        let accent = rgb(self.tokens().accent);
-        let (copy, report_it) = error_action_row(ui, accent);
+        let t = self.tokens();
+        let (copy, report_it) = error_action_row(ui, rgb(t.accent));
+        if self.error_copied_fresh() {
+            ui.label(
+                RichText::new(crate::i18n::t("error.copied"))
+                    .size(12.0)
+                    .color(rgb(t.text_secondary)),
+            );
+        }
         if copy {
             ui.ctx().copy_text(report.to_text());
-            self.notice = Some(Notice::info(crate::i18n::t("error.copied")));
+            self.error_copied_at = Some(std::time::Instant::now());
         }
         if report_it {
             let url = report.issue_url();
@@ -148,6 +163,7 @@ impl App {
                 n.context.as_deref().unwrap_or("notice banner"),
             )
         });
+        let copied_fresh = self.error_copied_fresh();
         if let Some(notice) = &strip_notice {
             let phase = crate::anim::popup_phase(root.ctx(), "notice_banner", true, self.motion);
             if let Some(banner_p) = phase {
@@ -220,6 +236,14 @@ impl App {
                                         ) {
                                             send_report = true;
                                         }
+                                        if copied_fresh {
+                                            ui.add_space(SP_2_5);
+                                            ui.label(
+                                                RichText::new(crate::i18n::t("error.copied"))
+                                                    .size(12.0)
+                                                    .color(rgb(t.text_secondary)),
+                                            );
+                                        }
                                     });
                                 }
                             });
@@ -228,7 +252,7 @@ impl App {
                 if let Some(report) = &strip_report {
                     if copy_report {
                         root.ctx().copy_text(report.to_text());
-                        self.notice = Some(Notice::info(crate::i18n::t("error.copied")));
+                        self.error_copied_at = Some(std::time::Instant::now());
                     } else if send_report {
                         let url = report.issue_url();
                         open_or_copy(self, root, &url);

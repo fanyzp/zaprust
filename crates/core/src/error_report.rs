@@ -137,13 +137,43 @@ impl ErrorReport {
     /// The prefilled GitHub new-issue URL for this report.
     /// Opening it sends nothing: the user reviews the prefilled
     /// issue and presses submit themselves.
+    ///
+    /// Browser and server URL limits (GitHub rejects overly
+    /// long URLs) cap how much report text the URL can carry.
+    /// A report that would exceed the cap is truncated in the
+    /// URL only, with a note saying so; the full text always
+    /// remains available through "Copy error details".
     #[must_use]
     pub fn issue_url(&self) -> String {
-        format!(
-            "https://github.com/{GITHUB_REPO}/issues/new?title={}&body={}",
-            percent_encode(&self.issue_title()),
-            percent_encode(&self.to_text()),
-        )
+        /// Kept below the roughly 8K URL ceiling GitHub
+        /// enforces, with headroom for the title parameter.
+        const MAX_URL_CHARS: usize = 7_500;
+        const TRUNCATED_NOTE: &str = "\n\n[Truncated: the full report is longer than a browser URL can carry. Use \"Copy error details\" in the app and paste the full text here.]";
+        let build = |body: &str| {
+            format!(
+                "https://github.com/{GITHUB_REPO}/issues/new?title={}&body={}",
+                percent_encode(&self.issue_title()),
+                percent_encode(body),
+            )
+        };
+        let full = self.to_text();
+        let url = build(&full);
+        if url.len() <= MAX_URL_CHARS {
+            return url;
+        }
+        let mut body = full;
+        loop {
+            let candidate = format!("{body}{TRUNCATED_NOTE}");
+            let url = build(&candidate);
+            if url.len() <= MAX_URL_CHARS || body.is_empty() {
+                return url;
+            }
+            let half = body
+                .char_indices()
+                .nth(body.chars().count() / 2)
+                .map_or(0, |(i, _)| i);
+            body.truncate(half);
+        }
     }
 }
 
@@ -289,5 +319,24 @@ mod tests {
         assert_eq!(percent_decode(query_param(&url, "title")), report.issue_title());
         assert_eq!(percent_decode(query_param(&url, "body")), report.to_text());
         assert_eq!(report.issue_title(), "Error: Could not save the pasted image: disk full");
+    }
+
+    #[test]
+    fn issue_url_stays_within_browser_limits_for_a_huge_report() {
+        let huge = "attachment refused for a very long file name ".repeat(1_000);
+        let report = ErrorReport::capture(
+            &huge,
+            None,
+            "composer: attach files",
+            "1.0.0",
+            SessionSummary::demo(),
+            1_796_000_000,
+        );
+        assert!(report.to_text().len() > 40_000);
+        let url = report.issue_url();
+        assert!(url.len() <= 7_500, "url is {} chars", url.len());
+        let body = percent_decode(query_param(&url, "body"));
+        assert!(body.contains("[Truncated:"), "body must say it was truncated: {body}");
+        assert!(body.starts_with("ZapRust error report"), "{body}");
     }
 }

@@ -10,13 +10,9 @@
 "common.actions" = "Actions"
 "common.close" = "Close"
 "common.save" = "Save"
-"common.add" = "Add"
 "common.remove" = "Remove"
-"common.search" = "Search"
-"common.message" = "Message"
 "common.mute" = "Mute"
 "common.unmute" = "Unmute"
-"common.block" = "Block"
 "common.unblock" = "Unblock"
 "common.export_chat" = "Export chat"
 "common.back" = "Back"
@@ -31,9 +27,7 @@
 "nav.archived" = "Archived"
 "nav.locked" = "Locked chats"
 "nav.settings" = "Settings"
-"nav.plugins" = "Plugins"
 "nav.calls" = "Calls"
-"nav.status" = "Status"
 "nav.updates" = "Updates"
 
 # ---- updates (status) ----
@@ -124,7 +118,6 @@
 "channels.unfollow" = "Unfollow"
 "channels.followers" = "{count} followers"
 "channels.followers_one" = "1 follower"
-"channels.verified" = "Verified channel"
 "channels.role_owner" = "Your channel"
 "channels.role_admin" = "You admin this channel"
 "channels.empty" = "No channels yet. Find one by invite link or start your own."
@@ -139,12 +132,10 @@
 "channels.bar_guest" = "You are not following this channel."
 "channels.bar_follow_action" = "Follow channel"
 "channels.info_title" = "Channel info"
-"channels.info_followers" = "Followers"
 "channels.info_admins" = "Admins"
 "channels.info_created" = "Created"
 "channels.info_invite" = "Invite link"
 "channels.info_followers_sample" = "Some followers"
-"channels.poll_new" = "New poll"
 "channels.poll_title" = "Create a poll"
 "channels.poll_question" = "Question"
 "channels.poll_option" = "Option {n}"
@@ -231,7 +222,6 @@
 
 # ---- photos ----
 "photo.unavailable" = "Photo unavailable"
-"voice.unavailable" = "Voice message unavailable"
 "voice.demo_unavailable" = "Voice messages cannot be played in test mode."
 "video.demo_unavailable" = "Videos cannot be played in test mode."
 "photo.view_once_not_loaded" = "That photo could not be loaded, so it has not been used up. You can try opening it again later."
@@ -251,14 +241,6 @@
 "settings.back_chats" = "Back to chats"
 "settings.search" = "Search settings"
 "settings.no_match" = "No settings match your search."
-"settings.sub.enter_sends_on" = "Enter sends the message"
-"settings.sub.enter_sends_off" = "Ctrl+Enter sends"
-"settings.sub.notify_on" = "Message notifications on"
-"settings.sub.notify_off" = "Notifications off"
-"settings.sub.receipts_on" = "Read receipts on"
-"settings.sub.receipts_off" = "Read receipts off"
-"settings.sub.features_active" = "features"
-"settings.sub.storage" = "Archive, sign-in and caches"
 
 # ---- settings: appearance ----
 "appearance.theme" = "Theme"
@@ -306,16 +288,8 @@
 "privacy.exceptions_title" = "Replace the exception list?"
 "privacy.exceptions_body" = "{name} is set to \"My contacts except…\", with a list of people chosen on your phone. Changing it here replaces that list with a plain audience, and ZapRust cannot restore the list."
 "privacy.exceptions_confirm" = "Replace"
-"privacy.phone_managed" = "Managed on your phone in WhatsApp > Settings > Privacy"
-"privacy.phone_managed_caption" = "Last seen, profile photo, About and group invites are controlled by WhatsApp on your phone for linked devices."
 
 # ---- settings: plugins ----
-"plugins_page.installed" = "Installed"
-"plugins_page.catalog" = "Catalog"
-"plugins_page.credentials" = "Plugin credentials"
-"plugins_page.credentials_caption" = "You can save several keys per service and ZapRust takes turns using them. A key that is rate limited rests for a while, and a rejected key is skipped. Key values are never written to logs."
-"plugins_page.add_key" = "Add key"
-"plugins_page.no_remote" = "Remote catalog: no remote source is configured. Remote sources will appear here once one is set up."
 
 # ---- settings: storage ----
 "storage.linked_data" = "Linked account data"
@@ -330,9 +304,6 @@
 
 # ---- connect ----
 "connect.title" = "Link this computer"
-"connect.scan" = "Scan to link your account"
-"connect.use_code" = "Use a pairing code instead"
-"connect.use_qr" = "Use a QR code instead"
 "connect.waiting_qr" = "Preparing your QR code…"
 "connect.waiting_code" = "Preparing your pairing code…"
 "connect.cancel" = "Cancel"
@@ -411,7 +382,6 @@
 
 # ---- community home ----
 "community.announcements" = "Announcements"
-"community.created" = "Community"
 "community.groups_count" = "{count} groups"
 "community.back" = "Back to community"
 "community.your_groups" = "Groups you're in"
@@ -458,7 +428,6 @@
 "communities.empty" = "No communities yet"
 
 # ---- starred messages ----
-"starred.title" = "Starred messages"
 "starred.empty" = "Nothing starred yet. Star a message and it shows up here."
 "calls.search_hint" = "Search name or number"
 "calls.all" = "All"
@@ -521,7 +490,6 @@
 "privacy.default_timer" = "Default message timer"
 "privacy.default_timer_caption" = "New chats start with this disappearing-messages timer. Chats you already have keep their own setting."
 "privacy.receipts_group" = "Receipts & presence (this app controls these)"
-"storage.clear_caches_caption" = "Link preview and GIF image caches held in memory."
 "forward.title" = "Forward to…"
 "groups.new_title" = "New group"
 "groups.name_label" = "Group name"
@@ -842,15 +810,12 @@
 "labels.on_message" = "Labels on this message"
 
 # ---- business (P10) ----
-"nav.business" = "Business"
 "business.title" = "Business"
-"business.profile_section" = "Business profile"
 "business.view_catalog" = "View catalog"
 "business.catalog_title" = "Catalog"
 "business.catalog_empty" = "This business shows no catalog items."
 "business.catalog_failed" = "The catalog could not be loaded."
 "business.load_more" = "Load more"
-"business.in_stock" = "In stock"
 "business.out_of_stock" = "Out of stock"
 "business.order" = "Order"
 "business.order_items" = "{count} items"
@@ -863,9 +828,7 @@
 "business.order_status_accepted" = "Accepted"
 "business.order_status_declined" = "Declined"
 "business.quick_title" = "Quick replies"
-"business.quick_hint" = "Type / in a chat to insert one. Quick replies sync with your other devices."
 "business.quick_new" = "New quick reply"
-"business.quick_edit" = "Edit quick reply"
 "business.quick_shortcut" = "Shortcut"
 "business.quick_message" = "Message"
 "business.quick_keywords" = "Keywords (comma separated)"
@@ -875,9 +838,7 @@
 "business.quick_delete_title" = "Delete quick reply?"
 "business.quick_delete_body" = "The quick reply /{name} will stop expanding on every device."
 "business.quick_empty" = "No quick replies yet."
-"business.quick_insert" = "Quick replies"
 "business.own_title" = "Your business profile"
-"business.own_hint" = "What customers see on your business profile. Changes sync to your account."
 "business.own_not_business" = "This account has no business profile."
 "business.own_edit" = "Edit business profile"
 "business.own_failed" = "Your business profile could not be loaded."
@@ -889,10 +850,7 @@
 "business.categories_bound" = "New categories cannot be added here: the service offers no category list to pick from. You can keep or remove the ones your profile already has."
 "business.hours" = "Opening hours"
 "business.timezone" = "Timezone"
-"business.day_closed" = "Closed"
-"business.day_24h" = "Open 24 hours"
 "business.day_specific" = "Specific hours"
-"business.day_appointment" = "Appointment only"
 "business.profile_saved" = "Business profile saved"
 "business.open_24h" = "Open 24 hours"
 "business.appointment_only" = "Appointment only"

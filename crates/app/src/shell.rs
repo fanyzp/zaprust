@@ -654,8 +654,13 @@ impl App {
             })
             .inner;
         if response.dragged() {
-            let base = self.list_panel_pref.unwrap_or(width);
-            let next = (base + response.drag_delta().x)
+            // The delta applies to the rendered width, not
+            // the stored preference: where the conversation
+            // minimum has yielded the panel narrower than the
+            // preference, a drag must respond from the visible
+            // edge at once instead of first crossing the
+            // hidden difference.
+            let next = (width + response.drag_delta().x)
                 .clamp(crate::state::LIST_PANEL_MIN, crate::state::LIST_PANEL_MAX);
             self.list_panel_pref = Some(next);
         }

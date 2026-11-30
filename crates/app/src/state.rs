@@ -4752,9 +4752,12 @@ mod tests {
         fresh.apply_settings_document(&wild);
         assert_eq!(fresh.list_panel_pref, Some(super::LIST_PANEL_MAX));
 
-        // No drag, no key, no stored position.
-        let plain = demo_app();
-        assert_eq!(plain.list_panel_pref, None);
+        // No drag, no key, no stored position. The fixture
+        // is cleared explicitly first: demo_app loads the
+        // real settings file, which may carry a split the
+        // developer dragged outside the test suite.
+        let mut plain = demo_app();
+        plain.list_panel_pref = None;
         let doc = plain.settings_json();
         assert!(doc["list_panel_width"].is_null());
         fresh.apply_settings_document(&doc);

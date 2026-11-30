@@ -494,6 +494,16 @@ impl App {
         // separate from them: favorites and recents are the
         // account's stickers, the packs below are this
         // device's files.
+        // The whole tab scrolls, like the emoji and GIF
+        // tabs: without a scroll area the content (synced
+        // sections, packs, the pack forms) grew the panel
+        // past its 340 px and out over the composer, where
+        // it ate the send button's clicks.
+        let missing = crate::widgets::show_scroll_area(
+            ui,
+            "stickers_grid",
+            egui::ScrollArea::vertical(),
+            |ui| {
         if self.live_mode {
             self.synced_sticker_sections(ui);
         }
@@ -595,7 +605,6 @@ impl App {
                 }
             });
         }
-        self.request_sticker_previews(missing);
         ui.add_space(SP_2_5);
         ui.label(
             RichText::new(crate::i18n::t("pickers.new_pack_name"))
@@ -640,6 +649,11 @@ impl App {
                 .size(10.0)
                 .color(rgb(self.tokens.text_faint)),
         );
+                missing
+            },
+        )
+        .inner;
+        self.request_sticker_previews(missing);
     }
 
     /// The forward target picker: a small popup listing the other

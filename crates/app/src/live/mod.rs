@@ -2825,13 +2825,6 @@ pub(crate) fn privacy_value_label(value: &str) -> String {
     }
 }
 
-/// The typing-indicators privacy contract: composing state is sent
-/// only in live mode with the toggle ON.
-#[must_use]
-pub(crate) fn should_send_typing(typing_indicators: bool, live_mode: bool) -> bool {
-    typing_indicators && live_mode
-}
-
 impl crate::state::App {
     /// Builds the archive row for a core chat, carrying the
     /// community parentage the session knows for it:

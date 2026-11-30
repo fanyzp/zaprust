@@ -13666,35 +13666,6 @@ mod chat_state_routing_tests {
         assert!(cmd_rx.try_recv().is_err(), "adopting a pushed value sends nothing back");
     }
 
-    /// Turning typing indicators off retracts a composing state
-    /// already sent: the peer must not keep
-    /// seeing "typing..." until the server-side timeout from a
-    /// client whose user just turned indicators off.
-    #[test]
-    pub(super) fn typing_off_retracts_the_composing_chat() {
-        let (mut app, _tx, _ctx, cmd_rx) = live_app();
-        let chat_id = 4242;
-        app.live.as_mut().unwrap().jids.insert(chat_id, "6281234567890@s.whatsapp.net".to_owned());
-        app.typing_indicators = true;
-        app.typing_sent_for = Some(chat_id);
-
-        app.set_typing_indicators(false);
-        assert!(!app.typing_indicators);
-        assert_eq!(app.typing_sent_for, None);
-        assert_eq!(
-            cmd_rx.try_recv(),
-            Ok(BackendCommand::SetTyping {
-                chat_jid: "6281234567890@s.whatsapp.net".to_owned(),
-                typing: false,
-            }),
-            "flipping the toggle off must retract the composing state"
-        );
-
-        // Turning it back on sends nothing by itself.
-        app.set_typing_indicators(true);
-        assert!(cmd_rx.try_recv().is_err());
-    }
-
     /// Cycling away from `contact_blacklist` asks first (audit
     /// finding D7): the value names an exception list configured
     /// on the phone, and replacing it discards the association

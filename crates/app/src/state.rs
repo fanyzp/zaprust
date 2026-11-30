@@ -2355,9 +2355,6 @@ pub(crate) struct App {
     /// Draft text for the "add a key" field in the credentials UI,
     /// keyed by slot id. Values are secrets, never logged.
     pub(crate) credential_drafts: std::collections::HashMap<String, String>,
-    /// Send typing indicators (Settings > Privacy). When OFF the
-    /// app never emits composing/pause chat-states.
-    pub(crate) typing_indicators: bool,
     /// Link previews for links this user sends (Settings >
     /// Privacy & Security). When ON, the backend fetches the
     /// first URL in an outgoing text message and attaches the
@@ -3483,7 +3480,6 @@ impl App {
             treatment_override: args.treatment_override,
             credentials,
             credential_drafts: std::collections::HashMap::new(),
-            typing_indicators: true,
             link_previews: true,
             link_previews_synced: None,
             privacy_state: std::collections::BTreeMap::new(),

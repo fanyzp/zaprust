@@ -157,13 +157,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "blue ticks centang biru dibaca",
     },
     SettingEntry {
-        id: "privacy.typing",
-        tab: "Privacy & Security",
-        title_en: "Typing indicators",
-        title_id: "Typing indicators",
-        keywords: "typing presence mengetik",
-    },
-    SettingEntry {
         id: "privacy.link_previews",
         tab: "Privacy & Security",
         title_en: "Link previews",

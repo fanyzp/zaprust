@@ -510,7 +510,6 @@
 "notifications.preview" = "Tampilkan pratinjau pesan"
 "privacy.read_receipts" = "Tanda dibaca"
 "privacy.read_receipts_caption" = "Nyala: pesan ditandai dibaca saat kamu membacanya di sini, bukan sekadar dibuka (pengirim melihat centang biru). Mati: pengirim tidak diberi tahu; tanda dibaca hanya tersinkron antar perangkatmu sendiri"
-"privacy.typing" = "Indikator mengetik"
 "privacy.link_previews" = "Pratinjau tautan"
 "privacy.link_previews_caption" = "Nyala: saat kamu mengirim pesan berisi tautan, ZapRust mengambil halamannya dan melampirkan judul, deskripsi dan gambarnya sebagai pratinjau. Mati: tautan terkirim sebagai teks biasa"
 "privacy.phone_managed" = "Diatur di ponselmu lewat WhatsApp > Pengaturan > Privasi"

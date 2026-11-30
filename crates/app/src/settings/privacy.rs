@@ -22,21 +22,6 @@ impl App {
                 self.set_read_receipts(v);
             }
             divider(ui, t);
-            let mut tp = self.typing_indicators;
-            switch_row_hl(
-                ui,
-                &mut self.settings_highlight,
-                self.motion,
-                "privacy.typing",
-                t,
-                &crate::i18n::t("privacy.typing"),
-                "",
-                &mut tp,
-            );
-            if tp != self.typing_indicators {
-                self.set_typing_indicators(tp);
-            }
-            divider(ui, t);
             let mut lp = self.link_previews;
             switch_row_hl(
                 ui,

@@ -4155,8 +4155,8 @@ mod tests {
         let sentence = "View once photo. For your privacy, it opens only on your phone.";
         let mut at_cap = None;
         let mut wide = None;
-        let out = ctx.run_pass(eframe::egui::RawInput::default(), |ctx| {
-            eframe::egui::CentralPanel::default().show(ctx, |ui| {
+        let out = ctx.run_ui(eframe::egui::RawInput::default(), |ui| {
+            eframe::egui::CentralPanel::default().show(ui, |ui| {
                 at_cap = Some(view_once_special_size(ui, sentence, 340.0));
                 wide = Some(view_once_special_size(ui, sentence, 900.0));
             });

@@ -17099,25 +17099,33 @@ mod chat_state_routing_tests {
     /// its history entry: the crash is the only end this call
     /// gets, so the boundary writes the record from the
     /// call's tracked state at its last reported duration.
+    /// The harness archive starts seeded with other calls'
+    /// records (one of them also named call-1), so the live
+    /// call gets an id of its own and the assertions filter
+    /// to it.
     #[test]
     pub(super) fn a_call_live_at_a_crash_is_recorded() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         seed_chat(&mut app, &tx, &ctx);
         let chat_id = jid_id(CHAT_JID);
-        app.on_incoming_call("call-1", chat_id, false, false);
+        app.on_incoming_call("call-crash-1", chat_id, false, false);
         app.accept_active_call();
-        tx.send(call_changed("call-1", backend::CallPhase::Active, 65, None)).unwrap();
+        tx.send(call_changed("call-crash-1", backend::CallPhase::Active, 65, None)).unwrap();
         drain_all(&mut app, &ctx);
         assert!(
-            super::burst_drain_tests::archived_calls(&app).is_empty(),
-            "control: nothing is recorded mid-call"
+            super::burst_drain_tests::archived_calls(&app)
+                .iter()
+                .all(|r| r.call_id != "call-crash-1"),
+            "control: the live call is not recorded mid-call"
         );
         tx.send(BackendEvent::Crashed { summary: "worker died".to_owned(), restarted: false })
             .unwrap();
         drain_all(&mut app, &ctx);
-        let records = super::burst_drain_tests::archived_calls(&app);
+        let records: Vec<_> = super::burst_drain_tests::archived_calls(&app)
+            .into_iter()
+            .filter(|r| r.call_id == "call-crash-1")
+            .collect();
         assert_eq!(records.len(), 1, "the crashed call leaves exactly one record: {records:?}");
-        assert_eq!(records[0].call_id, "call-1");
         assert_eq!(records[0].duration_secs, 65, "at its last reported duration");
         assert!(!records[0].missed, "a connected call is not a missed one");
         assert!(app.calls.active.is_none(), "the dead call's card still clears");
@@ -17139,15 +17147,18 @@ mod chat_state_routing_tests {
         let _ = std::fs::remove_file(&path);
         let key = [7u8; 32];
         app.live.as_mut().unwrap().store = Some(store::Store::open(&path, &key).unwrap());
-        app.on_incoming_call("call-1", chat_id, false, false);
+        // An id of its own: the harness seed already recorded
+        // a call-1, and the dedup set would (rightly) refuse a
+        // second record under the same id.
+        app.on_incoming_call("call-logout-1", chat_id, false, false);
         app.accept_active_call();
-        tx.send(call_changed("call-1", backend::CallPhase::Active, 30, None)).unwrap();
+        tx.send(call_changed("call-logout-1", backend::CallPhase::Active, 30, None)).unwrap();
         drain_all(&mut app, &ctx);
         app.end_live_session();
         let reopened = store::Store::open(&path, &key).unwrap();
         let records = reopened.call_history().unwrap();
         assert_eq!(records.len(), 1, "the archive holds the call after logout: {records:?}");
-        assert_eq!(records[0].call_id, "call-1");
+        assert_eq!(records[0].call_id, "call-logout-1");
         assert_eq!(records[0].duration_secs, 30);
         assert!(!records[0].missed, "a connected call is not a missed one");
         let _ = std::fs::remove_dir_all(&dir);

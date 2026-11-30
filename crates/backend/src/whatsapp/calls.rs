@@ -483,6 +483,14 @@ pub(super) async fn accept_incoming_call(
 /// The wire operation is the caller's closure so the slot
 /// discipline around it can be driven in tests with a stub
 /// reject.
+///
+/// The slot is peeked, not taken, the same discipline
+/// `accept_incoming_call` keeps: it is cleared only once the
+/// wire reject has actually landed. A failed reject leaves
+/// the caller ringing, and the user must be able to retry
+/// Reject, end the call, or still Accept, all of which read
+/// this same slot; taking the offer first would strand a
+/// still-ringing call with nothing able to act on it.
 #[cfg(feature = "calls")]
 pub(super) async fn reject_incoming_call<F, Fut>(
     incoming: &CallIncoming,
@@ -492,27 +500,36 @@ pub(super) async fn reject_incoming_call<F, Fut>(
     F: FnOnce(std::sync::Arc<Event>) -> Fut,
     Fut: std::future::Future<Output = Result<(), String>>,
 {
-    let stored = lock_cache(incoming).take();
-    match stored {
-        Some(event) => {
-            if let Event::IncomingCall(ic) = &*event {
-                let (call_id, chat) = offer_call_id(ic);
-                match reject(event.clone()).await {
-                    Ok(()) => events.emit(BackendEvent::CallChanged {
-                        call_id,
-                        chat_jid: chat,
-                        phase: crate::CallPhase::Ended,
-                        seconds: 0,
-                        reason: Some("Declined".to_owned()),
-                    }),
-                    Err(words) => events.emit(BackendEvent::Error {
-                        message: format!("Rejecting the call failed: {words}"),
-                    }),
-                }
+    let stored = lock_cache(incoming).clone();
+    let Some(event) = stored else {
+        events.emit(BackendEvent::Error {
+            message: "There is no incoming call to reject.".to_owned(),
+        });
+        return;
+    };
+    let Event::IncomingCall(ic) = &*event else {
+        return;
+    };
+    let (call_id, chat) = offer_call_id(ic);
+    match reject(event.clone()).await {
+        Ok(()) => {
+            // Clear only if the slot still holds this offer:
+            // a Terminate or MissedCall landing during the
+            // await already resolved the call and announced
+            // its end, so the decline is announced only when
+            // this reject is the one that ends the call.
+            if release_slot_if(incoming, |e| std::sync::Arc::ptr_eq(e, &event)).is_some() {
+                events.emit(BackendEvent::CallChanged {
+                    call_id,
+                    chat_jid: chat,
+                    phase: crate::CallPhase::Ended,
+                    seconds: 0,
+                    reason: Some("Declined".to_owned()),
+                });
             }
         }
-        None => events.emit(BackendEvent::Error {
-            message: "There is no incoming call to reject.".to_owned(),
+        Err(words) => events.emit(BackendEvent::Error {
+            message: format!("Rejecting the call failed: {words}"),
         }),
     }
 }

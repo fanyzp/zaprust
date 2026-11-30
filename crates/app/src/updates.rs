@@ -26,7 +26,7 @@
 //! family, opened from a feed row or from My Status.
 
 use crate::state::{App, Notice, PhotoFetchState, StagedStatusMedia, StatusEntry, StatusViewer};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_4};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3};
 use eframe::egui::{self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
 /// A status's lifetime: it leaves the feed 24 hours after it
@@ -84,7 +84,7 @@ impl App {
                 .frame(
                     egui::Frame::new()
                         .fill(rgb(t.bg_panel))
-                        .inner_margin(Margin::symmetric(16, 14)),
+                        .inner_margin(Margin::symmetric(16, 10)),
                 )
                 .show(root, |ui| self.updates_content(ui, false));
             return;
@@ -116,7 +116,7 @@ impl App {
                 .font(crate::theme::semibold(19.0))
                 .color(rgb(t.text_primary)),
         );
-        ui.add_space(SP_3);
+        ui.add_space(SP_2);
         // The My Status row: my avatar with the add badge, the
         // title, and the state subtitle. The badge zone opens
         // the composer; the rest of the row opens my statuses
@@ -206,7 +206,7 @@ impl App {
         if open_mine {
             self.open_status_viewer(None, true, 0);
         }
-        ui.add_space(SP_4);
+        ui.add_space(SP_3);
         // The feed, grouped by author. Recent holds the
         // authors with anything unviewed; Viewed the rest.
         let rows = self.feed_rows();

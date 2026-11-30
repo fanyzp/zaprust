@@ -34,7 +34,7 @@ pub(crate) const SP_2: f32 = 8.0;
 pub(crate) const SP_3: f32 = 12.0;
 pub(crate) const SP_4: f32 = 16.0;
 pub(crate) const SP_6: f32 = 24.0;
-pub(crate) const SP_SECTION: f32 = 20.0;
+pub(crate) const SP_SECTION: f32 = 16.0;
 /// Hairline gap inside composite controls (2 px).
 pub(crate) const SP_HALF: f32 = 2.0;
 /// Half step between SP_1 and SP_2 (6 px).
@@ -461,11 +461,11 @@ pub(crate) fn apply_visuals(ctx: &egui::Context, t: Tokens) {
         // Roomier stock controls: the (4, 1) default button padding is
         // why any button outside the shared component looked cramped.
         // Stock spacing follows the named ladder too: button padding
-        // (12, 6) and the window margin (12) are SP_3 / SP_1_5, and
+        // (12, 4) is SP_3 / SP_1, the window margin (8) is SP_2, and
         // the menu margin (6) is SP_1_5.
-        style.spacing.button_padding = egui::Vec2::new(SP_3, SP_1_5);
+        style.spacing.button_padding = egui::Vec2::new(SP_3, SP_1);
         style.spacing.item_spacing = egui::Vec2::new(8.0, 4.0);
-        style.spacing.window_margin = egui::Margin::same(SP_3 as i8);
+        style.spacing.window_margin = egui::Margin::same(SP_2 as i8);
         style.spacing.menu_margin = egui::Margin::same(SP_1_5 as i8);
         // One type scale for stock widgets instead of the egui defaults
         // (Body 13 regular everywhere): body 15 (TEXT_BODY), buttons in

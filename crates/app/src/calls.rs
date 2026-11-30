@@ -700,7 +700,7 @@ impl App {
                         }
                     });
                 });
-                ui.add_space(SP_2_5);
+                ui.add_space(SP_2);
                 // The All / Missed filter as a chip row, the
                 // same strip portrait uses.
                 calls_filter_chips(ui, t, &mut self.calls.missed_only);
@@ -713,7 +713,7 @@ impl App {
                     &crate::i18n::t("calls.search_hint"),
                     &mut self.calls.search,
                 );
-                ui.add_space(SP_2_5);
+                ui.add_space(SP_2);
                 if self.live_mode {
                     // Call links: create one to share, or join
                     // with one. Two secondary actions under a
@@ -749,7 +749,7 @@ impl App {
                             self.calls.link_preview = None;
                         }
                     });
-                    ui.add_space(SP_2_5);
+                    ui.add_space(SP_2);
                 }
                 // Shortcut circles at panel width, the same row
                 // portrait carries: recent contacts and the
@@ -766,7 +766,7 @@ impl App {
                 if picker {
                     new_call = true;
                 }
-                ui.add_space(SP_2_5);
+                ui.add_space(SP_2);
                 // The content region takes the rest of the
                 // panel; there is no footer text under it (the
                 // new call button explains itself).

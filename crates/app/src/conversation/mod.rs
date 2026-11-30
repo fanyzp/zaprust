@@ -17,17 +17,17 @@ pub(crate) use stream::{system_pill, SystemPillKind};
 /// positions from this one measure, so the stream can never
 /// slide under the composer and the button can never overlap
 /// the stream.
-pub(crate) const COMPOSER_LIFT: f32 = 14.0;
+pub(crate) const COMPOSER_LIFT: f32 = 12.0;
 
 /// The breathing room between the last bubble and the top of
 /// the floating composer stack, reserved as the stream's
 /// bottom inset on top of the composer's own height and lift.
-pub(crate) const STREAM_COMPOSER_GAP: f32 = 12.0;
+pub(crate) const STREAM_COMPOSER_GAP: f32 = 8.0;
 
 /// The gap between the scroll-to-bottom button and the top of
 /// the floating composer stack: the button parks above the
 /// composer, never over the messages.
-pub(crate) const SCROLL_BUTTON_GAP: f32 = 10.0;
+pub(crate) const SCROLL_BUTTON_GAP: f32 = 8.0;
 
 /// The stream's bottom inset for a composer stack of height
 /// `stack_h`: the stack itself, its lift off the bottom edge,
@@ -865,7 +865,7 @@ impl App {
                 // floating layers wear glass.
                 let header_frame = egui::Frame::new()
                     .fill(rgb(t.bg_panel))
-                    .inner_margin(Margin::symmetric(12, 10))
+                    .inner_margin(Margin::symmetric(12, 8))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             // Single-pane: the way back to the

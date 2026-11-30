@@ -153,7 +153,7 @@ impl App {
                 // scroll offsets (content coordinates) and
                 // painted positions through it.
                 let content_top = ui.cursor().top();
-                ui.add_space(SP_2_5);
+                ui.add_space(SP_2);
                 // The older-history loading row (design
                 // standard section 22): painted only while a
                 // page request for this chat is outstanding
@@ -1541,9 +1541,9 @@ impl App {
 /// the same sender pack tight, a new run breathes, and a run
 /// carrying reaction pills keeps its own slightly tighter
 /// clearance (the pills hang below the bubble into the gap).
-const RUN_TIGHT_SPACE: f32 = 3.0;
-const RUN_GAP_SPACE: f32 = 14.0;
-const REACTED_SPACE: f32 = 13.0;
+const RUN_TIGHT_SPACE: f32 = 2.0;
+const RUN_GAP_SPACE: f32 = 12.0;
+const REACTED_SPACE: f32 = 12.0;
 
 /// Assigns sender-name colors for one conversation: palette
 /// colors go to distinct senders in first-appearance order,

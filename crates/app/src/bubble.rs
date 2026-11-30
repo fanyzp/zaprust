@@ -1357,12 +1357,13 @@ pub(crate) fn message_bubble(
     }
 
     let mine = msg.is_mine();
-    let pad_x = 9.0;
-    // Vertical rhythm on the shared 4 px scale: bubbles breathe
-    // a little more than the old 6/7 padding, which read cramped
-    // next to other chat apps.
-    let pad_top = 8.0;
-    let pad_bottom = 8.0;
+    let pad_x = 8.0;
+    // Vertical rhythm on the shared 4 px scale: the compact
+    // pass (owner, 1 Dec 2026) takes the bubble padding back
+    // to 6 px top and bottom; the earlier 8 px read airy next
+    // to the tightened stream gaps.
+    let pad_top = 6.0;
+    let pad_bottom = 6.0;
     // The group avatar column comes off the row before the
     // bubble's own width share is measured, so an indented run
     // never pushes the bubble past the usual cap.

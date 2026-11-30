@@ -1,5 +1,7 @@
 //! Measurement harness for the chat search hot paths.
-//! Run explicitly: `cargo test -p core --test perf_search_bench -- --ignored --nocapture`
+//! Run explicitly, with the counting allocator's unsafe code
+//! capped in for this harness only (the workspace forbids it):
+//! `RUSTFLAGS="--cap-lints allow" cargo test -p core --test perf_search_bench -- --ignored --nocapture`
 //! Debug profile numbers are debug-profile numbers; the allocation
 //! counts are profile independent.
 

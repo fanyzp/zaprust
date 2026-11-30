@@ -209,9 +209,7 @@
 "emoji.objects" = "Objek"
 "emoji.symbols" = "Simbol"
 "emoji.flags" = "Bendera"
-"picker.title" = "Emoji, GIF dan stiker"
-"picker.loading" = "Memuat GIF…"
-"picker.empty" = "Tidak ada GIF yang ditemukan."
+"picker.title" = "Emoji dan stiker"
 
 # ---- photo viewer ----
 "viewer.photo" = "Foto"
@@ -240,7 +238,6 @@
 "settings.notifications" = "Notifikasi"
 "settings.privacy" = "Privasi & Keamanan"
 "settings.shortcuts" = "Pintasan"
-"settings.features" = "Fitur"
 "settings.storage" = "Data & Penyimpanan"
 "settings.about" = "Tentang"
 "settings.back_chats" = "Kembali ke obrolan"
@@ -397,7 +394,6 @@
 "conversation.unmute_notifications" = "Bunyikan notifikasi"
 
 # ---- settings: features ----
-"features.results_per_search" = "Hasil per pencarian"
 
 # ---- settings: chats ----
 "chats_page.sending" = "Pengiriman"
@@ -764,10 +760,6 @@
 "shortcuts.toggle_sidebar" = "Ciutkan atau bentangkan sidebar"
 "shortcuts.lock_app" = "Kunci aplikasi"
 "shortcuts.note" = "Pintasan tetap untuk sekarang. Belum bisa diubah atau dimatikan satu per satu."
-"features.no_key_needed" = "Tidak ada fitur yang memerlukan kunci API."
-"features.no_keys_yet" = "Belum ada kunci."
-"pickers.gif_needs_key" = "Pencarian GIF memerlukan kunci API GIPHY"
-"pickers.gif_key_rejected" = "Kunci yang diatur ditolak oleh GIPHY."
 "pickers.no_packs_yet" = "Belum ada paket stiker, buat satu di bawah."
 "pickers.favorites" = "Favorit"
 "pickers.recents" = "Terbaru"

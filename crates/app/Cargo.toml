@@ -35,7 +35,6 @@ backend = { path = "../backend", features = ["calls"] }
 store = { path = "../store" }
 export-chat = { path = "../features/export-chat" }
 stickers = { path = "../features/stickers" }
-giphy = { path = "../features/giphy" }
 directories = "6"
 open = "5"
 # The local UTC offset for displayed times (message and

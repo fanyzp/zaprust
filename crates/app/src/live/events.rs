@@ -14532,14 +14532,12 @@ mod chat_state_routing_tests {
         );
         app.media.textures.insert(1, handle.clone());
         app.media.avatar_textures.insert("Sender".to_owned(), handle.clone());
-        app.picker.giphy_textures.insert("https://example.com/g".to_owned(), handle.clone());
         app.picker.sticker_textures.insert(std::path::PathBuf::from("sticker.png"), handle);
 
         app.clear_in_memory_caches();
 
         assert!(app.media.textures.get(&1).is_none());
         assert!(app.media.avatar_textures.get("Sender").is_none());
-        assert!(app.picker.giphy_textures.get("https://example.com/g").is_none());
         assert!(app
             .picker
             .sticker_textures
@@ -22287,46 +22285,6 @@ mod chat_state_routing_tests {
             app.link_previews_synced, None,
             "a handover that never left stays unsynced, so a later frame retries"
         );
-    }
-
-    /// A GIPHY fetch worker that dies without reporting
-    /// (its channel disconnects with no Items message) must
-    /// end the tab's wait with an error, not leave the
-    /// loading row standing forever: the media fetch poll
-    /// already treats a dead worker this way, and the GIF
-    /// tab's drain must match it.
-    #[test]
-    pub(super) fn a_dead_giphy_worker_ends_the_wait_with_an_error() {
-        let (mut app, _tx, ctx, _cmd_rx) = live_app();
-        let (tx, rx) = std::sync::mpsc::channel::<crate::extras::GiphyMsg>();
-        drop(tx);
-        app.picker.giphy_rx = Some(rx);
-        app.picker.giphy_responded = false;
-        app.poll_workers(&ctx);
-        assert!(app.picker.giphy_responded, "the wait is over");
-        assert!(app.picker.giphy_rx.is_none(), "the dead channel is dropped");
-        assert_eq!(
-            app.notice_str(),
-            Some("GIF: the fetch worker stopped."),
-            "the failure is reported, not silent"
-        );
-    }
-
-    /// The preview worker's disconnect is the ordinary end
-    /// of a preview batch: it lands after a result already
-    /// set giphy_responded, so it must not be misread as a
-    /// dead fetch worker.
-    #[test]
-    pub(super) fn a_preview_worker_disconnect_is_not_a_fetch_failure() {
-        let (mut app, _tx, ctx, _cmd_rx) = live_app();
-        let (tx, rx) = std::sync::mpsc::channel::<crate::extras::GiphyMsg>();
-        drop(tx);
-        app.picker.giphy_rx = Some(rx);
-        app.picker.giphy_responded = true;
-        app.notice = None;
-        app.poll_workers(&ctx);
-        assert!(app.picker.giphy_rx.is_none(), "the spent channel is dropped");
-        assert_eq!(app.notice_str(), None, "no error is reported for a finished batch");
     }
 
     /// The frame loop's group

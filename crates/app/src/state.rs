@@ -1966,9 +1966,9 @@ pub(crate) struct UpdateState {
     pub(crate) target: Option<std::path::PathBuf>,
 }
 
-/// Media picker state: the emoji, GIF and sticker panel, its drafts and results, decoded textures and in-flight workers.
+/// Media picker state: the emoji and sticker panel, its drafts and results, decoded textures and in-flight workers.
 pub(crate) struct PickerState {
-    /// Media picker panel open (Emoji/GIF/Stickers).
+    /// Media picker panel open (Emoji/Stickers).
     pub(crate) open: bool,
     /// Active picker tab id ("emoji" or a native feature tab id).
     pub(crate) tab: String,
@@ -1983,21 +1983,6 @@ pub(crate) struct PickerState {
     pub(crate) sticker_new_pack: String,
     /// New text-sticker draft (Stickers tab).
     pub(crate) sticker_new_text: String,
-    /// GIF search text (GIPHY tab).
-    pub(crate) giphy_query: String,
-    /// Current GIF results (GIPHY tab).
-    pub(crate) giphy_items: Vec<giphy::GifItem>,
-    /// Whether any GIPHY result has arrived for the current
-    /// fetch: an empty result set is a real answer ("no GIFs"),
-    /// not a wait, so the tab only reads as loading while this
-    /// is false. Set on every result message, including an empty
-    /// one; cleared when a new fetch starts.
-    pub(crate) giphy_responded: bool,
-    /// Whether the GIPHY key was rejected (bad-key state).
-    pub(crate) giphy_rejected: bool,
-    /// Decoded GIF preview textures by preview URL. Bounded (see
-    /// `extras::TextureCache`).
-    pub(crate) giphy_textures: crate::extras::TextureCache<String>,
     /// Decoded sticker PNG textures, keyed by file path. Bounded
     /// (see `extras::TextureCache`).
     pub(crate) sticker_textures: crate::extras::TextureCache<std::path::PathBuf>,
@@ -2011,10 +1996,6 @@ pub(crate) struct PickerState {
     pub(crate) sticker_tx: Option<std::sync::mpsc::Sender<crate::extras::StickerPreviewMsg>>,
     /// In-flight sticker preview worker results.
     pub(crate) sticker_rx: Option<std::sync::mpsc::Receiver<crate::extras::StickerPreviewMsg>>,
-    /// In-flight GIPHY worker results.
-    pub(crate) giphy_rx: Option<std::sync::mpsc::Receiver<crate::extras::GiphyMsg>>,
-    /// In-flight live GIF download (MP4 bytes for one send).
-    pub(crate) media_fetch_rx: Option<std::sync::mpsc::Receiver<crate::extras::MediaFetchResult>>,
     /// The archive's sticker references by filehash, as the
     /// store's scan returns them (newest first), resolved
     /// lazily on the first stickers-tab draw that needs them
@@ -2546,9 +2527,6 @@ pub(crate) struct App {
     /// message stream consumes it on the next frame and runs its
     /// animated scroll to the newest message.
     pub(crate) scroll_bottom_requested: bool,
-    /// GIF search preferences (rating, result limit), kept as a
-    /// raw map because `giphy::fetch_params` validates it.
-    pub(crate) giphy_prefs: serde_json::Map<String, serde_json::Value>,
     pub(crate) sent_counter: u64,
     /// The last second the disappearing-messages expiry pass ran
     /// (the pass is throttled to once per second).
@@ -2652,12 +2630,9 @@ pub(crate) struct App {
     /// This run's QA treatment overrides;
     /// all unset outside candidate captures.
     pub(crate) treatment_override: TreatmentOverride,
-    /// The central credential store (keyring or file backend,
-    /// plus `.env.local` overrides loaded at startup).
-    pub(crate) credentials: core::credentials::CredentialStore,
-    /// Draft text for the "add a key" field in the credentials UI,
-    /// keyed by slot id. Values are secrets, never logged.
-    pub(crate) credential_drafts: std::collections::HashMap<String, String>,
+    /// Send typing indicators (Settings > Privacy). When OFF the
+    /// app never emits composing/pause chat-states.
+    pub(crate) typing_indicators: bool,
     /// Link previews for links this user sends (Settings >
     /// Privacy & Security). When ON, the backend fetches the
     /// first URL in an outgoing text message and attaches the
@@ -3413,38 +3388,6 @@ impl App {
             (chats, conversation)
         };
 
-        // Credential store: OS keyring when it answers, otherwise a
-        // 0600 secrets file under the data dir. `.env.local` in the
-        // working directory provides development overrides.
-        let credentials = {
-            let backend_box: Box<dyn core::credentials::CredentialBackend + Send> =
-                if core::credentials::KeyringBackend::available() {
-                    Box::new(core::credentials::KeyringBackend)
-                } else {
-                    Box::new(core::credentials::FileBackend::new(
-                        backend::data_dir().join("secrets.json"),
-                    ))
-                };
-            let mut store =
-                core::credentials::CredentialStore::open(backend_box).unwrap_or_else(|_| {
-                    core::credentials::CredentialStore::open(Box::new(
-                        core::credentials::MemoryBackend::default(),
-                    ))
-                    .expect("memory credential backend cannot fail")
-                });
-            // A `.env.local` in the working directory can override
-            // stored keys, which is a development convenience only:
-            // release builds ignore it, so a file planted in the
-            // launch directory cannot silently replace the user's
-            // keys. Process environment variables still apply.
-            if cfg!(debug_assertions) {
-                store.set_overrides(core::credentials::load_dotenv_local(
-                    &std::path::PathBuf::from(".env.local"),
-                ));
-            }
-            store
-        };
-
         // The initially open chat (id 1) gets its unread divider
         // snapshot right away, like any chat opened later.
         let initial_divider = unread_divider_for(
@@ -3592,7 +3535,6 @@ impl App {
                 Some("notifications") => "Notifications",
                 Some("privacy") => "Privacy & Security",
                 Some("shortcuts") => "Shortcuts",
-                Some("features") => "Features",
                 Some("business") => "Business",
                 Some("storage") => "Data & Storage",
                 Some("about") => "About",
@@ -3663,7 +3605,6 @@ impl App {
             },
             unread_divider: initial_divider,
             scroll_bottom_requested: false,
-            giphy_prefs: serde_json::Map::new(),
             sent_counter: 0,
             last_expiry_scan: 0,
             last_expiry_reconcile: 0,
@@ -3695,8 +3636,7 @@ impl App {
             contrast: args.contrast,
             theme_preset: args.preset.clone(),
             treatment_override: args.treatment_override,
-            credentials,
-            credential_drafts: std::collections::HashMap::new(),
+            typing_indicators: true,
             link_previews: true,
             link_previews_synced: None,
             privacy_state: std::collections::BTreeMap::new(),
@@ -3838,11 +3778,6 @@ impl App {
                 sticker_packs: Vec::new(),
                 sticker_new_pack: String::new(),
                 sticker_new_text: String::new(),
-                giphy_query: String::new(),
-                giphy_items: Vec::new(),
-                giphy_responded: false,
-                giphy_rejected: false,
-                giphy_textures: crate::extras::TextureCache::new(crate::extras::MAX_GIPHY_TEXTURES),
                 sticker_textures: crate::extras::TextureCache::new(
                     crate::extras::MAX_STICKER_TEXTURES,
                 ),
@@ -3850,8 +3785,6 @@ impl App {
                 sticker_pending: std::collections::HashSet::new(),
                 sticker_tx: None,
                 sticker_rx: None,
-                giphy_rx: None,
-                media_fetch_rx: None,
                 synced_sticker_refs: None,
                 synced_sticker_bytes: std::collections::HashMap::new(),
                 synced_sticker_textures: crate::extras::TextureCache::new(
@@ -3951,9 +3884,6 @@ impl App {
         app.load_persisted_state();
         app.tokens = app.base_tokens();
         crate::update::cleanup_stale_backup();
-        // Declare the native features' credential slots so the
-        // Settings credentials area can manage their keys.
-        app.credentials.declare("GIF search", &[giphy::credential_slot()]);
         if !args.live {
             // Demo data exercises the chat list's two transient
             // row states: Alex is typing in the Sunrise Yoga Club
@@ -4998,6 +4928,23 @@ mod tests {
         }));
         assert!(reloaded.tray_residence);
         assert_eq!(reloaded.base_tokens(), Tokens::dark().adjust(1.0, 1.0).with_glow(false));
+    }
+
+    /// The GIF search removal upgrade path: a settings
+    /// document written while the feature existed carries
+    /// "giphy_prefs". It must load through the real load path
+    /// without error, the retired key must be ignored (known
+    /// keys in the same document still apply), and the next
+    /// save must not write the retired key back.
+    #[test]
+    fn retired_giphy_prefs_in_a_stored_document_are_ignored() {
+        let app = reload_from_document(&serde_json::json!({
+            "giphy_prefs": { "rating": "pg-13", "result_limit": 25 },
+            "tray_residence": true,
+        }));
+        assert!(app.tray_residence, "known keys in the same document still apply");
+        let doc = app.settings_json();
+        assert!(doc.get("giphy_prefs").is_none(), "the retired key is never written back");
     }
 
     /// The upgrade path end to end: a document in

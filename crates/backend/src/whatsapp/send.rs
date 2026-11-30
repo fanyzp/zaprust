@@ -674,8 +674,7 @@ pub(super) fn parse_open_graph(html: &str, page_url: &str) -> Option<OpenGraph> 
 /// TLS handshake and the Host header still use the URL's own
 /// host name, because ureq derives both from the request URI,
 /// not from the resolved address; only the socket destination
-/// is pinned. This mirrors the Giphy media client's
-/// `resolve_to_addrs` pin, expressed through ureq's resolver
+/// is pinned, expressed through ureq's resolver
 /// seam because ureq has no equivalent builder option.
 #[derive(Debug)]
 struct PinnedResolver {

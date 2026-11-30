@@ -77,60 +77,6 @@ fn text_field_impl(
     resp
 }
 
-/// The one dropdown: a ComboBox with consistent width and Medium
-/// selected text; the popup inherits the global style table (radius
-/// 10 open state, token strokes, real hover fills).
-pub(crate) fn select(
-    ui: &mut egui::Ui,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    width: f32,
-    selected: &str,
-    add_contents: impl FnOnce(&mut egui::Ui),
-) -> egui::Response {
-    let out = egui::ComboBox::from_id_salt(id)
-        .selected_text(RichText::new(selected).font(crate::theme::medium(12.0)))
-        .width(width)
-        .show_ui(ui, add_contents);
-    // The ComboBox popup is a stock egui popup; give it the
-    // shared enter treatment (its popup id is the button id with
-    // "popup", egui's own derivation).
-    crate::anim::stock_popup_enter(
-        ui.ctx(),
-        out.response.id.with("popup"),
-        out.response.rect.left_top(),
-    );
-    out.response
-}
-
-/// The one numeric field: a DragValue wearing the same field chrome
-/// as [`text_field`] instead of the stock outlined box. Generic over
-/// egui's numeric types (the settings values are u32/u64/usize, the
-/// feature fields f64); `speed` is the drag step.
-pub(crate) fn number_field<T: egui::emath::Numeric>(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    value: &mut T,
-    range: std::ops::RangeInclusive<T>,
-    width: f32,
-    speed: f64,
-) -> egui::Response {
-    ui.scope(|ui| {
-        let v = ui.visuals_mut();
-        v.widgets.inactive.bg_fill = field_fill(t);
-        v.widgets.inactive.corner_radius = crate::theme::RADIUS_MICRO.into();
-        v.widgets.hovered.bg_fill = rgb(core::theme::hover_step(t.bg_panel_alt));
-        v.widgets.hovered.corner_radius = crate::theme::RADIUS_MICRO.into();
-        v.widgets.active.bg_fill = rgb(core::theme::pressed_step(t.bg_panel_alt));
-        v.widgets.active.corner_radius = crate::theme::RADIUS_MICRO.into();
-        ui.add_sized([width, 30.0], egui::DragValue::new(value).range(range).speed(speed))
-    })
-    .inner
-}
-
-/// Label column width shared by every form row, so the labels of a
-/// whole form line up in one column instead of hugging each control.
-pub(crate) const FORM_LABEL_W: f32 = 128.0;
-
 /// Default control width for form rows: selects and text fields in
 /// a settings form share it, so a form reads as one kit.
 pub(crate) const FORM_CONTROL_W: f32 = 300.0;
@@ -146,50 +92,10 @@ fn form_control_w_for(avail: f32) -> f32 {
     FORM_CONTROL_W.min(avail)
 }
 
-/// The field width for a field-plus-button form control, and
-/// whether the pair must stack: side by side only while the
-/// field keeps a usable width next to the button.
-pub(crate) fn form_pair_field_w(avail: f32, btn_w: f32, spacing: f32) -> f32 {
-    FORM_CONTROL_W.min(avail - spacing - btn_w).max(0.0)
-}
-
-pub(crate) fn form_pair_stacks(avail: f32, btn_w: f32, spacing: f32) -> bool {
-    form_pair_field_w(avail, btn_w, spacing) < 96.0
-}
-
-/// One form row: a fixed label column (the label in Medium 12, an
-/// optional hint under it in 12 faint), then the control. Returns
-/// the control closure's return value, so callers keep using the
-/// control's Response (changed, clicked, lost focus) as before,
-/// together with the row's rect (the Settings search highlight
-/// paints over it).
-pub(crate) fn form_row<R>(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    label: &str,
-    hint: Option<&str>,
-    add: impl FnOnce(&mut egui::Ui) -> R,
-) -> (R, egui::Rect) {
-    let resp = ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
-        ui.allocate_ui_with_layout(
-            Vec2::new(FORM_LABEL_W, 0.0),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                ui.label(RichText::new(label).font(crate::theme::medium(12.0)));
-                if let Some(hint) = hint {
-                    ui.label(RichText::new(hint).size(12.0).color(rgb(t.text_faint)));
-                }
-            },
-        );
-        add(ui)
-    });
-    (resp.inner, resp.response.rect)
-}
-
-/// Stacked variant of [`form_row`] for long controls: the label
+/// Stacked form field for long controls: the label
 /// (and optional hint) above, the control below at the full
 /// available width. Returns the control closure's return value
-/// and the field's rect, like [`form_row`].
+/// and the field's rect.
 pub(crate) fn form_field<R>(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -542,9 +448,7 @@ pub(crate) fn search_pill(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        checkbox_row, form_control_w_for, form_pair_field_w, form_pair_stacks, FORM_CONTROL_W,
-    };
+    use super::{checkbox_row, form_control_w_for, FORM_CONTROL_W};
 
     #[test]
     fn form_control_width_clamps_to_what_the_row_offers() {
@@ -555,9 +459,8 @@ mod tests {
     /// checkbox_row paints its
     /// label with an unbounded painter text, so an
     /// ordinary-length name overflows the 232 px settings
-    /// row at the minimum window. Harness follows the
-    /// features harness style (the settings/features.rs
-    /// test): fonts installed, an 800x600 screen, a Ui built
+    /// row at the minimum window. Harness style: fonts
+    /// installed, an 800x600 screen, a Ui built
     /// over the row rect with a top-down layout.
     #[test]
     fn checkbox_row_label_stays_inside_its_row_at_the_minimum_width() {
@@ -603,14 +506,5 @@ mod tests {
             "the label ends at {:.1}, past the row's right edge (276)",
             label.right()
         );
-    }
-
-    #[test]
-    fn form_pair_field_width_and_stacking_threshold() {
-        assert_eq!(form_pair_field_w(512.0, 69.0, 8.0), FORM_CONTROL_W);
-        assert!(!form_pair_stacks(512.0, 69.0, 8.0));
-        assert_eq!(form_pair_field_w(200.0, 69.0, 8.0), 123.0);
-        assert!(!form_pair_stacks(200.0, 69.0, 8.0));
-        assert!(form_pair_stacks(96.0, 69.0, 8.0));
     }
 }

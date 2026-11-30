@@ -216,9 +216,7 @@
 "emoji.objects" = "Objects"
 "emoji.symbols" = "Symbols"
 "emoji.flags" = "Flags"
-"picker.title" = "Emoji, GIFs and stickers"
-"picker.loading" = "Loading GIFs…"
-"picker.empty" = "No GIFs found."
+"picker.title" = "Emoji and stickers"
 
 # ---- photo viewer ----
 "viewer.photo" = "Photo"
@@ -247,7 +245,6 @@
 "settings.notifications" = "Notifications"
 "settings.privacy" = "Privacy & Security"
 "settings.shortcuts" = "Shortcuts"
-"settings.features" = "Features"
 "settings.storage" = "Data & Storage"
 "settings.about" = "About"
 "settings.back_chats" = "Back to chats"
@@ -277,7 +274,6 @@
 "chats_page.archiving" = "Archiving"
 
 # ---- settings: features ----
-"features.results_per_search" = "Results per search"
 
 # ---- settings: notifications ----
 "notifications.alerts" = "Alerts"
@@ -781,10 +777,6 @@
 "shortcuts.toggle_sidebar" = "Collapse or expand sidebar"
 "shortcuts.lock_app" = "Lock the app"
 "shortcuts.note" = "Shortcuts are fixed for now. They can't be changed or turned off one by one."
-"features.no_key_needed" = "No feature needs an API key."
-"features.no_keys_yet" = "No keys yet."
-"pickers.gif_needs_key" = "GIF search needs a GIPHY API key"
-"pickers.gif_key_rejected" = "The configured key was rejected by GIPHY."
 "pickers.no_packs_yet" = "No sticker packs yet, create one below."
 "pickers.favorites" = "Favorites"
 "pickers.recents" = "Recents"

@@ -1593,6 +1593,7 @@ impl ProductImageMap {
     /// Drops the oldest entries until the cap holds.
     fn evict_past_cap(&mut self) {
         while self.entries.len() > MAX_PRODUCT_IMAGES {
+            let oldest = if self.order.is_empty() { None } else { Some(0) };
             let victim = self
                 .order
                 .iter()
@@ -1602,7 +1603,7 @@ impl ProductImageMap {
                         matches!(self.entries.get(k), Some(ProductImageState::Failed))
                     })
                 })
-                .or_else(|| if self.order.is_empty() { None } else { Some(0) });
+                .or(oldest);
             let Some(idx) = victim else { break };
             if let Some(key) = self.order.remove(idx) {
                 self.entries.remove(&key);

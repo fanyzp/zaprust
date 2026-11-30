@@ -170,7 +170,7 @@ impl App {
                             self.composer.reply_to = Some((
                                 msg.id,
                                 msg.sender.clone().unwrap_or_else(|| crate::i18n::t("viewer.you")),
-                                msg.body.chars().take(80).collect(),
+                                crate::widgets::truncate_chars(&msg.body, 80),
                             ));
                             close = true;
                         }

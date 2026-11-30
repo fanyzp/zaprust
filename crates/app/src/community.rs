@@ -137,7 +137,7 @@ fn collapsed_description(desc: &str) -> String {
     if desc.chars().count() <= DESC_COLLAPSED_CHARS {
         return desc.to_owned();
     }
-    let cut: String = desc.chars().take(DESC_COLLAPSED_CHARS).collect();
+    let cut = crate::widgets::truncate_chars(desc, DESC_COLLAPSED_CHARS);
     // Back the cut up to the last word boundary inside it, so the
     // ellipsis never lands mid-word. A single word longer than
     // the whole budget has no boundary to back up to and keeps
@@ -1812,6 +1812,20 @@ mod tests {
         let desc = "a".repeat(DESC_COLLAPSED_CHARS + 40);
         let out = collapsed_description(&desc);
         assert_eq!(out, format!("{}...", "a".repeat(DESC_COLLAPSED_CHARS)));
+    }
+
+    #[test]
+    fn truncation_never_splits_a_cluster() {
+        // A ZWJ family emoji straddling the cut goes whole or
+        // not at all; the raw char take left a dangling joiner.
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let desc = format!("{}{family}{}", "a".repeat(136), "b".repeat(50));
+        assert_eq!(collapsed_description(&desc), format!("{}...", "a".repeat(136)));
+        // A flag is a regional-indicator pair: half a flag is
+        // not a flag.
+        let flag = "\u{1f1ee}\u{1f1e9}";
+        let desc = format!("{}{flag}{}", "a".repeat(139), "b".repeat(50));
+        assert_eq!(collapsed_description(&desc), format!("{}...", "a".repeat(139)));
     }
 
     #[test]

@@ -113,6 +113,35 @@ fn is_regional_indicator(c: char) -> bool {
     matches!(c, '\u{1f1e6}'..='\u{1f1ff}')
 }
 
+/// Raises a char-boundary byte offset to the next grapheme
+/// boundary: the mirror of [`floor_grapheme_boundary`] for a
+/// cut that opens a window mid-text, so the window never
+/// starts on a combining mark, a joiner, or the second half
+/// of a flag.
+pub(crate) fn ceil_grapheme_boundary(text: &str, mut start: usize) -> usize {
+    while start < text.len() && floor_grapheme_boundary(text, start) != start {
+        match text[start..].chars().next() {
+            Some(c) => start += c.len_utf8(),
+            None => break,
+        }
+    }
+    start
+}
+
+/// Truncates to at most `max_chars` characters with the cut
+/// floored to a grapheme boundary, for the fixed-budget
+/// previews (quote excerpts, snippets, collapsed prose) that
+/// used to take a raw `chars().take(n)`: a raw char cut can
+/// land inside a cluster and paint a dangling joiner, a lone
+/// regional indicator, or a base letter stripped of the mark
+/// that completes it.
+pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
+    let Some((end, _)) = text.char_indices().nth(max_chars) else {
+        return text.to_owned();
+    };
+    text[..floor_grapheme_boundary(text, end)].to_owned()
+}
+
 /// The one empty state for list panels: a quiet secondary label
 /// set off from the panel header. Panels differ only in the text.
 pub(crate) fn empty_state(ui: &mut egui::Ui, t: Tokens, text: &str) {
@@ -171,4 +200,40 @@ pub(crate) fn soft_separator(ui: &mut egui::Ui, t: Tokens) {
         Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100)),
     );
     ui.add_space(SP_1_5);
+}
+
+#[cfg(test)]
+mod grapheme_tests {
+    use super::{ceil_grapheme_boundary, truncate_chars};
+
+    #[test]
+    fn truncate_never_splits_a_cluster() {
+        // A ZWJ family emoji straddling the cut: the raw char
+        // take would end the preview on the joiner.
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let text = format!("ab{family}cd");
+        let out = truncate_chars(&text, 4);
+        assert_eq!(out, "ab", "the whole cluster goes, never half of it");
+        // A flag (regional-indicator pair) straddling the cut.
+        let flag = "\u{1f1ee}\u{1f1e9}";
+        let text = format!("ab{flag}cd");
+        assert_eq!(truncate_chars(&text, 3), "ab");
+        // A combining mark stays with its base letter.
+        let text = "cafe\u{301} society";
+        assert_eq!(truncate_chars(text, 4), "cafe\u{301}");
+        // Short text passes through whole.
+        assert_eq!(truncate_chars("short", 90), "short");
+    }
+
+    #[test]
+    fn ceil_raises_a_mid_cluster_offset() {
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let text = format!("ab{family}cd");
+        // Byte 3 is inside the cluster (after its first char):
+        // the ceiling is the cluster's end, right before 'c'.
+        let end = 2 + family.len();
+        assert_eq!(ceil_grapheme_boundary(&text, 3), end);
+        assert_eq!(ceil_grapheme_boundary(&text, 0), 0);
+        assert_eq!(ceil_grapheme_boundary(&text, end), end);
+    }
 }

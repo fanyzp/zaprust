@@ -2017,18 +2017,29 @@ pub(crate) fn search_snippet(body: &str, query: &str) -> String {
     let needle = query.trim().to_lowercase();
     let lower = flat.to_lowercase();
     let Some(byte_pos) = lower.find(&needle) else {
-        return flat.chars().take(90).collect();
+        return crate::widgets::truncate_chars(&flat, 90);
     };
     let chars: Vec<char> = flat.chars().collect();
     let match_at = lower[..byte_pos].chars().count();
     let match_len = needle.chars().count();
     let start = match_at.saturating_sub(24);
     let end = (match_at + match_len + 56).min(chars.len());
+    // The window edges are char counts; turn them into byte
+    // offsets and snap them outward to grapheme boundaries, so
+    // the snippet never opens on a combining mark or the tail
+    // of an emoji sequence, and never closes mid-cluster.
+    let byte_at = |char_idx: usize| {
+        flat.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(flat.len())
+    };
+    let start_byte = crate::widgets::ceil_grapheme_boundary(&flat, byte_at(start));
+    let end_byte = crate::widgets::floor_grapheme_boundary(&flat, byte_at(end));
     let mut out = String::new();
     if start > 0 {
         out.push('\u{2026}');
     }
-    out.extend(&chars[start..end]);
+    if end_byte > start_byte {
+        out.push_str(&flat[start_byte..end_byte]);
+    }
     if end < chars.len() {
         out.push('\u{2026}');
     }
@@ -2355,6 +2366,29 @@ mod search_tests {
         assert_eq!(search_snippet("one\nlazy\ntwo", "lazy"), "one lazy two");
         // No match: the head stands in.
         assert_eq!(search_snippet("nothing here", "zzz"), "nothing here");
+    }
+
+    #[test]
+    fn snippet_head_never_splits_a_cluster() {
+        // The no-match head cut used to be a raw char take: a
+        // ZWJ sequence straddling it left the snippet ending on
+        // a dangling joiner.
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let body = format!("{}{family}{}", "a".repeat(86), "z".repeat(50));
+        let out = search_snippet(&body, "zzz");
+        assert_eq!(out, "a".repeat(86));
+    }
+
+    #[test]
+    fn snippet_window_never_opens_mid_cluster() {
+        // The lead-in cut lands inside the family emoji: the
+        // window must open on the next whole char, never on a
+        // combining mark or the tail of the sequence.
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let body = format!("{}{family}{}needle{}", "x".repeat(10), "y".repeat(20), "z".repeat(80));
+        let out = search_snippet(&body, "needle");
+        assert!(out.starts_with("\u{2026}y"), "window opens on a whole char: {out:?}");
+        assert!(!out.contains('\u{200d}'), "no joiner survives the cut: {out:?}");
     }
 }
 

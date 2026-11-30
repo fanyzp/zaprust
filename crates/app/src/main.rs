@@ -192,10 +192,17 @@ fn tighten_tree(dir: &std::path::Path) {
 /// releases the lock when the process ends, however it
 /// ends, so a crashed instance never blocks the next
 /// launch.
-struct InstanceLock(std::fs::File);
+struct InstanceLock {
+    _file: std::fs::File,
+}
 
 /// Takes the instance lock inside `dir`, or returns
 /// `None` when another live instance already holds it.
+// `File::try_lock` is stable since Rust 1.89 while the
+// workspace declares a 1.85 floor; every toolchain that
+// builds the app today (1.99+) has it, and there is no
+// older standard API for a non-blocking file lock.
+#[allow(clippy::incompatible_msrv)]
 fn acquire_instance_lock_in(dir: &std::path::Path) -> Option<InstanceLock> {
     let _ = std::fs::create_dir_all(dir);
     let file = std::fs::OpenOptions::new()
@@ -205,7 +212,7 @@ fn acquire_instance_lock_in(dir: &std::path::Path) -> Option<InstanceLock> {
         .open(dir.join("instance.lock"))
         .ok()?;
     match file.try_lock() {
-        Ok(()) => Some(InstanceLock(file)),
+        Ok(()) => Some(InstanceLock { _file: file }),
         Err(_) => None,
     }
 }

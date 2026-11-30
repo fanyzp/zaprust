@@ -1205,9 +1205,12 @@ pub(crate) struct MediaState {
     /// wire bytes that do not decode are attempted once,
     /// not once per frame for as long as they are visible.
     /// Replaced bytes carry a new fingerprint and retry.
+    /// Bounded by [`MAX_DECODE_FAILURE_NEGATIVES`] through
+    /// [`insert_decode_negative`], the only write path.
     pub(crate) thumb_decode_failed: std::collections::HashSet<(u64, u64)>,
     /// The same negative for staged profile picture bytes,
-    /// keyed by (JID, byte fingerprint).
+    /// keyed by (JID, byte fingerprint). Bounded like
+    /// `thumb_decode_failed`.
     pub(crate) avatar_decode_failed: std::collections::HashSet<(String, u64)>,
     /// Video byte fetches in flight or failed, per app message
     /// ID. Absence means no fetch has been requested yet. A
@@ -1248,6 +1251,34 @@ pub(crate) struct MediaState {
     /// ID, presentation timestamp bits): a frame is uploaded
     /// only when this changes.
     pub(crate) video_frame_key: Option<(u64, u64)>,
+}
+
+/// Cap on one decode-failure negative set
+/// ([`MediaState::thumb_decode_failed`] and
+/// [`MediaState::avatar_decode_failed`]). The keys are
+/// sender-controlled: any peer can mint fresh message IDs and
+/// fresh undecodable byte strings without limit, so an
+/// unbounded set grows for the whole session at the sender's
+/// pace. Honest sessions collect a handful of negatives at
+/// most, so the cap sits far above them while keeping the
+/// worst case at a few hundred kilobytes.
+pub(crate) const MAX_DECODE_FAILURE_NEGATIVES: usize = 4096;
+
+/// Inserts one entry into a decode-failure negative set,
+/// keeping the set under [`MAX_DECODE_FAILURE_NEGATIVES`]: a
+/// set already at the cap is emptied before a new key goes
+/// in. A negative is a pure optimization (it saves one decode
+/// attempt per frame), so forgetting the old entries costs at
+/// most one re-decode of a still-visible bad thumbnail; the
+/// newest failure is always remembered.
+pub(crate) fn insert_decode_negative<K: std::hash::Hash + Eq>(
+    set: &mut std::collections::HashSet<K>,
+    key: K,
+) {
+    if set.len() >= MAX_DECODE_FAILURE_NEGATIVES && !set.contains(&key) {
+        set.clear();
+    }
+    set.insert(key);
 }
 
 /// One DM contact's presence, as last reported by the backend
@@ -5401,6 +5432,54 @@ mod tests {
         app.starred_search = String::new();
         app.chats[index].messages[0].starred = false;
         assert!(app.starred_view().entries.is_empty());
+    }
+
+    /// The decode-failure negative sets stay bounded no matter
+    /// how many distinct sender-controlled keys arrive: at the
+    /// cap the set restarts, the newest failure is remembered,
+    /// and re-recording a known failure never restarts it.
+    #[test]
+    fn decode_negative_insert_stays_bounded() {
+        let mut set: std::collections::HashSet<(u64, u64)> = std::collections::HashSet::new();
+        for i in 0..MAX_DECODE_FAILURE_NEGATIVES as u64 {
+            insert_decode_negative(&mut set, (i, i));
+        }
+        assert_eq!(set.len(), MAX_DECODE_FAILURE_NEGATIVES);
+        // Re-recording a known failure at the cap changes
+        // nothing: no restart, no growth.
+        insert_decode_negative(&mut set, (0, 0));
+        assert_eq!(set.len(), MAX_DECODE_FAILURE_NEGATIVES);
+        assert!(set.contains(&(0, 0)));
+        // One fresh failure past the cap restarts the set
+        // around the newest entry instead of growing past it.
+        let fresh = (u64::MAX, u64::MAX);
+        insert_decode_negative(&mut set, fresh);
+        assert_eq!(set.len(), 1);
+        assert!(set.contains(&fresh));
+        assert!(!set.contains(&(0, 0)));
+    }
+
+    /// The same bound, proven through the paint path itself:
+    /// thousands of distinct undecodable embedded thumbnails
+    /// (a location, document or link-preview picture per
+    /// message, every one of them sender-controlled) must not
+    /// grow the negative set past the cap.
+    #[test]
+    fn embedded_thumb_negatives_stay_bounded_through_the_paint_path() {
+        let mut app = demo_app();
+        let ctx = egui::Context::default();
+        let attempts = MAX_DECODE_FAILURE_NEGATIVES + 100;
+        for i in 0..attempts as u64 {
+            let mut bytes = vec![0xABu8; 16];
+            bytes[..8].copy_from_slice(&i.to_le_bytes());
+            let painted = App::embedded_thumb_texture(&mut app.media, &ctx, i, Some(&bytes));
+            assert!(painted.is_none(), "garbage bytes never paint");
+        }
+        assert!(
+            app.media.thumb_decode_failed.len() <= MAX_DECODE_FAILURE_NEGATIVES,
+            "the negative set grew to {}",
+            app.media.thumb_decode_failed.len()
+        );
     }
 
     /// Single-pane pane selection: a fresh app shows the list

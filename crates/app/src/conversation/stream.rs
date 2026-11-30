@@ -701,7 +701,10 @@ impl App {
                                 if let Some(tex) = crate::media::decode_photo(ui.ctx(), &frame) {
                                     self.media.textures.insert(msg.id, tex);
                                 } else {
-                                    self.media.thumb_decode_failed.insert((msg.id, fingerprint));
+                                    crate::state::insert_decode_negative(
+                                        &mut self.media.thumb_decode_failed,
+                                        (msg.id, fingerprint),
+                                    );
                                 }
                             }
                         }

@@ -168,10 +168,7 @@ impl ErrorReport {
             if url.len() <= MAX_URL_CHARS || body.is_empty() {
                 return url;
             }
-            let half = body
-                .char_indices()
-                .nth(body.chars().count() / 2)
-                .map_or(0, |(i, _)| i);
+            let half = body.char_indices().nth(body.chars().count() / 2).map_or(0, |(i, _)| i);
             body.truncate(half);
         }
     }
@@ -330,7 +327,6 @@ mod tests {
             "composer: attach files",
             "1.0.0",
             SessionSummary::demo(),
-            1_796_000_000,
         );
         assert!(report.to_text().len() > 40_000);
         let url = report.issue_url();

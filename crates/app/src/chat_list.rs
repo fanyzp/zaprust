@@ -2040,16 +2040,25 @@ pub(crate) fn search_snippet(body: &str, query: &str) -> String {
 /// show their clock, yesterday's its word, older ones a short
 /// calendar date.
 fn hit_date(timestamp: i64) -> String {
-    match crate::live::fmt_day(timestamp).as_str() {
-        "Today" => crate::live::fmt_time(timestamp),
-        "Yesterday" => "Yesterday".to_owned(),
-        label => {
+    // The relative days are decided on the day grid itself,
+    // never by matching fmt_day's words: those follow the
+    // active locale, so an English-literal match silently
+    // dropped today's clock (and yesterday's word) for every
+    // other language.
+    let day = timestamp.div_euclid(86_400);
+    let today = (crate::state::now_unix() / 86_400) as i64;
+    match day - today {
+        0 => crate::live::fmt_time(timestamp),
+        -1 => crate::i18n::t("time.yesterday"),
+        _ => {
+            let label = crate::live::fmt_day(timestamp);
             let mut parts = label.split_whitespace();
             match (parts.next(), parts.next(), parts.next()) {
                 (Some(d), Some(m), Some(y)) => {
-                    format!("{d} {} {y}", &m[..3.min(m.len())])
+                    let month: String = m.chars().take(3).collect();
+                    format!("{d} {month} {y}")
                 }
-                _ => label.to_owned(),
+                _ => label,
             }
         }
     }
@@ -2585,5 +2594,25 @@ mod fingerprint_tests {
             app.global_search.hits.iter().all(|h| h.msg_id != msg_id),
             "a message deleted under an unchanged query leaves the hit list"
         );
+    }
+}
+
+#[cfg(test)]
+mod hit_date_tests {
+    use super::hit_date;
+
+    #[test]
+    fn hit_dates_follow_the_active_locale() {
+        // Regression: hit_date matched the day formatter's
+        // English words, so under Indonesian a hit from today
+        // showed the day word instead of its clock. Resolve
+        // under id, restore en, then assert.
+        let now = crate::state::now_unix();
+        crate::i18n::set_locale("id");
+        let today = hit_date(now);
+        let yesterday = hit_date(now - 86_400);
+        crate::i18n::set_locale("en");
+        assert_eq!(today, crate::live::fmt_time(now), "today's hit shows its clock");
+        assert_eq!(yesterday, "Kemarin");
     }
 }

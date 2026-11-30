@@ -105,10 +105,10 @@ fn twelve_hour(time: &str) -> String {
 pub(crate) fn compact_date(msg: &Message) -> String {
     match msg.day_label() {
         "Today" => msg.time.clone(),
-        "Yesterday" => "Yesterday".to_owned(),
+        "Yesterday" => crate::i18n::t("time.yesterday"),
         label => match parse_full_date(label) {
             Some((y, m, d)) => {
-                let month = &crate::live::MONTH_NAMES[(m - 1) as usize][..3];
+                let month: String = crate::i18n::month_name(m).chars().take(3).collect();
                 format!("{d} {month} {y}")
             }
             None => label.to_owned(),
@@ -645,6 +645,22 @@ mod tests {
         // A label that does not parse is shown as-is.
         msg.day = "Someday".to_owned();
         assert_eq!(compact_date(&msg), "Someday");
+    }
+
+    #[test]
+    fn compact_dates_follow_the_active_locale() {
+        // The stored label stays canonical; the compact form
+        // paints in the reader's language. Resolve under id,
+        // restore en, then assert.
+        let mut msg = Message::theirs(1, "Sarah", "hi", "17:48");
+        msg.day = "Yesterday".to_owned();
+        crate::i18n::set_locale("id");
+        let yesterday = compact_date(&msg);
+        msg.day = "3 March 2026".to_owned();
+        let older = compact_date(&msg);
+        crate::i18n::set_locale("en");
+        assert_eq!(yesterday, "Kemarin");
+        assert_eq!(older, "3 Mar 2026", "the short month follows the locale (Maret)");
     }
 
     #[test]

@@ -430,7 +430,7 @@ impl App {
                     let day_break =
                         idx == 0 || msg.day_label() != self.conversation[idx - 1].day_label();
                     if day_break {
-                        day_chip(ui, t, msg.day_label());
+                        day_chip(ui, t, &crate::live::day_label_display(msg.day_label()));
                         ui.add_space(SP_2);
                     } else if idx > 0 && time_chip_between(&self.conversation[idx - 1], msg) {
                         // A centered time chip when a real pause

@@ -1156,12 +1156,17 @@ fn chevron_fade_alpha(dx: f32, dy: f32) -> f32 {
 fn paint_chevron_fade(painter: &egui::Painter, rect: Rect, fill: Color32, corner_radius: f32, f: f32) {
     let right = rect.right();
     let top = rect.top();
+    // The patch never reaches past the bubble's own edges: on
+    // a bubble narrower or shorter than the fade's reaches the
+    // patch clamps to the bubble and the ramp rescales with it.
+    let fw = CHEVRON_FADE_W.min(rect.width());
+    let fh = CHEVRON_FADE_H.min(rect.height());
     let color = |dx: f32, dy: f32| {
-        let a = chevron_fade_alpha(dx, dy) * f;
+        let a = chevron_fade_alpha(dx / fw * CHEVRON_FADE_W, dy / fh * CHEVRON_FADE_H) * f;
         Color32::from_rgba_unmultiplied(fill.r(), fill.g(), fill.b(), (255.0 * a) as u8)
     };
     let mut boundary: Vec<Pos2> = vec![
-        Pos2::new(right - CHEVRON_FADE_W, top),
+        Pos2::new(right - fw, top),
         Pos2::new(right - corner_radius, top),
     ];
     if corner_radius > 0.0 {
@@ -1179,11 +1184,11 @@ fn paint_chevron_fade(painter: &egui::Painter, rect: Rect, fill: Color32, corner
     } else {
         boundary.push(Pos2::new(right, top));
     }
-    boundary.push(Pos2::new(right, top + CHEVRON_FADE_H));
-    boundary.push(Pos2::new(right - CHEVRON_FADE_W, top + CHEVRON_FADE_H));
-    let hub = Pos2::new(right - CHEVRON_FADE_W * 0.5, top + CHEVRON_FADE_H * 0.5);
+    boundary.push(Pos2::new(right, top + fh));
+    boundary.push(Pos2::new(right - fw, top + fh));
+    let hub = Pos2::new(right - fw * 0.5, top + fh * 0.5);
     let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(hub, color(CHEVRON_FADE_W * 0.5, CHEVRON_FADE_H * 0.5));
+    mesh.colored_vertex(hub, color(fw * 0.5, fh * 0.5));
     for p in &boundary {
         mesh.colored_vertex(*p, color(right - p.x, p.y - top));
     }
@@ -4229,8 +4234,9 @@ mod tests {
         assert!(chev.top() >= bubble.top());
         assert!(chev.right() <= bubble.right());
         assert!(chev.bottom() <= bubble.bottom());
-        // The disc painted on the rect (radius 12 around its
-        // centre) also stays inside, with margin to spare.
+        // The zone also keeps its margins to the bubble's
+        // right and top edges, so the glyph never crowds the
+        // corner arc.
         assert!(bubble.right() - chev.right() >= 6.0);
         assert!(chev.top() - bubble.top() >= 4.0);
     }

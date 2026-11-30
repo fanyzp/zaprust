@@ -1,7 +1,11 @@
-//! Answering a received interactive message (row 19): the
-//! response names the original message and the choice's wire
-//! id, and the answer echoes locally as a text message, the
-//! way WhatsApp shows it.
+//! Interactive messages: answering a received one with
+//! the chosen button or row. Composing one is not offered:
+//! interactive messages are a WhatsApp Business Platform
+//! (API) feature that no official client composes, so the
+//! composer carries no builder for them; received ones
+//! still render and can be answered. Received carousels
+//! are a separate kind: they render display-only and
+//! cannot be answered.
 
 use super::*;
 

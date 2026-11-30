@@ -345,9 +345,12 @@ impl App {
                 if let (Some(index), Some(form)) = (picked, &mut self.business.label_editor) {
                     form.color = index;
                 }
-                if let Some(error) = &self.business.label_editor_error {
+                if let Some(error) = self.business.label_editor_error.clone() {
                     ui.add_space(SP_1);
-                    ui.label(RichText::new(error).size(12.0).color(rgb(t.danger)));
+                    ui.label(RichText::new(&error).size(12.0).color(rgb(t.danger)));
+                    if self.business.label_editor_error_reportable {
+                        self.draw_error_actions(ui, &error, None, "labels: label editor");
+                    }
                 }
                 ui.add_space(SP_2);
                 ui.horizontal(|ui| {

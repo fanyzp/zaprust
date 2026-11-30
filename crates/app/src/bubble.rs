@@ -685,11 +685,20 @@ const VOICE_H: f32 = 48.0;
 const VOICE_PILL_W: f32 = 42.0;
 const VOICE_PILL_H: f32 = 22.0;
 
+/// The lane the hover chevron owns at the bubble's top-right
+/// corner, reserved out of the voice row's right side: the
+/// chevron's zone starts 30 px left of the bubble's right edge
+/// and the content ends 9 px short of it, so the row's own
+/// controls (the speed pill, the download chip) stop 20 px
+/// short of the content's right edge and never sit under the
+/// chevron, whose click would otherwise steal theirs.
+const CHEVRON_LANE: f32 = 20.0;
+
 /// The speed pill's rect for a voice bubble whose content origin is
 /// `(x, y)` with inner width `inner_w`.
 fn voice_pill_rect(x: f32, y: f32, inner_w: f32) -> Rect {
     Rect::from_min_size(
-        Pos2::new(x + inner_w - VOICE_PILL_W, y + 5.0),
+        Pos2::new(x + inner_w - CHEVRON_LANE - VOICE_PILL_W, y + 5.0),
         Vec2::new(VOICE_PILL_W, VOICE_PILL_H),
     )
 }
@@ -705,9 +714,9 @@ fn voice_pill_rect(x: f32, y: f32, inner_w: f32) -> Rect {
 /// covers the bars (centred on `y + 16`) with a little slack.
 fn voice_wave_rect(x: f32, y: f32, inner_w: f32, session: bool, download: bool) -> Rect {
     let reserve = if session {
-        VOICE_PILL_W + 8.0
+        VOICE_PILL_W + 8.0 + CHEVRON_LANE
     } else if download {
-        VOICE_DL + 8.0
+        VOICE_DL + 8.0 + CHEVRON_LANE
     } else {
         0.0
     };
@@ -729,7 +738,10 @@ fn voice_seek_fraction(wave: Rect, px: f32) -> f32 {
 const VOICE_DL: f32 = 26.0;
 
 fn voice_dl_rect(x: f32, y: f32, inner_w: f32) -> Rect {
-    Rect::from_min_size(Pos2::new(x + inner_w - VOICE_DL - 2.0, y + 2.0), Vec2::splat(VOICE_DL))
+    Rect::from_min_size(
+        Pos2::new(x + inner_w - CHEVRON_LANE - VOICE_DL - 2.0, y + 2.0),
+        Vec2::splat(VOICE_DL),
+    )
 }
 
 /// Document card geometry, shared by the measure, paint and
@@ -1107,11 +1119,78 @@ fn sender_seed(name: &str) -> u8 {
 
 /// The hover chevron's rect: a 24 px square fully inside the
 /// bubble's top-right corner, with a 6 px margin from the right
-/// edge and 4 px from the top, so its disc never straddles the
-/// bubble edge. Shared by the paint and hit-test passes so the
-/// button is exactly where it is drawn.
+/// edge and 4 px from the top, so the button never straddles
+/// the bubble edge. Shared by the paint and hit-test passes so
+/// the button is exactly where it is drawn.
 fn chevron_rect(rect: Rect) -> Rect {
     Rect::from_min_size(Pos2::new(rect.right() - 30.0, rect.top() + 4.0), Vec2::splat(24.0))
+}
+
+/// How far the chevron's corner fade reaches from the bubble's
+/// top-right corner: 48 px left along the top edge, 32 px down
+/// the right edge. The fade is the bubble's own fill, solid at
+/// the corner and clear at those reaches, so whatever the
+/// bubble carries at its corner (a long first line, a quote
+/// card, a photo) dissolves under the chevron instead of being
+/// cut by a hard disc of panel colour, the official client's
+/// treatment. It is a legibility cue in the same sanctioned
+/// category as the strip edge fades, never a surface fill.
+const CHEVRON_FADE_W: f32 = 48.0;
+const CHEVRON_FADE_H: f32 = 32.0;
+
+/// The corner fade's alpha at `dx` px left of the bubble's
+/// right edge and `dy` px below its top: full at the corner,
+/// clear at the fade's reaches, the two ramps multiplied.
+fn chevron_fade_alpha(dx: f32, dy: f32) -> f32 {
+    (1.0 - (dx / CHEVRON_FADE_W).clamp(0.0, 1.0)) * (1.0 - (dy / CHEVRON_FADE_H).clamp(0.0, 1.0))
+}
+
+/// Paints the chevron's corner fade over the bubble `rect`:
+/// a mesh fan from an interior hub to a boundary that follows
+/// the bubble's top edge, its rounded corner (arc of
+/// `corner_radius` px; 0 for a square corner, as on an album
+/// tile away from the card's corner) and its right edge, each
+/// vertex carrying the fade alpha for its position, all scaled
+/// by the hover factor `f`.
+fn paint_chevron_fade(painter: &egui::Painter, rect: Rect, fill: Color32, corner_radius: f32, f: f32) {
+    let right = rect.right();
+    let top = rect.top();
+    let color = |dx: f32, dy: f32| {
+        let a = chevron_fade_alpha(dx, dy) * f;
+        Color32::from_rgba_unmultiplied(fill.r(), fill.g(), fill.b(), (255.0 * a) as u8)
+    };
+    let mut boundary: Vec<Pos2> = vec![
+        Pos2::new(right - CHEVRON_FADE_W, top),
+        Pos2::new(right - corner_radius, top),
+    ];
+    if corner_radius > 0.0 {
+        // The arc between the top edge and the right edge,
+        // centred one radius in from both.
+        let c = Pos2::new(right - corner_radius, top + corner_radius);
+        for step in 1..4 {
+            let ang = (step as f32 / 4.0) * std::f32::consts::FRAC_PI_2;
+            boundary.push(Pos2::new(
+                c.x + corner_radius * ang.sin(),
+                c.y - corner_radius * ang.cos(),
+            ));
+        }
+        boundary.push(Pos2::new(right, top + corner_radius));
+    } else {
+        boundary.push(Pos2::new(right, top));
+    }
+    boundary.push(Pos2::new(right, top + CHEVRON_FADE_H));
+    boundary.push(Pos2::new(right - CHEVRON_FADE_W, top + CHEVRON_FADE_H));
+    let hub = Pos2::new(right - CHEVRON_FADE_W * 0.5, top + CHEVRON_FADE_H * 0.5);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(hub, color(CHEVRON_FADE_W * 0.5, CHEVRON_FADE_H * 0.5));
+    for p in &boundary {
+        mesh.colored_vertex(*p, color(right - p.x, p.y - top));
+    }
+    for i in 0..boundary.len() {
+        let next = (i + 1) % boundary.len();
+        mesh.indices.extend([0, (i + 1) as u32, (next + 1) as u32]);
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 /// `c` at `f` of its own alpha (the chevron's fade-in).
@@ -3868,24 +3947,27 @@ pub(crate) fn message_bubble(
             }
         }
 
-        // Hover chevron: a small disc that fades in at the
-        // bubble's top-right corner while the pointer is over
-        // the bubble; clicking it opens the context menu (the
+        // Hover chevron: the glyph fades in at the bubble's
+        // top-right corner while the pointer is over the
+        // bubble; clicking it opens the context menu (the
         // dispatch sits with the click handling above). The
         // chevron is the icon font's glyph, the same one the
-        // scroll-to-bottom button draws.
+        // scroll-to-bottom button draws. It carries no disc:
+        // the corner fade in the bubble's own fill dissolves
+        // whatever sits at the corner under it, and the glyph
+        // itself paints in the primary text colour, so it
+        // stays legible over text, cards and photos alike.
         let chev = crate::anim::hover_factor(ui, ("bubble_chevron", msg.id), response.hovered());
         if chev > 0.01 {
             let cr = chevron_rect(rect);
-            let center = cr.center();
-            painter.circle_filled(center, 12.0, faded(rgb(t.bg_panel_alt), chev * 0.95));
+            paint_chevron_fade(painter, rect, bubble_color, f32::from(BUBBLE_RADIUS), chev);
             crate::icons::draw(
                 painter,
                 crate::icons::Icon::ChevronDown,
-                center,
+                cr.center(),
                 crate::icons::SIZE_ROW,
-                faded(rgb(t.text_secondary), chev),
-                faded(rgb(t.bg_panel_alt), chev),
+                faded(rgb(t.text_primary), chev),
+                bubble_color,
             );
             if response.interact_pointer_pos().is_some_and(|p| cr.contains(p)) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -4005,8 +4087,35 @@ pub(crate) fn message_album(
         let resp = ui
             .interact(rect, egui::Id::unique(("album_tile", item.id)), egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
+        // The tile wears the same hover chevron as a bubble,
+        // in its own top-right corner: the corner fade and
+        // glyph a single photo gets, anchored on the tile (the
+        // grid's top-right tile shares the card's rounded
+        // corner, the rest are square). The chevron opens this
+        // item's context menu, as a secondary click on the
+        // tile does too; a primary click anywhere else on the
+        // tile opens the photo.
+        let chev = crate::anim::hover_factor(ui, ("album_chevron", item.id), resp.hovered());
+        if chev > 0.01 {
+            let corner = if i == 1 || shown == 1 { f32::from(BUBBLE_RADIUS) } else { 0.0 };
+            paint_chevron_fade(painter, rect, bubble_color, corner, chev);
+            crate::icons::draw(
+                painter,
+                crate::icons::Icon::ChevronDown,
+                chevron_rect(rect).center(),
+                crate::icons::SIZE_ROW,
+                faded(rgb(t.text_primary), chev),
+                bubble_color,
+            );
+        }
         if resp.clicked() {
-            actions.push(BubbleAction::OpenPhoto(item.id));
+            if resp.interact_pointer_pos().is_some_and(|p| chevron_rect(rect).contains(p)) {
+                actions.push(BubbleAction::ContextMenu(item.id));
+            } else {
+                actions.push(BubbleAction::OpenPhoto(item.id));
+            }
+        } else if resp.secondary_clicked() {
+            actions.push(BubbleAction::ContextMenu(item.id));
         }
     }
     if let (Some((caption_id, caption_text)), Some(g)) = (&caption, &caption_galley) {
@@ -4027,9 +4136,10 @@ pub(crate) fn message_album(
 #[cfg(test)]
 mod tests {
     use super::{
-        carousel_block_h, chevron_rect, clock_span, doc_card_h, doc_dl_rect, human_size,
-        is_placeholder_time, list_row_h_for, meta_display_text, meta_glyph_reserve,
-        poll_option_row_h, preview_site, tick_span, voice_wave_rect, DOC_CARD_PAD_X,
+        carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, doc_card_h, doc_dl_rect,
+        human_size, is_placeholder_time, list_row_h_for, meta_display_text, meta_glyph_reserve,
+        poll_option_row_h, preview_site, tick_span, voice_dl_rect, voice_pill_rect,
+        voice_wave_rect, CHEVRON_FADE_H, CHEVRON_FADE_W, CHEVRON_LANE, DOC_CARD_PAD_X,
         DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, META_GLYPH_SIZE, VOICE_DL, VOICE_PILL_W,
     };
     use eframe::egui::{Pos2, Rect, Vec2};
@@ -4129,9 +4239,39 @@ mod tests {
         let plain = voice_wave_rect(0.0, 0.0, 264.0, false, false);
         assert_eq!(plain.right(), 264.0);
         let with_dl = voice_wave_rect(0.0, 0.0, 264.0, false, true);
-        assert_eq!(with_dl.right(), 264.0 - VOICE_DL - 8.0);
+        assert_eq!(with_dl.right(), 264.0 - VOICE_DL - 8.0 - CHEVRON_LANE);
         let with_pill = voice_wave_rect(0.0, 0.0, 264.0, true, false);
-        assert_eq!(with_pill.right(), 264.0 - VOICE_PILL_W - 8.0);
+        assert_eq!(with_pill.right(), 264.0 - VOICE_PILL_W - 8.0 - CHEVRON_LANE);
+    }
+
+    #[test]
+    fn voice_controls_clear_the_chevron_zone() {
+        // A plain voice bubble: content origin 9 px in from the
+        // bubble's left edge and 8 px below its top, inner width
+        // the bubble's width less both side paddings. The speed
+        // pill and the download chip must end at or left of the
+        // chevron zone's left edge, so neither control ever sits
+        // under the chevron whose click opens the menu.
+        let bubble = Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(282.0, 88.0));
+        let inner_w = bubble.width() - 18.0;
+        let zone = chevron_rect(bubble);
+        let pill = voice_pill_rect(bubble.left() + 9.0, bubble.top() + 8.0, inner_w);
+        assert!(pill.right() <= zone.left(), "pill {pill:?} vs zone {zone:?}");
+        let chip = voice_dl_rect(bubble.left() + 9.0, bubble.top() + 8.0, inner_w);
+        assert!(chip.right() <= zone.left(), "chip {chip:?} vs zone {zone:?}");
+    }
+
+    #[test]
+    fn chevron_fade_is_solid_at_the_corner_and_clear_at_its_reaches() {
+        assert_eq!(chevron_fade_alpha(0.0, 0.0), 1.0);
+        assert_eq!(chevron_fade_alpha(CHEVRON_FADE_W, 0.0), 0.0);
+        assert_eq!(chevron_fade_alpha(0.0, CHEVRON_FADE_H), 0.0);
+        assert_eq!(chevron_fade_alpha(CHEVRON_FADE_W, CHEVRON_FADE_H), 0.0);
+        // Halfway along both ramps the two halves multiply.
+        assert!((chevron_fade_alpha(CHEVRON_FADE_W / 2.0, CHEVRON_FADE_H / 2.0) - 0.25).abs() < 1e-6);
+        // The ramp only ever falls as either distance grows.
+        assert!(chevron_fade_alpha(10.0, 8.0) > chevron_fade_alpha(20.0, 8.0));
+        assert!(chevron_fade_alpha(10.0, 8.0) > chevron_fade_alpha(10.0, 16.0));
     }
 
     #[test]

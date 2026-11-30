@@ -656,11 +656,11 @@ mod tests {
         msg.day = "Yesterday".to_owned();
         crate::i18n::set_locale("id");
         let yesterday = compact_date(&msg);
-        msg.day = "3 March 2026".to_owned();
+        msg.day = "22 August 2026".to_owned();
         let older = compact_date(&msg);
         crate::i18n::set_locale("en");
         assert_eq!(yesterday, "Kemarin");
-        assert_eq!(older, "3 Mar 2026", "the short month follows the locale (Maret)");
+        assert_eq!(older, "22 Agu 2026", "the short month follows the locale (Agustus)");
     }
 
     #[test]

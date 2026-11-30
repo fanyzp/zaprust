@@ -197,7 +197,6 @@ impl App {
                                 chat,
                                 &chat.title,
                                 chat.id == self.selected_chat,
-                                false,
                                 t,
                                 state,
                                 None,

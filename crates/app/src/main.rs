@@ -28,6 +28,11 @@
 //! `--collapsed`, `--live`, `--demo`,
 //! `--fake-backend`, `--fake-linked`.
 #![forbid(unsafe_code)]
+// Release builds on Windows are GUI-subsystem binaries:
+// no console window opens alongside the app. Debug builds
+// keep the console subsystem so tracing and panic output
+// stay visible while developing.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 // Drawing code works in small pixel spaces by construction, so the
 // pedantic cast/name lints are noise in this crate. Everything else,
 // including clippy's default warnings, denied in CI, stays on.

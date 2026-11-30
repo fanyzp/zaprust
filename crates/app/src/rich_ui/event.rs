@@ -302,7 +302,7 @@ impl App {
         let Some((chat_id, msg_id, draft)) = self.event_edit_draft.take() else {
             return;
         };
-        let fields = match validate_event_draft(&draft) {
+        let mut fields = match validate_event_draft(&draft) {
             Ok(fields) => fields,
             Err(key) => {
                 let mut draft = draft;
@@ -311,6 +311,26 @@ impl App {
                 return;
             }
         };
+        // A time field the user did not touch keeps the
+        // event's exact instant: in the repeated hour of
+        // a fall-back transition the wall reading names
+        // two instants, and re-converting it would move
+        // the event to the other one.
+        if let Some(msg) = self.conversation.iter().find(|m| m.id == msg_id) {
+            if let MessageKind::Event { start_time, end_time, .. } = &msg.kind {
+                let (date, start) = crate::live::fmt_event_form_fields(*start_time);
+                if draft.date.trim() == date && draft.start_time.trim() == start {
+                    fields.start_time = *start_time;
+                }
+                if *end_time > 0
+                    && !draft.end_time.trim().is_empty()
+                    && crate::live::local_day(*end_time) == crate::live::local_day(*start_time)
+                    && draft.end_time.trim() == crate::live::fmt_event_form_fields(*end_time).1
+                {
+                    fields.end_time = Some(*end_time);
+                }
+            }
+        }
         self.apply_event_fields(chat_id, msg_id, &fields, false);
     }
 

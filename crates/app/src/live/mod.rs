@@ -2081,15 +2081,47 @@ pub(crate) fn local_day(timestamp: i64) -> i64 {
     local_day_in_zone(timestamp, local_zone())
 }
 
-/// The unix instant a local wall-clock reading names.
-/// The input is a wall time encoded as if it were UTC
-/// (the shape `core::rich::parse_event_datetime` returns
-/// for the event form's date and time fields); the
-/// offset is refined once so readings near a DST
-/// transition still land on the right instant.
+/// The unix instant a local wall-clock reading names,
+/// in the given zone. The input is a wall time encoded
+/// as if it were UTC (the shape
+/// `core::rich::parse_event_datetime` returns for the
+/// event form's date and time fields).
+///
+/// A reading near a DST transition can name two
+/// instants (the fall-back hour happens twice) or none
+/// (the spring-forward hour is skipped). The candidates
+/// come from every offset in force around the reading:
+/// an exact occurrence wins, the earliest when there
+/// are two; with no occurrence the reading shifts
+/// forward out of the gap, the way the platform
+/// calendars resolve it, so it displays as the reading
+/// plus the skipped hour instead of an hour before it.
+fn unix_from_wall_in_zone(wall: i64, zone: Option<tz::TimeZoneRef<'static>>) -> i64 {
+    let mut offsets: Vec<i64> = Vec::new();
+    for probe in [wall - 86_400, wall, wall + 86_400] {
+        let offset = utc_offset_in_zone(probe, zone);
+        if !offsets.contains(&offset) {
+            offsets.push(offset);
+        }
+    }
+    let mut candidates: Vec<i64> = offsets.iter().map(|offset| wall - offset).collect();
+    candidates.sort_unstable();
+    candidates.dedup();
+    let renders = |ts: i64| ts + utc_offset_in_zone(ts, zone);
+    if let Some(ts) = candidates.iter().copied().find(|ts| renders(*ts) == wall) {
+        return ts;
+    }
+    if let Some(ts) =
+        candidates.iter().copied().filter(|ts| renders(*ts) > wall).min_by_key(|ts| renders(*ts))
+    {
+        return ts;
+    }
+    wall - utc_offset_in_zone(wall, zone)
+}
+
+/// [`unix_from_wall_in_zone`] for the device's local zone.
 pub(crate) fn unix_from_local_wall(wall: i64) -> i64 {
-    let first = wall - local_utc_offset_seconds(wall);
-    wall - local_utc_offset_seconds(first)
+    unix_from_wall_in_zone(wall, local_zone())
 }
 
 /// Unix seconds → "HH:MM" in the given zone (display only).
@@ -2206,7 +2238,10 @@ fn last_seen_label(timestamp: i64) -> String {
 
 #[cfg(test)]
 mod time_format_tests {
-    use super::{fmt_day_in_zone, fmt_time_in_zone, local_day_in_zone, utc_offset_in_zone};
+    use super::{
+        fmt_day_in_zone, fmt_time_in_zone, local_day_in_zone, unix_from_wall_in_zone,
+        utc_offset_in_zone,
+    };
 
     fn zone(name: &str) -> Option<tz::TimeZoneRef<'static>> {
         tzdb::tz_by_name(name)
@@ -2248,6 +2283,34 @@ mod time_format_tests {
         assert_eq!(local_day_in_zone(ts, zone("Asia/Makassar")), 20_788);
         assert_eq!(fmt_day_in_zone(ts, now, zone("Asia/Makassar")), "Today");
         assert_eq!(fmt_day_in_zone(ts, now, zone("UTC")), "Yesterday");
+    }
+
+    /// A wall reading in the spring-forward gap does
+    /// not exist; it resolves forward out of the gap,
+    /// so 02:30 on 2026-03-08 in New York lands on the
+    /// instant that displays as 03:30, not 01:30.
+    #[test]
+    fn wall_times_in_the_dst_gap_shift_forward() {
+        // 2026-03-08 02:30 encoded as if UTC.
+        let wall = 1_772_937_000;
+        let ts = unix_from_wall_in_zone(wall, zone("America/New_York"));
+        assert_eq!(ts, 1_772_955_000);
+        assert_eq!(fmt_time_in_zone(ts, zone("America/New_York")), "03:30");
+    }
+
+    /// A wall reading in the fall-back hour names two
+    /// instants; the conversion takes the first, and a
+    /// plain reading elsewhere round-trips exactly.
+    #[test]
+    fn wall_times_in_the_dst_fold_take_the_first_occurrence() {
+        // 2026-11-01 01:30 encoded as if UTC.
+        let wall = 1_793_496_600;
+        let ts = unix_from_wall_in_zone(wall, zone("America/New_York"));
+        assert_eq!(ts, 1_793_511_000);
+        assert_eq!(utc_offset_in_zone(ts, zone("America/New_York")), -14_400);
+        assert_eq!(fmt_time_in_zone(ts, zone("America/New_York")), "01:30");
+        // 2026-11-30 16:28 in Makassar is 08:28 UTC.
+        assert_eq!(unix_from_wall_in_zone(1_796_056_080, zone("Asia/Makassar")), 1_796_027_280);
     }
 }
 

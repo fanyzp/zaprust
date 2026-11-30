@@ -2498,6 +2498,8 @@ mod search_tests {
             !photos.contains_key(&group.id),
             "a chat the list shows without a photo resolves to nothing"
         );
+    }
+
     #[test]
     fn snippet_window_keeps_a_match_spanning_the_window_end() {
         // The match is one long ZWJ chain that runs far past

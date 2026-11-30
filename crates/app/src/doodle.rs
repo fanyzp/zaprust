@@ -50,6 +50,13 @@ const MARGIN: f32 = 30.0;
 /// around it.
 const FOOTPRINT: f32 = 33.0;
 
+/// The smallest footprint a glyph may draw at. The
+/// scale draw clamps to it so the lightest glyphs
+/// (Plus, weight 0.55) stay inside the shared
+/// footprint band by construction instead of only
+/// when the draw happens to land high.
+const MIN_FOOTPRINT: f32 = 18.0;
+
 /// One stamp in the tile: its center, scale, rotation in
 /// radians, and which drawing to stamp.
 #[derive(Clone, Copy)]
@@ -276,7 +283,7 @@ fn extent(kind: Glyph) -> f32 {
 /// with a tiny natural extent make it a filler-class
 /// mark, so it is held near half size instead of being
 /// inflated into a full-size sign.
-fn weight(kind: Glyph) -> f32 {
+const fn weight(kind: Glyph) -> f32 {
     match kind {
         Glyph::Star => 1.05,
         Glyph::Smiley => 0.91,
@@ -598,8 +605,13 @@ const fn build_stamps() -> [Stamp; STAMP_COUNT] {
         } else {
             rng.signed() * std::f32::consts::PI
         };
-        out[idx] =
-            Stamp { x: xs[idx], y: ys[idx], scale: 0.80 + rng.frac() * 0.50, rot, kind: bag[idx] };
+        let kind = bag[idx];
+        // The wide scale range would let the lightest
+        // glyphs fall under the footprint band; lift
+        // their scale floor so the band holds for
+        // every glyph, not just the lucky draws.
+        let scale = (0.80 + rng.frac() * 0.50).max(MIN_FOOTPRINT / (FOOTPRINT * weight(kind)));
+        out[idx] = Stamp { x: xs[idx], y: ys[idx], scale, rot, kind };
         idx += 1;
     }
     const FILLERS: [Glyph; 4] =

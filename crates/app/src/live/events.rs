@@ -16882,8 +16882,7 @@ mod chat_state_routing_tests {
         app.pending_leave.insert(42, false);
         app.pending_timers.insert(42, 3_600);
         app.pending_revokes.insert(42, false);
-        app.pending_delete_for_me
-            .insert(42, (7, photo_message("m-del", BASE_TS, false), BASE_TS));
+        app.pending_delete_for_me.insert(42, (7, photo_message("m-del", BASE_TS, false), BASE_TS));
         app.pending_clears.insert(42, true);
         app.pending_chat_deletes.insert(42);
         app.business.pending_label_saves.insert("l1".to_owned(), None);

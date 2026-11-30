@@ -760,7 +760,7 @@ impl crate::state::App {
                 failed: None,
                 collections: None,
                 collections_loading: false,
-                        landed: false,
+                landed: false,
             });
         state.loading = false;
         state.failed = None;
@@ -788,7 +788,7 @@ impl crate::state::App {
                 failed: None,
                 collections: None,
                 collections_loading: false,
-                        landed: false,
+                landed: false,
             });
         state.loading = false;
         state.failed = Some(message);
@@ -808,7 +808,7 @@ impl crate::state::App {
                 failed: None,
                 collections: None,
                 collections_loading: false,
-                        landed: false,
+                landed: false,
             });
         state.collections = Some(collections);
         state.collections_loading = false;
@@ -827,7 +827,7 @@ impl crate::state::App {
                 failed: None,
                 collections: None,
                 collections_loading: false,
-                        landed: false,
+                landed: false,
             });
         state.collections_loading = false;
     }

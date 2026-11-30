@@ -118,7 +118,7 @@ impl App {
                                 failed: None,
                                 collections: None,
                                 collections_loading: false,
-                        landed: false,
+                                landed: false,
                             }
                         });
                     }

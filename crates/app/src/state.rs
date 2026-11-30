@@ -1515,8 +1515,8 @@ impl CatalogState {
     /// page's failure is not in the plan: its retry is the
     /// load-more row, which follows the surviving cursor.
     pub(crate) fn fetch_plan(&self) -> (bool, bool) {
-        let catalog = !self.loading
-            && (!self.landed || (self.failed.is_some() && self.products.is_empty()));
+        let catalog =
+            !self.loading && (!self.landed || (self.failed.is_some() && self.products.is_empty()));
         let collections = self.collections.is_none() && !self.collections_loading;
         (catalog, collections)
     }

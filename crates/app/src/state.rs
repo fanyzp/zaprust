@@ -3819,6 +3819,14 @@ impl App {
     /// apply their own boundary checks to it.
     pub(crate) fn quote_excerpt_now(&self, msg_id: u64, snapshot: &str) -> String {
         match self.conversation.iter().find(|m| m.id == msg_id) {
+            // A deleted row quotes its tombstone, never its
+            // body: the revoke normally replaces the body with
+            // the placeholder, but a late edit landing after
+            // the revoke can write text back into the row
+            // without clearing the flag, and that text was
+            // wiped on purpose. The words are the ones the
+            // bubble itself paints for such a row.
+            Some(m) if m.deleted && !m.deleted_by_sender => "This message was deleted".to_owned(),
             Some(m) => m.body.chars().take(80).collect(),
             None => snapshot.to_owned(),
         }
@@ -5083,6 +5091,33 @@ mod tests {
         assert!(
             !quoted.excerpt.contains("secret"),
             "deleted text must never ride inside a quote: {}",
+            quoted.excerpt
+        );
+    }
+
+    /// The deleted-row guard does not rely on the revoke
+    /// having replaced the body: a late edit landing after
+    /// the revoke can write text back into a row whose
+    /// deletion flag stands, and the quote must still carry
+    /// the tombstone, never that text.
+    #[test]
+    fn live_quote_for_reply_never_quotes_a_deleted_row_body() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.protocol_ids.insert(2001, "proto-2001".to_owned());
+        app.composer.reply_to =
+            Some((2001, "Sarah Miller".to_owned(), "the secret wording".to_owned()));
+        if let Some(msg) = app.conversation.iter_mut().find(|m| m.id == 2001) {
+            msg.deleted = true;
+            // The body still holds the wiped text, as a late
+            // edit after the revoke would leave it.
+            msg.body = "the secret wording".to_owned();
+        }
+        let quoted = app.live_quote_for_reply().expect("an in-chat target must resolve");
+        assert_eq!(quoted.excerpt, "This message was deleted");
+        assert!(
+            !quoted.excerpt.contains("secret"),
+            "a deleted row's body must never ride inside a quote: {}",
             quoted.excerpt
         );
     }

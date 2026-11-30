@@ -3,7 +3,9 @@
 //! interactive messages are a WhatsApp Business Platform
 //! (API) feature that no official client composes, so the
 //! composer carries no builder for them; received ones
-//! still render and can be answered.
+//! still render and can be answered. Received carousels
+//! are a separate kind: they render display-only and
+//! cannot be answered.
 
 use super::*;
 

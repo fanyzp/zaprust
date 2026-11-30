@@ -6,8 +6,7 @@
 //! and the host, whether a literal IP or every DNS answer for the
 //! name, must be a public internet address. Anything else could
 //! make the client ping internal network addresses and leak the
-//! user's presence and IP to whoever supplied the URL. The
-//! same validation also guards the GIPHY media fetch.
+//! user's presence and IP to whoever supplied the URL.
 
 /// Whether a URL contains a backslash before its fragment.
 ///

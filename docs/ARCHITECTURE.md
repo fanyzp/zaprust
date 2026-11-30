@@ -23,7 +23,7 @@ zaprust/
 │  ├─ store/      The app's own chat archive: rusqlite (bundled
 │  │              SQLite), PRAGMA user_version migrations.
 │  ├─ features/   One crate per native feature (export,
-│  │              stickers, giphy).
+│  │              stickers).
 │  │              Compiled in, switched
 │  │              in Settings; there is no plugin system.
 │  └─ app/        The egui binary (bin name: zaprust). Screens,
@@ -165,15 +165,12 @@ would silently change when contacts see the account online.
 
 ## Network egress and proxies
 
-Besides the WhatsApp connection itself, the app makes two
-kinds of HTTP requests: update checks and downloads (ureq),
-and GIPHY API and media requests (reqwest, only with a
-user-supplied API key). Their proxy behavior differs, and the
-difference is stated plainly rather than smoothed over: the
-update traffic honors the standard proxy environment
-variables (`ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY`,
-`NO_PROXY`, ureq's default), while GIPHY traffic and the
-WhatsApp connection always connect directly. There is no
+Besides the WhatsApp connection itself, the app makes one
+other kind of HTTP request: update checks and downloads
+(ureq). The update traffic honors the standard proxy
+environment variables (`ALL_PROXY`, `HTTPS_PROXY`,
+`HTTP_PROXY`, `NO_PROXY`, ureq's default), while the
+WhatsApp connection always connects directly. There is no
 in-app proxy or Tor setting, so an environment proxy does
 not cover the WhatsApp connection.
 

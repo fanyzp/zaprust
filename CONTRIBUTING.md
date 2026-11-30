@@ -23,7 +23,7 @@ and the client crates never draw anything.
 | `crates/core` | Pure logic, no GUI: data model, theme tokens, credentials, crash reports, rich-message reducers, update logic, debug redaction. |
 | `crates/backend` | The `Backend` trait plus the event/command protocol, the real WhatsApp backend, a deterministic fake backend for tests and screenshots, QR encoding, audio, and the panic-containing supervisor. |
 | `crates/store` | The app's own chat archive on SQLite, with versioned migrations. |
-| `crates/features/*` | One crate per native feature: `quick-replies`, `export-chat`, `stickers`, `giphy`. Every feature is compiled in and switched in Settings; there is no plugin system. |
+| `crates/features/*` | One crate per native feature: `quick-replies`, `export-chat`, `stickers`. Every feature is compiled in and switched in Settings; there is no plugin system. |
 
 ### Frontend
 

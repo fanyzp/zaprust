@@ -56,7 +56,7 @@ needs fixing.
 | Media send (photo/video/voice/document) | Done (`upload` + media builders) | Done: the attach menu opens the portal file dialog (multi-select for photos and videos), files stage above the composer and send one media message per file through the backend | Done (local; demo mode sends the picked file's own pixels) | contract `send_media_commands_emit_media_upserts_for_each_kind`, `send_media_with_empty_bytes_is_an_honest_error` |
 | Voice note: record and send | Done (audio upload builder) | Done: the composer mic records through cpal (48 kHz mono), encodes Opus-in-Ogg on stop and sends push-to-talk audio | Done (local voice bubble with the recorded waveform; the whole demo is test mode) | app recorder tests (`opus_head_is_well_formed`, `opus_tags_are_well_formed`, level resample) |
 | Voice note: playback speed | n/a (playback is app-side) | Real playback: the player decodes Ogg/Opus and plays through cpal; the 1x / 1.5x / 2x pill resamples the decoded audio, and the progress follows the playback position | Same | app `voice_playback_*` state tests, player decode round-trip tests |
-| Media send (stickers/GIFs from the picker) | Done for stickers (proto assembled from the upload response; the library ships no sticker builder) and videos | Done: stickers converted to 512x512 WebP and echoed as a sticker bubble seeded with the sent bytes' texture (a demo sticker files as a sticker bubble too); GIFs sent as MP4 video with GIF playback from the GIPHY MP4 rendition | Done (demo images) | contract (same tests), app `sticker_webp` tests, `demo_sticker_files_as_a_sticker_bubble`, `sent_sticker_echo_retires_when_the_upsert_lands`, `message_sent_binds_the_sticker_echo_in_place`; live runtime check pending the owner's pairing test |
+| Media send (stickers from the picker) | Done for stickers (proto assembled from the upload response; the library ships no sticker builder) | Done: stickers converted to 512x512 WebP and echoed as a sticker bubble seeded with the sent bytes' texture (a demo sticker files as a sticker bubble too) | Done (demo images) | contract (same tests), app `sticker_webp` tests, `demo_sticker_files_as_a_sticker_bubble`, `sent_sticker_echo_retires_when_the_upsert_lands`, `message_sent_binds_the_sticker_echo_in_place`; live runtime check pending the owner's pairing test |
 | Album view (consecutive media grouped) | n/a (presentation layer; the protocol sends individual media messages) | Done: two or more consecutive photos/videos from one sender render as one grid card (max 4 tiles + "+N"), tap a tile to open the photo | Done (demo data ships a three-photo album; the fake scripts one too) | store round-trip covers the scripted run; stream grouping is app-side |
 | View-once receive | Done | Done as the unavailable placeholder WhatsApp shows on linked devices: the wrapper is unwrapped for its kind and flag, but the media references and wire thumbnail are sealed at translation, every fetch path (photo, video, poster, sticker, voice, download) refuses, and the bubble offers no open action; send-side view-once, the forward and download refusals, and the export exclusion are unchanged | Done (the demo keeps the openable scripted flow) | contract (scripted view-once video), store round-trip, backend translate `history_view_once_photo_is_sealed` |
 | View-once send | Done in the library | Done: a single staged photo or video with the "1" toggle sends wrapped in `viewOnceMessageV2` | Done (local echo of the view-once kind) | backend unit test `view_once_wraps_photos_and_videos_only` |
@@ -142,12 +142,9 @@ live session.
 |---|---|---|---|
 | Chat Export | `crates/features/export-chat` | Features | Export the open chat as Markdown, or as a ZIP with its media attachments and a manifest |
 | Stickers | `crates/features/stickers` | Features | Sticker packs in the media picker, plus the synced Favorites and Recents sections above them (favorites and recent removals from the account's app-state sync, persisted in the archive, resolved against the references archived with the messages that carried them, fetched by reference and sent as stickers) |
-| GIF Search | `crates/features/giphy` | Features | GIF tab in the media picker (GIPHY, own API key) |
 
 Feature switches persist in `settings.json` (`features` map).
-API keys live
-in the central credential store (Settings > Features), never in
-per-feature files. Upgrading from a plugin-era install
+Upgrading from a plugin-era install
 migrates the old install book and per-plugin settings into the
 native stores on first run.
 

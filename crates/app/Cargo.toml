@@ -17,6 +17,15 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+# build.rs embeds packaging/windows/zaprust.ico into the
+# executable's icon resource on Windows targets. Not target-gated:
+# a build script is compiled for the host, so a target-gated
+# build-dependency is absent whenever the target is not Windows
+# and the script could not name the crate at all. The script
+# itself checks the target at runtime and stays inert elsewhere.
+[build-dependencies]
+winresource = "0.1"
+
 [dependencies]
 core = { path = "../core", features = ["keyring-store"] }
 backend = { path = "../backend", features = ["calls"] }

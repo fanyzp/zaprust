@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use whatsapp_rust::prelude::*;
+use whatsapp_rust::wacore::iq::groups::ParticipantChangeResponse;
 
 use super::util::{error_words, parse_address};
 use crate::{BackendEvent, EventSink, HistoryMessageRecord, HistoryShareReport};
@@ -416,7 +417,7 @@ pub(super) async fn fetch_reported_messages(
 
 #[cfg(test)]
 mod tests {
-    use super::{participant_refusal_words, participant_refusals};
+    use super::{participant_refusal_words, participant_refusals, ParticipantChangeResponse};
     use crate::ParticipantOp as Op;
     use whatsapp_rust::wacore::protocol::ProtocolNode;
     use whatsapp_rust::wacore_binary::builder::NodeBuilder;

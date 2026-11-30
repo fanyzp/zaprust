@@ -114,6 +114,21 @@ pub(crate) enum CallMediaHalf {
     Hand,
 }
 
+/// An incoming call that rang while another call held the
+/// card, waiting to be presented (see
+/// [`crate::state::CallsState::pending_incoming`]).
+#[derive(Debug, Clone)]
+pub(crate) struct PendingIncoming {
+    pub call_id: String,
+    pub chat_id: u64,
+    pub video: bool,
+    pub group: bool,
+    /// Unix second the offer arrived: the presented card's
+    /// start time, and the history entry's timestamp if the
+    /// call ends unanswered while waiting.
+    pub started_at: i64,
+}
+
 /// UI state for the one live call.
 #[derive(Debug, Clone)]
 pub(crate) struct CallUi {
@@ -904,8 +919,28 @@ impl App {
         group: bool,
     ) {
         if self.calls.active.is_some() {
+            // Another call holds the card: this offer waits.
+            // The backend holds it in its ringing slot, so it
+            // can still be answered when the current card
+            // clears; only the first waiting call is kept, the
+            // same rule the backend applies to its own slot.
+            if self.calls.pending_incoming.is_none() {
+                self.calls.pending_incoming = Some(PendingIncoming {
+                    call_id: call_id.to_owned(),
+                    chat_id,
+                    video,
+                    group,
+                    started_at: crate::state::now_unix() as i64,
+                });
+            }
             return;
         }
+        self.present_incoming_call(call_id, chat_id, video, group);
+    }
+
+    /// Puts an incoming call on screen: the ringing card the
+    /// overlay draws.
+    fn present_incoming_call(&mut self, call_id: &str, chat_id: u64, video: bool, group: bool) {
         let title = self
             .chats
             .iter()
@@ -920,6 +955,32 @@ impl App {
             CallUiPhase::Incoming,
             CallShape { outgoing: false, group, link: false },
         ));
+    }
+
+    /// Clears the call card (the ended summary's Close, and
+    /// its auto-dismiss backstop) and presents a call that
+    /// rang while the card was up, if one is waiting: its
+    /// offer still stands in the backend's ringing slot, so
+    /// the ring the user never saw finally lands. The other
+    /// ways off the card (Call back, Open chat) start their
+    /// own thing and do not promote; a waiting call they leave
+    /// behind is settled as missed by its own end event.
+    fn dismiss_call_card(&mut self) {
+        self.calls.active = None;
+        self.calls.media = CallMediaState::default();
+        self.calls.invite_open = false;
+        if let Some(pending) = self.calls.pending_incoming.take() {
+            let started_at = pending.started_at;
+            self.present_incoming_call(
+                &pending.call_id,
+                pending.chat_id,
+                pending.video,
+                pending.group,
+            );
+            if let Some(call) = &mut self.calls.active {
+                call.started_at = started_at;
+            }
+        }
     }
 
     /// The overlay's Accept action: answers the ringing call.
@@ -1018,8 +1079,6 @@ impl App {
         let Some(call) = &mut self.calls.active else {
             return;
         };
-        // Any phase report confirms the pending action (F18).
-        call.action_pending = false;
         if !call.call_id.is_empty() && call.call_id != call_id {
             return;
         }
@@ -1028,6 +1087,13 @@ impl App {
             // not ours to render.
             return;
         }
+        // Any phase report for THIS call confirms the pending
+        // action (F18). The clear sits below the identity
+        // guards on purpose: a phase report for a different
+        // call (a second call ringing behind this one, the
+        // previous call's late end) says nothing about this
+        // call's action and must not release its latch.
+        call.action_pending = false;
         call.call_id = call_id.to_owned();
         call.seconds = seconds;
         match phase {
@@ -1664,9 +1730,7 @@ impl App {
                 && call.ended_at.is_some_and(|at| at.elapsed().as_secs() >= 20)
         });
         if dismiss {
-            self.calls.active = None;
-            self.calls.media = CallMediaState::default();
-            self.calls.invite_open = false;
+            self.dismiss_call_card();
             return;
         }
         let Some(call) = self.calls.active.clone() else {
@@ -2521,11 +2585,7 @@ impl App {
                     }
                 }
             }
-            Some("close") => {
-                self.calls.active = None;
-                self.calls.media = CallMediaState::default();
-                self.calls.invite_open = false;
-            }
+            Some("close") => self.dismiss_call_card(),
             Some("video") => self.toggle_call_video(),
             Some("hand") => self.toggle_call_hand(),
             Some("invite") => {

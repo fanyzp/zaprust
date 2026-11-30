@@ -901,7 +901,37 @@ impl CallPumpBook {
                         sharing: false,
                     })
                     .collect();
+                // The flag maps outlive snapshots by design
+                // (the engine's participant records carry no
+                // flags), so a flag for someone the new
+                // snapshot no longer holds is a leftover of a
+                // membership that has ended: drop it, or it
+                // greets their rejoin as if still raised or
+                // still sharing.
+                self.hand_raised
+                    .retain(|jid, _| self.roster.iter().any(|p| &p.jid == jid));
+                self.sharing.retain(|jid, _| self.roster.iter().any(|p| &p.jid == jid));
                 self.emit_roster(events);
+                PumpFlow::Continue
+            }
+            CallEvent::GroupControlRejected { control } => {
+                // The facade's group controls succeed at queue
+                // time; an engine rejection arrives here, later,
+                // on the event stream. A reaction is the one
+                // rejected control the app settles through
+                // CallControlFailed: its send queued an
+                // optimistic entry that only this failure pops.
+                // Update and epoch rejections carry no app-side
+                // send to settle, so they stay silent.
+                if matches!(
+                    control,
+                    whatsapp_rust::wacore::voip_control::MediaGroupControlKind::Reaction
+                ) {
+                    events.emit(BackendEvent::CallControlFailed {
+                        control: crate::CallControl::Reaction,
+                        message: "Sending the reaction failed: the call rejected it.".to_owned(),
+                    });
+                }
                 PumpFlow::Continue
             }
             CallEvent::HandRaised { participant, raised } => {

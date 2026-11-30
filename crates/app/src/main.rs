@@ -443,10 +443,8 @@ mod instance_lock_tests {
     /// is not.
     #[test]
     fn a_second_acquire_fails_while_the_first_lock_lives() {
-        let dir = std::env::temp_dir().join(format!(
-            "zaprust-instance-lock-test-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("zaprust-instance-lock-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let first = acquire_instance_lock_in(&dir);
         assert!(first.is_some(), "the first acquire takes the lock");

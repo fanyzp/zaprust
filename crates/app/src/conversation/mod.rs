@@ -1198,6 +1198,23 @@ impl App {
 }
 
 impl App {
+    /// The open conversation as an export may carry it: every
+    /// view-once message removed. The feature renderers drop
+    /// view-once photos and videos by their kind flag, but a
+    /// view-once voice note or sticker loses that flag in the
+    /// conversion to the core model (their kinds carry no such
+    /// field), so the session's view-once id set is the only
+    /// surviving record for those kinds. Filtering here, at
+    /// the one boundary both export formats read from, keeps
+    /// a view-once message out of the transcript, out of the
+    /// ZIP gather's attachment plan (so its bytes are never
+    /// fetched), and out of the manifest's message count.
+    pub(crate) fn exportable_conversation(&self) -> Vec<core::model::Message> {
+        let empty = std::collections::HashSet::new();
+        let view_once_ids = self.live.as_ref().map_or(&empty, |s| &s.view_once_ids);
+        exportable_messages(&self.conversation, view_once_ids)
+    }
+
     /// Export Chat feature action: renders the open conversation to
     /// Markdown (through the feature guard) and hands the write to
     /// a worker thread, which writes it under `<data dir>/exports/`
@@ -1218,7 +1235,7 @@ impl App {
         if self.live_mode {
             self.page_chat_fully(chat.id);
         }
-        let conversation = self.conversation.clone();
+        let conversation = self.exportable_conversation();
         let Some(markdown) = self.guard_feature("export-chat", |app| {
             let _ = app;
             export_chat::export_markdown(&chat, &conversation, &crate::state::today_string())
@@ -1267,7 +1284,7 @@ impl App {
         if self.live_mode {
             self.page_chat_fully(chat.id);
         }
-        let conversation = self.conversation.clone();
+        let conversation = self.exportable_conversation();
         let Some(markdown) = self.guard_feature("export-chat", |app| {
             let _ = app;
             export_chat::export_markdown(&chat, &conversation, &crate::state::today_string())
@@ -1336,6 +1353,23 @@ impl App {
             self.finish_zip_export(gather);
         }
     }
+}
+
+/// The messages of `messages` an export may carry: a message
+/// is out when its kind flag marks it view-once (photos and
+/// videos) or when its id is in the session's view-once set
+/// (the surviving record for the kinds whose core form drops
+/// the flag: voice notes, stickers, audio files). Order and
+/// all other messages are preserved.
+fn exportable_messages(
+    messages: &[core::model::Message],
+    view_once_ids: &std::collections::HashSet<u64>,
+) -> Vec<core::model::Message> {
+    messages
+        .iter()
+        .filter(|m| !m.is_view_once() && !view_once_ids.contains(&m.id))
+        .cloned()
+        .collect()
 }
 
 /// Picks a fresh export path for `base` (e.g.
@@ -1619,6 +1653,36 @@ mod tests {
             let composer_top = 900.0 - COMPOSER_LIFT - stack_h;
             assert_eq!(composer_top - button_bottom, SCROLL_BUTTON_GAP);
         }
+    }
+
+    #[test]
+    fn exportable_messages_drop_view_once_by_kind_and_by_id() {
+        use core::model::MessageKind;
+        // A view-once photo: the kind flag carries it.
+        let mut vo_photo = core::model::Message::theirs(1, "Sarah", "cap", "10:00");
+        vo_photo.kind = MessageKind::Image { caption: "cap".to_owned(), view_once: true };
+        // A view-once voice note and sticker: their core
+        // kinds carry no flag, so only the session's id set
+        // still knows.
+        let mut vo_voice = core::model::Message::theirs(2, "Sarah", "Voice message", "10:01");
+        vo_voice.kind = MessageKind::Voice { secs: 9, waveform: Vec::new() };
+        let mut vo_sticker = core::model::Message::theirs(3, "Sarah", "Sticker", "10:02");
+        vo_sticker.kind = MessageKind::Sticker;
+        // Ordinary messages of the same kinds stay.
+        let mut voice = core::model::Message::theirs(4, "Sarah", "Voice message", "10:03");
+        voice.kind = MessageKind::Voice { secs: 5, waveform: Vec::new() };
+        let text = core::model::Message::theirs(5, "Sarah", "see you at eight", "10:04");
+        let messages = vec![vo_photo, vo_voice, vo_sticker, voice, text];
+        let ids: std::collections::HashSet<u64> = [2, 3].into_iter().collect();
+        let kept = exportable_messages(&messages, &ids);
+        let kept_ids: Vec<u64> = kept.iter().map(|m| m.id).collect();
+        assert_eq!(kept_ids, [4, 5], "only the ordinary voice note and the text survive");
+        // And the rendered export of the kept set carries no
+        // trace of the view-once messages.
+        let chats = core::model::demo_chats();
+        let md = export_chat::export_markdown(&chats[0], &kept, "2026-11-14");
+        assert!(md.contains("2 messages"), "{md}");
+        assert!(!md.contains("10:01") && !md.contains("10:02"), "{md}");
     }
 
     fn export_test_dir(name: &str) -> std::path::PathBuf {

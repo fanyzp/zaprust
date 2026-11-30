@@ -309,8 +309,7 @@ pub(crate) fn locale_country() -> Option<&'static Country> {
 /// The picker's preselected country: the device locale's
 /// country, and where the locale names none, Indonesia. The
 /// fallback is a starting selection the user can change in one
-/// tap, never a lock-in; the old form's hardcoded `+1` hint is
-/// the failure this replaces.
+/// tap, never a lock-in.
 pub(crate) fn default_country() -> &'static Country {
     locale_country().unwrap_or_else(|| by_iso("ID").expect("Indonesia is in the table"))
 }

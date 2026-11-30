@@ -1,6 +1,6 @@
-//! Connect flow (layout "C, centered minimal", chosen 2026-11-15)
-//! and the account switcher (layout "B, command modal", chosen
-//! 2026-11-13). The QR area is gated by
+//! Connect flow (layout "C, centered minimal")
+//! and the account switcher (layout "B, command modal").
+//! The QR area is gated by
 //! [`crate::live::ConnectQr`]: only a current server-issued
 //! payload is ever painted as a code; every other state (demo,
 //! connecting, failed start, down session) renders words. The
@@ -53,8 +53,8 @@ const QR_SLOT: f32 = 248.0;
 const FIELD_W: f32 = 258.0;
 
 impl App {
-    /// Full-window connect screen (layout "C, centered minimal",
-    /// chosen 2026-11-15): a slim topbar carrying a real Cancel
+    /// Full-window connect screen (layout "C, centered minimal"):
+    /// a slim topbar carrying a real Cancel
     /// button (no brand row; the window chrome carries the
     /// brand), then the link flow. At
     /// desktop widths the flow is one wide card, instructions on
@@ -175,7 +175,7 @@ impl App {
     /// The connect screen's centered column: the crash
     /// banner, the glass card, the stepper and status line,
     /// and the pairing-mode switch. Drawn inside the
-    /// screen's scroll area (item 153): at the minimum
+    /// screen's scroll area: at the minimum
     /// window the column is taller than the body, and every
     /// control in it must stay reachable.
     fn connect_column(&mut self, col: &mut egui::Ui, t: Tokens, col_w: f32, wide: bool) {
@@ -379,7 +379,7 @@ impl App {
                 } else {
                     (status_label, t.accent)
                 };
-                // Logging out is a wait too (audit S13): the
+                // Logging out is a wait too: the
                 // line reads "Logging out..." while the backend
                 // tears the session down, and it spins like the
                 // other waits instead of sitting static.
@@ -711,7 +711,7 @@ impl App {
             if bresp.clicked() {
                 if self.pair_national.chars().any(|c| c.is_ascii_digit()) {
                     // The shown latch arms only for a code
-                    // that is actually coming (item 152): a
+                    // that is actually coming: a
                     // failed dispatch would otherwise strand
                     // the panel on the empty tiles with no
                     // code ever requested.
@@ -863,8 +863,7 @@ impl App {
             d.insert_temp(egui::Id::unique("country_picker_seen"), self.country_picker_open);
         });
         // The entrance runs on the shared popup phase (FADE in,
-        // EXIT out) like every other menu and dialog; this popup
-        // used to appear and vanish instantly. While the exit
+        // EXIT out) like every other menu and dialog. While the exit
         // runs the picker still draws, but its dismissals and
         // selections are ignored, the same contract the other
         // popup_phase surfaces follow.
@@ -1203,7 +1202,7 @@ impl App {
                     ui.painter().text(
                         Pos2::new(rrect.left() + 52.0, rrect.center().y),
                         Align2::LEFT_CENTER,
-                        // Honest label (total audit P1-27):
+                        // Honest label:
                         // there is no multi-account support, so
                         // in live mode this row only opens the
                         // connection screen and must say so; in
@@ -1268,8 +1267,7 @@ impl App {
                     // Quit: the in-app exit, reachable whenever
                     // the window is visible, tray or no tray.
                     // The flag tells the tray's close path not
-                    // to intercept this close into a hide
-                    // (qc1665 finding 4).
+                    // to intercept this close into a hide.
                     let (qrect, qresp) =
                         ui.allocate_exact_size(Vec2::new(size.x - 28.0, 44.0), Sense::click());
                     if qresp.hovered() {

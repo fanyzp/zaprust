@@ -1,4 +1,4 @@
-//! System tray residence (parity row 125, Linux): while the
+//! System tray residence (Linux): while the
 //! setting is on and a StatusNotifier watcher actually
 //! answers on the session bus, closing the window hides
 //! ZapRust to the tray instead of quitting. The tray menu is
@@ -241,7 +241,7 @@ impl App {
 mod tests {
     use super::*;
 
-    /// The close decision's truth table (qc1665 finding 4):
+    /// The close decision's truth table:
     /// a window close hides only for a live tray with no
     /// quit in flight; a chosen quit and a missing tray host
     /// both close for real.

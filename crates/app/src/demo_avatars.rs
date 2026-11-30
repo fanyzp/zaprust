@@ -116,7 +116,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    //! Item 127: the demo avatar table answers to names ("Mom",
+    //! The demo avatar table answers to names ("Mom",
     //! "Noah", first names like "Sarah") that real people in a
     //! live session can equally carry. These tests pin the gate
     //! in `App::demo_avatar`, the funnel every surface resolves

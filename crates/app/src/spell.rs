@@ -1,4 +1,4 @@
-//! Composer spell checking (row 128): a pure-Rust Hunspell
+//! Composer spell checking: a pure-Rust Hunspell
 //! engine (spellbook) over two bundled dictionaries, English
 //! (en_US) and Indonesian (id_ID), whose sources and licenses
 //! live beside them in `assets/dicts/`. A word passes when
@@ -164,10 +164,8 @@ impl SpellChecker {
 /// punctuation, to a letter or a digit (example.com,
 /// host/path, scheme://host). A sentence-final word fails
 /// both tests: its full stop leads to a space or to the end
-/// of the text, so the word is checked like any other. An
-/// earlier version exempted any token merely touching the
-/// punctuation, which blinded the checker to the last word
-/// of every sentence. Address characters are ASCII by
+/// of the text, so the word is checked like any other.
+/// Address characters are ASCII by
 /// definition, so the scan runs on bytes.
 fn address_fused(bytes: &[u8], range: &Range<usize>) -> bool {
     const PUNCT: &[u8] = b"./:";
@@ -258,7 +256,7 @@ fn tokenize(text: &str) -> Vec<Range<usize>> {
 
 impl crate::state::App {
     /// Paints the spell-check underlines for the composer
-    /// draft (row 128): the checker is built lazily on first
+    /// draft: the checker is built lazily on first
     /// use and seeded with the names this session knows (chat
     /// titles and the live name directory, refreshed when the
     /// open chat changes). Underlines come from the edit's
@@ -427,14 +425,11 @@ mod tests {
 
     #[test]
     fn sentence_final_typos_are_flagged() {
-        // The blind spot the v1.6.23 independent verification
-        // found (its D1): the old address rule exempted any
-        // token touching a full stop, so the last word of
-        // every sentence escaped the checker. The seeded
-        // draft below is the verification's own capture text:
-        // all three typos must flag, in both languages, and
-        // a correctly spelled sentence-final word still
-        // passes.
+        // The old address rule exempted any token touching
+        // a full stop, so the last word of every sentence
+        // escaped the checker. All three typos in the draft
+        // below must flag, in both languages, and a correctly
+        // spelled sentence-final word still passes.
         let checker = checker();
         let text = "Helo, the mesage is redy.";
         let flagged: Vec<&str> =
@@ -450,7 +445,7 @@ mod tests {
 
     #[test]
     fn single_quoted_words_are_checked_as_themselves() {
-        // The v1.6.24 verification's E2: tokenize kept a
+        // Tokenize kept a
         // leading apostrophe in the token, so a correctly
         // spelled word in single quotes ('besok') matched
         // neither dictionary and was falsely underlined. A

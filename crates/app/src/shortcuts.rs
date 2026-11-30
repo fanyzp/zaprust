@@ -1,4 +1,4 @@
-//! Keyboard shortcuts (parity row 127): one static table is
+//! Keyboard shortcuts: one static table is
 //! the single source of truth for the handler here and for
 //! the Settings > Shortcuts reference page, so what the page
 //! lists is exactly what the app answers. Two entries are

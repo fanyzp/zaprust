@@ -106,15 +106,14 @@ pub(crate) mod dur {
     /// The scroll-to-bottom button fading in or out.
     pub(crate) const REVEAL: f64 = 180.0;
     /// How long a scroll area's bars stay boosted after its
-    /// last scroll movement (qc1636 Step 6): long enough for
+    /// last scroll movement: long enough for
     /// the eye to find the bar after a flick, short enough
     /// that resting surfaces return to their dormant sliver.
     pub(crate) const SCROLL_BOOST_LINGER: f64 = 1200.0;
     /// The photo viewer's reveal: a brief loading phase, then
-    /// the photo crossfades in. It used to run 700 ms, far
-    /// outside the band every other surface obeys; at this
-    /// length the loading phase still reads, and the crossfade
-    /// lands without feeling like lag.
+    /// the photo crossfades in. At this length the loading
+    /// phase still reads, and the crossfade lands without
+    /// feeling like lag.
     pub(crate) const VIEWER: f64 = 260.0;
 }
 

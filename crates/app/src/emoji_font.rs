@@ -12,10 +12,10 @@
 //! cannot be read), the app quietly keeps the monochrome fallback
 //! and starts exactly as before.
 //!
-//! The lookup is LAZY (qc1636 Step 7): the font file runs to
-//! 10-24 MB on a typical install, and reading it (plus the
-//! fontconfig lookup) used to sit on the startup path before
-//! the first frame. Now `theme::install_fonts` starts without
+//! The lookup is LAZY: the font file runs to
+//! 10-24 MB on a typical install, so reading it (plus the
+//! fontconfig lookup) must not sit on the startup path before
+//! the first frame. `theme::install_fonts` starts without
 //! it, and [`poll_lazy_install`] runs the read on a worker
 //! thread once the first frames are painting, registering the
 //! face when the bytes land. Emoji painted before that point

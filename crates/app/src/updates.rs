@@ -292,7 +292,7 @@ impl App {
     /// author's row under Muted, or back) flips only once the
     /// command has left.
     pub(crate) fn set_status_muted(&mut self, author_jid: &str, muted: bool) {
-        // Dispatch first (item 209): a dead channel leaves
+        // Dispatch first: a dead channel leaves
         // the mirror alone.
         if self.live.is_some()
             && !self.send_backend_outcome(backend::BackendCommand::SetStatusMute {
@@ -361,7 +361,7 @@ impl App {
             age
         };
         // The " · {subtitle}" suffix is reserved first
-        // (item 250), the chat-list/call-row discipline: the
+        // the chat-list/call-row discipline: the
         // preview ellipsizes to what the row leaves after
         // the composed suffix is measured at its own font,
         // so preview plus suffix never overspend the row.
@@ -413,8 +413,7 @@ impl App {
                     authors.push(FeedRow {
                         author_jid: status.author_jid.clone(),
                         // An unnamed author shows the masked
-                        // identifier, never the raw number or LID
-                        // (qc1634 claim 3).
+                        // identifier, never the raw number or LID.
                         name: status
                             .author_name
                             .clone()
@@ -871,8 +870,7 @@ impl App {
             // answer handlers, so a dispatch failure must
             // clear it here: no answer can ever arrive for
             // a command that never left, and the composer
-            // would stay disabled for the session (item
-            // 107).
+            // would stay disabled for the session.
             let dispatched = self.send_backend_outcome(backend::BackendCommand::PostTextStatus {
                 text,
                 recipients,
@@ -919,7 +917,7 @@ impl App {
             self.updates.pending_media = Some(staged);
             let dispatched = self.send_backend_outcome(command);
             if !dispatched {
-                // Item 107, the media leg: same stranded
+                // The media leg: same stranded
                 // posting flag, and the staged file goes
                 // back to the composer exactly as the
                 // backend failure handler restores it.
@@ -1171,7 +1169,7 @@ impl App {
         if dispatched {
             // The success words only when the command
             // actually left; on a dispatch failure the
-            // error notice stands (item 109).
+            // error notice stands.
             self.notice = Some(Notice::info(crate::i18n::t("updates.reply_sent")));
         }
     }
@@ -1187,7 +1185,7 @@ impl App {
         }
         let previous = status.my_reaction.clone();
         let next = if previous.as_deref() == Some(emoji) { "" } else { emoji };
-        // Dispatch first (item 149): the optimistic write
+        // Dispatch first: the optimistic write
         // and its rollback snapshot land only once the
         // command has left.
         if !self.send_backend_outcome(backend::BackendCommand::React {

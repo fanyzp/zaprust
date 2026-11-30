@@ -126,8 +126,7 @@ pub(crate) fn press_factor(
 /// Eased factor for a switch thumb's slide between its on and
 /// off resting states, on the motion system's SWITCH duration:
 /// Reduced shortens the slide and Off snaps it, like every other
-/// factor here. The switch used to run its thumb on a raw egui
-/// animation call that ignored the Motion setting entirely.
+/// factor here.
 pub(crate) fn switch_factor(
     ui: &egui::Ui,
     key: impl std::hash::Hash + std::fmt::Debug,

@@ -31,7 +31,7 @@ impl App {
     /// display name or chat title: the ring is mirrored to the
     /// debug log file and exported in bundles, and
     /// `debug::redact` masks the phone digits inside JIDs but
-    /// cannot mask a name (privacy audit C7).
+    /// cannot mask a name.
     pub(crate) fn trace_event(&mut self, event: &BackendEvent) {
         if !self.debug.mode {
             return;
@@ -506,7 +506,7 @@ impl App {
                 // (only with the user's opt-in above) and sits at
                 // this fixed path until the next export: make it
                 // owner-only on Unix instead of leaving it at
-                // default permissions (privacy audit A7).
+                // default permissions.
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
@@ -537,7 +537,7 @@ mod tests {
         app
     }
 
-    /// Privacy finding C7: trace summaries are mirrored to the
+    /// Trace summaries are mirrored to the
     /// debug log file and exported in bundles, so they must not
     /// carry contact names or group titles. Chats and senders
     /// are identified by JID only, whose phone digits the ring's

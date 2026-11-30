@@ -360,8 +360,8 @@ fn menu_hairline(ui: &mut egui::Ui, t: Tokens) {
     ui.add_space(SP_1);
 }
 
-/// The community home's member and management sections
-/// (parity P6): the member list for every member, and for
+/// The community home's member and management sections:
+/// the member list for every member, and for
 /// admins the invite link, the group management (link picker
 /// and create-subgroup form) and the deactivate action. Pure
 /// rendering: every action leaves as a `CommunityIntents`
@@ -613,7 +613,7 @@ pub fn community_home(
                 None => {
                     // No cover photo: the plain panel tone, so
                     // the banner area reads as empty space rather
-                    // than a block of seed color (qc1654 Claim F).
+                    // than a block of seed color.
                     ui.painter().rect_filled(cover_rect, CornerRadius::same(12), rgb(t.bg_panel));
                 }
             }
@@ -627,12 +627,10 @@ pub fn community_home(
             ui.vertical_centered(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(80.0), egui::Sense::hover());
                 // The community's own picture through the shared
-                // avatar dispatch (total audit P1-31): the parent
+                // avatar dispatch: the parent
                 // group's chat carries the identity, so its real
                 // photo paints when the caller resolved one, exactly
-                // like every other surface. Before, this block called
-                // the non-photo painter unconditionally and a
-                // community's real picture could never show.
+                // like every other surface.
                 crate::widgets::paint_chat_avatar_photo(
                     ui.painter(),
                     rect.center(),
@@ -954,7 +952,7 @@ impl App {
         let other_groups: Vec<&Chat> = other_owned.iter().collect();
         let desc_expanded = self.community_desc_expanded == Some(community.id);
         // The live cover is the community's own picture
-        // (qc1654 Claim F): the same ensured photo the identity
+        // the same ensured photo the identity
         // block paints, resolved through the announcement
         // chat's JID. No photo means no cover source, and the
         // home then paints the plain panel tone instead of a
@@ -971,7 +969,7 @@ impl App {
         } else {
             self.media.photo_texture.clone()
         };
-        // Live member and management data (parity P6): the
+        // Live member and management data: the
         // parent group's member list is fetched once per home
         // session, the way the profile dock fetches it per
         // opening. While the link picker is open, the own-admin
@@ -983,7 +981,7 @@ impl App {
         if self.live_mode && !self.groups.members_requested.contains(&announcement_id) {
             if let Some(jid) = self.live_jid(announcement_id) {
                 // The fetch-once mark stands only when the
-                // fetch actually left (item 188).
+                // fetch actually left.
                 if self.send_backend_outcome(backend::BackendCommand::FetchGroupMembers {
                     chat_jid: jid,
                 }) {
@@ -1005,7 +1003,7 @@ impl App {
             for id in unknown {
                 if let Some(jid) = self.live_jid(id) {
                     // The fetch-once mark stands only when the
-                    // fetch actually left (item 188).
+                    // fetch actually left.
                     if self.send_backend_outcome(backend::BackendCommand::FetchGroupMembers {
                         chat_jid: jid,
                     }) {
@@ -1045,7 +1043,7 @@ impl App {
         } else {
             Vec::new()
         };
-        // The community's own picture (P1-31): the announcement
+        // The community's own picture: the announcement
         // chat IS the parent group, so its JID drives the shared
         // avatar pipeline; the decoded texture (when one exists)
         // goes to the home's identity block.
@@ -1120,7 +1118,7 @@ impl App {
         if let Some(id) = intents.open_chat {
             self.open_community_chat(id);
         }
-        // Management intents (parity P6). Destructive ones park
+        // Management intents. Destructive ones park
         // a confirmation; the rest send their command at once.
         if intents.fetch_invite || intents.reset_invite {
             if let Some(jid) = self.live_jid(announcement_id) {
@@ -1192,7 +1190,7 @@ impl App {
         let cover = if self.live_mode { None } else { self.media.photo_texture.clone() };
         // Live mode: each community's own picture through the
         // shared avatar pipeline, keyed by its announcement
-        // chat (qc1654 Claim F): the rows used to paint the
+        // chat: the rows used to paint the
         // seed color unconditionally in live mode because no
         // photo was ever requested for them. The seed color
         // remains only as the fallback while no photo exists.

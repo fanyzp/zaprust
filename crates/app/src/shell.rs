@@ -11,13 +11,13 @@ use core::filter::total_unread;
 use eframe::egui::{self, Align, Layout, Margin, RichText, Sense, Vec2};
 
 /// How long the session-restore gate may hold the first paint
-/// before it yields to the connect flow (qc1636 Step 4b). A
+/// before it yields to the connect flow. A
 /// healthy restore links in seconds; the bound exists only so
 /// a wedged restore (no outcome event at all) can never trap
 /// the user behind the spinner.
 const RESTORE_GATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
-/// The custom titlebar's height (qc1654 Item D): the window
+/// The custom titlebar's height: the window
 /// is frameless (`with_decorations(false)` in main.rs), so
 /// the app paints this strip itself at the top of every
 /// shell state, with the brand, the drag surface and the
@@ -69,7 +69,7 @@ impl eframe::App for App {
         // (the small modes step down a touch; see state.rs),
         // applied as egui's zoom factor so it composes OVER
         // the platform's native pixels-per-point instead of
-        // replacing it (qc1654 Item W: setting the absolute
+        // replacing it (setting the absolute
         // pixels-per-point discarded the display's own scaling,
         // so a fractionally scaled desktop rendered at 1.0 and
         // everything read too small).
@@ -77,13 +77,12 @@ impl eframe::App for App {
         self.poll_backend(&ctx);
         self.poll_workers(&ctx);
         // The device color-emoji font loads lazily behind the
-        // first frames (qc1636 Step 7): this starts its read on
+        // first frames: this starts its read on
         // a worker and registers the face when the bytes land.
         crate::emoji_font::poll_lazy_install(&ctx);
         self.poll_update(&ctx);
         self.drain_os_notifications(&ctx);
-        // Window visibility, checked once per frame (qc1644,
-        // widening the B8 gate beyond the sync row's ticks):
+        // Window visibility, checked once per frame:
         // a hidden window skips the expiry sweep (nothing it
         // removes is visible, and the sweep's own cadence
         // catches up on the first visible frame), records the
@@ -230,7 +229,7 @@ impl eframe::App for App {
     }
 }
 
-/// The media viewer's stage palette (P2-19): the viewer is a
+/// The media viewer's stage palette: the viewer is a
 /// fixed dark stage in both themes (the WhatsApp viewer
 /// convention), so its greys do not come from the theme
 /// tokens; they are named once here instead of scattered as
@@ -253,7 +252,7 @@ impl App {
         self.conversation_open || self.open_community.is_some()
     }
 
-    /// The Ui the banner pass draws into (qc1654 Item D): the
+    /// The Ui the banner pass draws into: the
     /// notice strip positions itself from the Ui's top edge,
     /// and with the custom titlebar that edge must be the
     /// titlebar's bottom, not the window's, so the strip
@@ -265,7 +264,7 @@ impl App {
         ui.new_child(egui::UiBuilder::new().max_rect(offset))
     }
 
-    /// The custom titlebar (qc1654 Item D): a strip at the top
+    /// The custom titlebar: a strip at the top
     /// of the window carrying the app mark, the title, and the
     /// minimize / maximize / close controls, drawn in every
     /// shell state. The strip is the window's drag surface
@@ -434,7 +433,7 @@ impl App {
     }
 
     /// The invisible resize borders of the frameless window
-    /// (qc1654 Item D): thin drag zones along the window's
+    /// Thin drag zones along the window's
     /// edges and corners that hand the gesture to the
     /// platform's native resize. A maximized window has no
     /// resize, so the zones are not painted then.
@@ -599,7 +598,7 @@ impl App {
         }
     }
 
-    /// Advances the session-restore gate (qc1636 Step 4b): the
+    /// Advances the session-restore gate: the
     /// gate yields the moment the restore's outcome is known,
     /// and the bounded timeout yields it anyway, so the spinner
     /// can never trap the user. The outcomes are the session's
@@ -639,7 +638,7 @@ impl App {
         }
     }
 
-    /// The session-restore view (qc1636 Step 4b): while a
+    /// The session-restore view: while a
     /// stored session restores, the first paint is this and
     /// only this: the shared spinner at the viewer size (design
     /// standard section 14's loading language) on the plain app
@@ -693,13 +692,13 @@ impl App {
                     // The empty state is exactly three elements:
                     // the brand mark, the product name, and one
                     // quiet link, nothing more (the owner's
-                    // minimalism ruling, corrected 26 Nov 2026:
+                    // minimalism ruling:
                     // no tagline, no call to action, no copy
                     // explaining the pane). The mark's presence
                     // here is the recorded reason design standard
                     // section 15 requires for a brand placement
                     // outside About: the owner named empty states
-                    // for it in the qc1636 correction. It is the
+                    // for it. It is the
                     // shared adaptive texture (black on light,
                     // white on dark), so the emptiest surface in
                     // the app never carries an invisible mark.
@@ -750,7 +749,7 @@ impl App {
 }
 
 impl App {
-    // ------------------------------------------------------------- rail
+    // Rail
     pub(crate) fn draw_rail(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let unread = total_unread(&self.chats);
@@ -1173,8 +1172,7 @@ impl App {
                         // Fit the texture's real aspect inside
                         // the stage, letterboxed: a portrait or
                         // square photo must never be stretched
-                        // into a fixed landscape frame
-                        // (QC1614-A0-2).
+                        // into a fixed landscape frame.
                         let tex_size = tex.size_vec2();
                         let aspect = if tex_size.y > 0.0 {
                             (tex_size.x / tex_size.y).clamp(0.05, 20.0)
@@ -1996,7 +1994,7 @@ mod tests {
         avatar
     }
 
-    /// Board item 132: clicking the rail avatar opened the
+    /// Clicking the rail avatar opened the
     /// account menu and closed it again in the same frame,
     /// because the rail toggle runs before `draw_account_menu`
     /// in the frame and the menu's outside-click check read

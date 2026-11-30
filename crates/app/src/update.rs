@@ -39,7 +39,7 @@ pub(crate) fn release_page_url() -> String {
 
 /// The version this build reports for itself. A build whose
 /// embedded version does not parse is broken; it reports
-/// `None` and the check refuses to run (P2-63), instead of
+/// `None` and the check refuses to run, instead of
 /// falling back to 0.0.0, under which every release would
 /// compare as newer and be offered.
 pub(crate) fn current_version() -> Option<Version> {
@@ -51,12 +51,12 @@ pub(crate) fn current_version() -> Option<Version> {
 /// `APPIMAGE` variable (the running path itself is a read-only
 /// mount); anything else uses the executable path.
 ///
-/// SEC-16: the environment variable is only trusted when it names
+/// The environment variable is only trusted when it names
 /// a path that actually exists and is a file. A stale or hostile
 /// `APPIMAGE` must not get to decide which file an update
 /// overwrites; anything else falls back to the executable path.
 ///
-/// P1-52: existence is not identity. The named file must also
+/// Existence is not identity. The named file must also
 /// prove it is an AppImage of this app: an ELF carrying the
 /// AppImage type-2 marker, or the very file the OS says is
 /// running. A stale variable pointing at another user-space
@@ -122,8 +122,8 @@ pub(crate) enum UpdateErrorKind {
     /// The checksum file was missing, unusable, or incomplete.
     BadChecksumFile,
     /// The checksum file's signature did not verify against the
-    /// release key, or the release carries no signature at all
-    /// (SEC-F04): the update is refused before anything downloads.
+    /// release key, or the release carries no signature at all:
+    /// the update is refused before anything downloads.
     SignatureInvalid,
     /// The release publishes no binary for this platform.
     NoAssetForPlatform,
@@ -251,7 +251,7 @@ fn friendly_net_error(e: &ureq::Error) -> String {
 }
 
 /// A short-lived HTTP agent with update-friendly timeouts.
-/// SEC-04: HTTPS only, so a plaintext `http://` asset URL (or a
+/// HTTPS only, so a plaintext `http://` asset URL (or a
 /// redirect down to one) is refused by the transport itself, on
 /// top of the URL validation in `core::update`.
 fn http_agent(timeout: Duration) -> ureq::Agent {
@@ -263,7 +263,7 @@ fn http_agent(timeout: Duration) -> ureq::Agent {
         .new_agent()
 }
 
-/// Largest `SHA256SUMS` body the updater will read (SEC-05). The
+/// Largest `SHA256SUMS` body the updater will read. The
 /// real file lists a handful of assets and is about a kilobyte;
 /// 64 KiB is generous headroom, and anything larger is refused
 /// instead of being buffered whole.
@@ -276,12 +276,11 @@ impl App {
         matches!(self.update.phase, UpdatePhase::Available | UpdatePhase::Ready)
     }
 
-    /// Records a successful version check (F17, P2-62): the
+    /// Records a successful version check: the
     /// daily-check timestamp is stamped only when a check
     /// completes successfully, so a failed check (silent or
     /// manual) does not suppress the next auto-check for 24
-    /// hours. The earlier comment claimed exactly this while
-    /// the code stamped on either outcome.
+    /// hours.
     fn note_update_check_completed(&mut self) {
         self.update.last_check = now_unix();
         self.persist_settings();
@@ -382,7 +381,7 @@ impl App {
             Ok(msg) => msg,
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                // F17: a worker that died without reporting (spawn
+                // A worker that died without reporting (spawn
                 // failure, panic) must never strand the UI. Any
                 // non-terminal phase becomes a failure the user can
                 // retry, except a silent check, which just resets.
@@ -390,7 +389,7 @@ impl App {
                 match self.update.phase {
                     UpdatePhase::Checking => {
                         // A dead worker is a failed check: no
-                        // stamp (P2-62), so the next auto-check
+                        // stamp, so the next auto-check
                         // is not suppressed for a day.
                         if self.update.manual {
                             self.update.phase = UpdatePhase::Failed(UpdateFailure::new(
@@ -415,7 +414,7 @@ impl App {
         self.update.rx = None;
         match msg {
             UpdateMsg::Checked(result) => {
-                // F17 + P2-62: stamp on success only, so a
+                // Stamp on success only, so a
                 // failed check does not suppress retries for
                 // the next 24 hours.
                 if result.is_ok() {
@@ -424,7 +423,7 @@ impl App {
                 match result {
                     Ok(release) => {
                         // An unparseable own version refuses
-                        // the comparison (P2-63): nothing is
+                        // the comparison: nothing is
                         // offered on a guess.
                         if current_version().is_some_and(|v| release.version.is_newer_than(&v)) {
                             self.update.release = Some(release);
@@ -484,7 +483,7 @@ fn auto_check_due(auto_check: bool, last_check: u64, now: u64) -> bool {
 
 /// Fetches the release's `SHA256SUMS`, reading at most
 /// [`MAX_SHA256SUMS_BYTES`] so a hostile or broken endpoint cannot
-/// make the updater buffer an unbounded body (SEC-05).
+/// make the updater buffer an unbounded body.
 fn fetch_sha256sums(
     agent: &ureq::Agent,
     sums_asset: &core::update::ReleaseAsset,
@@ -494,7 +493,7 @@ fn fetch_sha256sums(
 
 /// Fetches one small release text asset (the checksums or
 /// their signature). The two map their failures differently
-/// (P2-60): a signature that cannot be fetched or read is a
+/// A signature that cannot be fetched or read is a
 /// signature failure, not a checksum failure, so the user is
 /// told which of the two artifacts actually went wrong.
 /// Verification itself is unaffected either way (fail-closed).
@@ -537,7 +536,7 @@ fn fetch_small_text(
 }
 
 /// Streams the binary asset to `part_path`, enforcing the size the
-/// release declared for it (SEC-05): the copy aborts the moment
+/// release declared for it: the copy aborts the moment
 /// more bytes arrive than declared, and afterwards the total must
 /// match the declared size exactly.
 fn download_asset(
@@ -621,7 +620,7 @@ fn download_verify_swap(
     let agent = http_agent(Duration::from_secs(600));
     // 1. The checksums for this exact release, and their signature.
     // The signature is verified against the embedded release key
-    // before the checksums are trusted with anything (SEC-F04):
+    // before the checksums are trusted with anything:
     // checksums fetched from the same origin as the binary only
     // prove the download was not corrupted, never who published it.
     let sums_text = fetch_sha256sums(&agent, sums_asset)?;
@@ -712,7 +711,7 @@ mod tests {
     fn typed_failures_keep_their_kinds() {
         // The whole point of the typed path: these three failures
         // must stay distinguishable after crossing the worker
-        // channel, where they used to collapse into bare strings.
+        // channel.
         let checksum = UpdateFailure::from(UpdateError::ChecksumMismatch {
             expected: "a".repeat(64),
             actual: "b".repeat(64),

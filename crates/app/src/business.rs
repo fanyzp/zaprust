@@ -1,5 +1,5 @@
 //! Business UI surfaces that are not part of a bigger
-//! screen (parity P10): the order details dialog. The dock's
+//! screen: the order details dialog. The dock's
 //! business section and catalog live in `profile`, the quick
 //! replies and own profile editor in `settings`, and the
 //! labels surfaces in `labels`.

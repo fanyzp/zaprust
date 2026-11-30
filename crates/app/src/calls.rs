@@ -1254,7 +1254,7 @@ impl App {
     /// arms only when the command actually left: it clears
     /// solely in the CallLinkCreated and CallLinkFailed
     /// event arms, which a command that never left cannot
-    /// produce (item 122).
+    /// produce.
     pub(crate) fn start_call_link_create(&mut self) {
         let video = self.calls.link_create_video;
         if self.send_backend_outcome(backend::BackendCommand::CreateCallLink { video }) {
@@ -1263,7 +1263,7 @@ impl App {
     }
 
     /// Sends the call-link preview command, under the same
-    /// arm-on-dispatch rule as the creation (item 122).
+    /// arm-on-dispatch rule as the creation.
     pub(crate) fn start_call_link_preview(&mut self) {
         self.calls.link_preview = None;
         let link = self.calls.link_input.trim().to_owned();
@@ -1607,7 +1607,7 @@ mod tests {
         assert!(recent_call_contacts(&[], 6).is_empty());
     }
 
-    /// Item 113: the Calls surfaces render exactly one source
+    /// The Calls surfaces render exactly one source
     /// per mode: the persisted live history in live mode, the
     /// scripted demo log in demo mode, never a mixture.
     #[test]
@@ -1622,7 +1622,7 @@ mod tests {
         assert_eq!(chosen[0].id, 1, "demo mode renders the demo log");
     }
 
-    /// Item 113: the Missed filter and the portrait shortcut row
+    /// The Missed filter and the portrait shortcut row
     /// run over the persisted live entries the same way they run
     /// over the demo log: filtering keeps only the missed rows,
     /// and the shortcuts are the history's own contacts.
@@ -1651,7 +1651,7 @@ mod tests {
         assert!(rows[0].entry.missed);
     }
 
-    /// Item 116: the portrait favorites filter runs over the
+    /// The portrait favorites filter runs over the
     /// chats' real favorite flags: with the filter on, only
     /// entries whose chat is flagged favorite survive.
     #[test]
@@ -1848,7 +1848,7 @@ mod tests {
         (app, cmd_rx)
     }
 
-    /// P1-26: a video entry's call-back opens the chat but
+    /// A video entry's call-back opens the chat but
     /// starts nothing: video calling is not built, so the
     /// action answers with the honest error notice and no
     /// StartCall reaches the backend (a simulated video call
@@ -1858,7 +1858,7 @@ mod tests {
     fn call_back_starts_the_entry_kind_through_the_fake_session() {
         let ctx = eframe::egui::Context::default();
         let (mut app, cmd_rx) = fake_call_app(&ctx);
-        // Opening a chat warms its send cache (qc1644), so the
+        // Opening a chat warms its send cache, so the
         // StartCall is preceded by that warm command; drain to
         // the call command, skipping warms.
         let next_start_call = || loop {

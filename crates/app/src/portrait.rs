@@ -9,7 +9,7 @@
 //! community home) plus the non-tab pages (Starred, Archived,
 //! Settings) take the full screen with the bar hidden, the way
 //! a phone app behaves. Landscape and square single-pane
-//! windows keep the rail shell from round 2; nothing here
+//! windows keep the rail shell; nothing here
 //! draws outside portrait mode.
 
 use crate::state::{App, Screen};
@@ -63,9 +63,9 @@ fn nav_bar_rect(window: Rect) -> Rect {
 /// small horizontal inset so the end pills clear the bar's
 /// rounded ends) split into four equal columns. The slots are
 /// computed from the bar rect, never laid out by a horizontal
-/// layout: egui's item spacing used to stack on top of four
+/// layout: egui's item spacing would stack on top of four
 /// quarter-width slots and push the last tab 24 pt past the
-/// window's right edge (the round-4 crop).
+/// window's right edge.
 fn nav_slot(bar: Rect, index: usize) -> Rect {
     let inner = bar.shrink2(Vec2::new(8.0, 0.0));
     let slot_w = inner.width() / 4.0;

@@ -1,7 +1,7 @@
-//! P2-67 stream profile harness: measures the full-render
+//! Stream profile harness: measures the full-render
 //! cost of the conversation stream at several conversation
 //! sizes, so the windowing decision rests on numbers rather
-//! than impressions (qc1617 milestone log, blocker 5). This
+//! than impressions. This
 //! is a measurement tool, not a gate: it is `#[ignore]`d and
 //! run manually, in release profile, on the build box:
 //!

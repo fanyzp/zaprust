@@ -13,13 +13,12 @@ pub(crate) const RADIUS_SMALL: u8 = 12;
 pub(crate) const RADIUS_MICRO: u8 = 8;
 
 /// The spacing scale: a 4 px ladder, the one home every gap
-/// in the app snaps to (promoted from the profile dock, where
-/// the ladder was first named; audit P2-23). Steps are named
+/// in the app snaps to. Steps are named
 /// by their rung, and SP_SECTION is the wider gap above a
 /// section.
 ///
-/// The ladder's half steps (P2-23 remainder, closed in
-/// v1.6.17): the tight gaps between a title and its subtitle,
+/// The ladder's half steps are
+/// the tight gaps between a title and its subtitle,
 /// a label and its field, and rows inside one group kept
 /// landing exactly between rungs (6 between 4 and 8, 10
 /// between 8 and 12, and so on, at dozens of sites). Those
@@ -103,7 +102,7 @@ pub(crate) fn overlay_shadow(t: Tokens) -> egui::Shadow {
 }
 
 /// The emboss under-shadow for a raised surface, from the
-/// token set's stamped treatment (qc1654 Item W): black at the
+/// token set's stamped treatment: black at the
 /// stamped alpha on dark schemes, a neutral dark at its scaled
 /// alpha on light schemes, with the stamped offset and blur.
 /// An Off treatment stamps alpha 0, which paints nothing.
@@ -306,7 +305,7 @@ pub(crate) fn glass_panel_frame(t: Tokens, radius: u8) -> egui::Frame {
         .shadow(glass_shadow(t))
 }
 
-/// The one popup and modal frame (qc1639 section 8: UiConfirm
+/// The one popup and modal frame (UiConfirm
 /// is the exemplar): the stacked-panel fill at the panel
 /// radius with the shared overlay shadow and the (12, 10)
 /// inner margin. Every dialog, menu and modal in the app

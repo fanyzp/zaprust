@@ -50,9 +50,7 @@ use openh264::decoder::{Decoder, DecoderConfig};
 use openh264::formats::YUVSource;
 use openh264::OpenH264API;
 
-// ---------------------------------------------------------------------
 // Demuxer
-// ---------------------------------------------------------------------
 
 /// Presentation facts about a demuxed video.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -267,7 +265,7 @@ fn stss_keyframes(stss: &[u8]) -> Option<Vec<bool>> {
     let count = usize::try_from(be_u32(stss, 4)?).ok()?;
     // The flags vector is sized by the largest entry, so
     // both the count and the entries are capped like every
-    // sibling table reader (item 80): a hostile file must
+    // sibling table reader: a hostile file must
     // not size an allocation from a raw header word.
     if count > MAX_SAMPLES {
         return None;
@@ -465,11 +463,11 @@ fn layout_samples(data: &[u8], stbl: &[u8]) -> Option<(Vec<u32>, Vec<LaidSample>
     let mut out = Vec::with_capacity(samples);
     let mut dts: i64 = 0;
     let mut sample_idx = 0usize;
-    // The per-table counts are capped (items 80/87), but
+    // The per-table counts are capped, but
     // nothing yet bounds the total copied: chunk offsets
     // may repeat, so overlapping chunks re-read one region
     // and amplify a small file into gigabytes of copies
-    // (item 104). In a well-formed file every sample's
+    // In a well-formed file every sample's
     // bytes are a distinct region of the file itself, so
     // the cumulative total can never exceed the file's
     // length; past it, the tables are lying.
@@ -865,9 +863,7 @@ fn demux_audio_track(data: &[u8], trak: &[u8], mdia: &[u8], movie_timescale: f64
     })
 }
 
-// ---------------------------------------------------------------------
 // Decode session
-// ---------------------------------------------------------------------
 
 /// One decoded video frame: RGBA pixels and the presentation
 /// timestamp they belong to.
@@ -1019,9 +1015,7 @@ fn label_frame(pts: f64, yuv: &openh264::decoder::DecodedYUV) -> DecodedFrame {
     DecodedFrame { pts, width: width as u32, height: height as u32, rgba }
 }
 
-// ---------------------------------------------------------------------
 // Audio decode
-// ---------------------------------------------------------------------
 
 /// A video's sound track, decoded to interleaved PCM and ready
 /// for the output engine.
@@ -1173,9 +1167,7 @@ pub(crate) fn decode_audio(audio: &DemuxedAudio) -> Result<DecodedAudio, String>
     })
 }
 
-// ---------------------------------------------------------------------
 // Audio output engine
-// ---------------------------------------------------------------------
 
 /// Which output a video's sound runs against. The same two
 /// sinks as the voice engine: production uses the device; the
@@ -1469,9 +1461,7 @@ where
         .map_err(|e| format!("Could not open the audio output: {e}"))
 }
 
-// ---------------------------------------------------------------------
 // Player
-// ---------------------------------------------------------------------
 
 /// Where a video's bytes live for the player: a fetched cache
 /// file (regular videos) or memory (view-once videos, whose
@@ -2020,7 +2010,7 @@ fn decode_from(
 
 #[cfg(test)]
 mod tests {
-    /// Item 80 (cycle 12/13): an stss table whose entry
+    /// An stss table whose entry
     /// word is the wire maximum is refused, not allocated.
     #[test]
     fn an_stss_entry_at_the_wire_maximum_is_refused() {
@@ -2028,7 +2018,7 @@ mod tests {
         assert_eq!(stss_keyframes(&payload), None);
     }
 
-    /// Item 87: an stco table whose count word is the wire
+    /// An stco table whose count word is the wire
     /// maximum is refused, not allocated.
     #[test]
     fn an_stco_count_at_the_wire_maximum_is_refused() {
@@ -2039,7 +2029,7 @@ mod tests {
         assert_eq!(chunk_offsets(&stbl), None);
     }
 
-    /// Item 87: an stsc table whose count word is the wire
+    /// An stsc table whose count word is the wire
     /// maximum is refused, not allocated.
     #[test]
     fn an_stsc_count_at_the_wire_maximum_is_refused() {
@@ -2047,7 +2037,7 @@ mod tests {
         assert_eq!(samples_per_chunk(&payload, 4), None);
     }
 
-    /// Item 117: a co64 chunk offset at the usize maximum
+    /// A co64 chunk offset at the usize maximum
     /// must be refused, not overflow the sample range
     /// arithmetic (in debug it panicked; in release the
     /// range wrapped and read the wrong bytes).
@@ -2084,7 +2074,7 @@ mod tests {
         assert!(layout_samples(&data, &stbl).is_none());
     }
 
-    /// Item 118: resolving the samples per chunk must not
+    /// Resolving the samples per chunk must not
     /// rescan the whole stsc table per chunk. Doubling the
     /// table must not quadruple the time.
     #[test]
@@ -2115,7 +2105,7 @@ mod tests {
         );
     }
 
-    /// Item 104: chunk tables whose laid-out total dwarfs
+    /// Chunk tables whose laid-out total dwarfs
     /// the file itself are refused: three chunks all point
     /// at the same region, so the copies would total half
     /// again the file's length.

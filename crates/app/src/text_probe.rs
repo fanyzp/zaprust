@@ -1,4 +1,4 @@
-//! P2-65 measurement probe (test-only): what the app's text
+//! Measurement probe (test-only): what the app's text
 //! stack does with RTL and mixed-direction strings, measured
 //! at the layout level with the app's real font installation.
 //! Run with output shown:
@@ -6,8 +6,7 @@
 //! The probe prints, per probe string: which font face (if
 //! any) covers each character, and the laid-out glyph order
 //! with x positions. It asserts nothing: it is the measuring
-//! instrument whose readings the round's log records, before
-//! and after the fix.
+//! instrument.
 
 use eframe::egui;
 
@@ -57,8 +56,8 @@ fn report(ctx: &egui::Context, stack: &str) {
 }
 
 /// The permanent half of the probe: the app's font stack
-/// must cover the Arabic and Hebrew scripts (the P2-65
-/// finding was that it covered neither, at all).
+/// must cover the Arabic and Hebrew scripts (it covered
+/// neither, at all).
 #[test]
 fn app_stack_covers_arabic_and_hebrew() {
     let app = egui::Context::default();

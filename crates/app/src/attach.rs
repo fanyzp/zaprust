@@ -54,11 +54,10 @@ fn pasted_dir() -> std::path::PathBuf {
 }
 
 /// A fresh, collision-free path for one pasted image inside
-/// `dir`. The old name was `pasted-{now_unix()}.png`, at
-/// one-second resolution: two pastes within the same second
-/// produced the same path, and the second paste overwrote the
-/// file the first staged item pointed at, so the first
-/// attachment silently became the second image. The counter
+/// `dir`: a timestamp alone has one-second resolution, so
+/// two pastes within the same second would share a path and
+/// the second paste would overwrite the file the first
+/// staged item pointed at. The counter
 /// follows the temp-name pattern core uses for its atomic
 /// writes (a process-wide atomic counter plus the pid);
 /// together with the timestamp it makes every name unique,
@@ -426,7 +425,7 @@ impl App {
         // The reads run on the worker and can take seconds for
         // a large file; until the first message lands (or the
         // send completes), the send reads as in flight instead
-        // of as silence (audit S18). The completion in
+        // of as silence. The completion in
         // poll_staged_send clears or replaces this.
         self.notice = Some(Notice::busy(crate::i18n::t("attach.sending")));
         // A failed spawn leaves the receiver disconnected, so
@@ -1399,8 +1398,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("test dir creates");
         // Both names are minted back to back, so they share a
-        // timestamp second: the old scheme returned one path
-        // for both and the second write clobbered the first.
+        // timestamp second and must still come out distinct.
         let first = pasted_image_path_in(&dir);
         let second = pasted_image_path_in(&dir);
         assert_ne!(first, second, "same-second pastes must not share a path");

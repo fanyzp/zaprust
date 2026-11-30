@@ -1,4 +1,4 @@
-//! Labels panel and label widgets (parity P10, row 131):
+//! Labels panel and label widgets:
 //! the synced label set as a LEFT panel (the owner's
 //! left-panel rule), the label editor, the checklist popup
 //! the chat and message menus open, and the tag chips the
@@ -145,9 +145,8 @@ impl App {
                         // the panel flow above the area: laid out
                         // above the area, its controls below the
                         // name field took clicks one row higher
-                        // than their paint (measured 26 px in the
-                        // qc1629 rig runs), while rows inside the
-                        // area hit exactly. Inside the area the
+                        // than their paint (measured at 26 px), while rows
+                        // inside the area hit exactly. Inside the area the
                         // editor shares the rows' layout pass.
                         if self.business.label_editor.is_some() {
                             self.draw_label_editor(ui, t);
@@ -294,7 +293,7 @@ impl App {
                 ui.add_space(SP_2);
                 if let Some(form) = &mut self.business.label_editor {
                     // The field takes the frame's inner width
-                    // as its total (item 62's contract): the
+                    // as its total: the
                     // frame's margins are already outside
                     // available_width, so subtracting them
                     // again underfilled the field by 24.

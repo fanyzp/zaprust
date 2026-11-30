@@ -116,11 +116,11 @@ pub(crate) fn compact_date(msg: &Message) -> String {
     }
 }
 
-/// The Starred panel's memo key (qc1654 Claim G): the mode,
+/// The Starred panel's memo key: the mode,
 /// the open chat (whose working copy feeds the view), the
 /// search query, and a fold of everything the built view
 /// reads: the session's roster generation, its archive
-/// starred generation (qc1657: the counter the apply paths
+/// starred generation (the counter the apply paths
 /// bump when the archive's starred set changes for a message
 /// the session flag map holds no entry for), and the flag
 /// words of its starred and deleted rows in live mode, every
@@ -136,11 +136,11 @@ pub(crate) struct StarredKey {
     fold: u64,
 }
 
-/// The Starred panel's memoized view (qc1654 Claim G): the
+/// The Starred panel's memoized view: the
 /// starred-only chat view, the flat entries as owned data,
 /// the query-filtered row indices into them, and an
-/// id-to-view-position map that replaces the per-row scan of
-/// the whole roster the paint loop used to run.
+/// id-to-view-position map that replaces a per-row scan of
+/// the whole roster.
 #[derive(Clone, Default)]
 pub(crate) struct StarredMemo {
     key: StarredKey,
@@ -176,7 +176,7 @@ impl App {
             // starred row's word without changing the set, and
             // the rebuilt entry renders the deletion from that
             // bit, so a key that mixed only the set kept
-            // serving the pre-revoke body (qc1655 M-1). The
+            // serving the pre-revoke body. The
             // DELETED bit is folded even on a row whose word
             // carries no STARRED: a revoke of a starred message
             // the mirror no longer retains starts its session
@@ -229,7 +229,7 @@ impl App {
     }
 
     /// The memoized starred view, rebuilt only when its key
-    /// moves (qc1654 Claim G).
+    /// moves.
     pub(crate) fn starred_view(&self) -> std::cell::Ref<'_, StarredMemo> {
         let key = self.starred_key();
         if self.starred_memo.borrow().as_ref().is_some_and(|memo| memo.key == key) {
@@ -261,7 +261,7 @@ impl App {
             // chat.messages: live conversion builds every chat
             // with an empty message list, so reading it here
             // showed only the open chat's stars and reported
-            // "none" on real accounts (QC1614-A0-4). The
+            // "none" on real accounts. The
             // persisted FLAG_STARRED rows across all chats are
             // the truth; the open conversation's fresher working
             // copy then replaces its own chat's rows.
@@ -413,7 +413,7 @@ impl App {
                     crate::widgets::empty_state(ui, t, &crate::i18n::t("chats.no_match"));
                     return;
                 }
-                // Virtualized rows (qc1654 Claim G): only the
+                // Virtualized rows: only the
                 // painted range is laid out, at the chat list's
                 // shared row height, instead of every row on
                 // every frame.
@@ -587,7 +587,7 @@ impl App {
             } else {
                 // Already the open chat: selecting its row
                 // still presents the conversation in
-                // single-pane mode (qc1654 Claim J).
+                // single-pane mode.
                 self.conversation_open = true;
             }
             // Locate the starred message in the stream: scroll it
@@ -606,7 +606,7 @@ mod tests {
 
     #[test]
     fn view_once_snippet_is_only_the_placeholder() {
-        // Privacy finding D2: starring a view-once message must
+        // Starring a view-once message must
         // not pin its caption into this list.
         let mut vo = Message::theirs(1, "Sarah", "a secret caption", "10:00");
         vo.kind = MessageKind::Image { caption: "a secret caption".to_owned(), view_once: true };

@@ -56,13 +56,12 @@ impl App {
         let mut y = area.top() + 12.0;
 
         // A notice never paints while the crash details modal is
-        // open: a toast over the dialog was the second half of the
-        // owner's crash report screenshot.
+        // open.
         let notice = self.notice.clone().filter(|_| {
             !self.crash_details_open
                 && !(on_connect && self.live_start_error.as_deref() == self.notice_str())
         });
-        // Placement by kind (qc1641 banners vote): a Busy or
+        // Placement by kind: a Busy or
         // Error notice is a standing banner and rides the
         // window's top edge as a full-width strip; an Info
         // notice is a result toast and floats at the window's
@@ -153,9 +152,7 @@ impl App {
             // bottom-right corner with the same 12.0 margin the
             // top banners keep from the window edges. It frames
             // through the shared popup frame and dismisses
-            // through an icon button: a full app button doing a
-            // toast's dismissal job was the audit's complaint
-            // about the old floating banner.
+            // through an icon button.
             let phase = crate::anim::popup_phase(root.ctx(), "notice_banner", true, self.motion);
             if let Some(banner_p) = phase {
                 let width = (area.width() - 24.0).min(420.0);

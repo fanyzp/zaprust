@@ -1,4 +1,4 @@
-//! Channels surface (parity P5): the dedicated left panel
+//! Channels surface: the dedicated left panel
 //! behind the rail's Channels entry, the channel
 //! conversation's follower bar, the channel info dialog, and
 //! the channel poll composer.
@@ -442,8 +442,7 @@ impl App {
                 ui.horizontal(|ui| {
                     // The name is a truncating galley bounded
                     // by the card's width minus the verified
-                    // badge's reserve (item 249), the item
-                    // 177/230 pattern: a raw unbounded label
+                    // badge's reserve: a raw unbounded label
                     // lets a long server name paint past the
                     // card and push the badge offscreen.
                     let spacing = ui.spacing().item_spacing.x;
@@ -689,8 +688,7 @@ impl crate::state::App {
                     // The name is a truncating galley bounded
                     // by the dialog row's width minus the
                     // verified badge's and the close button's
-                    // reserves (item 252), the item 177/230
-                    // pattern: a raw unbounded label lets a
+                    // reserves: a raw unbounded label lets a
                     // long server name size the dialog's window
                     // past the screen and centre it offscreen.
                     let spacing = ui.spacing().item_spacing.x;
@@ -743,9 +741,9 @@ impl crate::state::App {
                 // 50-name follower sample totals about 1000 px
                 // centred on the 480 height, which pushed the
                 // header above the top edge and the tail names
-                // below the bottom one (item 279). The header
+                // below the bottom one. The header
                 // stays outside the scroll region, and the cap
-                // follows the item 130 derivation: the screen
+                // follows the same derivation: the screen
                 // height minus the frame, the header row and a
                 // breathing margin.
                 let body_max = (ui.ctx().content_rect().height() - 76.0).max(140.0);
@@ -856,8 +854,8 @@ impl crate::state::App {
                 // and Cancel / Send row below: at 12 options
                 // the unscrolled content totals about 620 px
                 // centred on the 480 height, which pushed the
-                // action row below the bottom edge (item 280).
-                // The cap follows the item 130 derivation: the
+                // action row below the bottom edge.
+                // The cap follows the same derivation: the
                 // screen height minus the frame, the question
                 // field, the add row, the toggle and the action
                 // row (280 px at the 480 minimum height).
@@ -941,8 +939,7 @@ impl crate::state::App {
                 if dispatched {
                     // The form is consumed only once the
                     // command has left; on a dispatch
-                    // failure the draft stays for a retry
-                    // (item 108).
+                    // failure the draft stays for a retry.
                     self.channel_poll_for = None;
                     self.channel_poll_question.clear();
                     self.channel_poll_options = vec![String::new(), String::new()];
@@ -958,8 +955,8 @@ fn info_row(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str) {
     ui.horizontal(|ui| {
         // The value is a truncating galley bounded by
         // the row's width minus the label's painted
-        // width and the inter-item spacing (item 261),
-        // the item 252 pattern: a raw unbounded label
+        // width and the inter-item spacing,
+        // a raw unbounded label
         // lets a long server invite code paint the URL
         // past the dialog and the screen.
         let spacing = ui.spacing().item_spacing.x;

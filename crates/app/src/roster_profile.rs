@@ -1,4 +1,4 @@
-//! Roster frame profile harness (qc1644): measures the
+//! Roster frame profile harness: measures the
 //! per-frame roster preparation the chat list pays before it
 //! can paint a single row: the visible-chats ordering
 //! (`App::visible_chats`), the one-pass roster counts
@@ -16,7 +16,7 @@
 //! then reports the wall time of each phase per frame in
 //! steady state, plus the whole preparation end to end. The
 //! steady-state numbers are the ones that matter: with the
-//! qc1644 memos warm, visible_chats is a key comparison and
+//! memos warm, visible_chats is a key comparison and
 //! a borrowed slice, so its phase should sit near zero next
 //! to the counts pass, which still walks the roster once.
 

@@ -76,7 +76,7 @@ fn parse(text: &str) -> Vec<(String, Style)> {
     out
 }
 
-/// The per-frame body path's job cache (qc1644): a bubble
+/// The per-frame body path's job cache: a bubble
 /// body is re-laid-out on every frame its row paints, and
 /// building its LayoutJob re-parses the WhatsApp markers from
 /// scratch each time. The job is a pure function of the body
@@ -478,8 +478,8 @@ mod tests {
         union
     }
 
-    /// Board item 98: the struck word in the showcase message
-    /// was reported as rendering overlapped. The layout contract
+    /// The struck word in the showcase message
+    /// must not render overlapped: the layout contract
     /// that keeps it clean is pinned here at the two widths the
     /// bubble paints this body at on a 1440x900 desktop (the
     /// measure-pass cap and the final inner width once the
@@ -749,7 +749,7 @@ mod tests {
         galley.expect("galley laid out")
     }
 
-    /// VRF-01: the shipped bubble split "install" across rows
+    /// The shipped bubble split "install" across rows
     /// ("inst" / "all") because the wrap allowed a break at any
     /// character. Rows must break at word boundaries: joining
     /// the trailing fragment of one row with the leading
@@ -804,9 +804,9 @@ mod tests {
         }
     }
 
-    /// VRF-01 paint layer: the row mesh is what the tessellator
+    /// Paint layer: the row mesh is what the tessellator
     /// copies verbatim into the frame's triangles, so a glyph
-    /// that paints twice (the reported overlap) would show up
+    /// that paints twice would show up
     /// here as extra vertices. Every glyph of the showcase
     /// body, styled or plain, owns exactly one textured quad
     /// (four vertices) whose corners are its atlas cell rect, and

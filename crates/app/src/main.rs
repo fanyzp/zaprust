@@ -124,8 +124,7 @@ fn init_debug_tracing() {
     let appender = tracing_appender::rolling::daily(&dir, "zaprust-debug.log");
     // The appender creates today's file eagerly, after the
     // startup hardening pass has already run, so tighten the
-    // debug dir again now that the fresh file exists (privacy
-    // audit C4). A file created by a midnight rotation during a
+    // debug dir again now that the fresh file exists. A file created by a midnight rotation during a
     // long session still lands with default permissions inside
     // the 0700 data dir and is tightened at the next start.
     #[cfg(unix)]
@@ -141,17 +140,15 @@ fn init_debug_tracing() {
         .try_init();
 }
 
-/// Tightens data-directory permissions on Unix (security audit
-/// SEC-06): the directory itself and every directory under it
+/// Tightens data-directory permissions on Unix:
+/// the directory itself and every directory under it
 /// become owner-only (0700), and every file under it becomes
 /// 0600. That covers the archive and its sidecars, the secrets
 /// and key files, the per-account session databases under
-/// `accounts/<id>/` (an earlier version of this pass looked for
-/// them one level too shallow and never reached them, and never
-/// touched `crashes/` either; privacy audit A4), and every other
+/// `accounts/<id>/`, `crashes/`, and every other
 /// artifact the app keeps there: settings,
 /// feature state, stickers, downloads, exports, pasted temps,
-/// crash reports and debug output (A5). Symlinks are not
+/// crash reports and debug output. Symlinks are not
 /// followed. Runs at startup; files created later in the
 /// session are tightened on the next start, and the writers of
 /// the most sensitive files (secrets, key, downloads, exports,
@@ -252,7 +249,7 @@ fn main() -> eframe::Result {
 /// backend supervisor and the feature guard, so in practice this hook
 /// is the last resort for the UI thread itself.
 ///
-/// Maintained invariant (privacy audit C3): the crash scrubber
+/// Maintained invariant: the crash scrubber
 /// masks secret shapes, phone-like numbers, and the home prefix,
 /// but it is NOT a content filter: it does not mask names or
 /// message text. Panic messages must therefore never interpolate
@@ -346,8 +343,8 @@ mod tests {
         std::fs::metadata(path).expect("metadata").permissions().mode() & 0o777
     }
 
-    /// The hardening pass (privacy audit A4/A5) reaches the
-    /// files the old hand-listed version never did: a session
+    /// The hardening pass reaches the
+    /// files a hand-listed pass would miss: a session
     /// database nested two levels down under `accounts/<id>/`,
     /// a crash report, and an ordinary artifact, all starting
     /// at permissive default modes.
@@ -377,7 +374,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Privacy audit C4: the rolling appender creates today's
+    /// The rolling appender creates today's
     /// log file when it is built, which is after the startup
     /// hardening pass, so the tightening call in
     /// `init_debug_tracing` is what closes the gap. This mirrors

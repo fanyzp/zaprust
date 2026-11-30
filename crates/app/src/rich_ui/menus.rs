@@ -951,20 +951,6 @@ impl App {
                             && crate::widgets::menu_item_icon(
                                 ui,
                                 t,
-                                Some(crate::icons::Icon::Blocks),
-                                &crate::i18n::t("attach.interactive"),
-                                None,
-                            )
-                            .clicked()
-                        {
-                            self.composer.interactive_draft =
-                                Some(crate::state::InteractiveDraft::new());
-                            close = true;
-                        }
-                        if !in_channel
-                            && crate::widgets::menu_item_icon(
-                                ui,
-                                t,
                                 Some(crate::icons::Icon::CalendarMonth),
                                 &crate::i18n::t("attach.event"),
                                 None,
@@ -980,18 +966,6 @@ impl App {
                                 start_time: "19:00".to_owned(),
                                 ..Default::default()
                             });
-                            close = true;
-                        }
-                        crate::widgets::soft_separator(ui, t);
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::X),
-                            &crate::i18n::t("common.close"),
-                            Some("Esc"),
-                        )
-                        .clicked()
-                        {
                             close = true;
                         }
                     });

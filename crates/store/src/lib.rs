@@ -162,7 +162,7 @@ impl From<std::io::Error> for StoreError {
 }
 
 /// The newest schema version this build migrates to.
-pub const SCHEMA_VERSION: i64 = 16;
+pub const SCHEMA_VERSION: i64 = 17;
 
 /// `store_meta` key recording that the one-time freelist purge
 /// (see [`Store::open`]) has run for this archive. The purge
@@ -1228,6 +1228,27 @@ impl Store {
                         }
                     }
                     tx.execute_batch("PRAGMA user_version = 16;")?;
+                }
+                16 => {
+                    // v17: the expiry pass filters on
+                    // expires_at, which no index covered, so
+                    // every pass scanned the whole archive even
+                    // when nothing was due. The partial index
+                    // holds only timed rows, so a pass with
+                    // nothing due reads an empty index instead.
+                    let messages_exists: bool = tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM sqlite_master
+                         WHERE type = 'table' AND name = 'messages')",
+                        [],
+                        |row| row.get(0),
+                    )?;
+                    if messages_exists {
+                        tx.execute_batch(
+                            "CREATE INDEX IF NOT EXISTS idx_messages_expires_at
+                                ON messages (expires_at) WHERE expires_at != 0;",
+                        )?;
+                    }
+                    tx.execute_batch("PRAGMA user_version = 17;")?;
                 }
                 _ => return Err(StoreError::BadSchemaVersion(version)),
             }

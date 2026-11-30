@@ -587,6 +587,67 @@ impl App {
                                 ));
                             }
                         }
+                        // A locate (search jump, starred jump)
+                        // can target this row: it used to ride
+                        // the bubble path, so the scroll, the
+                        // fading highlight and the search wash
+                        // apply to the notice row exactly as
+                        // they apply to a bubble.
+                        let notice_rect = egui::Rect::from_min_size(
+                            egui::Pos2::new(rect.left(), iter_top),
+                            egui::Vec2::new(rect.width(), ui.cursor().top() - iter_top),
+                        );
+                        if self.scroll_to_message == Some(msg.id) {
+                            ui.scroll_to_rect_animation(
+                                notice_rect,
+                                Some(egui::Align::Center),
+                                egui::style::ScrollAnimation::new(
+                                    2600.0,
+                                    egui::emath::Rangef::new(0.18, 0.22),
+                                ),
+                            );
+                        }
+                        if self.highlight_message == Some(msg.id) {
+                            let now_t = ui.ctx().input(|i| i.time);
+                            if self.highlight_started.is_none() {
+                                self.highlight_started = Some(now_t);
+                            }
+                            let start = self.highlight_started.unwrap_or(now_t);
+                            let progress = ((now_t - start) / 1.8) as f32;
+                            if progress < 1.0 {
+                                let alpha = ((1.0 - progress) * 70.0) as u8;
+                                let mut wash = rgb(t.accent);
+                                wash = egui::Color32::from_rgba_unmultiplied(
+                                    wash.r(),
+                                    wash.g(),
+                                    wash.b(),
+                                    alpha,
+                                );
+                                ui.painter().rect_filled(
+                                    notice_rect.expand(3.0),
+                                    CornerRadius::same(crate::bubble::BUBBLE_RADIUS + 2),
+                                    wash,
+                                );
+                                ui.ctx().request_repaint();
+                            } else {
+                                self.highlight_message = None;
+                                self.highlight_started = None;
+                            }
+                        }
+                        if self.chat_search.open && self.chat_search.current == Some(msg.id) {
+                            let mut wash = rgb(t.accent);
+                            wash = egui::Color32::from_rgba_unmultiplied(
+                                wash.r(),
+                                wash.g(),
+                                wash.b(),
+                                55,
+                            );
+                            ui.painter().rect_filled(
+                                notice_rect.expand(3.0),
+                                CornerRadius::same(crate::bubble::BUBBLE_RADIUS + 2),
+                                wash,
+                            );
+                        }
                         idx += 1;
                         continue;
                     }
@@ -1866,7 +1927,14 @@ fn time_chip_between(prev: &Message, msg: &Message) -> bool {
 /// display name in the demo), so two group members who share
 /// a display name never pack into one run.
 fn group_key(m: &Message, key: Option<String>) -> Option<(bool, Option<String>)> {
-    if m.kind == core::model::MessageKind::System {
+    // System rows and unsupported notices are not participant
+    // messages: they break a sender group instead of joining
+    // it, so the bubbles around them keep their own group
+    // header and avatar placement.
+    if matches!(
+        m.kind,
+        core::model::MessageKind::System | core::model::MessageKind::Unsupported { .. }
+    ) {
         None
     } else {
         Some((m.is_mine(), key))

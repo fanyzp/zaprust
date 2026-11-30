@@ -9079,11 +9079,14 @@ mod burst_drain_tests {
 
     /// View-once video bytes land in memory (never a
     /// file), the player starts from them and presents a real
-    /// decoded frame of the actual video.
+    /// decoded frame of the actual video. This is the fake
+    /// session's flow: a real linked session never serves
+    /// view-once bytes at all (see the refusal test below),
+    /// so the player-from-bytes path is exercised where it
+    /// remains reachable.
     #[test]
     pub(super) fn view_once_video_bytes_start_a_real_player() {
         let (mut app, tx, ctx, cmd_rx) = live_app();
-        make_real(&mut app);
         tx.send(BackendEvent::MessageUpsert(video_message("vid-vo", BASE_TS, true, true))).unwrap();
         drain_all(&mut app, &ctx);
         app.selected_chat = jid_id(CHAT_JID);
@@ -9129,6 +9132,32 @@ mod burst_drain_tests {
         let frame = player.current.as_ref().unwrap();
         assert_eq!((frame.width, frame.height), (128, 96));
         assert_eq!(frame.pts, 0.0);
+    }
+
+    /// In a real linked session a view-once video is never
+    /// fetched: WhatsApp does not serve view-once content to
+    /// linked devices, so neither the video fetch nor the
+    /// poster fetch dispatches a command, and the bubble
+    /// stays the unavailable placeholder.
+    #[test]
+    pub(super) fn view_once_video_fetch_is_refused_in_a_real_session() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        make_real(&mut app);
+        tx.send(BackendEvent::MessageUpsert(video_message("vid-vo", BASE_TS, true, true))).unwrap();
+        drain_all(&mut app, &ctx);
+        app.selected_chat = jid_id(CHAT_JID);
+        let mid = message_id(CHAT_JID, "vid-vo");
+
+        app.ensure_video_fetch(mid, true);
+        assert!(
+            cmd_rx.try_recv().is_err(),
+            "no FetchVideo command may leave for view-once content in a real session"
+        );
+        app.ensure_poster_fetch(mid);
+        assert!(
+            cmd_rx.try_recv().is_err(),
+            "no FetchVideoPoster command may leave for view-once content in a real session"
+        );
     }
 
     /// Closing the

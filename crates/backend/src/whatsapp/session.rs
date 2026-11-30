@@ -709,7 +709,7 @@ fn is_broadcast_list(jid: &str) -> bool {
 }
 
 /// The chat a command sends to, when the command is one of the
-/// six chat-send kinds: those are the commands the dispatch loop
+/// five chat-send kinds: those are the commands the dispatch loop
 /// routes onto per-chat send queues. Everything else returns
 /// `None` and keeps the serial dispatch path.
 fn chat_send_target(cmd: &BackendCommand) -> Option<&str> {
@@ -718,7 +718,6 @@ fn chat_send_target(cmd: &BackendCommand) -> Option<&str> {
         | BackendCommand::SendMedia { chat_jid, .. }
         | BackendCommand::SendLocation { chat_jid, .. }
         | BackendCommand::SendContact { chat_jid, .. }
-        | BackendCommand::SendInteractive { chat_jid, .. }
         | BackendCommand::SendInteractiveResponse { chat_jid, .. } => Some(chat_jid),
         _ => None,
     }
@@ -820,7 +819,6 @@ fn queued_send_identity(cmd: &BackendCommand) -> Option<(String, Option<String>)
         | BackendCommand::SendMedia { chat_jid, send_id, .. }
         | BackendCommand::SendLocation { chat_jid, send_id, .. }
         | BackendCommand::SendContact { chat_jid, send_id, .. }
-        | BackendCommand::SendInteractive { chat_jid, send_id, .. }
         | BackendCommand::SendInteractiveResponse { chat_jid, send_id, .. } => {
             Some((chat_jid.clone(), send_id.clone()))
         }
@@ -929,7 +927,7 @@ async fn execute_chat_send_guarded(
     }
 }
 
-/// Executes one chat send from a chat's send queue: the six
+/// Executes one chat send from a chat's send queue: the five
 /// send kinds, with the same behavior (same cache warm,
 /// same link preview, same 600-second media budget, same
 /// outcome events),
@@ -1132,32 +1130,6 @@ async fn execute_chat_send(
                 }
             }
         }
-        BackendCommand::SendInteractive { chat_jid, send_id, spec } => {
-            let send_id = send_id.unwrap_or_else(crate::mint_message_id);
-            match chat_jid.parse::<Jid>() {
-                Ok(jid) => {
-                    spawn_cache_warm(client, &jid);
-                    let is_group = chat_jid.ends_with("@g.us");
-                    let message = super::send::outgoing_interactive_message(&spec);
-                    match send_with_id(client, jid, message, Some(&send_id)).await {
-                        Ok(sent) => events.emit(BackendEvent::MessageSent {
-                            chat_jid: chat_jid.clone(),
-                            message_id: sent.message_id.to_string(),
-                        }),
-                        Err(e) => events.emit(BackendEvent::MessageSendFailed {
-                            chat_jid: chat_jid.clone(),
-                            message_id: send_id.clone(),
-                            failure: send_failure(&e, is_group),
-                        }),
-                    }
-                }
-                Err(e) => {
-                    events.emit(BackendEvent::Error {
-                        message: format!("Invalid chat address: {e}"),
-                    });
-                }
-            }
-        }
         BackendCommand::SendInteractiveResponse {
             chat_jid,
             send_id,
@@ -1200,7 +1172,7 @@ async fn execute_chat_send(
                 }
             }
         }
-        // The dispatch loop routes only the six send kinds here;
+        // The dispatch loop routes only the five send kinds here;
         // anything else is a routing bug, and dropping it loudly
         // in the log beats silently losing a command.
         other => {
@@ -2124,7 +2096,6 @@ pub(super) async fn run_async(
                 | BackendCommand::SendMedia { .. }
                 | BackendCommand::SendLocation { .. }
                 | BackendCommand::SendContact { .. }
-                | BackendCommand::SendInteractive { .. }
                 | BackendCommand::SendInteractiveResponse { .. } => {
                     // Chat sends never reach the handler: the
                     // dispatch loop intercepts them and runs them

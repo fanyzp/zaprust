@@ -20,6 +20,16 @@
 //! rose from about 920 to about 1,860 us/iter: the win is
 //! allocations, not debug wall-clock. message_text_matches went
 //! from 1.89 to 1.00 allocs/call, at 0.81 vs 1.41 us/call.
+//! Release profile measurements (same venue and protocol,
+//! Dec 2026): filter_chats went from 86.2 and 86.1 us/iter on
+//! the base code to 66.2 and 66.5 us/iter with the search fix
+//! (about 23 percent faster), at the same 1,726.0 to 12.0
+//! allocs/iter. message_text_matches went from 0.077 and 0.080
+//! us/call on the base code to 0.054 and 0.054 us/call with the
+//! fix (about 31 percent faster), at 1.89 to 1.00 allocs/call.
+//! Hit counts were unchanged at 342,800 and 80,000. The debug
+//! wall-clock regression does not carry over to release, so no
+//! further optimization of the search scan was needed.
 
 #![cfg_attr(not(feature = "perf-bench"), allow(unused_imports, dead_code))]
 

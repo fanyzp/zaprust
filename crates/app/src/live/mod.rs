@@ -2534,6 +2534,7 @@ pub(crate) fn to_message_with_flags(live: &LiveMessage, flags: i64) -> Message {
         kept: flags & store::FLAG_KEPT != 0,
         pinned: flags & store::FLAG_PINNED_MESSAGE != 0 || live.pinned,
         forwarded,
+        forwarding_score: live.forwarding_score,
         expires_at: u64::try_from(live.expires_at).unwrap_or(0),
     }
 }

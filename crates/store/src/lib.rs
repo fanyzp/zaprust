@@ -261,6 +261,10 @@ struct MessageData {
     edited: bool,
     #[serde(default)]
     forwarded: bool,
+    /// The wire forwarding chain length, archived so the
+    /// "Forwarded many times" label survives a restart.
+    #[serde(default)]
+    forwarding_score: u32,
     #[serde(default)]
     view_once: bool,
     /// A photo's re-download reference, archived with the message
@@ -1693,6 +1697,7 @@ impl Store {
             link_preview: msg.link_preview.clone(),
             edited: msg.edited,
             forwarded: msg.forwarded,
+            forwarding_score: msg.forwarding_score,
             view_once: msg.view_once,
             photo_ref: msg.photo_ref.clone(),
             voice_ref: msg.voice_ref.clone(),
@@ -2966,6 +2971,7 @@ impl Store {
         msg.link_preview = data.link_preview;
         msg.edited = data.edited;
         msg.forwarded = data.forwarded;
+        msg.forwarding_score = data.forwarding_score;
         msg.view_once = data.view_once;
         msg.photo_ref = data.photo_ref;
         msg.voice_ref = data.voice_ref;
@@ -4141,6 +4147,31 @@ mod tests {
             .map(|(m, _)| m)
             .collect();
         assert_eq!(msgs, scripted_messages());
+    }
+
+    /// The forwarding chain count archives with the message,
+    /// so the "Forwarded many times" label survives a restart;
+    /// a message that was never forwarded reads back as zero.
+    #[test]
+    fn forwarding_score_round_trips() {
+        let store = Store::open_in_memory().unwrap();
+        let chat = &scripted_chats()[0];
+        store.upsert_chat(chat).unwrap();
+        let mut forwarded =
+            LiveMessage::text("f1", chat.jid.clone(), None, "passed along", 100, false);
+        forwarded.forwarded = true;
+        forwarded.forwarding_score = 7;
+        store.upsert_message(&forwarded, 0).unwrap();
+        let plain = LiveMessage::text("f2", chat.jid.clone(), None, "first hand", 200, false);
+        store.upsert_message(&plain, 0).unwrap();
+        let msgs: Vec<LiveMessage> =
+            store.messages(&chat.jid).unwrap().into_iter().map(|(m, _)| m).collect();
+        let fwd = msgs.iter().find(|m| m.id == "f1").expect("forwarded message stored");
+        assert!(fwd.forwarded);
+        assert_eq!(fwd.forwarding_score, 7);
+        let plain = msgs.iter().find(|m| m.id == "f2").expect("plain message stored");
+        assert!(!plain.forwarded);
+        assert_eq!(plain.forwarding_score, 0);
     }
 
     #[test]

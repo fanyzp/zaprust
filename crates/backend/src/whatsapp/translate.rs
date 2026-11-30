@@ -528,12 +528,13 @@ pub(super) fn translate_event(
             // labels and a raw chat title wherever they are still
             // stored, and its guards keep resolved names safe.
             let action = &update.action;
+            let usable = |n: &String| !n.trim().is_empty() && !is_masked_phone_title(n);
             let name = action
                 .full_name
                 .clone()
-                .filter(|n| !n.trim().is_empty())
-                .or_else(|| action.first_name.clone().filter(|n| !n.trim().is_empty()))
-                .or_else(|| action.username.clone().filter(|n| !n.trim().is_empty()));
+                .filter(|n| usable(n))
+                .or_else(|| action.first_name.clone().filter(|n| usable(n)))
+                .or_else(|| action.username.clone().filter(|n| usable(n)));
             // The action's JID windows (its own JID plus the
             // lid/pn fields) name the contact's two forms, and
             // the pairing is an identity fact the book resolves
@@ -993,7 +994,7 @@ impl IdentityBook {
             .pushnames
             .iter()
             .filter_map(|p| Some((bare_jid(p.id.as_deref()?), p.pushname.clone()?)))
-            .filter(|(_, name)| !name.trim().is_empty())
+            .filter(|(_, name)| !name.trim().is_empty() && !is_masked_phone_title(name))
             .collect();
         for mapping in &sync.phone_number_to_lid_mappings {
             if let (Some(pn), Some(lid)) = (&mapping.pn_jid, &mapping.lid_jid) {
@@ -1049,7 +1050,7 @@ impl IdentityBook {
         if saved_changed || mapping_touches_saved {
             self.saved_revision += 1;
         }
-        self.push.extend(other.push);
+        self.push.extend(other.push.into_iter().filter(|(_, name)| !is_masked_phone_title(name)));
         // The payload's pairings join through the one learning
         // path, so a pair this payload re-points retires the
         // stale edges it replaces here too, and a saved entry
@@ -1063,7 +1064,10 @@ impl IdentityBook {
     /// or a history payload's inline contact).
     pub(super) fn note_saved(&mut self, jid: &str, name: &str) {
         let jid = &bare_jid(jid);
-        if !name.trim().is_empty() && self.saved.get(jid).map(String::as_str) != Some(name) {
+        if !name.trim().is_empty()
+            && !is_masked_phone_title(name)
+            && self.saved.get(jid).map(String::as_str) != Some(name)
+        {
             self.saved.insert(jid.to_owned(), name.to_owned());
             self.saved_revision += 1;
         }
@@ -1154,7 +1158,7 @@ impl IdentityBook {
     /// Records a push name for a JID (a live message carries its
     /// sender's current push name).
     pub(super) fn note_push(&mut self, jid: &str, name: &str) {
-        if !name.trim().is_empty() {
+        if !name.trim().is_empty() && !is_masked_phone_title(name) {
             self.push.insert(bare_jid(jid), name.to_owned());
         }
     }
@@ -1567,12 +1571,16 @@ fn history_message(
         // happens to carry.
         let own_push_name =
             info.push_name.clone().filter(|n| !n.trim().is_empty() && !is_masked_phone_title(n));
-        let resolved = sender_jid
-            .as_deref()
-            .and_then(|jid| book.name_for(jid))
-            .or(own_push_name)
+        // Only a name-grade resolution is recorded as a
+        // resolved sender: the formatted-number fallback is a
+        // label, not a name, and recording it would crowd out
+        // a real name a later message in the same sync carries
+        // (the caller deduplicates by JID, first entry wins).
+        let name_grade = sender_jid.as_deref().and_then(|jid| book.name_for(jid)).or(own_push_name);
+        let resolved = name_grade
+            .clone()
             .or_else(|| sender_jid.as_deref().and_then(|jid| book.phone_for(jid)));
-        if let (Some(jid), Some(name)) = (&sender_jid, &resolved) {
+        if let (Some(jid), Some(name)) = (&sender_jid, &name_grade) {
             if !is_raw_identifier(name) {
                 resolved_senders.push((jid.clone(), name.clone()));
             }
@@ -4160,6 +4168,44 @@ mod saved_contacts_translate_tests {
                 alt_jids: vec!["21750217740322@lid".to_owned()],
             }]],
             "the new contact is reported once, under the phone-number JID"
+        );
+    }
+
+    /// A contact update whose full name is the server-masked
+    /// phone form has not provided that name: candidate
+    /// selection falls through to the first name, and the mask
+    /// is neither reported as a saved contact nor broadcast as
+    /// a rename.
+    #[test]
+    fn contact_update_skips_a_server_masked_full_name() {
+        let mut action = wa::sync_action_value::ContactAction::default();
+        action.full_name = Some(
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}33"
+                .to_owned(),
+        );
+        action.first_name = Some("Sari".to_owned());
+        action.pn_jid = Some("628111222333@s.whatsapp.net".to_owned());
+        let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
+            .expect("valid timestamp");
+        let event = Event::ContactUpdate(
+            ContactUpdate::builder()
+                .jid("628111222333@s.whatsapp.net".parse::<Jid>().expect("valid jid"))
+                .timestamp(at)
+                .action(Box::new(action))
+                .from_full_sync(false)
+                .build(),
+        );
+        let (sink, rx) = sink();
+        translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
+        let events: Vec<BackendEvent> = rx.try_iter().collect();
+        assert_eq!(
+            saved_reports(&events),
+            vec![vec![SavedContact {
+                jid: "628111222333@s.whatsapp.net".to_owned(),
+                name: "Sari".to_owned(),
+                alt_jids: Vec::new(),
+            }]],
+            "the first name is reported, never the mask"
         );
     }
 
@@ -6764,10 +6810,9 @@ mod live_pairing_fix_tests {
             Some("+6281234567890"),
             "the label is the formatted number, never the server mask"
         );
-        assert_eq!(
-            resolved,
-            vec![("6281234567890@s.whatsapp.net".to_owned(), "+6281234567890".to_owned())],
-            "the number is the recorded sender name, never the mask"
+        assert!(
+            resolved.is_empty(),
+            "the number fallback is a label, not a resolved sender name: {resolved:?}"
         );
     }
 
@@ -6813,6 +6858,35 @@ mod live_pairing_fix_tests {
             "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
         assert_eq!(book.sender_label(pn, masked), "+6281234567849");
         assert_eq!(book.dm_title(pn, Some(masked)), "+6281234567849");
+    }
+
+    /// A server-masked value never enters the identity book,
+    /// so it can never replace a name the book already holds:
+    /// not as a noted push name, not as a noted saved name, and
+    /// not through an absorbed payload book.
+    #[test]
+    fn masked_names_never_enter_or_replace_in_the_book() {
+        let pn = "6281234567849@s.whatsapp.net";
+        let masked =
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
+        let mut book = super::IdentityBook::default();
+        book.note_push(pn, "Alice");
+        book.note_push(pn, masked);
+        assert_eq!(
+            book.name_for(pn).as_deref(),
+            Some("Alice"),
+            "a mask does not replace a push name"
+        );
+        book.note_saved(pn, masked);
+        assert!(book.saved_contacts().is_empty(), "a mask is not a saved name");
+        let mut payload = super::IdentityBook::default();
+        payload.push.insert(pn.to_owned(), masked.to_owned());
+        book.absorb(payload);
+        assert_eq!(
+            book.name_for(pn).as_deref(),
+            Some("Alice"),
+            "an absorbed mask does not replace either"
+        );
     }
 
     /// The live path resolves through the session book in the

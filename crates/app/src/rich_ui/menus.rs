@@ -1272,7 +1272,13 @@ impl App {
                     ui.set_opacity(grp_p);
                 }
                 show_popup(self.popup_frame(), self.tokens, ui, |ui| {
-                    ui.set_width(360.0);
+                    // 360 at rest, but never wider than the
+                    // window minus the frame margins and a
+                    // breathing gap: at the app's minimum
+                    // window width the close button must stay
+                    // on screen.
+                    let width = (ctx.content_rect().width() - 48.0).clamp(240.0, 360.0);
+                    ui.set_width(width);
                     ui.add_enabled_ui(!exiting, |ui| {
                         let title = match self.new_chat.step {
                             crate::state::NewChatStep::Picker => {
@@ -1312,9 +1318,14 @@ impl App {
                                 &mut open_self,
                                 &mut picked,
                             ),
-                            crate::state::NewChatStep::ContactForm => {
-                                self.new_chat_form_body(ui, t, &mut back, &mut message, &mut save)
-                            }
+                            crate::state::NewChatStep::ContactForm => self.new_chat_form_body(
+                                ui,
+                                t,
+                                width,
+                                &mut back,
+                                &mut message,
+                                &mut save,
+                            ),
                         }
                     });
                 });
@@ -1354,7 +1365,13 @@ impl App {
             self.do_new_contact_save();
         }
         if back {
+            // Back abandons what the form started: an
+            // in-flight check or save loses its claim, so a
+            // late outcome cannot open a chat or move the
+            // picker after the user left the form.
             self.new_chat.step = crate::state::NewChatStep::Picker;
+            self.new_chat.checking = None;
+            self.new_chat.saving = None;
             self.new_chat.not_found = None;
             self.new_chat.error = None;
             self.new_chat.save_error = None;
@@ -1512,6 +1529,7 @@ impl App {
         &mut self,
         ui: &mut egui::Ui,
         t: core::theme::Tokens,
+        width: f32,
         back: &mut bool,
         message: &mut bool,
         save: &mut bool,
@@ -1523,8 +1541,19 @@ impl App {
         );
         ui.add_space(SP_2);
         let busy = self.new_chat.checking.is_some() || self.new_chat.saving.is_some();
+        // Field widths follow the popup's (possibly
+        // window-clamped) width: the phone field spans the
+        // content, the name pair splits what remains.
+        let phone_w = width - 20.0;
+        let name_w = (phone_w - 8.0) / 2.0;
         ui.add_enabled_ui(!busy, |ui| {
-            crate::widgets::text_field(ui, t, &mut self.new_chat.phone, "+62 812 3456 7890", 340.0);
+            crate::widgets::text_field(
+                ui,
+                t,
+                &mut self.new_chat.phone,
+                "+62 812 3456 7890",
+                phone_w,
+            );
             ui.add_space(SP_1_5);
             ui.horizontal(|ui| {
                 crate::widgets::text_field(
@@ -1532,26 +1561,26 @@ impl App {
                     t,
                     &mut self.new_chat.first_name,
                     &crate::i18n::t("chats.first_name"),
-                    166.0,
+                    name_w,
                 );
                 crate::widgets::text_field(
                     ui,
                     t,
                     &mut self.new_chat.surname,
                     &crate::i18n::t("chats.surname"),
-                    166.0,
+                    name_w,
                 );
             });
+            ui.add_space(SP_1);
+            if crate::widgets::checkbox_row(
+                ui,
+                t,
+                self.new_chat.also_save,
+                &crate::i18n::t("chats.also_save_phone"),
+            ) {
+                self.new_chat.also_save = !self.new_chat.also_save;
+            }
         });
-        ui.add_space(SP_1);
-        if crate::widgets::checkbox_row(
-            ui,
-            t,
-            self.new_chat.also_save,
-            &crate::i18n::t("chats.also_save_phone"),
-        ) {
-            self.new_chat.also_save = !self.new_chat.also_save;
-        }
         if !self.live_mode {
             ui.label(
                 RichText::new(crate::i18n::t("chats.new_chat_live_only"))

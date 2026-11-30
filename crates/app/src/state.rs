@@ -1453,10 +1453,17 @@ pub(crate) struct NewChatState {
     /// phone's own address book, not only to the WhatsApp
     /// contact list.
     pub(crate) also_save: bool,
-    /// The number whose contact save is in flight, as typed.
-    /// The save outcome events carry the number back, and
-    /// only an outcome for this exact input moves the form.
-    pub(crate) saving: Option<String>,
+    /// The contact save in flight: the number as typed and
+    /// the request id the dispatch carried. The save outcome
+    /// events carry both back, and only an outcome matching
+    /// the pair moves the form (a late answer to an
+    /// abandoned save of the same number cannot be mistaken
+    /// for the current one).
+    pub(crate) saving: Option<(String, u64)>,
+    /// The per-session save counter: bumped on every save
+    /// dispatch, never reset, so request ids never repeat
+    /// within a session.
+    pub(crate) save_seq: u64,
     /// The contact save failed, in user words, shown inline
     /// in the form.
     pub(crate) save_error: Option<String>,
@@ -3619,6 +3626,7 @@ impl App {
                 surname: String::new(),
                 also_save: true,
                 saving: None,
+                save_seq: 0,
                 save_error: None,
             },
             business: BusinessState::new(),

@@ -3565,14 +3565,16 @@ impl crate::state::App {
                     self.new_chat.error = Some(message);
                 }
             }
-            BackendEvent::ContactSaved { phone } => {
+            BackendEvent::ContactSaved { phone, request_id } => {
                 // Only the form's own outstanding save moves:
                 // a landed save continues into the lookup that
                 // opens the chat (see apply_contact_saved).
-                self.apply_contact_saved(&phone);
+                self.apply_contact_saved(&phone, request_id);
             }
-            BackendEvent::ContactSaveFailed { phone, message } => {
-                if self.new_chat.saving.as_deref() == Some(phone.as_str()) {
+            BackendEvent::ContactSaveFailed { phone, message, request_id } => {
+                if self.new_chat.saving.as_ref().map(|(p, id)| (p.as_str(), *id))
+                    == Some((phone.as_str(), request_id))
+                {
                     self.new_chat.saving = None;
                     self.new_chat.save_error = Some(message);
                 }
@@ -11835,17 +11837,28 @@ mod burst_drain_tests {
         app.new_chat.also_save = true;
         app.do_new_contact_save();
         match cmd_rx.try_recv() {
-            Ok(BackendCommand::SaveContact { phone, full_name, first_name, save_on_primary }) => {
+            Ok(BackendCommand::SaveContact {
+                phone,
+                full_name,
+                first_name,
+                save_on_primary,
+                request_id,
+            }) => {
                 assert_eq!(phone, "+1 (000) 000-0099");
                 assert_eq!(full_name, "Nadia Rahman");
                 assert_eq!(first_name, "Nadia");
                 assert!(save_on_primary);
+                assert_eq!(request_id, 1, "the session's first save carries id 1");
             }
             other => panic!("expected a SaveContact, got {other:?}"),
         }
-        assert_eq!(app.new_chat.saving.as_deref(), Some("+1 (000) 000-0099"));
+        assert_eq!(app.new_chat.saving, Some(("+1 (000) 000-0099".to_owned(), 1)));
         assert!(cmd_rx.try_recv().is_err(), "nothing else leaves before the save answers");
-        tx.send(BackendEvent::ContactSaved { phone: "+1 (000) 000-0099".to_owned() }).unwrap();
+        tx.send(BackendEvent::ContactSaved {
+            phone: "+1 (000) 000-0099".to_owned(),
+            request_id: 1,
+        })
+        .unwrap();
         drain_all(&mut app, &ctx);
         assert!(app.new_chat.saving.is_none(), "the save flag clears");
         match cmd_rx.try_recv() {
@@ -11895,19 +11908,33 @@ mod burst_drain_tests {
         app.new_chat.first_name = "Nadia".to_owned();
         app.do_new_contact_save();
         assert!(matches!(cmd_rx.try_recv(), Ok(BackendCommand::SaveContact { .. })));
-        assert_eq!(app.new_chat.saving.as_deref(), Some("10000000099"));
+        assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
         // A failure for another number is not this form's.
         tx.send(BackendEvent::ContactSaveFailed {
             phone: "10000000007".to_owned(),
             message: "stale".to_owned(),
+            request_id: 1,
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        assert_eq!(app.new_chat.saving.as_deref(), Some("10000000099"));
+        assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
+        assert!(app.new_chat.save_error.is_none(), "a stale failure changes nothing");
+        // Neither is a failure for the same number under a
+        // different request id (a late answer to an earlier,
+        // abandoned save of the same number).
+        tx.send(BackendEvent::ContactSaveFailed {
+            phone: "10000000099".to_owned(),
+            message: "stale".to_owned(),
+            request_id: 99,
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
         assert!(app.new_chat.save_error.is_none(), "a stale failure changes nothing");
         tx.send(BackendEvent::ContactSaveFailed {
             phone: "10000000099".to_owned(),
             message: "the server refused".to_owned(),
+            request_id: 1,
         })
         .unwrap();
         drain_all(&mut app, &ctx);

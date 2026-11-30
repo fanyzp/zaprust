@@ -1065,11 +1065,26 @@ impl crate::state::App {
         // already represented, so the saved pass does not
         // add the same person twice.
         let mut represented: std::collections::HashSet<String> = std::collections::HashSet::new();
+        // Identities of locked direct chats (their own JID
+        // and their canonical saved-contact key): the saved
+        // pass must not reintroduce a locked person as a
+        // lookup row, or the picker would route around the
+        // locked folder's gate.
+        let mut locked_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
         for chat in &self.chats {
-            if chat.kind != core::model::ChatKind::Dm || chat.locked {
+            if chat.kind != core::model::ChatKind::Dm {
                 continue;
             }
             let jid = session.and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
+            if chat.locked {
+                if let (Some(jid), Some(s)) = (jid, session) {
+                    locked_keys.insert(jid.to_owned());
+                    if let Some(canonical) = s.saved_contact_forms.get(jid) {
+                        locked_keys.insert(canonical.clone());
+                    }
+                }
+                continue;
+            }
             if crate::chat_list::is_self_chat(chat, &own, jid, &self.own_display_name()) {
                 continue;
             }
@@ -1096,12 +1111,24 @@ impl crate::state::App {
             out.push(crate::state::NewChatContact { name, phone, chat_id: Some(chat.id) });
         }
         if let Some(s) = session {
+            // Canonical key -> phone-number form, for saved
+            // contacts keyed by a non-number address (their
+            // number still searches and dials).
+            let mut phone_forms: std::collections::HashMap<&str, &str> =
+                std::collections::HashMap::new();
+            for (form, canonical) in &s.saved_contact_forms {
+                if form.ends_with("@s.whatsapp.net") {
+                    phone_forms.insert(canonical.as_str(), form.as_str());
+                }
+            }
             for (jid, name) in &s.saved_contacts {
-                if represented.contains(jid) {
+                if represented.contains(jid) || locked_keys.contains(jid) {
                     continue;
                 }
                 let phone = if jid.ends_with("@s.whatsapp.net") {
                     jid.split('@').next().unwrap_or("").to_owned()
+                } else if let Some(form) = phone_forms.get(jid.as_str()) {
+                    form.split('@').next().unwrap_or("").to_owned()
                 } else {
                     String::new()
                 };
@@ -1145,6 +1172,13 @@ impl crate::state::App {
             crate::chat_list::is_self_chat(chat, &own, jid, &own_name)
         });
         if let Some(chat) = found {
+            // A locked self chat stays behind the locked
+            // folder's gate: the popup does not open it, and
+            // the number lookup below must not route around
+            // the gate either.
+            if chat.locked {
+                return;
+            }
             let id = chat.id;
             self.close_new_chat();
             self.select_chat_now(id);
@@ -1193,13 +1227,16 @@ impl crate::state::App {
         self.new_chat.save_error = None;
         self.new_chat.error = None;
         self.new_chat.not_found = None;
+        self.new_chat.save_seq += 1;
+        let request_id = self.new_chat.save_seq;
         if self.send_backend_outcome(backend::BackendCommand::SaveContact {
             phone: phone.clone(),
             full_name,
             first_name: first,
             save_on_primary: self.new_chat.also_save,
+            request_id,
         }) {
-            self.new_chat.saving = Some(phone);
+            self.new_chat.saving = Some((phone, request_id));
         }
     }
 
@@ -1207,8 +1244,10 @@ impl crate::state::App {
     /// form continues into the number lookup that opens the
     /// chat, so saving and starting the chat read as one
     /// action, as the form's button promises.
-    pub(crate) fn apply_contact_saved(&mut self, phone: &str) {
-        if self.new_chat.saving.as_deref() != Some(phone) {
+    pub(crate) fn apply_contact_saved(&mut self, phone: &str, request_id: u64) {
+        if self.new_chat.saving.as_ref().map(|(p, id)| (p.as_str(), *id))
+            != Some((phone, request_id))
+        {
             return;
         }
         self.new_chat.saving = None;

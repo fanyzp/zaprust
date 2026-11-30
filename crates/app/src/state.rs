@@ -2421,6 +2421,12 @@ pub(crate) struct App {
     pub(crate) sender_msgs: std::collections::HashMap<String, std::collections::HashSet<u64>>,
     /// Chat ID → protocol IDs of unread incoming messages (live).
     pub(crate) unread_live: std::collections::HashMap<u64, Vec<String>>,
+    /// (Chat ID, protocol ID) pairs a self receipt has already
+    /// adopted this session, so a redelivered or overlapping
+    /// self receipt cannot decrement a chat badge twice for the
+    /// same message. Session-scoped: cleared with the rest of
+    /// the in-flight state when a session ends.
+    pub(crate) self_read_adopted: std::collections::HashSet<(u64, String)>,
     /// Receipt history per app message ID: (kind, "HH:MM").
     pub(crate) receipt_log: std::collections::HashMap<u64, Vec<(backend::ReceiptKind, String)>>,
     /// First-insertion order of `receipt_log`'s keys, so the
@@ -3495,6 +3501,7 @@ impl App {
             sender_jids: std::collections::HashMap::new(),
             sender_msgs: std::collections::HashMap::new(),
             unread_live: std::collections::HashMap::new(),
+            self_read_adopted: std::collections::HashSet::new(),
             receipt_log: std::collections::HashMap::new(),
             receipt_log_order: std::collections::VecDeque::new(),
             live_typing: std::collections::HashMap::new(),

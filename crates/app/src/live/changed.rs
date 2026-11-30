@@ -477,6 +477,14 @@ impl crate::state::App {
                 }
             }
         }
+        // A self receipt can be redelivered (offline receipts
+        // are replayed on reconnect) or overlap a read this
+        // session already adopted. Count each message once per
+        // session: a replay names messages whose badge share
+        // was already subtracted, and subtracting again would
+        // eat the badge of newer unreads and persist the
+        // understated count.
+        cleared.retain(|pid| self.self_read_adopted.insert((chat_id, pid.clone())));
         if cleared.is_empty() {
             return;
         }

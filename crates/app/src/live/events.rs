@@ -14273,6 +14273,64 @@ mod chat_state_routing_tests {
         assert!(cmd_rx.try_recv().is_err(), "no receipts go out after the remote read");
     }
 
+    /// A redelivered self receipt (offline receipts are
+    /// replayed on reconnect) must not subtract the same
+    /// messages twice: after the first delivery clears the
+    /// badge, a new unread arrives, and replaying the old
+    /// receipt leaves the new unread's badge and queue slot
+    /// untouched.
+    #[test]
+    pub(super) fn self_read_receipt_replay_does_not_steal_a_newer_badge() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        let receipt = || BackendEvent::Receipt {
+            chat_jid: CHAT_JID.to_owned(),
+            message_ids: vec!["r1".to_owned(), "r2".to_owned()],
+            kind: ReceiptKind::ReadSelf,
+            at: BASE_TS + 120,
+            actor: Some(backend::fake::FAKE_OWN_JID.to_owned()),
+        };
+        for (pid, ts) in [("r1", BASE_TS), ("r2", BASE_TS + 60)] {
+            tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+                pid,
+                CHAT_JID,
+                Some("Sender".to_owned()),
+                "unread",
+                ts,
+                false,
+            )))
+            .unwrap();
+        }
+        drain_all(&mut app, &ctx);
+        assert_eq!(chat_unread(&app), 2, "two arrivals raise the badge");
+        tx.send(receipt()).unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(chat_unread(&app), 0, "the first delivery clears the badge");
+
+        tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+            "r3",
+            CHAT_JID,
+            Some("Sender".to_owned()),
+            "unread",
+            BASE_TS + 180,
+            false,
+        )))
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(chat_unread(&app), 1, "a new arrival raises the badge again");
+
+        tx.send(receipt()).unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(chat_unread(&app), 1, "the replay subtracts nothing twice");
+        assert_eq!(store_row(&app).unread, 1, "and the archive row keeps the true count");
+        assert_eq!(
+            app.unread_live.get(&chat_id).map(Vec::as_slice),
+            Some(&["r3".to_owned()][..]),
+            "the newer message stays queued for its own read"
+        );
+    }
+
     /// A self receipt covers the read up to its newest named
     /// message: a message that arrived after that read is a
     /// new unread and keeps its badge and its queue slot.

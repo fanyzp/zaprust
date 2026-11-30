@@ -14,7 +14,7 @@
 //! `App::demo_fixtures_allowed`). A real live session gets `None`
 //! for every name, including names that collide with a demo
 //! persona ("Mom", "Noah", a group sender called "Sarah"), so
-//! every surface falls back to the painted initials disc. Live
+//! every surface falls back to the painted default avatar. Live
 //! profile photos are not fetched today; nothing paints in their
 //! place.
 

@@ -284,7 +284,7 @@ impl crate::state::App {
     /// The decoded live profile picture for one identity, when
     /// the avatar pipeline has produced one. Surfaces call
     /// `ensure_avatar` first and paint this through the shared
-    /// avatar dispatch; `None` paints the initial disc.
+    /// avatar dispatch; `None` paints the default avatar.
     pub(crate) fn live_avatar(&self, jid: &str) -> Option<&egui::TextureHandle> {
         self.media.live_avatar_textures.get(jid)
     }
@@ -312,7 +312,7 @@ impl crate::state::App {
     /// call card): in a live session, the chat JID's real
     /// profile picture through the avatar pipeline; otherwise
     /// the demo portrait for a DM persona. `None` paints the
-    /// initial disc or group glyph.
+    /// default avatar for the chat's kind.
     pub(crate) fn chat_avatar_photo(
         &mut self,
         ctx: &egui::Context,

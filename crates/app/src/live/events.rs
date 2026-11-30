@@ -15104,7 +15104,7 @@ mod chat_state_routing_tests {
     /// same pipeline as a chat row: bytes staged for the
     /// channel's JID decode into the texture the panel
     /// paints; a chat with no JID staged resolves to no
-    /// picture and the row keeps its initial disc.
+    /// picture and the row keeps its default avatar.
     #[test]
     pub(super) fn a_channel_row_resolves_a_staged_picture() {
         let (mut app, _tx, ctx, _cmd_rx) = live_app();

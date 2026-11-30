@@ -334,11 +334,11 @@ impl App {
                 egui::Stroke::new(2.0, rgb(t.accent)),
             );
         }
-        crate::widgets::paint_initials_avatar(
+        crate::widgets::paint_avatar(
             painter,
             avatar_center,
             crate::widgets::AVATAR_R,
-            &row.name,
+            false,
             (crate::live::jid_id(&row.author_jid) & 0xff) as u8,
         );
         let text_left = lrow.text_left();
@@ -1695,11 +1695,11 @@ impl App {
                         self.tokens(),
                     );
                 } else {
-                    crate::widgets::paint_initials_avatar(
+                    crate::widgets::paint_avatar(
                         &painter,
                         avatar_center,
                         18.0,
-                        status.author_name.as_deref().unwrap_or(""),
+                        false,
                         (crate::live::jid_id(&status.author_jid) & 0xff) as u8,
                     );
                 }

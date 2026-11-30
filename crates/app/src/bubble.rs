@@ -2279,11 +2279,11 @@ pub(crate) fn message_bubble(
                 (Some(_), Some(tex)) => {
                     crate::widgets::paint_photo_avatar(painter, center, 13.0, tex)
                 }
-                (Some(name), None) => crate::widgets::paint_initials_avatar(
+                (Some(name), None) => crate::widgets::paint_avatar(
                     painter,
                     center,
                     13.0,
-                    name,
+                    false,
                     sender_seed(name),
                 ),
                 (None, _) => crate::widgets::paint_avatar(painter, center, 13.0, false, 0),
@@ -3394,13 +3394,16 @@ pub(crate) fn message_bubble(
                 painter.galley(Pos2::new(x + 34.0, row_y + 2.0 + title_h), g, secondary);
             }
             MessageKind::Contact { name, phone } => {
-                // Render-only contact card: initial disc + name + number.
+                // Render-only contact card: the contact's default
+                // avatar + name + number.
                 let cy = y + 21.0;
-                painter.circle_filled(Pos2::new(x + 15.0, cy), 13.0, rgb(t.accent));
-                let initial = name.chars().next().unwrap_or('?').to_uppercase().to_string();
-                let g =
-                    layout_text(ui, &initial, FontId::proportional(12.0), rgb(t.bg_panel), 26.0);
-                painter.galley(Pos2::new(x + 10.0, cy - 8.0), g, rgb(t.bg_panel));
+                crate::widgets::paint_avatar(
+                    painter,
+                    Pos2::new(x + 15.0, cy),
+                    13.0,
+                    false,
+                    sender_seed(name),
+                );
                 let g = layout_text(ui, name, body_font.clone(), text_color, inner_w - 40.0);
                 let name_h = g.size().y;
                 painter.galley(Pos2::new(x + 36.0, y + 2.0), g, text_color);

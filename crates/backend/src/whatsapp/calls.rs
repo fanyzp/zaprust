@@ -1613,8 +1613,10 @@ mod tests {
         let participants = members
             .iter()
             .map(|jid| {
-                let mut participant =
-                    GroupCallParticipant::new(jid.parse().expect("participant jid parses"), Vec::new());
+                let mut participant = GroupCallParticipant::new(
+                    jid.parse().expect("participant jid parses"),
+                    Vec::new(),
+                );
                 participant.state = Some("connected".to_owned());
                 participant
             })

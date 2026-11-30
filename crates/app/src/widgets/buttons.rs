@@ -375,9 +375,7 @@ pub(crate) fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) ->
 /// advertising the continuation; flowing removes the clip
 /// by construction, and the selected
 /// chip needs no scrolling into view because it is never out
-/// of view. (The calls shortcut strip still scrolls and still
-/// uses `strip_edge_fades`; it is a row of contact circles,
-/// not chips, and its content is unbounded by design.)
+/// of view.
 pub(crate) fn chip_flow_row(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     ui.scope(|ui| {
         // The wrapped rows take the same gap as the chips in

@@ -71,5 +71,4 @@ impl App {
         }
         self.sync_conversation();
     }
-
 }

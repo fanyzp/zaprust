@@ -5380,11 +5380,7 @@ mod tests {
         let mut app = demo_app();
         app.select_chat_now(2);
         for delivery in [core::model::Delivery::Sending, core::model::Delivery::Failed] {
-            app.conversation
-                .iter_mut()
-                .find(|m| m.id == 2001)
-                .unwrap()
-                .delivery = Some(delivery);
+            app.conversation.iter_mut().find(|m| m.id == 2001).unwrap().delivery = Some(delivery);
             app.start_edit(2001);
             assert_eq!(app.composer.editing_id, None, "no edit arms on an unsettled echo");
             assert!(app.composer.draft.is_empty(), "the draft is untouched");
@@ -5394,7 +5390,6 @@ mod tests {
         app.start_edit(2001);
         assert_eq!(app.composer.editing_id, Some(2001), "a settled message edits normally");
     }
-
 
     /// QA flag lands on the conversation at narrow widths.
     #[test]

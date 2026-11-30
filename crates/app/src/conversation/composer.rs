@@ -1072,8 +1072,7 @@ impl App {
                                     // not, most importantly a body
                                     // deleted since the reply was
                                     // armed.
-                                    let wire_excerpt =
-                                        quoted.as_ref().map(|q| q.excerpt.clone());
+                                    let wire_excerpt = quoted.as_ref().map(|q| q.excerpt.clone());
                                     self.send_live_text(&body, quoted);
                                     // Attach the quote
                                     // context to the local
@@ -1083,8 +1082,7 @@ impl App {
                                         if reply_in_chat {
                                             if let Some(echo) = self.conversation.last_mut() {
                                                 echo.quoted_sender = Some(qs);
-                                                echo.quoted_body =
-                                                    Some(wire_excerpt.unwrap_or(qb));
+                                                echo.quoted_body = Some(wire_excerpt.unwrap_or(qb));
                                             }
                                         }
                                     }

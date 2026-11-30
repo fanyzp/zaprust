@@ -66,11 +66,7 @@ pub(crate) fn floor_grapheme_boundary(text: &str, end: usize) -> usize {
     if end >= text.len() {
         return text.len();
     }
-    text.grapheme_indices(true)
-        .map(|(i, _)| i)
-        .take_while(|&i| i <= end)
-        .last()
-        .unwrap_or(0)
+    text.grapheme_indices(true).map(|(i, _)| i).take_while(|&i| i <= end).last().unwrap_or(0)
 }
 
 /// Whether a char continues the grapheme before it as a
@@ -153,10 +149,7 @@ pub(crate) fn ceil_grapheme_boundary(text: &str, start: usize) -> usize {
     if start >= text.len() {
         return text.len();
     }
-    text.grapheme_indices(true)
-        .map(|(i, _)| i)
-        .find(|&i| i >= start)
-        .unwrap_or(text.len())
+    text.grapheme_indices(true).map(|(i, _)| i).find(|&i| i >= start).unwrap_or(text.len())
 }
 
 /// Truncates to at most `max_chars` characters with the cut

@@ -162,7 +162,7 @@ impl From<std::io::Error> for StoreError {
 }
 
 /// The newest schema version this build migrates to.
-pub const SCHEMA_VERSION: i64 = 17;
+pub const SCHEMA_VERSION: i64 = 16;
 
 /// `store_meta` key recording that the one-time freelist purge
 /// (see [`Store::open`]) has run for this archive. The purge
@@ -1224,43 +1224,6 @@ impl Store {
                         }
                     }
                     tx.execute_batch("PRAGMA user_version = 16;")?;
-                }
-                16 => {
-                    // v17: a global time index for message
-                    // search. `search_messages` orders by
-                    // timestamp across every chat, and the only
-                    // time index was (chat_jid, timestamp),
-                    // which cannot serve a cross-chat ordering,
-                    // so each search scanned the messages table
-                    // and sorted every match before the caller
-                    // could stop at its limit: measured on a
-                    // seeded 200,000-message archive, a
-                    // common-term search took 334 ms against
-                    // 88 ms for the bare scan a zero-hit query
-                    // pays. The index leads with the query's
-                    // exact ordering (timestamp, id, chat_jid),
-                    // so the query walks newest first and stops
-                    // once the limit is filled, and it carries
-                    // search_text so the substring test is
-                    // answered from the index without a row
-                    // fetch for the rows that do not match. The
-                    // index build is the one pass over the
-                    // table; the indexed values are the stored
-                    // columns themselves, so existing rows need
-                    // no backfill.
-                    let messages_exists: bool = tx.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM sqlite_master
-                         WHERE type = 'table' AND name = 'messages')",
-                        [],
-                        |row| row.get(0),
-                    )?;
-                    if messages_exists {
-                        tx.execute_batch(
-                            "CREATE INDEX IF NOT EXISTS idx_messages_time
-                                ON messages (timestamp, id, chat_jid, search_text);",
-                        )?;
-                    }
-                    tx.execute_batch("PRAGMA user_version = 17;")?;
                 }
                 _ => return Err(StoreError::BadSchemaVersion(version)),
             }
@@ -6162,33 +6125,6 @@ mod tests {
         assert_eq!(store.search_messages("report", 1).unwrap().len(), 1);
         // An empty query searches nothing.
         assert!(store.search_messages("  ", 10).unwrap().is_empty());
-    }
-
-    /// The v17 migration leaves the global time index in
-    /// place, and search over the indexed table keeps the
-    /// newest-first contract.
-    #[test]
-    fn schema_v17_adds_the_global_time_index() {
-        let store = Store::open_in_memory().unwrap();
-        let indexed: bool = store
-            .conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master
-                 WHERE type = 'index' AND name = 'idx_messages_time')",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(indexed, "idx_messages_time exists after migration");
-        store
-            .upsert_message(&search_text("a1", "111@s.whatsapp.net", "a report here", 100), 0)
-            .unwrap();
-        store
-            .upsert_message(&search_text("b1", "222@s.whatsapp.net", "a report there", 200), 0)
-            .unwrap();
-        let hits = store.search_messages("report", 10).unwrap();
-        assert_eq!(hits.len(), 2);
-        assert_eq!(hits[0].message_id, "b1", "newest first over the index");
     }
 
     /// A row

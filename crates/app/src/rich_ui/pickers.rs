@@ -1217,13 +1217,13 @@ mod tests {
         let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
         let root = crate::extras::feature_state_dir().join("stickers");
         let name = format!("refresh-probe-{}", std::process::id());
-        let pack = stickers::create_pack(&root, &name).expect("the probe pack is created");
+        let dir = stickers::create_pack(&root, &name).expect("the probe pack is created");
         app.refresh_sticker_packs();
         assert!(
             app.picker.sticker_packs.iter().any(|p| p.name == name),
             "a refresh lists the pack that exists on disk"
         );
-        stickers::delete_pack(&pack.dir).expect("the probe pack is removed");
+        stickers::delete_pack(&dir).expect("the probe pack is removed");
         app.refresh_sticker_packs();
         assert!(
             !app.picker.sticker_packs.iter().any(|p| p.name == name),

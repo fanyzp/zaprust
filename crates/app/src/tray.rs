@@ -249,7 +249,7 @@ fn spawn_host_monitor(host: Arc<AtomicBool>, stop: Arc<AtomicBool>, ctx: egui::C
 /// asks the watcher as it is now.
 #[cfg(target_os = "linux")]
 fn host_registered(connection: &zbus::blocking::Connection) -> Option<bool> {
-    let proxy = zbus::blocking::Proxy::builder(connection)
+    let proxy: zbus::blocking::Proxy = zbus::blocking::ProxyBuilder::new(connection)
         .destination("org.kde.StatusNotifierWatcher")
         .ok()?
         .path("/StatusNotifierWatcher")

@@ -1537,6 +1537,36 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
         size_bytes: 2_400_000,
     };
     view_once_video.view_once = true;
+    // A view-once photo beside the video: the sealed
+    // special-message row has one sentence per media kind,
+    // and the demo seed is where the row is staged.
+    let mut view_once_photo = LiveMessage::text(
+        "fake-vo-photo-1",
+        FAKE_DM_JID,
+        Some("Sarah Miller".to_owned()),
+        "",
+        1_700_000_265,
+        false,
+    );
+    view_once_photo.kind = crate::LiveMessageKind::Media {
+        media: crate::MediaKind::Photo,
+        caption: String::new(),
+        seconds: 0,
+        size_bytes: 210_000,
+    };
+    view_once_photo.view_once = true;
+    // An undecryptable placeholder: no body, the dedicated
+    // kind, exactly what the live path files when the wire
+    // reports a message it could not decrypt.
+    let mut undecryptable = LiveMessage::text(
+        "fake-unavailable-1",
+        FAKE_DM_JID,
+        Some("Sarah Miller".to_owned()),
+        "",
+        1_700_000_280,
+        false,
+    );
+    undecryptable.kind = crate::LiveMessageKind::Unavailable;
     vec![
         LiveMessage::text(
             "fake-1",
@@ -1558,7 +1588,9 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
         photo2,
         photo3,
         poll,
+        view_once_photo,
         view_once_video,
+        undecryptable,
         link,
         event,
         my_event,

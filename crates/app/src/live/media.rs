@@ -238,7 +238,10 @@ impl crate::state::App {
                     self.media.live_avatar_textures.insert(jid.to_owned(), tex);
                     return;
                 }
-                self.media.avatar_decode_failed.insert((jid.to_owned(), fingerprint));
+                crate::state::insert_decode_negative(
+                    &mut self.media.avatar_decode_failed,
+                    (jid.to_owned(), fingerprint),
+                );
             }
         }
         // The request guards run first: the community
@@ -293,7 +296,7 @@ impl crate::state::App {
     /// The decoded live profile picture for one identity, when
     /// the avatar pipeline has produced one. Surfaces call
     /// `ensure_avatar` first and paint this through the shared
-    /// avatar dispatch; `None` paints the initial disc.
+    /// avatar dispatch; `None` paints the default avatar.
     pub(crate) fn live_avatar(&self, jid: &str) -> Option<&egui::TextureHandle> {
         self.media.live_avatar_textures.get(jid)
     }
@@ -321,7 +324,7 @@ impl crate::state::App {
     /// call card): in a live session, the chat JID's real
     /// profile picture through the avatar pipeline; otherwise
     /// the demo portrait for a DM persona. `None` paints the
-    /// initial disc or group glyph.
+    /// default avatar for the chat's kind.
     pub(crate) fn chat_avatar_photo(
         &mut self,
         ctx: &egui::Context,
@@ -747,7 +750,10 @@ impl crate::state::App {
             return None;
         }
         let Some(handle) = crate::media::decode_photo(ctx, &bytes) else {
-            media.thumb_decode_failed.insert((msg_id, fingerprint));
+            crate::state::insert_decode_negative(
+                &mut media.thumb_decode_failed,
+                (msg_id, fingerprint),
+            );
             return None;
         };
         let size = handle.size_vec2();
@@ -776,7 +782,10 @@ impl crate::state::App {
             return None;
         }
         let Some(handle) = crate::media::decode_photo(ctx, &bytes) else {
-            media.thumb_decode_failed.insert((msg_id, fingerprint));
+            crate::state::insert_decode_negative(
+                &mut media.thumb_decode_failed,
+                (msg_id, fingerprint),
+            );
             return None;
         };
         let size = handle.size_vec2();
@@ -809,7 +818,10 @@ impl crate::state::App {
             return None;
         }
         let Some(handle) = crate::media::decode_photo(ctx, bytes) else {
-            media.thumb_decode_failed.insert((msg_id, fingerprint));
+            crate::state::insert_decode_negative(
+                &mut media.thumb_decode_failed,
+                (msg_id, fingerprint),
+            );
             return None;
         };
         let size = handle.size_vec2();

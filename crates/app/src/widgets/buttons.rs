@@ -172,13 +172,15 @@ pub(crate) const BADGE_HEIGHT: f32 = 20.0;
 pub(crate) const BADGE_FONT: f32 = 12.0;
 /// Badge horizontal padding, per side.
 pub(crate) const BADGE_PAD_X: f32 = 6.0;
-/// Chip height: WhatsApp's filter chip is a 32 px pill
-/// carrying 14 px text.
-pub(crate) const CHIP_HEIGHT: f32 = 32.0;
+/// Chip height: the compact pass (owner, 1 Dec 2026) takes
+/// the filter chip from a 32 px pill to 28 px, the height the
+/// chat list's chip strip already reserves, carrying 14 px
+/// text.
+pub(crate) const CHIP_HEIGHT: f32 = 28.0;
 /// Chip text size.
 pub(crate) const CHIP_FONT: f32 = 14.0;
 /// Chip horizontal padding, per side.
-pub(crate) const CHIP_PAD_X: f32 = 14.0;
+pub(crate) const CHIP_PAD_X: f32 = 12.0;
 
 /// The measured size of one count badge at `scale` (the chat
 /// row's pop animation scales the badge; every other caller
@@ -232,6 +234,21 @@ pub(crate) fn paint_mention_badge(painter: &egui::Painter, center: Pos2, t: Toke
         FontId::proportional(BADGE_FONT),
         rgb(t.badge_text),
     );
+}
+
+/// The center of a rail button's count badge. The pill is
+/// anchored 7 px in from the button's top-right corner, then
+/// pulled left by however much its width overflows the rail,
+/// so its right edge stops 2 px short of the rail's right edge
+/// instead of painting past it. A one-digit pill (20 px wide)
+/// never moves; a "2K+" pill is about 33 px wide, wider than
+/// the anchor's slack in the 60 px rail, and used to cross the
+/// edge, where the list panel painted over the overflow and
+/// the count read as cropped.
+pub(crate) fn rail_badge_center(button: egui::Rect, size: Vec2, rail_right: f32) -> Pos2 {
+    let anchored = button.right_top() + Vec2::new(-7.0, 7.0);
+    let max_x = rail_right - 2.0 - size.x / 2.0;
+    Pos2::new(anchored.x.min(max_x), anchored.y)
 }
 
 /// A navigation rail button: icon in a 46 px square with the
@@ -301,7 +318,7 @@ pub(crate) fn rail_button(
         // 46 px rail button.
         let label = core::filter::format_count(u64::from(badge_count));
         let size = badge_size(ui, &label, 1.0);
-        let center = rect.right_top() + Vec2::new(-7.0, 7.0);
+        let center = rail_badge_center(rect, size, ui.max_rect().right());
         paint_badge(ui.painter(), center, &label, size, t, false, 1.0);
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label).clicked()
@@ -367,51 +384,6 @@ pub(crate) fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) ->
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Paints the edge fade of a horizontally scrolling strip: a
-/// gradient from transparent to the surface colour `bg` at each
-/// edge where content is clipped, so a strip that continues past
-/// the panel edge says so instead of cutting a chip mid-label.
-/// Flat colour only at full opacity; the fade itself is a
-/// two-stop alpha ramp, the one sanctioned gradient in the app
-/// (it is a clipping cue, not a surface fill).
-pub(crate) fn strip_edge_fades(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    bg: Rgb,
-    fade_left: bool,
-    fade_right: bool,
-) {
-    const W: f32 = 28.0;
-    let base = rgb(bg);
-    let solid = Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), 255);
-    let clear = Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), 0);
-    let mut mesh = egui::Mesh::default();
-    let mut quad = |x0: f32, x1: f32, c0: Color32, c1: Color32| {
-        let base_idx = mesh.vertices.len() as u32;
-        mesh.colored_vertex(egui::Pos2::new(x0, rect.top()), c0);
-        mesh.colored_vertex(egui::Pos2::new(x1, rect.top()), c1);
-        mesh.colored_vertex(egui::Pos2::new(x0, rect.bottom()), c0);
-        mesh.colored_vertex(egui::Pos2::new(x1, rect.bottom()), c1);
-        mesh.indices.extend([
-            base_idx,
-            base_idx + 1,
-            base_idx + 2,
-            base_idx + 2,
-            base_idx + 1,
-            base_idx + 3,
-        ]);
-    };
-    if fade_left {
-        quad(rect.left(), rect.left() + W, solid, clear);
-    }
-    if fade_right {
-        quad(rect.right() - W, rect.right(), clear, solid);
-    }
-    if !mesh.is_empty() {
-        painter.add(egui::Shape::mesh(mesh));
-    }
-}
-
 /// The one chip row: chips laid out left to right at their
 /// measured sizes, flowing onto a second row when the row is
 /// full, so every chip is fully visible at any panel width.
@@ -424,9 +396,7 @@ pub(crate) fn strip_edge_fades(
 /// advertising the continuation; flowing removes the clip
 /// by construction, and the selected
 /// chip needs no scrolling into view because it is never out
-/// of view. (The calls shortcut strip still scrolls and still
-/// uses `strip_edge_fades`; it is a row of contact circles,
-/// not chips, and its content is unbounded by design.)
+/// of view.
 pub(crate) fn chip_flow_row(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     ui.scope(|ui| {
         // The wrapped rows take the same gap as the chips in
@@ -517,4 +487,82 @@ pub(crate) fn icon_button_on(
         rgb(t.bg_panel),
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// The rail geometry the badge math is stated against: a
+    /// 46 px button centred in the 60 px rail, so its rect
+    /// starts 7 px in from the rail's left edge.
+    fn rail_button_rect() -> egui::Rect {
+        egui::Rect::from_min_size(Pos2::new(7.0, 14.0), Vec2::splat(46.0))
+    }
+
+    #[test]
+    fn rail_badge_center_keeps_a_one_digit_pill_on_the_anchor() {
+        // The historical anchor: 7 px in from the button's
+        // top-right corner. A 20 px pill ends at 56, inside the
+        // rail, so the clamp must not move it at all.
+        let center = rail_badge_center(rail_button_rect(), Vec2::new(20.0, 20.0), 60.0);
+        assert_eq!(center, Pos2::new(46.0, 21.0));
+    }
+
+    #[test]
+    fn rail_badge_center_pulls_a_wide_pill_inside_the_rail() {
+        for width in [25.0, 33.0, 40.0, 52.0] {
+            let size = Vec2::new(width, BADGE_HEIGHT);
+            let center = rail_badge_center(rail_button_rect(), size, 60.0);
+            assert!(
+                center.x + size.x / 2.0 <= 58.0 + f32::EPSILON,
+                "a {width} px pill ends at {}",
+                center.x + size.x / 2.0
+            );
+        }
+        // The "2K+" case at its measured width: pulled left
+        // from the 46 px anchor so the pill ends exactly at
+        // the 2 px inset.
+        let center = rail_badge_center(rail_button_rect(), Vec2::new(33.0, BADGE_HEIGHT), 60.0);
+        assert!((center.x - 41.5).abs() < f32::EPSILON);
+    }
+
+    /// With the production fonts installed, the widest
+    /// realistic badge labels must end inside the rail, and
+    /// the one-digit control must sit exactly on the
+    /// historical anchor (the clamp is a no-op for it).
+    #[test]
+    fn rail_badge_fits_the_rail_at_real_font_metrics() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let measured: RefCell<Vec<(String, Vec2, Pos2)>> = RefCell::new(Vec::new());
+        let mut frame_out = ctx.run_ui(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let rect = rail_button_rect();
+                for label in ["9", "19", "99+", "999", "2K+", "12K+"] {
+                    let size = badge_size(ui, label, 1.0);
+                    let center = rail_badge_center(rect, size, crate::state::RAIL_WIDTH);
+                    measured.borrow_mut().push((label.to_owned(), size, center));
+                }
+            });
+        });
+        // No renderer will ever apply this frame's texture
+        // deltas; clear them so dropping the output is quiet.
+        frame_out.textures_delta.clear();
+        let measured = measured.borrow();
+        assert_eq!(measured.len(), 6);
+        for (label, size, center) in measured.iter() {
+            println!("rail badge {label}: size {size:?}, center {center:?}");
+            assert!(
+                center.x + size.x / 2.0 <= crate::state::RAIL_WIDTH - 2.0 + 0.01,
+                "badge {label} ends at {} with the rail edge at {}",
+                center.x + size.x / 2.0,
+                crate::state::RAIL_WIDTH
+            );
+        }
+        // The one-digit control never moved.
+        let (_, _, center) = &measured[0];
+        assert_eq!(*center, rail_button_rect().right_top() + Vec2::new(-7.0, 7.0));
+    }
 }

@@ -5327,15 +5327,18 @@ mod tests {
         assert!((effective_pixels_per_point(115, LayoutMode::TwoPane) - 1.15).abs() < 1e-6);
     }
 
-    /// Portrait chrome: the bottom navigation bar shows on the
-    /// tab screens and hides under full-screen content and on
-    /// the non-tab pages (Settings here); the FAB floats only
-    /// over the chat list. The Updates screen parses from both
-    /// of its QA flag names.
+    /// Single-pane chrome: the bottom navigation bar shows on
+    /// the tab screens and hides under full-screen content and
+    /// on the non-tab pages (Settings here); the FAB floats
+    /// only over the chat list, and only in portrait. The bar
+    /// serves every single-pane window, landscape ones
+    /// included; a two-pane window never shows it. The Updates
+    /// screen parses from both of its QA flag names.
     #[test]
     fn portrait_chrome_follows_the_screen() {
         let mut app = demo_app();
         app.portrait = true;
+        app.single_pane = true;
         app.screen = Screen::Chats;
         assert!(app.bottom_nav_visible());
         assert!(app.portrait_fab_visible());
@@ -5348,6 +5351,20 @@ mod tests {
         app.conversation_open = true;
         assert!(!app.bottom_nav_visible(), "an open conversation hides the bar");
         assert!(!app.portrait_fab_visible());
+        // A landscape single-pane window (no portrait flag)
+        // gets the bar on its tab screens too; the FAB stays
+        // portrait-only.
+        app.portrait = false;
+        app.conversation_open = false;
+        assert!(app.bottom_nav_visible());
+        assert!(!app.portrait_fab_visible());
+        app.conversation_open = true;
+        assert!(!app.bottom_nav_visible(), "an open conversation hides the bar");
+        // Two-pane: no bar on any screen.
+        app.single_pane = false;
+        app.conversation_open = false;
+        app.screen = Screen::Chats;
+        assert!(!app.bottom_nav_visible());
         assert_eq!(Screen::parse("updates"), Some(Screen::Updates));
         assert_eq!(Screen::parse("status"), Some(Screen::Updates));
     }

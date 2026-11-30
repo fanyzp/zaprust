@@ -144,11 +144,12 @@ impl eframe::App for App {
             self.draw_ui_confirm(&ctx);
             return;
         }
-        if self.portrait {
-            // No rail in portrait mode: the bottom navigation
-            // pill takes its place. The pill is drawn as an
-            // overlay after the screens, so portrait has no
-            // rail here and the screens render full-height.
+        if self.single_pane {
+            // No rail in single-pane mode: the bottom
+            // navigation bar takes its place. The bar is drawn
+            // as an overlay after the screens, so single-pane
+            // has no rail here and the screens render
+            // full-width.
         } else {
             self.draw_rail(ui);
             if self.sidebar_collapsed && self.screen.is_list_screen() {
@@ -198,7 +199,7 @@ impl eframe::App for App {
             self.draw_simple_list_panel(ui, "Debug");
             self.draw_debug_screen(ui);
         }
-        // The portrait pill overlays the finished screens.
+        // The bottom navigation bar overlays the finished screens.
         if self.bottom_nav_visible() {
             self.draw_bottom_nav(ui);
         }
@@ -568,8 +569,9 @@ impl App {
     /// its minimum so the conversation keeps its own minimum,
     /// and it widens toward its bounds as the window grows.
     /// In single-pane mode it spans the full available width
-    /// (everything right of the rail, or the whole window in
-    /// portrait mode), since the list is then the only pane.
+    /// (the whole window: the rail gives way to the bottom
+    /// navigation bar there), since the list is then the only
+    /// pane.
     pub(crate) fn list_panel(&self, root: &egui::Ui) -> egui::Panel {
         if self.single_pane {
             egui::Panel::left("chat_list").exact_size(root.available_width())

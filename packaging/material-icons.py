@@ -39,6 +39,7 @@ CLASSIC_BASE = RAW + "/font/MaterialIcons-Regular"
 # wins; the script reports which one it used.
 WANTED = [
     ("Chat", ["chat_bubble"]),
+    ("ChatLines", ["chat"]),
     ("Megaphone", ["campaign"]),
     ("Users", ["group"]),
     ("Blocks", ["extension", "widgets"]),

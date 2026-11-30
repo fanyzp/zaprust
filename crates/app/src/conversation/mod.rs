@@ -955,14 +955,14 @@ impl App {
                                     let title_text = crate::widgets::ellipsize(
                                         ui,
                                         &core::bidi::display(&self.display_chat_title(&chat)),
-                                        crate::theme::semibold(15.0),
+                                        crate::theme::medium(16.0),
                                         title_budget,
                                     );
                                     if ui
                                         .add(
                                             egui::Label::new(
                                                 RichText::new(title_text)
-                                                    .font(crate::theme::semibold(15.0)),
+                                                    .font(crate::theme::medium(16.0)),
                                             )
                                             .sense(Sense::click()),
                                         )
@@ -1010,7 +1010,7 @@ impl App {
                                     let label = label.trim_end_matches(['.', '…']);
                                     ui.horizontal(|ui| {
                                         ui.label(
-                                            RichText::new(label).size(12.0).color(rgb(t.accent)),
+                                            RichText::new(label).size(13.0).color(rgb(t.accent)),
                                         );
                                         crate::anim::typing_dots(ui, rgb(t.accent));
                                     });
@@ -1035,12 +1035,12 @@ impl App {
                                     let subtitle_text = crate::widgets::ellipsize(
                                         ui,
                                         &subtitle,
-                                        FontId::proportional(12.0),
+                                        FontId::proportional(13.0),
                                         ui.available_width().max(48.0),
                                     );
                                     ui.label(
                                         RichText::new(subtitle_text)
-                                            .size(12.0)
+                                            .size(13.0)
                                             .color(rgb(t.text_secondary)),
                                     );
                                 }

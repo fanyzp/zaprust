@@ -1529,6 +1529,88 @@ pub(crate) enum ProductImageState {
     Failed,
 }
 
+/// The most product images retained at once. A catalog can
+/// run to thousands of products, and a `Ready` entry holds a
+/// decoded texture: without a bound, every image a process
+/// ever fetched stayed alive, because the session end only
+/// drops `Loading` entries. Sized like the sticker texture
+/// cache.
+pub(crate) const MAX_PRODUCT_IMAGES: usize = 256;
+
+/// Product images by URL, bounded to `MAX_PRODUCT_IMAGES`.
+/// Insertions past the cap evict the oldest settled entries
+/// first (`Ready`, then `Failed`); a `Loading` entry goes
+/// only when nothing else can, so an in-flight fetch keeps
+/// its slot. An evicted tile simply asks again when painted,
+/// the texture caches' contract.
+pub(crate) struct ProductImageMap {
+    entries: std::collections::HashMap<String, ProductImageState>,
+    /// Keys in insertion order, oldest first; re-inserting a
+    /// key moves it to the back.
+    order: std::collections::VecDeque<String>,
+}
+
+impl ProductImageMap {
+    pub(crate) fn new() -> Self {
+        Self {
+            entries: std::collections::HashMap::new(),
+            order: std::collections::VecDeque::new(),
+        }
+    }
+
+    pub(crate) fn insert(
+        &mut self,
+        url: String,
+        state: ProductImageState,
+    ) -> Option<ProductImageState> {
+        let previous = self.entries.insert(url.clone(), state);
+        if previous.is_some() {
+            if let Some(pos) = self.order.iter().position(|k| *k == url) {
+                self.order.remove(pos);
+            }
+        }
+        self.order.push_back(url);
+        self.evict_past_cap();
+        previous
+    }
+
+    pub(crate) fn get(&self, url: &str) -> Option<&ProductImageState> {
+        self.entries.get(url)
+    }
+
+    pub(crate) fn contains_key(&self, url: &str) -> bool {
+        self.entries.contains_key(url)
+    }
+
+    pub(crate) fn retain(
+        &mut self,
+        mut keep: impl FnMut(&String, &mut ProductImageState) -> bool,
+    ) {
+        self.entries.retain(|k, v| keep(k, v));
+        self.order.retain(|k| self.entries.contains_key(k));
+    }
+
+    /// Drops the oldest entries until the cap holds.
+    fn evict_past_cap(&mut self) {
+        while self.entries.len() > MAX_PRODUCT_IMAGES {
+            let victim = self
+                .order
+                .iter()
+                .position(|k| matches!(self.entries.get(k), Some(ProductImageState::Ready(_))))
+                .or_else(|| {
+                    self.order.iter().position(|k| {
+                        matches!(self.entries.get(k), Some(ProductImageState::Failed))
+                    })
+                })
+                .or_else(|| if self.order.is_empty() { None } else { Some(0) });
+            let Some(idx) = victim else { break };
+            if let Some(key) = self.order.remove(idx) {
+                self.entries.remove(&key);
+            }
+        }
+    }
+}
+
 /// The order details dialog's load state.
 #[derive(Clone)]
 pub(crate) enum OrderDialogState {
@@ -1630,7 +1712,7 @@ pub(crate) struct BusinessState {
     /// Catalogs by business JID.
     pub(crate) catalogs: std::collections::HashMap<String, CatalogState>,
     /// Product images by URL.
-    pub(crate) product_images: std::collections::HashMap<String, ProductImageState>,
+    pub(crate) product_images: ProductImageMap,
     /// The JID whose catalog the profile dock is showing
     /// instead of the profile sections.
     pub(crate) catalog_open_for: Option<String>,
@@ -1678,7 +1760,7 @@ impl BusinessState {
             profiles_failed: std::collections::HashMap::new(),
             profile_fetching: std::collections::HashSet::new(),
             catalogs: std::collections::HashMap::new(),
-            product_images: std::collections::HashMap::new(),
+            product_images: ProductImageMap::new(),
             catalog_open_for: None,
             order_dialog: None,
             own_profile: None,
@@ -4248,6 +4330,22 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn product_images_evict_the_oldest_past_the_cap() {
+        let mut business = BusinessState::new();
+        // 300 settled images against the 256 cap: the oldest
+        // 44 go, the newest stay.
+        for i in 0..300 {
+            business
+                .product_images
+                .insert(format!("https://img.example/{i}"), ProductImageState::Failed);
+        }
+        assert!(!business.product_images.contains_key("https://img.example/0"));
+        assert!(!business.product_images.contains_key("https://img.example/43"));
+        assert!(business.product_images.contains_key("https://img.example/44"));
+        assert!(business.product_images.contains_key("https://img.example/299"));
+    }
 
     #[test]
     fn unread_divider_sits_above_the_first_unread_incoming() {

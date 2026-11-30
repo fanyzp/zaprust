@@ -2414,7 +2414,6 @@ pub(crate) fn to_kind(kind: &backend::LiveMessageKind) -> MessageKind {
             MessageKind::Unsupported { label: label.clone() }
         }
         backend::LiveMessageKind::Unavailable => MessageKind::Unavailable,
-        }
     }
 }
 

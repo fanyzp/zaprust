@@ -156,7 +156,13 @@ fn collapsed_description(desc: &str) -> String {
 /// Join pill. The pill is its own interactive target and the
 /// ONLY way to join: returns true when the pill was clicked;
 /// clicking the row itself does nothing.
-fn other_group_row(ui: &mut egui::Ui, chat: &Chat, t: Tokens, pill_key: &str) -> bool {
+fn other_group_row(
+    ui: &mut egui::Ui,
+    chat: &Chat,
+    t: Tokens,
+    pill_key: &str,
+    photo: Option<egui::TextureId>,
+) -> bool {
     // A shared list row in its hover-only form: the row is not
     // a click target (only the Join pill is), so it carries no
     // press wash, exactly the component's hover-sense shape.
@@ -165,7 +171,13 @@ fn other_group_row(ui: &mut egui::Ui, chat: &Chat, t: Tokens, pill_key: &str) ->
     let rect = row.rect;
     let painter = ui.painter();
     let center = row.avatar_center();
-    crate::widgets::paint_chat_avatar(painter, center, crate::chat_list::AVATAR_R, chat);
+    crate::widgets::paint_chat_avatar_photo(
+        painter,
+        center,
+        crate::chat_list::AVATAR_R,
+        chat,
+        photo,
+    );
     // The Join pill occupies a right slot; the title and snippet
     // are ellipsized to the width left of it.
     let join_label = crate::i18n::t(pill_key);
@@ -246,7 +258,12 @@ enum ManagedGroupAction {
 /// carries the unlink action (per-row actions live behind
 /// kebabs, never as buttons in the row). The row's own click
 /// target stops short of the kebab, so the two never compete.
-fn managed_group_row(ui: &mut egui::Ui, t: Tokens, chat: &Chat) -> ManagedGroupAction {
+fn managed_group_row(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    chat: &Chat,
+    photo: Option<egui::TextureId>,
+) -> ManagedGroupAction {
     let mut action = ManagedGroupAction::None;
     let (rect, response) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), crate::chat_list::ROW_H),
@@ -273,7 +290,13 @@ fn managed_group_row(ui: &mut egui::Ui, t: Tokens, chat: &Chat) -> ManagedGroupA
     );
     let painter = ui.painter();
     let center = Pos2::new(rect.left() + crate::chat_list::AVATAR_CX, rect.center().y);
-    crate::widgets::paint_chat_avatar(painter, center, crate::chat_list::AVATAR_R, chat);
+    crate::widgets::paint_chat_avatar_photo(
+        painter,
+        center,
+        crate::chat_list::AVATAR_R,
+        chat,
+        photo,
+    );
     let kebab_rect = egui::Rect::from_center_size(
         Pos2::new(rect.right() - 22.0, rect.center().y),
         Vec2::splat(30.0),
@@ -372,6 +395,7 @@ fn draw_community_admin_sections(
     t: Tokens,
     admin: &mut CommunityAdmin<'_>,
     intents: &mut CommunityIntents,
+    group_photos: &std::collections::HashMap<u64, egui::TextureId>,
 ) {
     if !admin.members.is_empty() {
         ui.add_space(SP_SECTION);
@@ -514,7 +538,7 @@ fn draw_community_admin_sections(
             );
         }
         for cand in &admin.link_candidates {
-            if other_group_row(ui, cand, t, "community.link") {
+            if other_group_row(ui, cand, t, "community.link", group_photos.get(&cand.id).copied()) {
                 intents.link_group = Some(cand.id);
             }
         }
@@ -569,6 +593,7 @@ pub fn community_home(
     desc_expanded: bool,
     scroll_offset: f32,
     community_photo: Option<egui::TextureId>,
+    group_photos: &std::collections::HashMap<u64, egui::TextureId>,
     admin: Option<CommunityAdmin<'_>>,
 ) -> CommunityIntents {
     let mut intents = CommunityIntents::default();
@@ -723,7 +748,12 @@ pub fn community_home(
                     let admin_view = admin.as_ref().is_some_and(|a| a.own_admin);
                     for group in groups {
                         if admin_view {
-                            match managed_group_row(ui, t, group) {
+                            match managed_group_row(
+                                ui,
+                                t,
+                                group,
+                                group_photos.get(&group.id).copied(),
+                            ) {
                                 ManagedGroupAction::Open => intents.open_chat = Some(group.id),
                                 ManagedGroupAction::Unlink => {
                                     intents.unlink_group = Some(group.id);
@@ -738,7 +768,7 @@ pub fn community_home(
                             t,
                             None,
                             None,
-                            None,
+                            group_photos.get(&group.id).copied(),
                             false,
                             &[],
                         )
@@ -748,14 +778,26 @@ pub fn community_home(
                         }
                     }
                     if let Some(mut admin) = admin {
-                        draw_community_admin_sections(ui, t, &mut admin, &mut intents);
+                        draw_community_admin_sections(
+                            ui,
+                            t,
+                            &mut admin,
+                            &mut intents,
+                            group_photos,
+                        );
                     }
                     // Groups of this community the user has not joined yet.
                     if !other_groups.is_empty() {
                         ui.add_space(SP_SECTION);
                         section_label(ui, t, &crate::i18n::t("community.other_groups"));
                         for group in other_groups {
-                            if other_group_row(ui, group, t, "community.join") {
+                            if other_group_row(
+                                ui,
+                                group,
+                                t,
+                                "community.join",
+                                group_photos.get(&group.id).copied(),
+                            ) {
                                 intents.join_group = Some(group.id);
                             }
                         }
@@ -834,6 +876,28 @@ impl App {
             }
         }
         derived
+    }
+
+    /// The resolved photos for the community home's group
+    /// rows (the groups the user is in, the ones they can
+    /// still join, and the link picker's candidates), keyed
+    /// by chat id and resolved through the same funnel the
+    /// chat list paints from ([`App::chat_avatar_photo`]):
+    /// a group that wears its photo in the list wears it on
+    /// the home too, and a group with no photo resolves to
+    /// no entry, so its row keeps the painted fallback.
+    pub(crate) fn community_group_photos(
+        &mut self,
+        ctx: &egui::Context,
+        chats: &[&Chat],
+    ) -> std::collections::HashMap<u64, egui::TextureId> {
+        let mut photos = std::collections::HashMap::new();
+        for chat in chats {
+            if let Some(tex) = self.chat_avatar_photo(ctx, chat) {
+                photos.insert(chat.id, tex);
+            }
+        }
+        photos
     }
 
     /// Draws the open community's home into the content area
@@ -1015,6 +1079,21 @@ impl App {
         } else {
             None
         };
+        // The group rows' photos, resolved through the
+        // shared funnel before the home paints (the paint
+        // pass borrows the row data while the resolver needs
+        // the app mutably). Link candidates resolve only
+        // while the picker is open: their rows paint nowhere
+        // else, so resolving them earlier would enqueue
+        // avatar fetches for rows nobody can see.
+        let visible_candidates: &[Chat] =
+            if self.community_link_picker_open { &candidates_owned } else { &[] };
+        let row_chats: Vec<&Chat> = groups_owned
+            .iter()
+            .chain(other_owned.iter())
+            .chain(visible_candidates.iter())
+            .collect();
+        let group_photos = self.community_group_photos(&ctx, &row_chats);
         let mut intents = CommunityIntents::default();
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_panel))).show(
             root,
@@ -1029,6 +1108,7 @@ impl App {
                     desc_expanded,
                     self.qa_community_scroll,
                     community_photo,
+                    &group_photos,
                     if self.live_mode {
                         Some(CommunityAdmin {
                             members: &members_owned,
@@ -1810,5 +1890,288 @@ mod tests {
         desc.push_str(&"b".repeat(20));
         let out = collapsed_description(&desc);
         assert_eq!(out, format!("{}...", "a".repeat(DESC_COLLAPSED_CHARS - 1)));
+    }
+}
+
+#[cfg(test)]
+mod avatar_photo_tests {
+    //! The community home's group rows must wear the same
+    //! resolved photo the chat list paints for the same chat:
+    //! in a live session a group's real picture comes through
+    //! the shared funnel (`App::chat_avatar_photo`), and a row
+    //! that paints the fallback disc instead drops it. These
+    //! tests stage a fake live session whose avatar pipeline
+    //! has already decoded a distinct texture per group, then
+    //! paint the real home and inspect the frame's meshes.
+
+    use crate::live::{LinkStatus, LiveSession};
+    use crate::state::{App, Args};
+    use core::model::{Chat, ChatKind};
+    use std::collections::{HashMap, HashSet};
+
+    const ANN_ID: u64 = 101;
+    const GROUP_ID: u64 = 102;
+    const CANDIDATE_ID: u64 = 103;
+    const NO_PHOTO_ID: u64 = 104;
+    const ANN_JID: &str = "111111111111111111@g.us";
+    const GROUP_JID: &str = "222222222222222222@g.us";
+    const CANDIDATE_JID: &str = "333333333333333333@g.us";
+    const NO_PHOTO_JID: &str = "444444444444444444@g.us";
+    const COMMUNITY_NAME: &str = "Proof Community";
+
+    fn session() -> LiveSession {
+        let (cmd_tx, _cmd_rx) = std::sync::mpsc::channel::<backend::BackendCommand>();
+        let (_evt_tx, evt_rx) = std::sync::mpsc::channel::<backend::BackendEvent>();
+        LiveSession {
+            saved_contacts: HashMap::new(),
+            saved_contact_forms: HashMap::new(),
+            retired_contact_forms: HashMap::new(),
+            saved_contacts_report_step: 0,
+            orphaned_contact_forms: HashSet::new(),
+            chat_positions: HashMap::new(),
+            pending_archive: None,
+            channels: backend::BackendChannels { commands: cmd_tx, events: evt_rx },
+            status: LinkStatus::Linked,
+            qr: None,
+            qr_expires_at: None,
+            pair_code: None,
+            pair_code_at: None,
+            account: String::new(),
+            connected_at: None,
+            syncing: false,
+            sync_last_activity: None,
+            synced_once: false,
+            sync_percent: None,
+            sync_completed_at: None,
+            sync_finishing: false,
+            roster_generation: 0,
+            archive_starred_generation: 0,
+            seeded_unread: HashSet::new(),
+            msg_index: HashMap::new(),
+            msg_index_complete: HashSet::new(),
+            ephemeral_index: std::collections::BTreeMap::new(),
+            store: None,
+            jids: HashMap::new(),
+            messages: HashMap::new(),
+            times: HashMap::new(),
+            fake: false,
+            logout_requested: false,
+            flags: HashMap::new(),
+            engaged_chats: HashSet::new(),
+            photo_refs: HashMap::new(),
+            voice_refs: HashMap::new(),
+            video_refs: HashMap::new(),
+            video_thumbs: HashMap::new(),
+            poster_refs: HashMap::new(),
+            video_dims: HashMap::new(),
+            document_refs: HashMap::new(),
+            gif_videos: HashSet::new(),
+            sticker_anim: HashMap::new(),
+            sticker_thumbs: HashMap::new(),
+            document_thumbs: HashMap::new(),
+            location_thumbs: HashMap::new(),
+            preview_thumbs: HashMap::new(),
+            view_once_ids: HashSet::new(),
+            verified_names: HashMap::new(),
+            verified_levels: HashMap::new(),
+            verified_checked: HashSet::new(),
+            sticker_refs: HashMap::new(),
+            photo_thumbs: HashMap::new(),
+            message_mentions: HashMap::new(),
+            names: HashMap::new(),
+            avatar_bytes: HashMap::new(),
+            media_thumb_budget: crate::live::ByteBudget::default(),
+            avatar_byte_budget: crate::live::ByteBudget::default(),
+            avatar_missing: HashMap::new(),
+            avatar_requested: HashSet::new(),
+            history: HashMap::new(),
+            channel_meta: HashMap::new(),
+            channel_infos: HashMap::new(),
+            server_ids: HashMap::new(),
+            channel_history: HashMap::new(),
+            pending_channel_votes: HashMap::new(),
+            channels_list_requested: false,
+            channel_info_requested: HashSet::new(),
+            history_armed: HashSet::new(),
+            paged_chats: HashSet::new(),
+            paged_to_start: HashSet::new(),
+            poll_ballots: HashMap::new(),
+            event_ballots: HashMap::new(),
+        }
+    }
+
+    fn group_chat(id: u64, title: &str, community: Option<&str>, seed: u8) -> Chat {
+        Chat {
+            id,
+            kind: ChatKind::Group,
+            title: title.to_owned(),
+            subtitle: String::new(),
+            preview: String::new(),
+            preview_sender: None,
+            preview_mine: false,
+            preview_delivery: None,
+            preview_media: None,
+            time: String::new(),
+            unread: 0,
+            mentions: 0,
+            pinned: false,
+            muted: false,
+            mute_until: 0,
+            favorite: false,
+            avatar_seed: seed,
+            verified: false,
+            meta_ai: false,
+            community: community.map(str::to_owned),
+            archived: false,
+            locked: false,
+            ephemeral_secs: 0,
+            messages: Vec::new(),
+        }
+    }
+
+    struct Proof {
+        app: App,
+        ctx: egui::Context,
+        ann_tex: egui::TextureId,
+        group_tex: egui::TextureId,
+        candidate_tex: egui::TextureId,
+    }
+
+    /// A live session holding one community (announcement
+    /// group 101, member group 102, photo-less member group
+    /// 104) plus an unlinked admin group 103, with a decoded
+    /// avatar texture staged per JID, exactly the state the
+    /// avatar pipeline reaches once the pictures have landed.
+    fn proof_app() -> Proof {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = App::new(Args::for_test(), &ctx);
+        app.live = None;
+        app.live_mode = false;
+        let mut session = session();
+        session.jids.insert(ANN_ID, ANN_JID.to_owned());
+        session.jids.insert(GROUP_ID, GROUP_JID.to_owned());
+        session.jids.insert(CANDIDATE_ID, CANDIDATE_JID.to_owned());
+        session.jids.insert(NO_PHOTO_ID, NO_PHOTO_JID.to_owned());
+        app.live = Some(session);
+        app.live_mode = true;
+        let solid = |name: &'static str, color: egui::Color32| {
+            ctx.load_texture(
+                name,
+                egui::ColorImage::new([8, 8], vec![color; 8 * 8]),
+                egui::TextureOptions::default(),
+            )
+        };
+        let ann = solid("proof-ann", egui::Color32::from_rgb(200, 30, 30));
+        let grp = solid("proof-group", egui::Color32::from_rgb(30, 200, 30));
+        let cand = solid("proof-candidate", egui::Color32::from_rgb(30, 30, 200));
+        app.media.live_avatar_textures.insert(ANN_JID.to_owned(), ann.clone());
+        app.media.live_avatar_textures.insert(GROUP_JID.to_owned(), grp.clone());
+        app.media.live_avatar_textures.insert(CANDIDATE_JID.to_owned(), cand.clone());
+        app.chats = vec![
+            group_chat(ANN_ID, "Proof Announcements", Some(COMMUNITY_NAME), 7),
+            group_chat(GROUP_ID, "Proof Group", Some(COMMUNITY_NAME), 8),
+            group_chat(CANDIDATE_ID, "Proof Candidate", None, 9),
+            group_chat(NO_PHOTO_ID, "Proof No Photo", Some(COMMUNITY_NAME), 10),
+        ];
+        app.chat_parents.insert(ANN_ID, ANN_ID);
+        app.groups.own_admin.insert(ANN_ID, true);
+        app.groups.own_admin.insert(CANDIDATE_ID, true);
+        app.groups.members_requested.insert(ANN_ID);
+        app.community_link_picker_open = true;
+        app.open_community = Some(1);
+        Proof { app, ctx, ann_tex: ann.id(), group_tex: grp.id(), candidate_tex: cand.id() }
+    }
+
+    fn paint_home(app: &mut App, ctx: &egui::Context, time: f64) -> egui::FullOutput {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1180.0, 760.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(time),
+            events: Vec::new(),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("community-proof-root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.draw_community_home(&mut root);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    fn mesh_texture_ids(out: &egui::FullOutput) -> HashSet<egui::TextureId> {
+        out.shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Mesh(mesh) => Some(mesh.texture_id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_funnel_resolves_the_group_photos_the_rows_display() {
+        // Control: the shared funnel resolves a real photo
+        // for the member group and the link candidate (the
+        // chat list paints both for the very same chats), and
+        // resolves nothing for the group whose picture never
+        // landed.
+        let mut proof = proof_app();
+        let (group, candidate, no_photo) = {
+            let find = |id: u64| proof.app.chats.iter().find(|c| c.id == id).unwrap().clone();
+            (find(GROUP_ID), find(CANDIDATE_ID), find(NO_PHOTO_ID))
+        };
+        assert_eq!(proof.app.chat_avatar_photo(&proof.ctx, &group), Some(proof.group_tex));
+        assert_eq!(proof.app.chat_avatar_photo(&proof.ctx, &candidate), Some(proof.candidate_tex));
+        assert_eq!(proof.app.chat_avatar_photo(&proof.ctx, &no_photo), None);
+    }
+
+    #[test]
+    fn admin_home_rows_paint_the_resolved_group_photos() {
+        // The admin view paints member groups through the
+        // managed row and link candidates through the join
+        // row: both must wear the resolved photo, not the
+        // fallback glyph.
+        let mut proof = proof_app();
+        let mut out = paint_home(&mut proof.app, &proof.ctx, 0.05);
+        for frame in 1..3 {
+            out = paint_home(&mut proof.app, &proof.ctx, 0.05 * f64::from(frame + 1));
+        }
+        let ids = mesh_texture_ids(&out);
+        assert!(
+            ids.contains(&proof.ann_tex),
+            "control: the cover and identity block paint the community photo"
+        );
+        assert!(
+            ids.contains(&proof.group_tex),
+            "the managed group row must paint the group's resolved photo"
+        );
+        assert!(
+            ids.contains(&proof.candidate_tex),
+            "the link candidate row must paint the candidate's resolved photo"
+        );
+    }
+
+    #[test]
+    fn member_home_rows_paint_the_resolved_group_photo() {
+        // The non-admin view paints member groups through
+        // the shared chat row: it must wear the resolved
+        // photo too.
+        let mut proof = proof_app();
+        proof.app.groups.own_admin.insert(ANN_ID, false);
+        proof.app.community_link_picker_open = false;
+        let mut out = paint_home(&mut proof.app, &proof.ctx, 0.05);
+        for frame in 1..3 {
+            out = paint_home(&mut proof.app, &proof.ctx, 0.05 * f64::from(frame + 1));
+        }
+        let ids = mesh_texture_ids(&out);
+        assert!(
+            ids.contains(&proof.group_tex),
+            "the member group row must paint the group's resolved photo"
+        );
     }
 }

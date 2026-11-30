@@ -1575,10 +1575,19 @@ impl crate::state::App {
                         .min_by_key(|item| item.1 .0)
                         .map(|(pos, _)| pos)
                 })?;
+                let stamp = entry[pos].0;
                 let echo = &mut entry[pos].1;
                 let old_id = echo.id;
                 echo.id = mid;
                 echo.delivery = Some(Delivery::Sent);
+                // The confirmation is what dates the echo:
+                // it went out at the row's stamp, so the
+                // bubble can show its clock time from here
+                // on instead of waiting for a receipt (or
+                // forever, when none names it).
+                if echo.time == "\u{2026}" {
+                    echo.time = crate::live::fmt_time(stamp);
+                }
                 Some((pos, old_id))
             });
             if let Some((pos, old_id)) = bind {
@@ -1594,6 +1603,15 @@ impl crate::state::App {
                 }
                 bound = true;
             }
+        }
+        if bound {
+            // The confirmed echo is the chat's newest row:
+            // the chat row's preview, time, and ticks
+            // follow it, the same refresh an upsert of the
+            // message would have run. Without this the row
+            // stayed on the previous message until some
+            // unrelated upsert happened to move it.
+            self.refresh_preview_from_mirror(chat_id);
         }
         if bound {
             // The confirmation is archived through the monotonic

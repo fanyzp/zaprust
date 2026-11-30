@@ -763,7 +763,13 @@ impl App {
                                     backend::ReceiptKind::Read => {
                                         (crate::icons::Icon::DoneAll, t.tick_read, "Read")
                                     }
+                                    backend::ReceiptKind::ReadSelf => {
+                                        (crate::icons::Icon::DoneAll, t.tick_read, "Read")
+                                    }
                                     backend::ReceiptKind::Played => {
+                                        (crate::icons::Icon::Play, t.text_faint, "Played")
+                                    }
+                                    backend::ReceiptKind::PlayedSelf => {
                                         (crate::icons::Icon::Play, t.text_faint, "Played")
                                     }
                                 };

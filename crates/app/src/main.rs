@@ -186,10 +186,47 @@ fn tighten_tree(dir: &std::path::Path) {
     }
 }
 
+/// The single-instance lock: the open file in the data
+/// directory whose exclusive lock the running instance
+/// holds for its whole life. The operating system
+/// releases the lock when the process ends, however it
+/// ends, so a crashed instance never blocks the next
+/// launch.
+struct InstanceLock(std::fs::File);
+
+/// Takes the instance lock inside `dir`, or returns
+/// `None` when another live instance already holds it.
+fn acquire_instance_lock_in(dir: &std::path::Path) -> Option<InstanceLock> {
+    let _ = std::fs::create_dir_all(dir);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("instance.lock"))
+        .ok()?;
+    match file.try_lock() {
+        Ok(()) => Some(InstanceLock(file)),
+        Err(_) => None,
+    }
+}
+
 fn main() -> eframe::Result {
     install_panic_hook();
     #[cfg(unix)]
     harden_data_dir();
+    // One instance per data directory: every instance
+    // shares the archive, the session state, and the
+    // linked account, so a second full instance would
+    // sync the same account twice and write the same
+    // files concurrently. A second launch exits here
+    // instead of opening another window.
+    let _instance_lock = match acquire_instance_lock_in(&backend::data_dir()) {
+        Some(lock) => lock,
+        None => {
+            eprintln!("ZapRust is already running; not starting a second instance.");
+            return Ok(());
+        }
+    };
     // Desktop integration (Wayland icon resolution) is
     // user-level state the app maintains itself; see
     // desktop_install for why a bare binary must.
@@ -392,6 +429,33 @@ mod tests {
         assert_eq!(logs.len(), 1, "the appender creates today's file eagerly: {logs:?}");
         tighten_tree(&dir);
         assert_eq!(mode_of(&logs[0]), 0o600, "the fresh debug log is owner-only after tightening");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod instance_lock_tests {
+    use super::acquire_instance_lock_in;
+
+    /// The lock is exclusive while held and free again
+    /// once the holder is gone: the second launch is
+    /// refused, a launch after the first instance ended
+    /// is not.
+    #[test]
+    fn a_second_acquire_fails_while_the_first_lock_lives() {
+        let dir = std::env::temp_dir().join(format!(
+            "zaprust-instance-lock-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let first = acquire_instance_lock_in(&dir);
+        assert!(first.is_some(), "the first acquire takes the lock");
+        let second = acquire_instance_lock_in(&dir);
+        assert!(second.is_none(), "a second acquire is refused while the first lives");
+        drop(first);
+        let third = acquire_instance_lock_in(&dir);
+        assert!(third.is_some(), "the lock is free again once the holder drops it");
+        drop(third);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

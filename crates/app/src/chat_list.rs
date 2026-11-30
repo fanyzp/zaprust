@@ -2375,7 +2375,7 @@ mod search_tests {
         // a dangling joiner.
         let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
         let body = format!("{}{family}{}", "a".repeat(86), "z".repeat(50));
-        let out = search_snippet(&body, "zzz");
+        let out = search_snippet(&body, "qqq");
         assert_eq!(out, "a".repeat(86));
     }
 

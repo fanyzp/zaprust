@@ -2034,9 +2034,8 @@ pub(crate) fn human_error(message: &str) -> String {
 /// environment variable when it names an IANA zone, else
 /// the system zone. `None` when neither resolves, in
 /// which case every helper below falls back to UTC.
-fn local_zone() -> Option<tzdb::TimeZoneRef<'static>> {
-    static ZONE: std::sync::OnceLock<Option<tzdb::TimeZoneRef<'static>>> =
-        std::sync::OnceLock::new();
+fn local_zone() -> Option<tz::TimeZoneRef<'static>> {
+    static ZONE: std::sync::OnceLock<Option<tz::TimeZoneRef<'static>>> = std::sync::OnceLock::new();
     *ZONE.get_or_init(|| {
         if let Ok(tz) = std::env::var("TZ") {
             let name = tz.trim().trim_start_matches(':');
@@ -2059,7 +2058,7 @@ fn local_zone() -> Option<tzdb::TimeZoneRef<'static>> {
 
 /// Seconds the zone is ahead of UTC at `timestamp`
 /// (negative when behind), DST included.
-fn utc_offset_in_zone(timestamp: i64, zone: Option<tzdb::TimeZoneRef<'static>>) -> i64 {
+fn utc_offset_in_zone(timestamp: i64, zone: Option<tz::TimeZoneRef<'static>>) -> i64 {
     zone.and_then(|zone| zone.find_local_time_type(timestamp).ok())
         .map_or(0, |local| i64::from(local.ut_offset()))
 }
@@ -2073,7 +2072,7 @@ pub(crate) fn local_utc_offset_seconds(timestamp: i64) -> i64 {
 /// The local calendar day containing `timestamp`, as a
 /// count of days since the unix epoch on the local
 /// grid: the day a local reader would name for it.
-fn local_day_in_zone(timestamp: i64, zone: Option<tzdb::TimeZoneRef<'static>>) -> i64 {
+fn local_day_in_zone(timestamp: i64, zone: Option<tz::TimeZoneRef<'static>>) -> i64 {
     (timestamp + utc_offset_in_zone(timestamp, zone)).div_euclid(86_400)
 }
 
@@ -2094,7 +2093,7 @@ pub(crate) fn unix_from_local_wall(wall: i64) -> i64 {
 }
 
 /// Unix seconds → "HH:MM" in the given zone (display only).
-fn fmt_time_in_zone(timestamp: i64, zone: Option<tzdb::TimeZoneRef<'static>>) -> String {
+fn fmt_time_in_zone(timestamp: i64, zone: Option<tz::TimeZoneRef<'static>>) -> String {
     let secs = (timestamp + utc_offset_in_zone(timestamp, zone)).rem_euclid(86_400);
     format!("{:02}:{:02}", secs / 3600, (secs % 3600) / 60)
 }
@@ -2141,7 +2140,7 @@ pub(crate) fn civil_from_days(z: i64) -> (i64, u32, u32) {
 /// current instant passed in so tests can pin both:
 /// "Today" or "Yesterday" relative to the current local
 /// day, else the full date ("14 November 2026").
-fn fmt_day_in_zone(timestamp: i64, now: i64, zone: Option<tzdb::TimeZoneRef<'static>>) -> String {
+fn fmt_day_in_zone(timestamp: i64, now: i64, zone: Option<tz::TimeZoneRef<'static>>) -> String {
     let day = local_day_in_zone(timestamp, zone);
     let today = local_day_in_zone(now, zone);
     match day - today {
@@ -2209,7 +2208,7 @@ fn last_seen_label(timestamp: i64) -> String {
 mod time_format_tests {
     use super::{fmt_day_in_zone, fmt_time_in_zone, local_day_in_zone, utc_offset_in_zone};
 
-    fn zone(name: &str) -> Option<tzdb::TimeZoneRef<'static>> {
+    fn zone(name: &str) -> Option<tz::TimeZoneRef<'static>> {
         tzdb::tz_by_name(name)
     }
 

@@ -29,8 +29,10 @@ open = "5"
 # The local UTC offset for displayed times (message and
 # chat times are local, like every other client): the
 # system zone name resolved against the compiled-in
-# IANA database.
+# IANA database. tz-rs supplies the zone type tzdb's
+# lookups return; tzdb does not re-export it.
 tzdb = "0.6"
+tz-rs = "0.6"
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "clipboard"] }
 egui = { version = "0.37", features = ["default_fonts"] }
 # Bundled monochrome Noto Emoji: without this the emoji picker,

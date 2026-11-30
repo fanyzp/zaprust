@@ -378,9 +378,10 @@ impl App {
             &crate::i18n::t("channels.desc_placeholder"),
             w,
         );
-        if let Some(error) = &self.channel_create_error {
+        if let Some(error) = self.channel_create_error.clone() {
             ui.add_space(SP_1);
             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+            self.draw_error_actions(ui, &error, None, "channels: create channel");
         }
         ui.add_space(SP_2);
         let mut create = false;

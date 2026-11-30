@@ -538,6 +538,8 @@ impl App {
         ui.label(RichText::new(crate::i18n::t("connect.could_not_connect")).size(15.0).strong());
         ui.add_space(SP_2);
         ui.label(RichText::new(message).size(12.0).color(rgb(t.text_secondary)));
+        ui.add_space(SP_2);
+        self.draw_error_actions(ui, message, None, "connect: start live session");
         ui.add_space(SP_3);
         ui.horizontal(|ui| {
             if crate::widgets::button(

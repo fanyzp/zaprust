@@ -513,6 +513,9 @@
 "crash.dismiss" = "Dismiss"
 "crash.details_title" = "Crash report"
 "crash.details_body" = "ZapRust {version} ran into a problem and closed. The report holds the error and the technical trace; nothing from your chats is in it."
+"error.copy_details" = "Copy error details"
+"error.report" = "Report"
+"error.copied" = "Error details copied to your clipboard."
 "crash.copy" = "Copy"
 "crash.copied" = "Copied"
 

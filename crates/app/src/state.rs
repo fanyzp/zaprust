@@ -139,6 +139,9 @@ pub(crate) struct Args {
     /// QA hook (--blocked): open Settings on the
     /// blocked-contacts page (screenshots).
     blocked_page: bool,
+    /// QA hook (--error-notice): seed a standing Error notice
+    /// (screenshots of the error banner and its actions).
+    error_notice: bool,
 }
 
 impl Args {
@@ -193,6 +196,7 @@ impl Args {
             lock_prompt: false,
             locked_open: false,
             blocked_page: false,
+            error_notice: false,
             saturation: 1.0,
             contrast: 1.0,
             preset: None,
@@ -289,6 +293,9 @@ impl Args {
                 }
                 "--blocked" => {
                     args.blocked_page = true;
+                }
+                "--error-notice" => {
+                    args.error_notice = true;
                 }
                 "--demo" => {
                     // Offline demo dataset, no network, no backend.
@@ -1888,19 +1895,41 @@ pub(crate) enum NoticeKind {
 pub(crate) struct Notice {
     pub text: String,
     pub kind: NoticeKind,
+    /// For an Error notice: the underlying source detail, when
+    /// the caller has one, carried so the banner's auditable
+    /// error report can include it. Never displayed directly.
+    pub source: Option<String>,
+    /// For an Error notice: where it happened (a surface or
+    /// action name), for the same report. Never displayed.
+    pub context: Option<String>,
 }
 
 impl Notice {
     pub(crate) fn info(text: impl Into<String>) -> Self {
-        Self { text: text.into(), kind: NoticeKind::Info }
+        Self { text: text.into(), kind: NoticeKind::Info, source: None, context: None }
     }
 
     pub(crate) fn busy(text: impl Into<String>) -> Self {
-        Self { text: text.into(), kind: NoticeKind::Busy }
+        Self { text: text.into(), kind: NoticeKind::Busy, source: None, context: None }
     }
 
     pub(crate) fn error(text: impl Into<String>) -> Self {
-        Self { text: text.into(), kind: NoticeKind::Error }
+        Self { text: text.into(), kind: NoticeKind::Error, source: None, context: None }
+    }
+
+    /// An Error notice with its source detail and context, for
+    /// callers that hold an underlying error worth reporting.
+    pub(crate) fn error_detailed(
+        text: impl Into<String>,
+        source: impl Into<String>,
+        context: impl Into<String>,
+    ) -> Self {
+        Self {
+            text: text.into(),
+            kind: NoticeKind::Error,
+            source: Some(source.into()),
+            context: Some(context.into()),
+        }
     }
 }
 
@@ -1918,6 +1947,49 @@ impl App {
     /// completion has now landed without a result notice of
     /// its own. A standing Info or Error notice is a result
     /// and is never cleared by this.
+    /// The fixed-vocabulary session summary an auditable error
+    /// report carries: mode, connected or not, and sync state,
+    /// and nothing else. Built from coarse state only, so it
+    /// can never hold an identifier or a name.
+    pub(crate) fn error_session_summary(&self) -> core::error_report::SessionSummary {
+        if !self.live_mode {
+            return core::error_report::SessionSummary::demo();
+        }
+        let (connected, sync) = match &self.live {
+            Some(s) => {
+                let sync = if s.syncing {
+                    "syncing"
+                } else if s.synced_once {
+                    "synced"
+                } else {
+                    "not synced"
+                };
+                (s.status.is_linked(), sync)
+            }
+            None => (false, "not synced"),
+        };
+        core::error_report::SessionSummary::new("live", connected, sync)
+    }
+
+    /// Composes the auditable error report for one failure:
+    /// the message as shown, its source detail when known,
+    /// where it happened, the app version, the session summary,
+    /// and the capture time (all inside the core type).
+    pub(crate) fn error_report_for(
+        &self,
+        message: &str,
+        source: Option<&str>,
+        context: &str,
+    ) -> core::error_report::ErrorReport {
+        core::error_report::ErrorReport::capture(
+            message,
+            source,
+            context,
+            env!("CARGO_PKG_VERSION"),
+            self.error_session_summary(),
+        )
+    }
+
     pub(crate) fn clear_busy_notice(&mut self) {
         if self.notice.as_ref().is_some_and(|n| n.kind == NoticeKind::Busy) {
             self.notice = None;
@@ -3478,7 +3550,15 @@ impl App {
             archive_load: None,
             archive_load_gen: 0,
             archive_reopen: None,
-            notice: None,
+            notice: if args.error_notice {
+                Some(Notice::error_detailed(
+                    "Export failed: the export worker stopped.",
+                    "channel closed before the export finished",
+                    "chat export",
+                ))
+            } else {
+                None
+            },
             crash_report: core::crash::unseen_report(&backend::data_dir().join("crashes")),
             crash_details_open: false,
             crash_copied: false,

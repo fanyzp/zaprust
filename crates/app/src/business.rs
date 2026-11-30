@@ -41,7 +41,15 @@ impl App {
         let summary_total = crate::live::format_money(dialog.total_amount_1000, &dialog.currency);
         let status_word = order_status_word(&dialog.status);
         let state = dialog.state.clone();
+        let failed_report = match &state {
+            OrderDialogState::Failed(message) => {
+                Some(self.error_report_for(message, None, "business: order details"))
+            }
+            _ => None,
+        };
         let mut close = false;
+        let mut copy_report = false;
+        let mut send_report = false;
         egui::Area::new(egui::Id::unique("order_dialog_dim"))
             .order(egui::Order::Foreground)
             .fixed_pos(Pos2::ZERO)
@@ -83,6 +91,9 @@ impl App {
                         }
                         OrderDialogState::Failed(message) => {
                             ui.label(RichText::new(message).size(12.0).color(rgb(t.danger)));
+                            let (c, r) = crate::crash_ui::error_action_row(ui, rgb(t.accent));
+                            copy_report |= c;
+                            send_report |= r;
                         }
                         OrderDialogState::Loaded(order) => {
                             for item in &order.items {
@@ -164,6 +175,14 @@ impl App {
                     }
                 });
             });
+        if let Some(report) = &failed_report {
+            if copy_report {
+                ctx.copy_text(report.to_text());
+                self.notice = Some(crate::state::Notice::info(crate::i18n::t("error.copied")));
+            } else if send_report {
+                crate::crash_ui::open_or_copy_ctx(self, ctx, &report.issue_url());
+            }
+        }
         if close {
             self.business.order_dialog = None;
         }

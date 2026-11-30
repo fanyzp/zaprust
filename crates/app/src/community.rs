@@ -1745,9 +1745,15 @@ impl App {
                                     .color(rgb(t.text_faint)),
                             );
                         }
-                        if let Some(error) = &self.community_create_error {
+                        if let Some(error) = self.community_create_error.clone() {
                             ui.add_space(SP_1);
                             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+                            self.draw_error_actions(
+                                ui,
+                                &error,
+                                None,
+                                "community: create community",
+                            );
                         }
                         ui.add_space(SP_2);
                         ui.horizontal(|ui| {

@@ -91,6 +91,9 @@ impl App {
                     if failed { t.danger } else { t.text_secondary },
                 );
             }
+            if failed {
+                self.draw_error_actions(ui, &status, None, "settings: check for updates");
+            }
             if let (UpdatePhase::Available, Some(r)) = (&self.update.phase, &self.update.release) {
                 let notes = r.notes.trim();
                 if !notes.is_empty() {

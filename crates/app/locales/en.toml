@@ -435,8 +435,6 @@
 "calls.no_match" = "No calls match this filter."
 "calls.recent" = "Recent"
 "calls.new_call" = "New call"
-"calls.shortcut_phone" = "Phone"
-"calls.shortcut_favorites" = "Favorites"
 "calls.picker_empty" = "No contacts match this search."
 
 # ---- my profile (own profile editing) ----

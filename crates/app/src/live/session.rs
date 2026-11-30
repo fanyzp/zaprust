@@ -1183,6 +1183,11 @@ impl crate::state::App {
     /// link, it does not erase the local archive, and the next
     /// start reloads it exactly as before.
     pub(crate) fn end_live_session(&mut self) {
+        // The live call's history entry is written before the
+        // session (and its archive handle) goes: no end event
+        // can arrive for it after teardown, and the archive on
+        // disk is exactly what survives a logout.
+        self.record_active_call_at_boundary();
         if self.live.take().is_none() {
             return;
         }
@@ -1217,6 +1222,7 @@ impl crate::state::App {
         // action latch armed against a call that no longer
         // exists.
         self.calls.active = None;
+        self.calls.pending_incoming = None;
         self.calls.media = crate::call_ui::CallMediaState::default();
         self.calls.invite_open = false;
         self.my_profile.forget_account();

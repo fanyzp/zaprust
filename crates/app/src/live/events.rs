@@ -244,6 +244,13 @@ impl crate::state::App {
         answered: bool,
         at: i64,
     ) {
+        // A call that waited behind the active one is resolved
+        // by this outcome too: it stops waiting here (no end
+        // event follows an elsewhere outcome for it), and the
+        // record below is its history entry.
+        if self.calls.pending_incoming.as_ref().is_some_and(|p| p.call_id == call_id) {
+            self.calls.pending_incoming = None;
+        }
         if self.on_call_ended_elsewhere(call_id, answered) {
             self.record_ended_call(call_id, chat_jid, 0);
         } else if !self.calls.active.as_ref().is_some_and(|c| c.call_id == call_id) {
@@ -279,6 +286,52 @@ impl crate::state::App {
             missed: true,
             duration_secs: 0,
             started_at: at,
+        });
+    }
+
+    /// Records the call on screen at a session boundary (the
+    /// backend crashed, or the session is being torn down):
+    /// no end event can ever arrive for it now, so without
+    /// this the call leaves no history entry at all. The
+    /// record is the one the normal end path would have
+    /// written, built from the call's tracked state at its
+    /// last reported duration. A call with no chat behind it
+    /// (a call-link join) records nothing, the same exclusion
+    /// the end path applies.
+    pub(super) fn record_active_call_at_boundary(&mut self) {
+        let Some(call) = &self.calls.active else {
+            return;
+        };
+        let (call_id, chat_id, seconds) = (call.call_id.clone(), call.chat_id, call.seconds);
+        let Some(chat_jid) =
+            self.live.as_ref().and_then(|session| session.jids.get(&chat_id)).cloned()
+        else {
+            return;
+        };
+        self.record_ended_call(&call_id, &chat_jid, seconds);
+    }
+
+    /// A call that rang while another call held the card has
+    /// ended without ever being presented: it goes into the
+    /// history as missed (it rang here and was not answered
+    /// here) and stops waiting for a presentation that can no
+    /// longer be answered. If the call was already recorded
+    /// (it ended elsewhere first), the write is a no-op and
+    /// only the waiting ends.
+    pub(super) fn settle_pending_incoming(&mut self, call_id: &str, chat_jid: &str) {
+        if !self.calls.pending_incoming.as_ref().is_some_and(|p| p.call_id == call_id) {
+            return;
+        }
+        let pending = self.calls.pending_incoming.take().expect("checked above");
+        self.record_call(backend::CallRecord {
+            id: 0,
+            call_id: call_id.to_owned(),
+            chat_jid: chat_jid.to_owned(),
+            video: pending.video,
+            outgoing: false,
+            missed: true,
+            duration_secs: 0,
+            started_at: pending.started_at,
         });
     }
 
@@ -4302,8 +4355,16 @@ impl crate::state::App {
                 // The crash killed the call with its worker: the
                 // call's handle is gone, so no event can ever
                 // settle or end it, and a surviving card would
-                // block every later call.
+                // block every later call. Its history entry is
+                // written first, from its tracked state: this
+                // boundary is the only end the call will get. A
+                // call that was only waiting behind it died
+                // unpresented with the same worker; it leaves no
+                // entry (it was never presented, and its end
+                // cannot be told from a crash artifact).
+                self.record_active_call_at_boundary();
                 self.calls.active = None;
+                self.calls.pending_incoming = None;
                 self.calls.media = crate::call_ui::CallMediaState::default();
                 self.calls.invite_open = false;
                 if restarted {
@@ -4476,6 +4537,9 @@ impl crate::state::App {
                     if !link_call {
                         self.record_ended_call(&call_id, &chat_jid, seconds);
                     }
+                    // An end for the call that waited behind
+                    // the card settles it as missed.
+                    self.settle_pending_incoming(&call_id, &chat_jid);
                 }
             }
             BackendEvent::CallParticipants { participants } => {
@@ -17746,6 +17810,146 @@ mod chat_state_routing_tests {
         let call = app.calls.active.as_ref().expect("the call stands");
         assert!(!call.action_pending, "a failed Decline dispatch arms no pending latch");
         assert!(!call.declined, "a failed Decline dispatch marks nothing declined");
+    }
+
+    /// A phase report for a different call must not release
+    /// this call's action latch: the latch means "my action
+    /// on THIS call is unconfirmed", and a foreign call's
+    /// events confirm nothing about it. A second call ringing
+    /// behind this one is exactly the foreign event that
+    /// occurs in practice.
+    #[test]
+    pub(super) fn a_foreign_call_changed_keeps_the_action_latch() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        app.on_incoming_call("call-1", chat_id, false, false);
+        app.accept_active_call();
+        let call = app.calls.active.as_ref().expect("the call stands");
+        assert!(call.action_pending, "control: the accept arms the latch");
+        tx.send(call_changed("call-2", backend::CallPhase::Active, 0, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        let call = app.calls.active.as_ref().expect("the call stands");
+        assert_eq!(call.call_id, "call-1", "the foreign event does not touch the call");
+        assert!(call.action_pending, "a foreign call's phase report releases nothing");
+        // Control: this call's own phase report releases it.
+        tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        let call = app.calls.active.as_ref().expect("the call stands");
+        assert!(!call.action_pending, "the call's own phase report releases the latch");
+    }
+
+    /// A second call ringing while a call is active is
+    /// presented when the active call's card clears: the
+    /// backend held its offer, so the ring the user never saw
+    /// still gets its chance instead of vanishing with the
+    /// first call's card.
+    #[test]
+    pub(super) fn a_second_call_is_presented_when_the_active_card_clears() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        app.on_incoming_call("call-1", chat_id, false, false);
+        app.accept_active_call();
+        tx.send(call_changed("call-1", backend::CallPhase::Active, 12, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        // The second call rings behind the active one.
+        app.on_incoming_call("call-2", chat_id, true, false);
+        let call = app.calls.active.as_ref().expect("the first call stands");
+        assert_eq!(call.call_id, "call-1", "the active call is not displaced");
+        // The first call ends; its summary card shows.
+        tx.send(call_changed("call-1", backend::CallPhase::Ended, 12, Some("Call ended"))).unwrap();
+        drain_all(&mut app, &ctx);
+        let call = app.calls.active.as_ref().expect("the summary stands");
+        assert_eq!(call.phase, crate::call_ui::CallUiPhase::Ended);
+        // The summary's auto-dismiss backstop fires (its
+        // twenty seconds are long past): the waiting call's
+        // ring takes the cleared card's place.
+        if let Some(call) = &mut app.calls.active {
+            call.ended_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(21));
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1200.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.draw_call_overlay(ctx));
+        out.textures_delta.clear();
+        let call = app.calls.active.as_ref().expect("the waiting call is presented");
+        assert_eq!(call.call_id, "call-2");
+        assert_eq!(call.phase, crate::call_ui::CallUiPhase::Incoming);
+        assert!(call.video, "the waiting call keeps its kind");
+    }
+
+    /// A call that is live when the backend crashes leaves
+    /// its history entry: the crash is the only end this call
+    /// gets, so the boundary writes the record from the
+    /// call's tracked state at its last reported duration.
+    /// The harness archive starts seeded with other calls'
+    /// records (one of them also named call-1), so the live
+    /// call gets an id of its own and the assertions filter
+    /// to it.
+    #[test]
+    pub(super) fn a_call_live_at_a_crash_is_recorded() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        app.on_incoming_call("call-crash-1", chat_id, false, false);
+        app.accept_active_call();
+        tx.send(call_changed("call-crash-1", backend::CallPhase::Active, 65, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(
+            super::burst_drain_tests::archived_calls(&app)
+                .iter()
+                .all(|r| r.call_id != "call-crash-1"),
+            "control: the live call is not recorded mid-call"
+        );
+        tx.send(BackendEvent::Crashed { summary: "worker died".to_owned(), restarted: false })
+            .unwrap();
+        drain_all(&mut app, &ctx);
+        let records: Vec<_> = super::burst_drain_tests::archived_calls(&app)
+            .into_iter()
+            .filter(|r| r.call_id == "call-crash-1")
+            .collect();
+        assert_eq!(records.len(), 1, "the crashed call leaves exactly one record: {records:?}");
+        assert_eq!(records[0].duration_secs, 65, "at its last reported duration");
+        assert!(!records[0].missed, "a connected call is not a missed one");
+        assert!(app.calls.active.is_none(), "the dead call's card still clears");
+    }
+
+    /// Logging out mid-call records the call in the archive
+    /// before the session goes: the archive on disk is what
+    /// survives a logout, and no end event can arrive after
+    /// teardown.
+    #[test]
+    pub(super) fn a_call_live_at_logout_is_recorded_in_the_archive() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        let dir =
+            std::env::temp_dir().join(format!("zaprust-call-logout-record-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("archive.db");
+        let _ = std::fs::remove_file(&path);
+        let key = [7u8; 32];
+        app.live.as_mut().unwrap().store = Some(store::Store::open(&path, &key).unwrap());
+        // An id of its own: the harness seed already recorded
+        // a call-1, and the dedup set would (rightly) refuse a
+        // second record under the same id.
+        app.on_incoming_call("call-logout-1", chat_id, false, false);
+        app.accept_active_call();
+        tx.send(call_changed("call-logout-1", backend::CallPhase::Active, 30, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        app.end_live_session();
+        let reopened = store::Store::open(&path, &key).unwrap();
+        let records = reopened.call_history().unwrap();
+        assert_eq!(records.len(), 1, "the archive holds the call after logout: {records:?}");
+        assert_eq!(records[0].call_id, "call-logout-1");
+        assert_eq!(records[0].duration_secs, 30);
+        assert!(!records[0].missed, "a connected call is not a missed one");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Stages a group call whose waiting room holds one

@@ -19,8 +19,8 @@ use crate::{
 #[cfg(feature = "calls")]
 use super::calls::{
     accept_incoming_call, create_call_link, handle_call_event, join_call_link, offer_call_id,
-    preview_call_link, set_call_video, start_group_call, start_outgoing_call, CallActive,
-    CallIncoming, CallJoining,
+    preview_call_link, reject_incoming_call, set_call_video, start_group_call, start_outgoing_call,
+    CallActive, CallIncoming, CallJoining,
 };
 use super::send::{
     delete_status, outgoing_contact_message, outgoing_location_message, outgoing_text_message,
@@ -3117,32 +3117,18 @@ pub(super) async fn run_async(
                 }
                 #[cfg(feature = "calls")]
                 BackendCommand::RejectCall => {
-                    let stored = lock_cache(&call_incoming).take();
-                    match stored {
-                        Some(event) => {
-                            if let Event::IncomingCall(ic) = &*event {
-                                let (call_id, chat) = offer_call_id(ic);
-                                match client.voip().reject(ic).await {
-                                    Ok(()) => events.emit(BackendEvent::CallChanged {
-                                        call_id,
-                                        chat_jid: chat,
-                                        phase: crate::CallPhase::Ended,
-                                        seconds: 0,
-                                        reason: Some("Declined".to_owned()),
-                                    }),
-                                    Err(e) => events.emit(BackendEvent::Error {
-                                        message: format!(
-                                            "Rejecting the call failed: {}",
-                                            error_words(&e)
-                                        ),
-                                    }),
-                                }
-                            }
+                    let client = client.clone();
+                    reject_incoming_call(&call_incoming, &events, move |event| async move {
+                        match &*event {
+                            Event::IncomingCall(ic) => client
+                                .voip()
+                                .reject(ic)
+                                .await
+                                .map_err(|e| error_words(&e).to_owned()),
+                            _ => Ok(()),
                         }
-                        None => events.emit(BackendEvent::Error {
-                            message: "There is no incoming call to reject.".to_owned(),
-                        }),
-                    }
+                    })
+                    .await;
                 }
                 #[cfg(feature = "calls")]
                 BackendCommand::EndCall => {

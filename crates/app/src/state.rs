@@ -889,10 +889,6 @@ pub(crate) struct CallsState {
     pub(crate) search: String,
     /// The Calls panel's Missed chip state.
     pub(crate) missed_only: bool,
-    /// The Calls favorites filter: only entries whose chat is
-    /// marked favorite. Toggled by the shortcut row's favorites
-    /// circle, which both the panel and portrait carry.
-    pub(crate) favorites_only: bool,
     /// The portrait Calls screen's search field is expanded
     /// (its header carries a search icon, the phone pattern,
     /// instead of the always-open pill the panel shows in the
@@ -916,6 +912,12 @@ pub(crate) struct CallsState {
     pub(crate) picker_search: String,
     /// The one live call's UI state, if any (see call_ui.rs).
     pub(crate) active: Option<crate::call_ui::CallUi>,
+    /// An incoming call that rang while another call held the
+    /// card: the backend holds its offer, so it waits here to
+    /// be presented when the card clears (see call_ui.rs).
+    /// Only the first such call is kept, the same rule the
+    /// backend applies to its ringing slot.
+    pub(crate) pending_incoming: Option<crate::call_ui::PendingIncoming>,
     /// The call-link create dialog is open.
     pub(crate) link_create_open: bool,
     /// The kind the create dialog will make (video or audio).
@@ -3389,13 +3391,13 @@ impl App {
                 recorded_ids: std::collections::HashSet::new(),
                 search: String::new(),
                 missed_only: args.calls_missed,
-                favorites_only: false,
                 search_open: false,
                 picker_open: args.calls_picker,
                 outgoing_video: false,
                 outgoing_link: false,
                 picker_search: String::new(),
                 active: None,
+                pending_incoming: None,
                 link_create_open: false,
                 link_create_video: true,
                 link_created: None,

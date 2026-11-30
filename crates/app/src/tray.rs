@@ -56,6 +56,14 @@ pub(crate) struct TrayRuntime {
     /// (kept current by the host monitor thread): the
     /// registered item is actually displayed somewhere.
     host: Arc<AtomicBool>,
+    /// The window is currently hidden into this tray: set
+    /// by the close intercept that hid it, cleared when
+    /// the window is shown again. The app tracks this
+    /// itself because the windowing integration never
+    /// reports a programmatic hide back through the
+    /// viewport info, so nothing else can be trusted to
+    /// know the window is hidden.
+    hidden: Arc<AtomicBool>,
     /// Stops the host monitor thread when the tray stops.
     monitor_stop: Arc<AtomicBool>,
     /// Quit was chosen in the tray menu: closes are real.
@@ -81,6 +89,9 @@ struct TrayState {
     /// Shared with the app: the item's registration with a
     /// live watcher, driven by the watcher callbacks below.
     live: Arc<AtomicBool>,
+    /// Shared with the app: the window is currently hidden
+    /// into this tray (see TrayRuntime::hidden).
+    hidden: Arc<AtomicBool>,
 }
 
 #[cfg(target_os = "linux")]
@@ -88,6 +99,7 @@ impl TrayState {
     /// Shows the window again (the Open action, and a click
     /// on the tray icon itself).
     fn open(&self) {
+        self.hidden.store(false, Ordering::Relaxed);
         self.ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         self.ctx.request_repaint();
@@ -210,18 +222,12 @@ pub(crate) fn should_unhide(window_visible: bool, quit_requested: bool, hosted: 
 /// property. The close path reads the shared flag, never
 /// the bus, so a wedged bus cannot stall a frame; the
 /// worst case is a sub-second stale answer, and the
-/// unhide net in the frame step covers a hide that lands
-/// inside that gap.
+/// resurface paths (the monitor itself first, the frame
+/// step's net behind it) cover a hide that lands inside
+/// that gap.
 #[cfg(target_os = "linux")]
 const HOST_POLL: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// Polls the StatusNotifier watcher's
-/// IsStatusNotifierHostRegistered property into the
-/// shared flag until told to stop. Any failure (no
-/// session bus, no watcher, a watcher that does not
-/// answer) reads as no host: the safe direction, since a
-/// window that cannot prove it would be displayed must
-/// not hide.
 /// Whether a session bus is plausibly there to talk to:
 /// an explicit address, or the well-known socket under
 /// the runtime directory every desktop session sets.
@@ -236,8 +242,25 @@ fn session_bus_reachable() -> bool {
     std::path::Path::new(&runtime_dir).join("bus").exists()
 }
 
+/// Polls the StatusNotifier watcher's
+/// IsStatusNotifierHostRegistered property into the
+/// shared flag until told to stop. Any failure (no
+/// session bus, no watcher, a watcher that does not
+/// answer) reads as no host: the safe direction, since a
+/// window that cannot prove it would be displayed must
+/// not hide. When the hosting disappears under a window
+/// hidden in this tray, the monitor brings the window
+/// back itself, acting on the window through the egui
+/// context the way the tray menu's Open does: a hidden
+/// window's frame step may not run soon enough to be
+/// the only rescue.
 #[cfg(target_os = "linux")]
-fn spawn_host_monitor(host: Arc<AtomicBool>, stop: Arc<AtomicBool>, ctx: egui::Context) {
+fn spawn_host_monitor(
+    host: Arc<AtomicBool>,
+    hidden: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+    ctx: egui::Context,
+) {
     std::thread::spawn(move || {
         // Without a session bus there is no watcher to ask.
         // Skipping the connection keeps bus-less
@@ -260,6 +283,10 @@ fn spawn_host_monitor(host: Arc<AtomicBool>, stop: Arc<AtomicBool>, ctx: egui::C
             .unwrap_or(false);
             if registered != host.load(Ordering::Relaxed) {
                 host.store(registered, Ordering::Relaxed);
+                if !registered && hidden.swap(false, Ordering::Relaxed) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
                 // Wake the frame step so a window hidden in
                 // this tray reacts to the change now, not
                 // whenever the next unrelated repaint lands.
@@ -304,13 +331,15 @@ impl App {
         if self.tray_residence && self.tray.is_none() {
             let live = Arc::new(AtomicBool::new(false));
             let host = Arc::new(AtomicBool::new(false));
+            let hidden = Arc::new(AtomicBool::new(false));
             let monitor_stop = Arc::new(AtomicBool::new(false));
-            spawn_host_monitor(host.clone(), monitor_stop.clone(), ctx.clone());
+            spawn_host_monitor(host.clone(), hidden.clone(), monitor_stop.clone(), ctx.clone());
             let state = TrayState {
                 ctx: ctx.clone(),
                 unread: total_unread(&self.chats),
                 quit: self.quit_requested.clone(),
                 live: live.clone(),
+                hidden: hidden.clone(),
             };
             let service = ksni::TrayService::new(state);
             let handle = service.handle();
@@ -324,6 +353,7 @@ impl App {
                 handle,
                 live,
                 host,
+                hidden,
                 monitor_stop,
                 quit: self.quit_requested.clone(),
             });
@@ -345,6 +375,7 @@ impl App {
         }
         let close_requested = ctx.input(|i| i.viewport().close_requested());
         let window_visible = ctx.input(|i| i.viewport().visible()) != Some(false);
+        let window_hidden = runtime.hidden.load(Ordering::Relaxed);
         let quit = runtime.quit.load(Ordering::Relaxed);
         let hosted = genuinely_hosted(
             runtime.live.load(Ordering::Relaxed),
@@ -354,6 +385,7 @@ impl App {
             if intercept_close(quit, hosted, window_visible) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                runtime.hidden.store(true, Ordering::Relaxed);
                 // The first hide of a run says where the window
                 // went and where Quit lives: a window that simply
                 // vanishes reads as a quit that did not happen,
@@ -369,12 +401,15 @@ impl App {
                     );
                 }
             }
-        } else if should_unhide(window_visible, quit, hosted) {
+        } else if should_unhide(!window_hidden, quit, hosted) {
             // The tray this window hid into is no longer
             // genuinely hosted (the watcher or its host went
             // away under it): bring the window back rather
             // than strand the session where nothing is
-            // displayed and no Quit can be reached.
+            // displayed and no Quit can be reached. The
+            // host monitor normally beats this frame to it;
+            // this is the net for a frame that runs anyway.
+            runtime.hidden.store(false, Ordering::Relaxed);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
@@ -437,6 +472,7 @@ mod tests {
             unread: 0,
             quit: Arc::new(AtomicBool::new(false)),
             live: live.clone(),
+            hidden: Arc::new(AtomicBool::new(false)),
         };
         ksni::Tray::watcher_online(&state);
         assert!(live.load(Ordering::Relaxed), "registration raises liveness");
@@ -483,6 +519,7 @@ mod tests {
             unread: 0,
             quit: Arc::new(AtomicBool::new(false)),
             live: Arc::new(AtomicBool::new(false)),
+            hidden: Arc::new(AtomicBool::new(false)),
         };
         let labels: Vec<String> = ksni::Tray::menu(&state)
             .into_iter()

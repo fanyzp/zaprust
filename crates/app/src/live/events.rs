@@ -244,6 +244,13 @@ impl crate::state::App {
         answered: bool,
         at: i64,
     ) {
+        // A call that waited behind the active one is resolved
+        // by this outcome too: it stops waiting here (no end
+        // event follows an elsewhere outcome for it), and the
+        // record below is its history entry.
+        if self.calls.pending_incoming.as_ref().is_some_and(|p| p.call_id == call_id) {
+            self.calls.pending_incoming = None;
+        }
         if self.on_call_ended_elsewhere(call_id, answered) {
             self.record_ended_call(call_id, chat_jid, 0);
         } else if !self.calls.active.as_ref().is_some_and(|c| c.call_id == call_id) {
@@ -279,6 +286,52 @@ impl crate::state::App {
             missed: true,
             duration_secs: 0,
             started_at: at,
+        });
+    }
+
+    /// Records the call on screen at a session boundary (the
+    /// backend crashed, or the session is being torn down):
+    /// no end event can ever arrive for it now, so without
+    /// this the call leaves no history entry at all. The
+    /// record is the one the normal end path would have
+    /// written, built from the call's tracked state at its
+    /// last reported duration. A call with no chat behind it
+    /// (a call-link join) records nothing, the same exclusion
+    /// the end path applies.
+    pub(super) fn record_active_call_at_boundary(&mut self) {
+        let Some(call) = &self.calls.active else {
+            return;
+        };
+        let (call_id, chat_id, seconds) = (call.call_id.clone(), call.chat_id, call.seconds);
+        let Some(chat_jid) =
+            self.live.as_ref().and_then(|session| session.jids.get(&chat_id)).cloned()
+        else {
+            return;
+        };
+        self.record_ended_call(&call_id, &chat_jid, seconds);
+    }
+
+    /// A call that rang while another call held the card has
+    /// ended without ever being presented: it goes into the
+    /// history as missed (it rang here and was not answered
+    /// here) and stops waiting for a presentation that can no
+    /// longer be answered. If the call was already recorded
+    /// (it ended elsewhere first), the write is a no-op and
+    /// only the waiting ends.
+    pub(super) fn settle_pending_incoming(&mut self, call_id: &str, chat_jid: &str) {
+        if !self.calls.pending_incoming.as_ref().is_some_and(|p| p.call_id == call_id) {
+            return;
+        }
+        let pending = self.calls.pending_incoming.take().expect("checked above");
+        self.record_call(backend::CallRecord {
+            id: 0,
+            call_id: call_id.to_owned(),
+            chat_jid: chat_jid.to_owned(),
+            video: pending.video,
+            outgoing: false,
+            missed: true,
+            duration_secs: 0,
+            started_at: pending.started_at,
         });
     }
 
@@ -4206,8 +4259,16 @@ impl crate::state::App {
                 // The crash killed the call with its worker: the
                 // call's handle is gone, so no event can ever
                 // settle or end it, and a surviving card would
-                // block every later call.
+                // block every later call. Its history entry is
+                // written first, from its tracked state: this
+                // boundary is the only end the call will get. A
+                // call that was only waiting behind it died
+                // unpresented with the same worker; it leaves no
+                // entry (it was never presented, and its end
+                // cannot be told from a crash artifact).
+                self.record_active_call_at_boundary();
                 self.calls.active = None;
+                self.calls.pending_incoming = None;
                 self.calls.media = crate::call_ui::CallMediaState::default();
                 self.calls.invite_open = false;
                 if restarted {
@@ -4373,6 +4434,9 @@ impl crate::state::App {
                     if !link_call {
                         self.record_ended_call(&call_id, &chat_jid, seconds);
                     }
+                    // An end for the call that waited behind
+                    // the card settles it as missed.
+                    self.settle_pending_incoming(&call_id, &chat_jid);
                 }
             }
             BackendEvent::CallParticipants { participants } => {

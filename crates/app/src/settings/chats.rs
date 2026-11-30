@@ -45,7 +45,7 @@ impl App {
                 divider(ui, t);
                 ui.label(
                     egui::RichText::new(crate::i18n::t("chats_page.spell_personal"))
-                        .size(12.0)
+                        .size(14.0)
                         .color(rgb(t.text_secondary)),
                 );
                 let response = crate::widgets::text_field(

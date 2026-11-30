@@ -377,6 +377,19 @@ pub(crate) enum DeferredStoreWrite {
         /// The edited body.
         body: String,
     },
+    /// `store.set_message_reactions`: a message's reaction
+    /// summary and my own reaction, as the reaction updates
+    /// established them.
+    SetMessageReactions {
+        /// Chat the reacted message lives in.
+        chat_jid: String,
+        /// Protocol ID of the reacted message.
+        message_id: String,
+        /// The (emoji, count) summary.
+        reactions: Vec<(String, u32)>,
+        /// My own reaction, when I hold one.
+        my_reaction: Option<String>,
+    },
     /// No store write of its own: a marker the flush's
     /// StoreWrites step queues once per chat whose message
     /// upserts it landed, so the DeferredWrites step can
@@ -2534,6 +2547,7 @@ pub(crate) fn to_message_with_flags(live: &LiveMessage, flags: i64) -> Message {
         kept: flags & store::FLAG_KEPT != 0,
         pinned: flags & store::FLAG_PINNED_MESSAGE != 0 || live.pinned,
         forwarded,
+        forwarding_score: live.forwarding_score,
         expires_at: u64::try_from(live.expires_at).unwrap_or(0),
     }
 }

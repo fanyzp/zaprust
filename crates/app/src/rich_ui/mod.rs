@@ -610,7 +610,15 @@ impl App {
         // chrome speaks the one icon language.
         let mut texts: Vec<(crate::icons::Icon, &'static str)> = Vec::new();
         if msg.forwarded {
-            texts.push((crate::icons::Icon::Forward, "Forwarded"));
+            // WhatsApp swaps the plain label for the stronger
+            // one once a message has travelled a chain of five
+            // or more chats.
+            let label = if msg.forwarding_score >= backend::FORWARDED_MANY_TIMES_THRESHOLD {
+                "Forwarded many times"
+            } else {
+                "Forwarded"
+            };
+            texts.push((crate::icons::Icon::Forward, label));
         }
         if msg.pinned {
             texts.push((crate::icons::Icon::Pin, "Pinned"));
@@ -1285,6 +1293,11 @@ impl App {
         copy.id = new_id;
         copy.sender = None;
         copy.forwarded = true;
+        // The copy joins the forwarding chain: one more hop,
+        // the same count the wire context carries.
+        if msg.forwarded {
+            copy.forwarding_score = msg.forwarding_score.saturating_add(1);
+        }
         copy.delivery = Some(core::model::Delivery::Read);
         copy.reactions = Vec::new();
         if target_chat == source_chat {

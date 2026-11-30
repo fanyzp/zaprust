@@ -229,6 +229,7 @@
 "video.demo_unavailable" = "Video tidak dapat diputar dalam mode uji."
 "photo.view_once_not_loaded" = "Foto itu tidak dapat dimuat, jadi belum terpakai. Kamu bisa mencoba membukanya lagi nanti."
 "video.view_once_not_loaded" = "Video itu tidak dapat dimuat, jadi belum terpakai. Kamu bisa mencoba membukanya lagi nanti."
+"view_once.unavailable" = "Lihat di ponselmu"
 
 # ---- settings shell ----
 "settings.title" = "Pengaturan"

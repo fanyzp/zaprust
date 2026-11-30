@@ -104,17 +104,16 @@ impl App {
     /// The Updates content, shared by the panel and the
     /// full-screen page: title, My Status row, then the feed
     /// grouped by author under Recent updates / Viewed
-    /// headers, or the feed's empty state. The title follows
-    /// the surface it sits on: a list panel's header is the
-    /// shared medium 15 every other panel uses, while the
-    /// full-screen page keeps the page-title semibold 19.
-    fn updates_content(&mut self, ui: &mut egui::Ui, panel: bool) {
+    /// headers, or the feed's empty state. The title is the
+    /// panel-header semibold 19 on both surfaces, the
+    /// reference client's panel header treatment.
+    fn updates_content(&mut self, ui: &mut egui::Ui, _panel: bool) {
         let t = self.tokens();
         let now = self.status_now();
         self.prune_statuses();
         ui.label(
             RichText::new(crate::i18n::t("nav.updates"))
-                .font(if panel { crate::theme::medium(15.0) } else { crate::theme::semibold(19.0) })
+                .font(crate::theme::semibold(19.0))
                 .color(rgb(t.text_primary)),
         );
         ui.add_space(SP_3);
@@ -169,20 +168,20 @@ impl App {
                 Pos2::new(text_left, rect.top() + crate::widgets::TITLE_DY),
                 Align2::LEFT_CENTER,
                 crate::i18n::t("updates.my_status"),
-                crate::theme::medium(15.0),
+                crate::theme::medium(17.0),
                 rgb(t.text_primary),
             );
             let subtitle = crate::widgets::ellipsize(
                 ui,
                 &self.my_status_subtitle(),
-                FontId::proportional(12.0),
+                FontId::proportional(14.0),
                 (rect.right() - 8.0 - text_left).max(0.0),
             );
             painter.text(
                 Pos2::new(text_left, rect.top() + crate::widgets::SNIPPET_DY),
                 Align2::LEFT_CENTER,
                 subtitle,
-                FontId::proportional(12.0),
+                FontId::proportional(14.0),
                 rgb(t.text_secondary),
             );
             let pointer_pos = resp.interact_pointer_pos();
@@ -214,7 +213,7 @@ impl App {
         if rows.is_empty() {
             ui.label(
                 RichText::new(crate::i18n::t("updates.recent"))
-                    .font(crate::theme::medium(12.0))
+                    .font(crate::theme::medium(14.0))
                     .color(rgb(t.text_secondary)),
             );
             crate::widgets::empty_state(ui, t, &crate::i18n::t("updates.empty"));
@@ -227,7 +226,7 @@ impl App {
             if !header_shown {
                 ui.label(
                     RichText::new(crate::i18n::t("updates.recent"))
-                        .font(crate::theme::medium(12.0))
+                        .font(crate::theme::medium(14.0))
                         .color(rgb(t.text_secondary)),
                 );
                 header_shown = true;
@@ -244,7 +243,7 @@ impl App {
                 ui.add_space(SP_3);
                 ui.label(
                     RichText::new(crate::i18n::t("updates.viewed"))
-                        .font(crate::theme::medium(12.0))
+                        .font(crate::theme::medium(14.0))
                         .color(rgb(t.text_secondary)),
                 );
                 viewed_header_shown = true;
@@ -265,7 +264,7 @@ impl App {
                 ui.add_space(SP_3);
                 ui.label(
                     RichText::new(crate::i18n::t("updates.muted"))
-                        .font(crate::theme::medium(12.0))
+                        .font(crate::theme::medium(14.0))
                         .color(rgb(t.text_secondary)),
                 );
                 muted_header_shown = true;
@@ -348,10 +347,10 @@ impl App {
             crate::widgets::ellipsize(
                 ui,
                 &row.name,
-                FontId::proportional(15.0),
+                crate::theme::medium(17.0),
                 (rect.right() - 8.0 - text_left).max(0.0),
             ),
-            crate::theme::medium(15.0),
+            crate::theme::medium(17.0),
             rgb(t.text_primary),
         );
         let age = status_age_label(now, row.latest);
@@ -370,20 +369,20 @@ impl App {
         } else {
             let suffix = format!(" · {subtitle}");
             ui.ctx().fonts_mut(|f| {
-                f.layout_no_wrap(suffix, FontId::proportional(12.0), rgb(t.text_secondary)).size().x
+                f.layout_no_wrap(suffix, FontId::proportional(14.0), rgb(t.text_secondary)).size().x
             })
         };
         let preview = crate::widgets::ellipsize(
             ui,
             &row.preview,
-            FontId::proportional(12.0),
+            FontId::proportional(14.0),
             (rect.right() - 8.0 - text_left - suffix_w).max(0.0),
         );
         painter.text(
             Pos2::new(text_left, rect.top() + crate::widgets::SNIPPET_DY),
             Align2::LEFT_CENTER,
             if preview.is_empty() { subtitle.clone() } else { format!("{preview} · {subtitle}") },
-            FontId::proportional(12.0),
+            FontId::proportional(14.0),
             rgb(t.text_secondary),
         );
         let mut action = FeedRowAction::None;
@@ -514,6 +513,19 @@ impl App {
         }
         self.updates.feed.retain(|e| e.status.timestamp > horizon);
         self.updates.mine.retain(|e| e.status.timestamp > horizon);
+        // The maps keyed by status protocol ID must not
+        // outlive the statuses they describe: a pruned status
+        // takes its viewed mark and its reaction actors with
+        // it, or both maps grow by every status ever received.
+        let live: std::collections::HashSet<&str> = self
+            .updates
+            .feed
+            .iter()
+            .chain(self.updates.mine.iter())
+            .map(|e| e.status.id.as_str())
+            .collect();
+        self.updates.viewed.retain(|id| live.contains(id.as_str()));
+        self.updates.reaction_actors.retain(|id, _| live.contains(id.as_str()));
     }
 
     /// Opens the viewer on one author's run. `author` is the
@@ -1715,14 +1727,14 @@ impl App {
                     Pos2::new(header_rect.left() + 48.0, header_rect.center().y - 4.0),
                     Align2::LEFT_CENTER,
                     name,
-                    crate::theme::medium(15.0),
+                    crate::theme::medium(16.0),
                     crate::shell::VIEWER_TEXT,
                 );
                 painter.text(
                     Pos2::new(header_rect.left() + 48.0, header_rect.center().y + 14.0),
                     Align2::LEFT_CENTER,
                     status_age_label(self.status_now(), status.timestamp),
-                    FontId::proportional(12.0),
+                    FontId::proportional(13.0),
                     crate::shell::VIEWER_TEXT_SECONDARY,
                 );
                 let close_rect = egui::Rect::from_center_size(
@@ -2238,6 +2250,42 @@ mod tests {
         assert!(!app.updates.viewed.contains("s1"));
         app.apply_status_revoked("m1");
         assert!(app.updates.mine.is_empty());
+    }
+
+    #[test]
+    fn prune_drops_the_maps_of_pruned_statuses() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.apply_status_received(status("old", SARAH, "Sarah", "expired", 1_000, false));
+        app.apply_status_received(status("new", SARAH, "Sarah", "fresh", 91_000, false));
+        app.updates.viewed.insert("old".to_owned());
+        app.updates.viewed.insert("new".to_owned());
+        app.updates.reaction_actors.insert(
+            "old".to_owned(),
+            std::collections::HashMap::from([(
+                "628333@s.whatsapp.net".to_owned(),
+                "❤️".to_owned(),
+            )]),
+        );
+        app.updates.reaction_actors.insert(
+            "new".to_owned(),
+            std::collections::HashMap::from([(
+                "628333@s.whatsapp.net".to_owned(),
+                "👍".to_owned(),
+            )]),
+        );
+        app.prune_statuses();
+        assert_eq!(app.updates.feed.len(), 1);
+        assert!(
+            !app.updates.viewed.contains("old"),
+            "a pruned status takes its viewed mark with it"
+        );
+        assert!(
+            !app.updates.reaction_actors.contains_key("old"),
+            "a pruned status takes its reaction actors with it"
+        );
+        assert!(app.updates.viewed.contains("new"));
+        assert!(app.updates.reaction_actors.contains_key("new"));
     }
 
     #[test]

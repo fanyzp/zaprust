@@ -48,7 +48,7 @@ impl App {
             settings_card(ui, t, |ui| {
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.default_timer_caption"))
-                        .size(12.0)
+                        .size(14.0)
                         .color(rgb(t.text_secondary)),
                 );
                 ui.add_space(SP_1);
@@ -221,7 +221,7 @@ impl App {
                                 .fonts_mut(|f| {
                                     f.layout_no_wrap(
                                         label.to_owned(),
-                                        egui::FontId::proportional(15.0),
+                                        egui::FontId::proportional(16.0),
                                         egui::Color32::WHITE,
                                     )
                                     .size()
@@ -252,7 +252,7 @@ impl App {
                             // stands.
                             ui.label(
                                 RichText::new(crate::i18n::t("privacy.exceptions_caption"))
-                                    .size(12.0)
+                                    .size(14.0)
                                     .color(rgb(t.text_secondary)),
                             );
                             let chosen = exception_lists.get(key).cloned().unwrap_or_default();
@@ -281,7 +281,7 @@ impl App {
                     }
                     ui.label(
                         RichText::new(crate::i18n::t("privacy.live_note"))
-                            .size(12.0)
+                            .size(14.0)
                             .color(rgb(t.text_faint)),
                     );
                 });
@@ -315,7 +315,7 @@ impl App {
                          managed on your phone in WhatsApp > Settings > Privacy. When \
                          ZapRust is linked, this page shows and edits them here for real.",
                     )
-                    .size(12.0)
+                    .size(14.0)
                     .color(rgb(t.text_secondary)),
                 );
             });
@@ -375,7 +375,7 @@ impl App {
         settings_card(ui, t, |ui| {
             ui.label(
                 RichText::new(crate::i18n::t("privacy.two_step_note"))
-                    .size(12.0)
+                    .size(14.0)
                     .color(rgb(t.text_secondary)),
             );
         });
@@ -401,7 +401,7 @@ impl App {
             settings_card(ui, t, |ui| {
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.status_privacy_caption"))
-                        .size(12.0)
+                        .size(14.0)
                         .color(rgb(t.text_secondary)),
                 );
                 ui.add_space(SP_1);
@@ -465,7 +465,7 @@ impl App {
         settings_card(ui, t, |ui| {
             ui.label(
                 RichText::new(crate::i18n::t("privacy.lock_caption"))
-                    .size(12.0)
+                    .size(14.0)
                     .color(rgb(t.text_secondary)),
             );
             ui.add_space(SP_2);
@@ -488,7 +488,7 @@ impl App {
             );
             if let Some(key) = self.lock_form_error {
                 ui.add_space(SP_1);
-                ui.label(RichText::new(crate::i18n::t(key)).size(12.0).color(rgb(t.danger)));
+                ui.label(RichText::new(crate::i18n::t(key)).size(14.0).color(rgb(t.danger)));
             }
             ui.add_space(SP_2);
             ui.horizontal(|ui| {

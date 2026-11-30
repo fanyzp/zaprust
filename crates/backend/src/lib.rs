@@ -1973,19 +1973,21 @@ pub enum BackendCommand {
         voice_ref: Option<VoiceRef>,
     },
     /// Fetch a video message's bytes for playback. Answered with
-    /// `VideoReady`, `VideoBytes` or `VideoFetchFailed`. A
-    /// regular video is streamed to a file in the app's video
-    /// cache (videos are far larger than photos or voice notes,
-    /// so they are not buffered whole in memory) and answered
-    /// with `VideoReady`. A view-once video is answered with
-    /// `VideoBytes` instead: its bytes travel in memory only and
-    /// are never written to disk, the same rule view-once photos
-    /// follow. The caller states the message's view-once flag
-    /// because a fetch served from the archived reference alone
-    /// has no protocol payload left to read it from. When the
-    /// message is no longer in the session's protocol cache, the
-    /// caller passes the archived [`VideoRef`] it stored with
-    /// the message; without either source the fetch fails.
+    /// `VideoReady` or `VideoFetchFailed`. A regular video is
+    /// streamed to a file in the app's video cache (videos are
+    /// far larger than photos or voice notes, so they are not
+    /// buffered whole in memory) and answered with `VideoReady`.
+    /// A view-once video is refused with `VideoFetchFailed`:
+    /// WhatsApp does not serve view-once content on linked
+    /// devices, so no byte of it moves here, in memory or into
+    /// the cache folder. The caller states the message's
+    /// view-once flag because a fetch served from the archived
+    /// reference alone has no protocol payload left to read it
+    /// from; the live backend also checks the cached payload
+    /// itself. When the message is no longer in the session's
+    /// protocol cache, the caller passes the archived
+    /// [`VideoRef`] it stored with the message; without either
+    /// source the fetch fails.
     FetchVideo {
         /// Chat JID.
         chat_jid: String,
@@ -1993,7 +1995,7 @@ pub enum BackendCommand {
         message_id: String,
         /// Archived re-download reference, when the caller has one.
         video_ref: Option<VideoRef>,
-        /// Whether the message is view-once (memory-only fetch).
+        /// Whether the message is view-once (refused fetch).
         view_once: bool,
     },
     /// Fetch a sticker message's bytes for display. Answered
@@ -2832,6 +2834,18 @@ pub enum ReceiptKind {
     Read,
     /// Voice/video message played.
     Played,
+    /// Read by the account holder on another of their own
+    /// devices. The wire type does not always carry the
+    /// self-ness (a plain `read` authored by the account
+    /// itself means the same), so the library classifies by
+    /// author and the backend surfaces its verdict as this
+    /// kind: it is the live signal that a chat was read
+    /// elsewhere, and the app adopts the named incoming
+    /// messages as read from it.
+    ReadSelf,
+    /// Played by the account holder on another of their own
+    /// devices; the played counterpart of [`ReceiptKind::ReadSelf`].
+    PlayedSelf,
 }
 
 /// Persisted delivery state of an outgoing message, as synced
@@ -2892,8 +2906,10 @@ impl From<ReceiptKind> for DeliveryState {
     fn from(k: ReceiptKind) -> Self {
         match k {
             ReceiptKind::Sent => Self::Sent,
-            ReceiptKind::Delivered | ReceiptKind::Played => Self::Delivered,
-            ReceiptKind::Read => Self::Read,
+            ReceiptKind::Delivered | ReceiptKind::Played | ReceiptKind::PlayedSelf => {
+                Self::Delivered
+            }
+            ReceiptKind::Read | ReceiptKind::ReadSelf => Self::Read,
         }
     }
 }
@@ -3209,6 +3225,13 @@ pub struct DocumentRef {
     pub file_length: u64,
 }
 
+/// The forwarding counter at which WhatsApp labels a message
+/// "Forwarded many times": its forwarding-limits help page
+/// states a message forwarded through a chain of five or more
+/// chats carries the label, and the protocol library's forward
+/// preparation saturates the counter at the same threshold.
+pub const FORWARDED_MANY_TIMES_THRESHOLD: u32 = 5;
+
 /// A message as the backend reports it (protocol-neutral).
 #[derive(Debug, Clone, PartialEq)]
 pub struct LiveMessage {
@@ -3252,6 +3275,14 @@ pub struct LiveMessage {
     pub edited: bool,
     /// The message arrived as a forward.
     pub forwarded: bool,
+    /// The wire's forwarding counter for this message (the
+    /// context info's `forwarding_score`): how many times the
+    /// message had already been forwarded when it arrived. At
+    /// [`FORWARDED_MANY_TIMES_THRESHOLD`] and above, WhatsApp
+    /// labels the message "Forwarded many times". `0` for
+    /// messages that are not forwards and for payloads that
+    /// state no counter.
+    pub forwarding_score: u32,
     /// Starred by me.
     pub starred: bool,
     /// Pinned in the chat by someone.
@@ -3494,6 +3525,7 @@ impl LiveMessage {
             link_preview: None,
             edited: false,
             forwarded: false,
+            forwarding_score: 0,
             starred: false,
             pinned: false,
             view_once: false,
@@ -3865,7 +3897,10 @@ pub enum BackendEvent {
         /// The structured failure (kind and stage).
         failure: SendFailure,
     },
-    /// A delivery/read receipt for outgoing messages.
+    /// A delivery/read receipt. Most kinds report on
+    /// outgoing messages; the self kinds instead report the
+    /// account holder reading incoming messages on another
+    /// device.
     Receipt {
         /// Chat JID.
         chat_jid: String,

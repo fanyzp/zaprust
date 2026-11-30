@@ -839,6 +839,15 @@ impl crate::state::App {
             // Updates feed round owns received statuses.
             return false;
         }
+        if live.chat_jid.ends_with("@broadcast") {
+            // A broadcast list message is not a conversation
+            // message either (the backend drops these at
+            // translation; the same rule at the app boundary):
+            // broadcast lists are not openable conversations
+            // on a linked device, so nothing files, archives,
+            // or notifies for one.
+            return false;
+        }
         let chat_id = jid_id(&live.chat_jid);
         // The chat's activity stamp before this upsert records
         // the message's own: the chat list sorts on the stamp,
@@ -1106,6 +1115,21 @@ impl crate::state::App {
                             }
                             *new_mine = old_mine.clone();
                         }
+                    }
+                }
+            }
+            // Reactions merge like polls: a re-delivered
+            // creation (history sync, a receipt-driven
+            // re-upsert) carries no reactions, because
+            // reactions arrive as their own updates, so letting
+            // its empty summary replace the row would erase
+            // every reaction the mirror has collected. A copy
+            // that states a summary (a channel aggregate) wins;
+            // silence keeps the known counts.
+            if converted.reactions.is_empty() {
+                if let Some((_, old)) = existing_pos.and_then(|pos| entry.get(pos)) {
+                    if !old.reactions.is_empty() {
+                        converted.reactions = old.reactions.clone();
                     }
                 }
             }
@@ -2767,6 +2791,45 @@ mod reaction_tests {
         assert_eq!(sender_jid.as_deref(), Some(ALICE_JID), "the author is named");
         assert!(!from_me);
         assert_eq!(emoji, "👍");
+    }
+
+    /// A history-sync redelivery of a message that already
+    /// carries reactions must not erase them: a message payload
+    /// never carries the reactions (they arrive as their own
+    /// updates), so the redelivered copy's empty reaction list
+    /// is silence, not a removal. The mirror and the archive
+    /// both keep the counts the reaction updates established.
+    #[test]
+    pub(super) fn sync_redelivery_keeps_reactions() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        let mid = open_message(&mut app, &tx, &ctx, alice_group_message());
+        let chat_id = jid_id(GROUP_JID);
+        tx.send(BackendEvent::ReactionUpdate {
+            chat_jid: GROUP_JID.to_owned(),
+            message_id: "g1".to_owned(),
+            actor: "Alice".to_owned(),
+            emoji: "👍".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(mirror_reactions(&app, chat_id, mid), vec![("👍".to_owned(), 1)]);
+        let mut again = alice_group_message();
+        again.from_history = true;
+        tx.send(BackendEvent::MessageUpsert(again)).unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(
+            mirror_reactions(&app, chat_id, mid),
+            vec![("👍".to_owned(), 1)],
+            "the mirror keeps the reactions across a sync redelivery"
+        );
+        let stored =
+            app.live.as_ref().unwrap().store.as_ref().unwrap().messages(GROUP_JID).unwrap();
+        let row = stored.iter().find(|(m, _)| m.id == "g1").expect("the message is archived");
+        assert_eq!(
+            row.0.reactions,
+            vec![("👍".to_owned(), 1)],
+            "the archive keeps the reactions across a sync redelivery"
+        );
     }
 
     /// Reacting to my own group message needs no sender: the

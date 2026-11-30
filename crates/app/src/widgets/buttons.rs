@@ -167,18 +167,18 @@ fn button_impl(
 /// Badge for counts and Chip for interactive or label chips.
 /// Every pill in the app is one of these two; radius is
 /// height/2 everywhere in the family.
-pub(crate) const BADGE_HEIGHT: f32 = 19.0;
+pub(crate) const BADGE_HEIGHT: f32 = 20.0;
 /// Badge text size.
-pub(crate) const BADGE_FONT: f32 = 10.0;
+pub(crate) const BADGE_FONT: f32 = 12.0;
 /// Badge horizontal padding, per side.
-pub(crate) const BADGE_PAD_X: f32 = 5.0;
-/// Chip height: the 12 px text plus its 5 px vertical padding
-/// per side, rounded to the family's step.
-pub(crate) const CHIP_HEIGHT: f32 = 24.0;
+pub(crate) const BADGE_PAD_X: f32 = 6.0;
+/// Chip height: WhatsApp's filter chip is a 32 px pill
+/// carrying 14 px text.
+pub(crate) const CHIP_HEIGHT: f32 = 32.0;
 /// Chip text size.
-pub(crate) const CHIP_FONT: f32 = 12.0;
+pub(crate) const CHIP_FONT: f32 = 14.0;
 /// Chip horizontal padding, per side.
-pub(crate) const CHIP_PAD_X: f32 = 10.0;
+pub(crate) const CHIP_PAD_X: f32 = 14.0;
 
 /// The measured size of one count badge at `scale` (the chat
 /// row's pop animation scales the badge; every other caller
@@ -315,10 +315,13 @@ pub(crate) fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) ->
     // at the fixed chip height. The global button padding made
     // the filter row wide enough to wrap a label mid-word.
     // State fills are solid, in the button component's step
-    // discipline: a selected chip rests on the solid accent
-    // with the pinned on-accent text, hover is one step from
-    // the resting fill and pressed one step the other way;
-    // unselected chips step their panel-alt fill the same way.
+    // discipline: a selected chip rests on the accent pulled
+    // most of the way toward the panel (WhatsApp's tinted
+    // selected chip: deep green on dark, pale green on light)
+    // with its text the accent pulled toward the primary
+    // text, hover is one step from the resting fill and
+    // pressed one step the other way; unselected chips step
+    // their panel-alt fill the same way.
     let font = FontId::proportional(CHIP_FONT);
     let text_size = ui
         .ctx()
@@ -334,8 +337,9 @@ pub(crate) fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) ->
         response.is_pointer_button_down_on(),
     );
     let fill = if selected {
-        let base = core::theme::mix(t.accent, core::theme::hover_step(t.accent), hov);
-        rgb(core::theme::mix(base, core::theme::pressed_step(t.accent), press))
+        let rest = core::theme::mix(t.accent, t.bg_panel, 0.78);
+        let base = core::theme::mix(rest, core::theme::hover_step(rest), hov);
+        rgb(core::theme::mix(base, core::theme::pressed_step(rest), press))
     } else {
         let base = core::theme::mix(t.bg_panel_alt, core::theme::hover_step(t.bg_panel_alt), hov);
         rgb(core::theme::mix(base, core::theme::pressed_step(t.bg_panel_alt), press))
@@ -346,11 +350,10 @@ pub(crate) fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) ->
     ui.painter().rect_filled(rect, radius, fill);
     if response.has_focus() {
         // The keyboard focus ring, the text fields' idiom
-        // (1.5 px, inside the rect): the accent on an unselected
-        // chip, the on-accent color on a selected one, where an
-        // accent ring would vanish into the fill it outlines
-        // (the Primary button's rule).
-        let ring = if selected { t.on_accent() } else { t.accent };
+        // (1.5 px, inside the rect): the accent in both states,
+        // since the selected chip's tinted fill leaves an
+        // accent ring visible against it.
+        let ring = t.accent;
         ui.painter().rect_stroke(
             rect,
             radius,
@@ -358,7 +361,8 @@ pub(crate) fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) ->
             egui::StrokeKind::Inside,
         );
     }
-    let text = if selected { t.on_accent() } else { t.text_secondary };
+    let text =
+        if selected { core::theme::mix(t.accent, t.text_primary, 0.3) } else { t.text_secondary };
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, font, rgb(text));
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

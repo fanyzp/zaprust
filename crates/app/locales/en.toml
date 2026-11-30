@@ -236,6 +236,7 @@
 "video.demo_unavailable" = "Videos cannot be played in test mode."
 "photo.view_once_not_loaded" = "That photo could not be loaded, so it has not been used up. You can try opening it again later."
 "video.view_once_not_loaded" = "That video could not be loaded, so it has not been used up. You can try opening it again later."
+"view_once.unavailable" = "View on your phone"
 
 # ---- settings shell ----
 "settings.title" = "Settings"

@@ -261,6 +261,10 @@ struct MessageData {
     edited: bool,
     #[serde(default)]
     forwarded: bool,
+    /// The wire forwarding chain length, archived so the
+    /// "Forwarded many times" label survives a restart.
+    #[serde(default)]
+    forwarding_score: u32,
     #[serde(default)]
     view_once: bool,
     /// A photo's re-download reference, archived with the message
@@ -1683,16 +1687,37 @@ impl Store {
             }
             event_ballots = existing.event_ballots.clone();
         }
+        // Reactions merge like polls: a rewrite of the creation
+        // (a history re-sync, a receipt-driven re-upsert) carries
+        // no reactions, because reactions arrive as their own
+        // updates and are archived through
+        // `set_message_reactions`. Letting the rewrite's empty
+        // summary overwrite the row would erase every reaction
+        // the message has collected, so the archived summary
+        // survives a rewrite that states none; a rewrite that
+        // states one (a channel aggregate) wins, and my own
+        // reaction falls back to the stored one the same way.
+        let stored_reactions = Self::read_message_data(conn, &msg.chat_jid, &msg.id).ok().flatten();
+        let reactions = if msg.reactions.is_empty() {
+            stored_reactions.as_ref().map(|data| data.reactions.clone()).unwrap_or_default()
+        } else {
+            msg.reactions.clone()
+        };
+        let my_reaction = msg
+            .my_reaction
+            .clone()
+            .or_else(|| stored_reactions.as_ref().and_then(|data| data.my_reaction.clone()));
         let data = MessageData {
             kind: stored_kind,
             sender_jid: msg.sender_jid.clone(),
-            reactions: msg.reactions.clone(),
-            my_reaction: msg.my_reaction.clone(),
+            reactions,
+            my_reaction,
             quoted_sender: msg.quoted_sender.clone(),
             quoted_body: msg.quoted_body.clone(),
             link_preview: msg.link_preview.clone(),
             edited: msg.edited,
             forwarded: msg.forwarded,
+            forwarding_score: msg.forwarding_score,
             view_once: msg.view_once,
             photo_ref: msg.photo_ref.clone(),
             voice_ref: msg.voice_ref.clone(),
@@ -2966,6 +2991,7 @@ impl Store {
         msg.link_preview = data.link_preview;
         msg.edited = data.edited;
         msg.forwarded = data.forwarded;
+        msg.forwarding_score = data.forwarding_score;
         msg.view_once = data.view_once;
         msg.photo_ref = data.photo_ref;
         msg.voice_ref = data.voice_ref;
@@ -3135,6 +3161,34 @@ impl Store {
         Ok(written)
     }
 
+    /// Sets one archived message's reaction summary and my own
+    /// reaction: reactions arrive as their own updates, never on
+    /// a message upsert, so this is the only path that archives
+    /// them; without it a restart reloads the message with no
+    /// reactions no matter how many it collected. The summary is
+    /// written exactly (an empty summary clears the row's
+    /// reactions: the last actor removing theirs is a real
+    /// state, not silence). Returns false when the message has
+    /// no archived row.
+    ///
+    /// # Errors
+    /// [`StoreError`] on SQLite failures or a corrupt payload.
+    pub fn set_message_reactions(
+        &self,
+        chat_jid: &str,
+        id: &str,
+        reactions: &[(String, u32)],
+        my_reaction: Option<&str>,
+    ) -> Result<bool, StoreError> {
+        self.note_revision();
+        let written =
+            Self::write_message_reactions(&self.conn, chat_jid, id, reactions, my_reaction)?;
+        if written {
+            self.note_write_commit();
+        }
+        Ok(written)
+    }
+
     /// Sets one message's archived delivery state EXACTLY,
     /// without the monotonic rule of [`Store::set_message_delivery`]:
     /// the caller is the app's own outbox recording a LOCAL
@@ -3254,6 +3308,46 @@ impl Store {
             params![data_json, chat_jid, id],
         )?;
         Ok(true)
+    }
+
+    fn write_message_reactions(
+        conn: &Connection,
+        chat_jid: &str,
+        id: &str,
+        reactions: &[(String, u32)],
+        my_reaction: Option<&str>,
+    ) -> Result<bool, StoreError> {
+        let mut data = match Self::read_message_data(conn, chat_jid, id)? {
+            Some(data) => data,
+            None => {
+                // The same plain-row case as the body writer:
+                // the message exists but carries no payload yet.
+                // A missing row is not an error, just nothing to
+                // update.
+                let exists: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM messages WHERE chat_jid = ?1 AND id = ?2)",
+                    params![chat_jid, id],
+                    |row| row.get(0),
+                )?;
+                if !exists {
+                    return Ok(false);
+                }
+                MessageData::default()
+            }
+        };
+        if data.reactions == reactions && data.my_reaction.as_deref() == my_reaction {
+            return Ok(false);
+        }
+        data.reactions = reactions.to_vec();
+        data.my_reaction = my_reaction.map(ToOwned::to_owned);
+        let data_json = serde_json::to_string(&data).map_err(|e| {
+            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+        })?;
+        let changed = conn.execute(
+            "UPDATE messages SET data = ?1 WHERE chat_jid = ?2 AND id = ?3",
+            params![data_json, chat_jid, id],
+        )?;
+        Ok(changed > 0)
     }
 
     fn write_message_body(
@@ -4141,6 +4235,31 @@ mod tests {
             .map(|(m, _)| m)
             .collect();
         assert_eq!(msgs, scripted_messages());
+    }
+
+    /// The forwarding chain count archives with the message,
+    /// so the "Forwarded many times" label survives a restart;
+    /// a message that was never forwarded reads back as zero.
+    #[test]
+    fn forwarding_score_round_trips() {
+        let store = Store::open_in_memory().unwrap();
+        let chat = &scripted_chats()[0];
+        store.upsert_chat(chat).unwrap();
+        let mut forwarded =
+            LiveMessage::text("f1", chat.jid.clone(), None, "passed along", 100, false);
+        forwarded.forwarded = true;
+        forwarded.forwarding_score = 7;
+        store.upsert_message(&forwarded, 0).unwrap();
+        let plain = LiveMessage::text("f2", chat.jid.clone(), None, "first hand", 200, false);
+        store.upsert_message(&plain, 0).unwrap();
+        let msgs: Vec<LiveMessage> =
+            store.messages(&chat.jid).unwrap().into_iter().map(|(m, _)| m).collect();
+        let fwd = msgs.iter().find(|m| m.id == "f1").expect("forwarded message stored");
+        assert!(fwd.forwarded);
+        assert_eq!(fwd.forwarding_score, 7);
+        let plain = msgs.iter().find(|m| m.id == "f2").expect("plain message stored");
+        assert!(!plain.forwarded);
+        assert_eq!(plain.forwarding_score, 0);
     }
 
     #[test]

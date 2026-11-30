@@ -71,6 +71,15 @@ impl crate::state::App {
         if self.media.photo_fetch.contains_key(&msg_id) {
             return;
         }
+        // A view-once photo is never fetched on the live
+        // path: WhatsApp does not serve view-once content to
+        // linked devices, so there is nothing to display or
+        // open. Legacy archives can still carry a reference
+        // for one; it is not used. (Fake sessions returned
+        // above: their fixtures stay fetchable.)
+        if self.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&msg_id)) {
+            return;
+        }
         let (chat_jid, photo_ref) = {
             let Some(session) = &self.live else { return };
             let Some(chat_jid) = session.jids.get(&self.selected_chat).cloned() else {
@@ -343,6 +352,14 @@ impl crate::state::App {
             return;
         }
         if self.media.sticker_fetch.contains_key(&msg_id) {
+            return;
+        }
+        // A view-once sticker's bytes are sealed content:
+        // never fetched on the live path. Fake sessions keep
+        // the fixture flow.
+        if !self.demo_fixtures_allowed()
+            && self.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&msg_id))
+        {
             return;
         }
         if self
@@ -836,6 +853,13 @@ impl crate::state::App {
         {
             return;
         }
+        // A view-once video is never fetched on the live
+        // path: no byte of view-once content moves to a
+        // linked device, and nothing lands in the video
+        // cache. Fake sessions keep the fixture flow.
+        if view_once && !self.demo_fixtures_allowed() {
+            return;
+        }
         let (chat_jid, video_ref) = {
             let Some(session) = &self.live else { return };
             let Some(chat_jid) = session.jids.get(&self.selected_chat).cloned() else {
@@ -880,6 +904,11 @@ impl crate::state::App {
             || self.media.video_textures.contains_key(&msg_id)
             || self.media.poster_fetch.contains_key(&msg_id)
         {
+            return;
+        }
+        // A view-once video's poster is a frame of the sealed
+        // content: never fetched on the live path.
+        if self.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&msg_id)) {
             return;
         }
         let (chat_jid, poster_ref) = {

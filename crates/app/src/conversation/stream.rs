@@ -777,6 +777,16 @@ impl App {
                         },
                         voice_fetch: self.media.voice_fetch.get(&msg.id).copied(),
                         view_once_opened: self.media.opened_view_once.contains(&msg.id),
+                        // Live view-once content is not served
+                        // to linked devices: the bubble becomes
+                        // the unavailable placeholder. Demo and
+                        // fake sessions keep the openable row.
+                        view_once_unavailable: (msg.is_view_once()
+                            || self
+                                .live
+                                .as_ref()
+                                .is_some_and(|s| s.view_once_ids.contains(&msg.id)))
+                            && !self.demo_fixtures_allowed(),
                         downloading: self.media.downloads.contains(&msg.id),
                         video_gif: self
                             .live

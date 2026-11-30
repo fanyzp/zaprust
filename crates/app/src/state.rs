@@ -1085,6 +1085,14 @@ pub(crate) struct UpdatesState {
     /// (protocol ID → the reaction it replaced), for the
     /// failure rollback.
     pub(crate) reaction_pending: std::collections::HashMap<String, Option<String>>,
+    /// Who has viewed each of my statuses (protocol ID →
+    /// (viewer JID, viewed-at unix seconds) in arrival
+    /// order), built from the read receipts the broadcast
+    /// addresses back to the author: the "Viewed by" list of
+    /// the official client. An entry lives exactly as long
+    /// as its status: the 24-hour prune and a revoke or
+    /// delete take the viewers with the post.
+    pub(crate) status_viewers: std::collections::HashMap<String, Vec<(String, i64)>>,
     /// The status timeline's clock anchor: the newest status
     /// timestamp seen, with the instant it was seen. Ages and
     /// the 24-hour prune read time as the anchor plus elapsed
@@ -1132,6 +1140,10 @@ pub(crate) struct StatusViewer {
     /// dispatch). Reset when the item changes or a retry is
     /// asked for.
     pub(crate) dispatched: Option<String>,
+    /// The viewers list of the shown own status is expanded
+    /// in the bottom bar (my runs only). Reset when the item
+    /// changes.
+    pub(crate) show_viewers: bool,
 }
 
 /// A media file staged in the status composer: the picked
@@ -3533,6 +3545,7 @@ impl App {
                 local_seq: 0,
                 reaction_actors: std::collections::HashMap::new(),
                 reaction_pending: std::collections::HashMap::new(),
+                status_viewers: std::collections::HashMap::new(),
                 clock_anchor: None,
             },
             composer: ComposerState {

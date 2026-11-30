@@ -4460,6 +4460,20 @@ pub enum BackendEvent {
         /// unmuted or muted indefinitely.
         mute_until: i64,
     },
+    /// A status author's mute state changed on the server:
+    /// muted or unmuted from another device, or the account
+    /// state as a full sync reports it (the library dispatches
+    /// the app-state user-status-mute action as its own
+    /// event). This is the authoritative path for status
+    /// mutes made elsewhere; a mute set from this client goes
+    /// out as [`BackendCommand::SetStatusMute`] and applies
+    /// locally at once, without waiting for this event.
+    StatusMuteChanged {
+        /// Status author JID.
+        author_jid: String,
+        /// Whether the author's statuses are muted now.
+        muted: bool,
+    },
     /// A chat's pin state changed on the server: pinned or
     /// unpinned from another device, or the account state as a
     /// full sync reports it. This is the authoritative path for

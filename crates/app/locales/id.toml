@@ -63,6 +63,8 @@
 "updates.deleting" = "Menghapus..."
 "updates.delete_title" = "Hapus status ini?"
 "updates.delete_body" = "Status ini dihapus untuk semua penerima."
+"updates.viewed_by" = "Dilihat oleh"
+"updates.no_viewers" = "Belum ada yang melihat"
 "updates.attach_media" = "Foto atau video"
 "updates.caption_hint" = "Tambahkan keterangan"
 "updates.photo_failed" = "Foto ini tidak dapat dimuat. Ketuk untuk mencoba lagi."

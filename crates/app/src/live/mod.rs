@@ -1951,13 +1951,45 @@ pub(crate) fn is_raw_identifier(text: &str) -> bool {
 /// guards actually mean, and it accepts both.
 pub(crate) fn is_masked_identifier(text: &str) -> bool {
     let digits = text.strip_prefix('+').unwrap_or(text);
-    let Some((head, tail)) = digits.split_once(" ••• ") else {
+    if let Some((head, tail)) = digits.split_once(" ••• ") {
+        if head.len() == 3
+            && head.bytes().all(|b| b.is_ascii_digit())
+            && tail.len() == 4
+            && tail.bytes().all(|b| b.is_ascii_digit())
+        {
+            return true;
+        }
+    }
+    is_server_masked_phone(text)
+}
+
+/// Whether a display string is a server-masked phone number:
+/// a `+`, then only digits and mask glyphs, with at least four
+/// digits and at least three mask glyphs. This is the shape
+/// the WhatsApp server itself gives an unsaved contact in
+/// history and participant payloads (country code and the
+/// last two digits visible, every middle digit replaced by
+/// one mask glyph whose codepoint varies by payload). It is a
+/// placeholder exactly like the local masked form: healing
+/// may replace it, and no surface may settle on it as a name.
+/// A string with a letter or a space is never this shape, so
+/// real names are not eaten.
+pub(crate) fn is_server_masked_phone(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('+') else {
         return false;
     };
-    head.len() == 3
-        && head.bytes().all(|b| b.is_ascii_digit())
-        && tail.len() == 4
-        && tail.bytes().all(|b| b.is_ascii_digit())
+    let mut digits = 0usize;
+    let mut masks = 0usize;
+    for c in rest.chars() {
+        if c.is_ascii_digit() {
+            digits += 1;
+        } else if matches!(c, '•' | '∙' | '․' | '·' | '●' | '∗' | '█') {
+            masks += 1;
+        } else {
+            return false;
+        }
+    }
+    digits >= 4 && masks >= 3
 }
 
 /// Whether a display string is an unresolved identifier in
@@ -2766,10 +2798,14 @@ pub(crate) fn masked_identifier(jid: &str) -> String {
 
 /// The rendered label for one member or join-request row, and
 /// whether that label is a real name. The name the backend
-/// carried wins (for members, the name the server rendered);
-/// next, a name this session already knows for the JID (see
-/// `known_person_names`); last, a masked identifier, so
-/// a raw phone number or LID is never the label.
+/// carried wins (for members, the name the server rendered),
+/// unless it is only the server-masked phone form, which is a
+/// placeholder and not a name; next, a name this session
+/// already knows for the JID (see `known_person_names`); last,
+/// for a phone-number JID the full formatted number (the
+/// label the official client gives an unsaved contact), and
+/// for a LID the masked identifier, since no number for it is
+/// known anywhere.
 #[must_use]
 pub(crate) fn resolve_person_label(
     backend_name: &str,
@@ -2777,13 +2813,29 @@ pub(crate) fn resolve_person_label(
     known: &HashMap<String, String>,
 ) -> (String, bool) {
     let backend_name = backend_name.trim();
-    if !backend_name.is_empty() {
+    if !backend_name.is_empty() && !is_server_masked_phone(backend_name) {
         return (backend_name.to_owned(), true);
     }
-    if let Some(name) = known.get(jid) {
+    if let Some(name) = known.get(jid).filter(|n| !is_server_masked_phone(n)) {
         return (name.clone(), true);
     }
+    if jid.ends_with("@s.whatsapp.net") {
+        return (format!("+{}", jid_user_part(jid)), false);
+    }
     (masked_identifier(jid), false)
+}
+
+/// The fallback label for a person nothing can name: the full
+/// formatted number for a phone-number JID (the label the
+/// official client gives an unsaved contact), the masked
+/// identifier for a LID, whose number is not known anywhere.
+#[must_use]
+pub(crate) fn fallback_person_label(jid: &str) -> String {
+    if jid.ends_with("@s.whatsapp.net") {
+        format!("+{}", jid_user_part(jid))
+    } else {
+        masked_identifier(jid)
+    }
 }
 
 /// The secondary line under a member row's label: the phone

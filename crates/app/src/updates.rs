@@ -411,12 +411,13 @@ impl App {
                 None => {
                     authors.push(FeedRow {
                         author_jid: status.author_jid.clone(),
-                        // An unnamed author shows the masked
-                        // identifier, never the raw number or LID.
-                        name: status
-                            .author_name
-                            .clone()
-                            .unwrap_or_else(|| crate::live::masked_identifier(&status.author_jid)),
+                        // An unnamed author shows the fallback
+                        // person label: the full number for a
+                        // number-addressed author, the masked
+                        // identifier for a LID.
+                        name: status.author_name.clone().unwrap_or_else(|| {
+                            crate::live::fallback_person_label(&status.author_jid)
+                        }),
                         preview: String::new(),
                         latest: 0,
                         count: 0,
@@ -1721,7 +1722,7 @@ impl App {
                     status
                         .author_name
                         .clone()
-                        .unwrap_or_else(|| crate::live::masked_identifier(&status.author_jid))
+                        .unwrap_or_else(|| crate::live::fallback_person_label(&status.author_jid))
                 };
                 painter.text(
                     Pos2::new(header_rect.left() + 48.0, header_rect.center().y - 4.0),

@@ -2,7 +2,7 @@
 //! context menu (archiving lives here, on the left).
 
 use crate::state::App;
-use crate::theme::{rgb, SP_1, SP_2, SP_2_5};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5};
 use crate::widgets::chip;
 use core::filter::{filter_chats, ChatFilter};
 use core::model::{Chat, ChatKind};
@@ -489,7 +489,7 @@ impl App {
                         });
                     });
                 }
-                ui.add_space(SP_2_5);
+                ui.add_space(SP_2);
                 // Search owns its own row below the title: the
                 // field sizes from the full row width now that the
                 // title row no longer shares it. The pill itself
@@ -501,7 +501,7 @@ impl App {
                     &crate::i18n::t("chats.search_hint"),
                     &mut self.search,
                 );
-                ui.add_space(SP_2);
+                ui.add_space(SP_1_5);
                 // Session state row: while linked, the list says what
                 // the session is doing, so an empty or stale list
                 // never reads as silently broken. Sync progress

@@ -19,8 +19,8 @@ use crate::{
 #[cfg(feature = "calls")]
 use super::calls::{
     accept_incoming_call, create_call_link, handle_call_event, join_call_link, offer_call_id,
-    preview_call_link, set_call_video, start_group_call, start_outgoing_call, CallActive,
-    CallIncoming, CallJoining,
+    preview_call_link, reject_incoming_call, set_call_video, start_group_call, start_outgoing_call,
+    CallActive, CallIncoming, CallJoining,
 };
 use super::send::{
     delete_status, outgoing_contact_message, outgoing_location_message, outgoing_text_message,
@@ -3163,32 +3163,18 @@ pub(super) async fn run_async(
                 }
                 #[cfg(feature = "calls")]
                 BackendCommand::RejectCall => {
-                    let stored = lock_cache(&call_incoming).take();
-                    match stored {
-                        Some(event) => {
-                            if let Event::IncomingCall(ic) = &*event {
-                                let (call_id, chat) = offer_call_id(ic);
-                                match client.voip().reject(ic).await {
-                                    Ok(()) => events.emit(BackendEvent::CallChanged {
-                                        call_id,
-                                        chat_jid: chat,
-                                        phase: crate::CallPhase::Ended,
-                                        seconds: 0,
-                                        reason: Some("Declined".to_owned()),
-                                    }),
-                                    Err(e) => events.emit(BackendEvent::Error {
-                                        message: format!(
-                                            "Rejecting the call failed: {}",
-                                            error_words(&e)
-                                        ),
-                                    }),
-                                }
-                            }
+                    let client = client.clone();
+                    reject_incoming_call(&call_incoming, &events, move |event| async move {
+                        match &*event {
+                            Event::IncomingCall(ic) => client
+                                .voip()
+                                .reject(ic)
+                                .await
+                                .map_err(|e| error_words(&e).to_owned()),
+                            _ => Ok(()),
                         }
-                        None => events.emit(BackendEvent::Error {
-                            message: "There is no incoming call to reject.".to_owned(),
-                        }),
-                    }
+                    })
+                    .await;
                 }
                 #[cfg(feature = "calls")]
                 BackendCommand::EndCall => {
@@ -4129,11 +4115,34 @@ pub(super) async fn run_async(
                     match parsed {
                         (Ok(parent), Ok(parts)) => {
                             match client.community().remove_participants(parent, &parts).await {
-                                Ok(_) => {
+                                Ok(changes) => {
+                                    // Per-participant answers,
+                                    // like the group change: the
+                                    // removed event names only
+                                    // who actually left, and the
+                                    // refused half is reported
+                                    // by name instead of being
+                                    // claimed as removed.
+                                    let removed: Vec<String> = changes
+                                        .iter()
+                                        .filter(|change| change.is_ok())
+                                        .map(|change| change.jid.to_string())
+                                        .collect();
                                     events.emit(BackendEvent::CommunityParticipantsRemoved {
                                         community_jid: community_jid.clone(),
-                                        participants: parts.iter().map(|j| j.to_string()).collect(),
+                                        participants: removed,
                                     });
+                                    let refused = super::groups::participant_refusals(
+                                        ParticipantOp::Remove,
+                                        &changes,
+                                    );
+                                    if !refused.is_empty() {
+                                        events.emit(BackendEvent::ParticipantsRefused {
+                                            chat_jid: community_jid.clone(),
+                                            op: ParticipantOp::Remove,
+                                            refused,
+                                        });
+                                    }
                                     emit_group_members(&client, &events, &community_jid).await;
                                 }
                                 Err(e) => events.emit(BackendEvent::Error {
@@ -4227,26 +4236,43 @@ pub(super) async fn run_async(
                         (Ok(jid), Ok(parts)) => {
                             let groups = client.groups();
                             let result = match op {
-                                ParticipantOp::Add => {
-                                    groups.add_participants(jid, &parts).await.map(|_| ())
-                                }
+                                ParticipantOp::Add => groups.add_participants(jid, &parts).await,
                                 ParticipantOp::Remove => {
-                                    groups.remove_participants(jid, &parts).await.map(|_| ())
+                                    groups.remove_participants(jid, &parts).await
                                 }
                                 ParticipantOp::Promote => {
-                                    groups.promote_participants(jid, &parts).await.map(|_| ())
+                                    groups.promote_participants(jid, &parts).await
                                 }
                                 ParticipantOp::Demote => {
-                                    groups.demote_participants(jid, &parts).await.map(|_| ())
+                                    groups.demote_participants(jid, &parts).await
                                 }
                             };
-                            if let Err(e) = result {
-                                events.emit(BackendEvent::Error {
+                            match result {
+                                Ok(changes) => {
+                                    // The server answers per
+                                    // participant: a refusal for
+                                    // one does not fail the rest,
+                                    // and the refused half is
+                                    // reported by name, like the
+                                    // add-with-history outcome.
+                                    // The member refresh the app
+                                    // already runs shows the half
+                                    // that landed.
+                                    let refused = super::groups::participant_refusals(op, &changes);
+                                    if !refused.is_empty() {
+                                        events.emit(BackendEvent::ParticipantsRefused {
+                                            chat_jid: chat_jid.clone(),
+                                            op,
+                                            refused,
+                                        });
+                                    }
+                                }
+                                Err(e) => events.emit(BackendEvent::Error {
                                     message: format!(
                                         "That group change failed: {}",
                                         error_words(&e)
                                     ),
-                                });
+                                }),
                             }
                         }
                         (Err(e), _) => events.emit(BackendEvent::Error {

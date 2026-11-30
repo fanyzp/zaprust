@@ -10,7 +10,12 @@
 #
 # The release RPM is downloaded from the GitHub release and
 # its sha256 is checked against the release SHA256SUMS
-# before anything is installed.
+# before anything is installed. The SHA256SUMS file itself
+# is verified first against its Ed25519 signature and the
+# release public key embedded below (the same key the app's
+# updater pins in crates/core/src/update.rs): checksums alone
+# only prove the download was not corrupted, the signature
+# is what proves the release came from the maintainer.
 
 set -eu
 
@@ -41,6 +46,9 @@ else
     die "curl or wget is required to download the release."
 fi
 
+command -v openssl >/dev/null 2>&1 || die "openssl not found: it is required to verify the release signature."
+command -v base64 >/dev/null 2>&1 || die "base64 not found: it is required to verify the release signature."
+
 SUDO=""
 if [ "$(id -u)" -ne 0 ]; then
     command -v sudo >/dev/null 2>&1 || die "root or sudo is required to install the package."
@@ -62,14 +70,46 @@ trap 'rm -rf "$workdir"' EXIT INT TERM
 say "Downloading the latest ZapRust release..."
 fetch "$DOWNLOAD_BASE/$RPM_NAME" "$workdir/$RPM_NAME"
 fetch "$DOWNLOAD_BASE/SHA256SUMS" "$workdir/SHA256SUMS"
+fetch "$DOWNLOAD_BASE/SHA256SUMS.sig" "$workdir/SHA256SUMS.sig"
 
-expected=$(awk -v f="$RPM_NAME" '$2 == f { print $1 }' "$workdir/SHA256SUMS")
+# The release signing public key (Ed25519), the same key the
+# app pins as RELEASE_SIGNING_PUBKEY. Keep the two in step:
+# rotating the key means updating both.
+cat > "$workdir/release.pub.pem" <<'EOF'
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAB7/mekZFdmm3+LDYd2Zyrkg/K3cOlDq256N6DXH5cxk=
+-----END PUBLIC KEY-----
+EOF
+base64 -d "$workdir/SHA256SUMS.sig" > "$workdir/SHA256SUMS.sig.bin" 2>/dev/null \
+    || die "SHA256SUMS.sig is not valid base64; refusing to install."
+openssl pkeyutl -verify -pubin -inkey "$workdir/release.pub.pem" -rawin \
+    -in "$workdir/SHA256SUMS" -sigfile "$workdir/SHA256SUMS.sig.bin" >/dev/null 2>&1 \
+    || die "SHA256SUMS signature does not verify against the ZapRust release key; refusing to install."
+say "Release signature verified."
+
+# Tolerate the full sha256sum format the core parser accepts:
+# CRLF line endings, a `*` binary marker on the file name, and
+# an uppercase hash.
+expected=$(tr -d '\r' < "$workdir/SHA256SUMS" | awk -v f="$RPM_NAME" '{ n = $2; sub(/^\*/, "", n); if (n == f) { print tolower($1); exit } }')
 [ -n "$expected" ] || die "SHA256SUMS does not list $RPM_NAME; refusing to install."
 actual=$(sha256sum "$workdir/$RPM_NAME" | awk '{ print $1 }')
 [ "$actual" = "$expected" ] || die "sha256 mismatch for $RPM_NAME; refusing to install."
 say "Checksum verified."
 
 release_version=$(rpm -qp --qf '%{VERSION}' "$workdir/$RPM_NAME")
+
+# Anything that is not the same version is treated as an
+# update below, so an installed copy that is NEWER than the
+# latest release (a withdrawn release, a hand-installed build)
+# must be refused here instead of being silently downgraded
+# by the package manager call. sort -V orders the dotted
+# versions this project ships, including the rpm tilde form
+# of a prerelease.
+if [ -n "$installed_version" ] && [ "$installed_version" != "$release_version" ]; then
+    newest=$(printf '%s\n%s\n' "$installed_version" "$release_version" | sort -V | tail -n 1)
+    [ "$newest" != "$installed_version" ] \
+        || die "ZapRust $installed_version is installed, which is newer than the latest release $release_version. Refusing to downgrade."
+fi
 
 install_pkg() {
     if [ -n "$PKG_MGR" ]; then

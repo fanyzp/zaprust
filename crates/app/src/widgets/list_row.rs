@@ -21,24 +21,25 @@ use eframe::egui::{self, CornerRadius, FontId, Pos2, Sense, Vec2};
 
 /// Shared list-row metrics: the one geometry every row built on
 /// the chat row's anatomy uses, so the rows can never drift
-/// apart. The values are WhatsApp's list metrics: a 72 px row
-/// carrying a 50 px avatar, the title line centred 25 px down
-/// and the snippet line 49 px down. All values are in points,
-/// relative to the row rect.
-pub(crate) const ROW_H: f32 = 72.0;
+/// apart. The values are the compact list metrics (owner's
+/// compact pass, 1 Dec 2026): a 64 px row carrying a 44 px
+/// avatar, the title line centred 22 px down and the snippet
+/// line 44 px down. All values are in points, relative to the
+/// row rect.
+pub(crate) const ROW_H: f32 = 64.0;
 /// Avatar centre x offset from the row's left edge.
-pub(crate) const AVATAR_CX: f32 = 35.0;
+pub(crate) const AVATAR_CX: f32 = 32.0;
 /// Avatar radius.
-pub(crate) const AVATAR_R: f32 = 25.0;
+pub(crate) const AVATAR_R: f32 = 22.0;
 /// Text column x offset from the row's left edge.
-pub(crate) const TEXT_X: f32 = 74.0;
+pub(crate) const TEXT_X: f32 = 68.0;
 /// Title line centre y offset from the row's top edge.
-pub(crate) const TITLE_DY: f32 = 25.0;
+pub(crate) const TITLE_DY: f32 = 22.0;
 /// Snippet line centre y offset from the row's top edge.
-pub(crate) const SNIPPET_DY: f32 = 49.0;
+pub(crate) const SNIPPET_DY: f32 = 44.0;
 /// Height of a compact entry row (the chat list's Archived,
 /// Locked and Labels entries): one line, no snippet slot.
-pub(crate) const ENTRY_ROW_H: f32 = 48.0;
+pub(crate) const ENTRY_ROW_H: f32 = 44.0;
 
 /// Paints one row's state wash: the uniform opaque step wash.
 /// `pressed` is passed in rather than read from the response

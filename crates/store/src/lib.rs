@@ -1524,13 +1524,15 @@ impl Store {
     /// the row does not exist.
     fn read_message_flags(conn: &Connection, chat_jid: &str, id: &str) -> Result<i64, StoreError> {
         use rusqlite::OptionalExtension;
-        let flags: Option<i64> = conn
-            .query_row(
-                "SELECT flags FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-                |row| row.get(0),
-            )
-            .optional()?;
+        // Cached statement: this read runs once per message
+        // write and once per app-side flag fold, so re-parsing
+        // the SQL on every call was a measurable share of a
+        // history-sync burst's cost (see the first-sync profile
+        // on fanyzp/fix-first-sync).
+        let mut stmt =
+            conn.prepare_cached("SELECT flags FROM messages WHERE chat_jid = ?1 AND id = ?2")?;
+        let flags: Option<i64> =
+            stmt.query_row(params![chat_jid, id], |row| row.get(0)).optional()?;
         Ok(flags.unwrap_or(0))
     }
 
@@ -1542,12 +1544,12 @@ impl Store {
         id: &str,
     ) -> Result<Option<MessageData>, StoreError> {
         use rusqlite::OptionalExtension;
-        let data_text: Option<String> = conn
-            .query_row(
-                "SELECT data FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-                |row| row.get::<_, Option<String>>(0),
-            )
+        // Cached statement, like `read_message_flags`: this
+        // read runs on every message write.
+        let mut stmt =
+            conn.prepare_cached("SELECT data FROM messages WHERE chat_jid = ?1 AND id = ?2")?;
+        let data_text: Option<String> = stmt
+            .query_row(params![chat_jid, id], |row| row.get::<_, Option<String>>(0))
             .optional()?
             .flatten();
         match data_text {
@@ -1593,6 +1595,31 @@ impl Store {
         // still refresh), and a secret or creator the rewrite
         // does not carry falls back to the stored one.
         let mut stored_kind = stored_kind;
+        // One fetch of the stored row serves every merge leg
+        // below (thumbnail preservation, delivery floor, flag
+        // floor, poll and event merges): this write used to run
+        // a separate SELECT for the payload and another for the
+        // flag word on every row, and a history-sync burst pays
+        // that per message. Each leg below keeps the error
+        // behavior it had when it read the row itself: the
+        // strict legs fail on a corrupt payload, the delivery
+        // leg tolerates it.
+        let (existing_text, stored_flags) = {
+            use rusqlite::OptionalExtension;
+            let mut stmt = conn.prepare_cached(
+                "SELECT data, flags FROM messages WHERE chat_jid = ?1 AND id = ?2",
+            )?;
+            let row: Option<(Option<String>, i64)> = stmt
+                .query_row(params![msg.chat_jid, msg.id], |row| {
+                    Ok((row.get::<_, Option<String>>(0)?, row.get::<_, i64>(1)?))
+                })
+                .optional()?;
+            match row {
+                Some((text, flags)) => (text, flags),
+                None => (None, 0),
+            }
+        };
+        let parse_existing = |text: &str| Self::parse_message_data(text, &msg.chat_jid, &msg.id);
         // A fetched poster lands in the archive through
         // set_video_thumbnail, not through the message mirror
         // (whose thumbnail field stays empty for a video whose
@@ -1605,16 +1632,18 @@ impl Store {
                 msg.kind,
                 backend::LiveMessageKind::Media { media: backend::MediaKind::Video, .. }
             ) {
-            Self::read_message_data(conn, &msg.chat_jid, &msg.id)?
-                .and_then(|data| data.video_thumbnail)
+            match &existing_text {
+                Some(text) => parse_existing(text)?.video_thumbnail,
+                None => None,
+            }
         } else {
             None
         };
         // Delivery is synced state: a rewrite carrying a lesser
         // (or no) state must never lower what the archive knows.
-        let stored_delivery = Self::read_message_data(conn, &msg.chat_jid, &msg.id)
-            .ok()
-            .flatten()
+        let stored_delivery = existing_text
+            .as_deref()
+            .and_then(|text| parse_existing(text).ok())
             .and_then(|data| data.delivery);
         let delivery = backend::DeliveryState::max_opt(msg.delivery, stored_delivery);
         // The flag word is floored by the stored word the same
@@ -1631,11 +1660,15 @@ impl Store {
         // through `update_message_flag`, one bit at a time, so
         // the floor costs no legitimate clear; it closes the
         // entry-less clobber.
-        let flags = flags | Self::read_message_flags(conn, &msg.chat_jid, &msg.id)?;
+        let flags = flags | stored_flags;
         let mut poll_ballots: Vec<(String, Vec<usize>)> = msg.poll_ballots.clone();
         let existing_poll = if matches!(stored_kind, Some(backend::LiveMessageKind::Poll { .. })) {
-            Self::read_message_data(conn, &msg.chat_jid, &msg.id)?
-                .filter(|data| matches!(data.kind, Some(backend::LiveMessageKind::Poll { .. })))
+            match &existing_text {
+                Some(text) => Some(parse_existing(text)?).filter(|data| {
+                    matches!(data.kind, Some(backend::LiveMessageKind::Poll { .. }))
+                }),
+                None => None,
+            }
         } else {
             None
         };
@@ -1663,8 +1696,12 @@ impl Store {
         let mut event_ballots: Vec<(String, backend::EventRsvp)> = msg.event_ballots.clone();
         let existing_event = if matches!(stored_kind, Some(backend::LiveMessageKind::Event { .. }))
         {
-            Self::read_message_data(conn, &msg.chat_jid, &msg.id)?
-                .filter(|data| matches!(data.kind, Some(backend::LiveMessageKind::Event { .. })))
+            match &existing_text {
+                Some(text) => Some(parse_existing(text)?).filter(|data| {
+                    matches!(data.kind, Some(backend::LiveMessageKind::Event { .. }))
+                }),
+                None => None,
+            }
         } else {
             None
         };
@@ -1687,11 +1724,31 @@ impl Store {
             }
             event_ballots = existing.event_ballots.clone();
         }
+        // Reactions merge like polls: a rewrite of the creation
+        // (a history re-sync, a receipt-driven re-upsert) carries
+        // no reactions, because reactions arrive as their own
+        // updates and are archived through
+        // `set_message_reactions`. Letting the rewrite's empty
+        // summary overwrite the row would erase every reaction
+        // the message has collected, so the archived summary
+        // survives a rewrite that states none; a rewrite that
+        // states one (a channel aggregate) wins, and my own
+        // reaction falls back to the stored one the same way.
+        let stored_reactions = Self::read_message_data(conn, &msg.chat_jid, &msg.id).ok().flatten();
+        let reactions = if msg.reactions.is_empty() {
+            stored_reactions.as_ref().map(|data| data.reactions.clone()).unwrap_or_default()
+        } else {
+            msg.reactions.clone()
+        };
+        let my_reaction = msg
+            .my_reaction
+            .clone()
+            .or_else(|| stored_reactions.as_ref().and_then(|data| data.my_reaction.clone()));
         let data = MessageData {
             kind: stored_kind,
             sender_jid: msg.sender_jid.clone(),
-            reactions: msg.reactions.clone(),
-            my_reaction: msg.my_reaction.clone(),
+            reactions,
+            my_reaction,
             quoted_sender: msg.quoted_sender.clone(),
             quoted_body: msg.quoted_body.clone(),
             link_preview: msg.link_preview.clone(),
@@ -1744,7 +1801,11 @@ impl Store {
             StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
         })?;
         let search_text = search_text_value(stored_body, &data);
-        conn.execute(
+        // Cached statement: this is the largest SQL text in the
+        // store and it runs once per message write; re-parsing
+        // it on every row was the single biggest measured share
+        // of a history-sync burst's store cost.
+        let mut stmt = conn.prepare_cached(
             "INSERT INTO messages (chat_jid, id, sender, body, timestamp, from_me, data, flags, expires_at, search_text)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(chat_jid, id) DO UPDATE SET
@@ -1760,19 +1821,19 @@ impl Store {
                 flags = excluded.flags,
                 expires_at = excluded.expires_at,
                 search_text = excluded.search_text",
-            params![
-                msg.chat_jid,
-                msg.id,
-                msg.sender,
-                stored_body,
-                msg.timestamp,
-                i64::from(msg.from_me),
-                data_json,
-                flags,
-                msg.expires_at,
-                search_text,
-            ],
         )?;
+        stmt.execute(params![
+            msg.chat_jid,
+            msg.id,
+            msg.sender,
+            stored_body,
+            msg.timestamp,
+            i64::from(msg.from_me),
+            data_json,
+            flags,
+            msg.expires_at,
+            search_text,
+        ])?;
         Ok(())
     }
 
@@ -3141,6 +3202,34 @@ impl Store {
         Ok(written)
     }
 
+    /// Sets one archived message's reaction summary and my own
+    /// reaction: reactions arrive as their own updates, never on
+    /// a message upsert, so this is the only path that archives
+    /// them; without it a restart reloads the message with no
+    /// reactions no matter how many it collected. The summary is
+    /// written exactly (an empty summary clears the row's
+    /// reactions: the last actor removing theirs is a real
+    /// state, not silence). Returns false when the message has
+    /// no archived row.
+    ///
+    /// # Errors
+    /// [`StoreError`] on SQLite failures or a corrupt payload.
+    pub fn set_message_reactions(
+        &self,
+        chat_jid: &str,
+        id: &str,
+        reactions: &[(String, u32)],
+        my_reaction: Option<&str>,
+    ) -> Result<bool, StoreError> {
+        self.note_revision();
+        let written =
+            Self::write_message_reactions(&self.conn, chat_jid, id, reactions, my_reaction)?;
+        if written {
+            self.note_write_commit();
+        }
+        Ok(written)
+    }
+
     /// Sets one message's archived delivery state EXACTLY,
     /// without the monotonic rule of [`Store::set_message_delivery`]:
     /// the caller is the app's own outbox recording a LOCAL
@@ -3260,6 +3349,46 @@ impl Store {
             params![data_json, chat_jid, id],
         )?;
         Ok(true)
+    }
+
+    fn write_message_reactions(
+        conn: &Connection,
+        chat_jid: &str,
+        id: &str,
+        reactions: &[(String, u32)],
+        my_reaction: Option<&str>,
+    ) -> Result<bool, StoreError> {
+        let mut data = match Self::read_message_data(conn, chat_jid, id)? {
+            Some(data) => data,
+            None => {
+                // The same plain-row case as the body writer:
+                // the message exists but carries no payload yet.
+                // A missing row is not an error, just nothing to
+                // update.
+                let exists: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM messages WHERE chat_jid = ?1 AND id = ?2)",
+                    params![chat_jid, id],
+                    |row| row.get(0),
+                )?;
+                if !exists {
+                    return Ok(false);
+                }
+                MessageData::default()
+            }
+        };
+        if data.reactions == reactions && data.my_reaction.as_deref() == my_reaction {
+            return Ok(false);
+        }
+        data.reactions = reactions.to_vec();
+        data.my_reaction = my_reaction.map(ToOwned::to_owned);
+        let data_json = serde_json::to_string(&data).map_err(|e| {
+            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+        })?;
+        let changed = conn.execute(
+            "UPDATE messages SET data = ?1 WHERE chat_jid = ?2 AND id = ?3",
+            params![data_json, chat_jid, id],
+        )?;
+        Ok(changed > 0)
     }
 
     fn write_message_body(

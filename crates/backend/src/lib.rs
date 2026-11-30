@@ -5184,6 +5184,23 @@ pub enum BackendEvent {
         /// The history share's own outcome.
         report: HistoryShareReport,
     },
+    /// The server refused part of a participant change
+    /// ([`BackendCommand::GroupParticipants`] or
+    /// [`BackendCommand::RemoveCommunityParticipants`]): each
+    /// named participant was NOT changed, with the refusal in
+    /// words. The server answers participant changes per
+    /// participant, so a change can land for some and be
+    /// refused for others; the ones that landed are not listed
+    /// here (the refreshed member list shows them). Emitted
+    /// only when at least one participant was refused.
+    ParticipantsRefused {
+        /// Group or community JID the change targeted.
+        chat_jid: String,
+        /// Which operation was refused.
+        op: ParticipantOp,
+        /// (participant JID, refusal words) pairs.
+        refused: Vec<(String, String)>,
+    },
     /// This account's own member label in a group was set (or
     /// cleared, when empty), answering `SetOwnMemberLabel`.
     MemberLabelSet {

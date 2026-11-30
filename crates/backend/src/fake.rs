@@ -5407,6 +5407,13 @@ impl Backend for FakeBackend {
                             ),
                         );
                     }
+                    // Scripted refusal, the group-change
+                    // convention: an address carrying "refused"
+                    // is refused per participant while the rest
+                    // are removed, like the real backend's
+                    // per-participant answers.
+                    let (effective, refused): (Vec<&String>, Vec<&String>) =
+                        participants.iter().partition(|p| !p.contains("refused"));
                     // Removal covers the parent group and every
                     // linked subgroup, like the real backend.
                     let affected: Vec<String> = chat_state
@@ -5419,13 +5426,23 @@ impl Backend for FakeBackend {
                         .collect();
                     for jid in &affected {
                         if let Some(members) = group_state.get_mut(jid) {
-                            members.retain(|(j, _, _, _)| !participants.contains(j));
+                            members.retain(|(j, _, _, _)| !effective.contains(&j));
                         }
                     }
                     events.emit(BackendEvent::CommunityParticipantsRemoved {
                         community_jid: community_jid.clone(),
-                        participants: participants.clone(),
+                        participants: effective.iter().map(|p| (*p).clone()).collect(),
                     });
+                    if !refused.is_empty() {
+                        events.emit(BackendEvent::ParticipantsRefused {
+                            chat_jid: community_jid.clone(),
+                            op: crate::ParticipantOp::Remove,
+                            refused: refused
+                                .iter()
+                                .map(|p| ((*p).clone(), "not on WhatsApp".to_owned()))
+                                .collect(),
+                        });
+                    }
                     let members = group_state
                         .entry(community_jid.clone())
                         .or_insert_with(default_members)
@@ -5463,40 +5480,59 @@ impl Backend for FakeBackend {
                             ),
                         );
                     }
+                    // Scripted refusal, the add-with-history
+                    // convention: an address carrying "refused"
+                    // is refused per participant (not on
+                    // WhatsApp) while the rest of the change
+                    // lands, like the real backend's
+                    // per-participant answers.
+                    let (effective, refused): (Vec<&String>, Vec<&String>) =
+                        participants.iter().partition(|p| !p.contains("refused"));
                     let members =
                         group_state.entry(chat_jid.clone()).or_insert_with(default_members);
                     match op {
                         crate::ParticipantOp::Add => {
-                            for p in &participants {
-                                if !members.iter().any(|(j, _, _, _)| j == p) {
-                                    members.push((p.clone(), String::new(), false, None));
+                            for p in &effective {
+                                if !members.iter().any(|(j, _, _, _)| j == *p) {
+                                    members.push(((*p).clone(), String::new(), false, None));
                                 }
                             }
                         }
                         crate::ParticipantOp::Remove => {
-                            members.retain(|(j, _, _, _)| !participants.contains(j));
+                            members.retain(|(j, _, _, _)| !effective.contains(&j));
                         }
                         crate::ParticipantOp::Promote => {
                             for m in members.iter_mut() {
-                                if participants.contains(&m.0) {
+                                if effective.contains(&&m.0) {
                                     m.2 = true;
                                 }
                             }
                         }
                         crate::ParticipantOp::Demote => {
                             for m in members.iter_mut() {
-                                if participants.contains(&m.0) {
+                                if effective.contains(&&m.0) {
                                     m.2 = false;
                                 }
                             }
                         }
                     }
+                    let members = members.clone();
                     events.emit(BackendEvent::GroupMembers {
                         own_label: own_label_state.get(&chat_jid).cloned(),
-                        chat_jid,
-                        members: members.clone(),
+                        chat_jid: chat_jid.clone(),
+                        members,
                         own_admin: true,
                     });
+                    if !refused.is_empty() {
+                        events.emit(BackendEvent::ParticipantsRefused {
+                            chat_jid,
+                            op,
+                            refused: refused
+                                .iter()
+                                .map(|p| ((*p).clone(), "not on WhatsApp".to_owned()))
+                                .collect(),
+                        });
+                    }
                 }
                 BackendCommand::AddGroupParticipantsWithHistory {
                     chat_jid,
@@ -7462,6 +7498,51 @@ mod tests {
             )),
             "the answer echoes as its text: {events:?}"
         );
+        ch.commands.send(BackendCommand::Shutdown).unwrap();
+    }
+
+    /// A plain participant change with a scripted refusal:
+    /// the refused address is reported by name in a
+    /// ParticipantsRefused event and never joins the member
+    /// list, while the accepted address lands. The fake's
+    /// mirror of the real backend's per-participant answers.
+    #[test]
+    fn participant_change_reports_a_scripted_refusal() {
+        let ch = start(FakeBackend::auto());
+        ch.commands
+            .send(BackendCommand::GroupParticipants {
+                chat_jid: FAKE_GROUP_JID.to_owned(),
+                participants: vec![
+                    "10000000030@s.whatsapp.net".to_owned(),
+                    "refused-10000000031@s.whatsapp.net".to_owned(),
+                ],
+                op: crate::ParticipantOp::Add,
+            })
+            .unwrap();
+        let events = collect_until(&ch, &|e| matches!(e, BackendEvent::ParticipantsRefused { .. }));
+        let (op, refused) = events
+            .iter()
+            .find_map(|e| match e {
+                BackendEvent::ParticipantsRefused { op, refused, .. } => {
+                    Some((*op, refused.clone()))
+                }
+                _ => None,
+            })
+            .expect("the refusal is reported");
+        assert_eq!(op, crate::ParticipantOp::Add);
+        assert_eq!(
+            refused,
+            vec![("refused-10000000031@s.whatsapp.net".to_owned(), "not on WhatsApp".to_owned())]
+        );
+        let members = events
+            .iter()
+            .find_map(|e| match e {
+                BackendEvent::GroupMembers { members, .. } => Some(members.clone()),
+                _ => None,
+            })
+            .expect("the member list still lands");
+        assert!(members.iter().any(|(j, ..)| j == "10000000030@s.whatsapp.net"));
+        assert!(!members.iter().any(|(j, ..)| j.contains("refused")));
         ch.commands.send(BackendCommand::Shutdown).unwrap();
     }
 

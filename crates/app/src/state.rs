@@ -621,15 +621,38 @@ pub(crate) fn layout_mode_for_size(width: f32, height: f32) -> LayoutMode {
     }
 }
 
-/// The layout mode for the shell's content rect, which egui
-/// reports in points at the pixels-per-point currently in
-/// effect. Scaling the points back by that factor recovers the
-/// window's physical pixel size, and the mode is decided on
-/// the physical size: deciding on points would let the density
-/// setting move the breakpoint (a scaled-down desktop window
-/// would read as a phone, a scaled-up phone as a desktop).
-pub(crate) fn layout_mode_for_content(content: egui::Vec2, pixels_per_point: f32) -> LayoutMode {
-    layout_mode_for_size(content.x * pixels_per_point, content.y * pixels_per_point)
+/// The layout mode for the shell's content rect. The width
+/// budget is spent in points, so the mode is decided in
+/// points too: the size the budget would see in the two-pane
+/// mode (whose density factor is 1.0). The content rect
+/// arrives in points rendered under the current mode's
+/// density factor, so scaling by that factor recovers the
+/// budget-space size. Judging by that size keeps the decision
+/// stable (the small modes' density step can never flip the
+/// mode back and forth across the breakpoint), and a window
+/// on a scaled display whose points fall below the breakpoint
+/// goes single-pane instead of crushing both panes against
+/// minimums that cannot fit in the points available.
+pub(crate) fn layout_mode_for_content(content: egui::Vec2, density_now: f32) -> LayoutMode {
+    layout_mode_for_size(content.x * density_now, content.y * density_now)
+}
+
+/// The list panel's effective width for a window of
+/// `window_width`: the user's dragged split position when one
+/// is stored, otherwise the automatic budget
+/// ([`list_panel_width`]). Either way the result is clamped
+/// to the panel's bounds and yields to the conversation's
+/// minimum: however wide the split sits, the chat column
+/// keeps [`CHAT_MIN_WIDTH`] while the window is in two-pane
+/// territory, and the split widens back toward the stored
+/// position as the window grows again.
+pub(crate) fn effective_list_width(window_width: f32, preferred: Option<f32>) -> f32 {
+    let want = match preferred {
+        Some(p) => p.clamp(LIST_PANEL_MIN, LIST_PANEL_MAX),
+        None => list_panel_width(window_width),
+    };
+    let room = (window_width - RAIL_WIDTH - CHAT_MIN_WIDTH).max(LIST_PANEL_MIN);
+    want.min(room)
 }
 
 impl LayoutMode {
@@ -2353,6 +2376,12 @@ pub(crate) struct App {
     /// behavior (pane swapping, the back chevron, the full-width
     /// profile dock) applies there too.
     pub(crate) portrait: bool,
+    /// The user's dragged split position for the list panel,
+    /// in points: set by the shell's splitter drag, persisted
+    /// in settings.json, and clamped back into the width
+    /// budget on every frame (see [`effective_list_width`]).
+    /// None is the automatic budget position.
+    pub(crate) list_panel_pref: Option<f32>,
     /// Single-pane navigation: a conversation is open over the
     /// list. Set whenever a chat is selected, cleared by the
     /// conversation's back affordance and by rail navigation.
@@ -3461,6 +3490,7 @@ impl App {
             sidebar_collapsed: args.sidebar_collapsed,
             single_pane: false,
             portrait: false,
+            list_panel_pref: None,
             conversation_open: false,
             settings_page_open: false,
             settings_painted_frame: None,
@@ -4726,6 +4756,41 @@ mod tests {
         );
     }
 
+    /// The dragged list-panel split position persists in
+    /// the settings document and loads back clamped to the
+    /// panel's bounds; without a drag the document carries
+    /// no position and the load keeps the automatic budget.
+    #[test]
+    fn list_panel_split_round_trips_through_the_settings_document() {
+        let mut app = demo_app();
+        app.list_panel_pref = Some(350.0);
+        let doc = app.settings_json();
+        assert_eq!(doc["list_panel_width"], serde_json::json!(350.0));
+
+        let mut fresh = reload_from_document(&doc);
+        fresh.list_panel_pref = None;
+        fresh.apply_settings_document(&doc);
+        assert_eq!(fresh.list_panel_pref, Some(350.0));
+
+        // A hand-edited position outside the bounds loads
+        // clamped, never verbatim.
+        let mut wild = doc.clone();
+        wild["list_panel_width"] = serde_json::json!(900.0);
+        fresh.apply_settings_document(&wild);
+        assert_eq!(fresh.list_panel_pref, Some(super::LIST_PANEL_MAX));
+
+        // No drag, no key, no stored position. The fixture
+        // is cleared explicitly first: demo_app loads the
+        // real settings file, which may carry a split the
+        // developer dragged outside the test suite.
+        let mut plain = demo_app();
+        plain.list_panel_pref = None;
+        let doc = plain.settings_json();
+        assert!(doc["list_panel_width"].is_null());
+        fresh.apply_settings_document(&doc);
+        assert_eq!(fresh.list_panel_pref, None);
+    }
+
     /// The active preset persists beside the theme
     /// choice, resolves through the preset table on load, and a
     /// stale preset name degrades to no-preset instead of
@@ -5464,31 +5529,70 @@ mod tests {
     }
 
     /// The mode is decided on the window's PHYSICAL size: the
-    /// content rect arrives in points at the pixels-per-point
-    /// in effect, so a scaled portrait window (fewer physical
-    /// pixels than points) still reads as portrait, and a
-    /// scaled desktop window still reads as two-pane. The
-    /// graded sizes are checked at the portrait density, where
-    /// points run about 11% larger than pixels.
+    /// content rect arrives in points rendered under the
+    /// current mode's density, and the mode is decided on the
+    /// budget-space size those points recover to, so a window
+    /// on a scaled display whose points fall below the
+    /// breakpoint goes single-pane instead of crushing both
+    /// panes, and the small modes' density step can never
+    /// flip the decision back and forth across the breakpoint.
     #[test]
-    fn layout_mode_decides_on_physical_size() {
+    fn layout_mode_decides_on_budget_points() {
         use super::layout_mode_for_content;
         use egui::Vec2;
-        // 390x844 physical at the portrait density (0.9):
-        // the content rect is 433x938 points, still portrait.
+        // A portrait phone at the portrait density (0.9):
+        // the content rect is 433x938 points, recovering to
+        // 390x844 in budget space, still portrait.
         assert_eq!(
             layout_mode_for_content(Vec2::new(390.0 / 0.9, 844.0 / 0.9), 0.9),
             LayoutMode::Portrait
         );
-        // 1180x820 physical at a user scale of 1.15: the
-        // content rect is 1026x713 points, under the breakpoint
-        // in points, but the physical window is a desktop one.
-        assert_eq!(
-            layout_mode_for_content(Vec2::new(1180.0 / 1.15, 820.0 / 1.15), 1.15),
-            LayoutMode::TwoPane
-        );
-        // At 1.0 the content size is the physical size.
+        // The scaled-desktop crush: a window of 1085 physical
+        // pixels at 1.25 display scaling has 868 points, under
+        // the breakpoint in the points the budget spends, so
+        // it goes single-pane even though the physical size
+        // clears the breakpoint.
+        assert_eq!(layout_mode_for_content(Vec2::new(868.0, 700.0), 1.0), LayoutMode::SinglePane);
+        // Stability from the single-pane side: at the
+        // single-pane density (0.95) the same window renders
+        // at 947 points, which must NOT flip it back to
+        // two-pane (947 x 0.95 = 900, still under).
+        assert_eq!(layout_mode_for_content(Vec2::new(947.0, 700.0), 0.95), LayoutMode::SinglePane);
+        // Just past the breakpoint in budget space it does
+        // switch (958 x 0.95 = 910.1).
+        assert_eq!(layout_mode_for_content(Vec2::new(958.0, 700.0), 0.95), LayoutMode::TwoPane);
+        // At 1.0 the content size is the budget size.
         assert_eq!(layout_mode_for_content(Vec2::new(844.0, 390.0), 1.0), LayoutMode::SinglePane);
+    }
+
+    /// The effective list width: the automatic budget without
+    /// a stored split position, the stored position respected
+    /// inside its bounds and clamped outside them, and the
+    /// conversation's minimum always protected, with the
+    /// stored position widening back as the window grows.
+    #[test]
+    fn effective_list_width_honors_split_and_chat_minimum() {
+        use super::{
+            effective_list_width, CHAT_MIN_WIDTH, LIST_PANEL_MAX, LIST_PANEL_MIN, RAIL_WIDTH,
+        };
+        // No stored position: the automatic budget, unchanged.
+        assert_eq!(effective_list_width(1440.0, None), LIST_PANEL_MAX);
+        assert_eq!(effective_list_width(1024.0, None), 414.0);
+        // A stored position inside the bounds is respected.
+        assert_eq!(effective_list_width(1440.0, Some(320.0)), 320.0);
+        // A stored position outside the bounds is clamped.
+        assert_eq!(effective_list_width(1440.0, Some(200.0)), LIST_PANEL_MIN);
+        assert_eq!(effective_list_width(2000.0, Some(900.0)), LIST_PANEL_MAX);
+        // A wide stored position yields so the conversation
+        // keeps its minimum, at and below the breakpoint area.
+        assert_eq!(
+            effective_list_width(1024.0, Some(LIST_PANEL_MAX)),
+            1024.0 - RAIL_WIDTH - CHAT_MIN_WIDTH
+        );
+        assert_eq!(effective_list_width(910.0, Some(LIST_PANEL_MAX)), LIST_PANEL_MIN);
+        // And it widens back toward the stored position as
+        // the window grows again.
+        assert_eq!(effective_list_width(1200.0, Some(LIST_PANEL_MAX)), LIST_PANEL_MAX);
     }
 
     /// The density composition: the user's font-size percent

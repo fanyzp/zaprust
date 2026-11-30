@@ -2,8 +2,8 @@
 //! collapsed-sidebar strip.
 
 use crate::state::{
-    effective_pixels_per_point, layout_mode_for_content, list_panel_width, App, LayoutMode, Screen,
-    LIST_PANEL_MAX, LIST_PANEL_MIN, RAIL_WIDTH,
+    effective_list_width, effective_pixels_per_point, layout_mode_for_content, App, LayoutMode,
+    Screen, RAIL_WIDTH,
 };
 use crate::theme::{apply_visuals, rgb, SP_1, SP_2, SP_2_5, SP_4, TEXT_DISPLAY};
 use crate::widgets::rail_button;
@@ -48,20 +48,31 @@ impl eframe::App for App {
         // The shared wash helpers read the Motion setting from
         // the frame (they are free functions without App access).
         crate::anim::publish_motion(&ctx, self.motion);
-        // The layout mode follows the window's PHYSICAL size:
-        // below the breakpoint the panes take turns
-        // (single-pane), above it they share the width
-        // (two-pane), and a portrait single-pane window takes
-        // the native phone arrangement (portrait). The content
-        // rect is in points at the pixels-per-point currently
-        // in effect, so the mode helper scales it back to
-        // physical pixels first: the density applied below can
-        // then never move the breakpoint. Refreshed every frame
-        // so a resize switches behavior immediately.
-        // `single_pane` stays true in portrait mode: every "not
-        // two-pane" behavior (pane swapping, the back chevron,
-        // the full-width profile dock) applies there too.
-        let mode = layout_mode_for_content(ctx.content_rect().size(), ctx.pixels_per_point());
+        // The layout mode follows the window size in the
+        // points the width budget spends: below the breakpoint
+        // the panes take turns (single-pane), above it they
+        // share the width (two-pane), and a portrait
+        // single-pane window takes the native phone
+        // arrangement (portrait). The content rect is in
+        // points rendered under the mode in effect, whose
+        // density factor the helper scales by to recover the
+        // budget-space size: the density applied below can
+        // then never move the breakpoint, and a window on a
+        // scaled display whose points fall below the
+        // breakpoint goes single-pane instead of crushing both
+        // panes. Refreshed every frame so a resize switches
+        // behavior immediately. `single_pane` stays true in
+        // portrait mode: every "not two-pane" behavior (pane
+        // swapping, the back chevron, the full-width profile
+        // dock) applies there too.
+        let density_now = if self.portrait {
+            LayoutMode::Portrait.density_factor()
+        } else if self.single_pane {
+            LayoutMode::SinglePane.density_factor()
+        } else {
+            LayoutMode::TwoPane.density_factor()
+        };
+        let mode = layout_mode_for_content(ctx.content_rect().size(), density_now);
         self.single_pane = mode != LayoutMode::TwoPane;
         self.portrait = mode == LayoutMode::Portrait;
         // The render scale: the user's font-size preference
@@ -158,6 +169,11 @@ impl eframe::App for App {
                 return;
             }
         }
+        // The two-pane splitter rides the list panel's edge;
+        // it resolves before the panes so a drag moves the
+        // split in the same frame (it self-guards to the
+        // modes and screens that show the panel).
+        self.draw_list_splitter(ui);
         if self.screen.is_list_screen() {
             // The secondary screens swap the chat list for their
             // own left panel (Starred, Calls, the Communities
@@ -563,22 +579,95 @@ impl App {
     }
 
     /// The left list panel in the shape the layout mode needs:
-    /// the resizable panel of the two-pane shell, sized by the
-    /// width budget (state.rs): at the breakpoint it sits at
-    /// its minimum so the conversation keeps its own minimum,
-    /// and it widens toward its bounds as the window grows.
-    /// In single-pane mode it spans the full available width
-    /// (everything right of the rail, or the whole window in
-    /// portrait mode), since the list is then the only pane.
+    /// in the two-pane shell its width is the effective split
+    /// position (state.rs): the user's dragged position when
+    /// one is stored, the automatic width budget otherwise,
+    /// always yielding so the conversation keeps its minimum.
+    /// The width is set exactly on every frame rather than
+    /// offered as the panel's default size: egui's resizable
+    /// panel prefers its stored size over the default after
+    /// the first frame, so a default would freeze the split
+    /// at whatever width the window happened to open with and
+    /// crush the conversation when the window shrank. The
+    /// drag itself lives in [`App::draw_list_splitter`]. In
+    /// single-pane mode the panel spans the full available
+    /// width (everything right of the rail, or the whole
+    /// window in portrait mode), since the list is then the
+    /// only pane.
     pub(crate) fn list_panel(&self, root: &egui::Ui) -> egui::Panel {
         if self.single_pane {
             egui::Panel::left("chat_list").exact_size(root.available_width())
         } else {
-            egui::Panel::left("chat_list")
-                .resizable(true)
-                .default_size(list_panel_width(root.ctx().content_rect().width()))
-                .size_range(LIST_PANEL_MIN..=LIST_PANEL_MAX)
+            egui::Panel::left("chat_list").exact_size(effective_list_width(
+                root.ctx().content_rect().width(),
+                self.list_panel_pref,
+            ))
         }
+    }
+
+    /// The two-pane splitter: an 8-point drag strip centred
+    /// on the list panel's right edge, shown before the panes
+    /// so a drag moves the split in the same frame. Dragging
+    /// stores the split position (persisted to settings.json
+    /// when the drag ends); the panel itself only ever renders
+    /// the budget-clamped effective width, so a drag can widen
+    /// the list only while the conversation keeps its minimum,
+    /// and the strip sits at the rendered edge either way.
+    /// Hovering or dragging paints the edge in the accent and
+    /// switches to the horizontal-resize cursor; idle, the
+    /// panel's own separator line is the only mark. Shown only
+    /// where the list panel is on screen beside a conversation:
+    /// two-pane list screens and Updates, never in single-pane
+    /// or portrait mode, and never over the collapsed strip.
+    pub(crate) fn draw_list_splitter(&mut self, root: &egui::Ui) {
+        if self.single_pane
+            || self.portrait
+            || self.sidebar_collapsed
+            || !(self.screen.is_list_screen() || self.screen == Screen::Updates)
+        {
+            return;
+        }
+        let ctx = root.ctx();
+        let width = effective_list_width(ctx.content_rect().width(), self.list_panel_pref);
+        let avail = root.available_rect_before_wrap();
+        let strip = egui::Rect::from_min_size(
+            egui::pos2(avail.left() + width - 4.0, avail.top()),
+            egui::Vec2::new(8.0, avail.height()),
+        );
+        let response = egui::Area::new(egui::Id::unique("list_splitter"))
+            .fixed_pos(strip.min)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                let (rect, response) = ui.allocate_exact_size(strip.size(), Sense::drag());
+                if response.hovered() || response.dragged() {
+                    let t = self.tokens();
+                    ui.painter().rect_filled(
+                        egui::Rect::from_min_size(
+                            egui::pos2(rect.center().x - 1.0, rect.top()),
+                            egui::Vec2::new(2.0, rect.height()),
+                        ),
+                        egui::CornerRadius::ZERO,
+                        rgb(t.accent),
+                    );
+                }
+                response
+            })
+            .inner;
+        if response.dragged() {
+            // The delta applies to the rendered width, not
+            // the stored preference: where the conversation
+            // minimum has yielded the panel narrower than the
+            // preference, a drag must respond from the visible
+            // edge at once instead of first crossing the
+            // hidden difference.
+            let next = (width + response.drag_delta().x)
+                .clamp(crate::state::LIST_PANEL_MIN, crate::state::LIST_PANEL_MAX);
+            self.list_panel_pref = Some(next);
+        }
+        if response.drag_stopped() && self.list_panel_pref.is_some() {
+            self.persist_settings();
+        }
+        response.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
     }
 
     /// The content area next to the rail and chat list: the open

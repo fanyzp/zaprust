@@ -3306,24 +3306,18 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn starred_messages(&self) -> Result<Vec<(LiveMessage, i64)>, StoreError> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT chat_jid FROM messages WHERE flags & ?1 != 0 GROUP BY chat_jid")?;
-        let chat_rows = stmt.query_map(params![FLAG_STARRED], |row| row.get::<_, String>(0))?;
-        let mut chat_jids = Vec::new();
-        for row in chat_rows {
-            chat_jids.push(row?);
-        }
-        drop(stmt);
+        let mut stmt = self.conn.prepare(
+            "SELECT chat_jid, id, sender, body, timestamp, from_me, data, flags, expires_at
+             FROM messages WHERE flags & ?1 != 0 ORDER BY timestamp DESC, id DESC",
+        )?;
+        let rows = stmt.query_map(params![FLAG_STARRED], Self::message_row)?;
         let mut out = Vec::new();
-        for jid in &chat_jids {
-            for (msg, flags) in self.messages(jid)? {
-                if flags & FLAG_STARRED != 0 {
-                    out.push((msg, flags));
-                }
+        for row in rows {
+            let (msg, flags) = row?;
+            if msg.sender_jid.as_deref() != Some("\u{1}corrupt") {
+                out.push((msg, flags));
             }
         }
-        out.sort_by(|a, b| b.0.timestamp.cmp(&a.0.timestamp).then_with(|| b.0.id.cmp(&a.0.id)));
         Ok(out)
     }
 

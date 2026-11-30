@@ -139,6 +139,7 @@ fn body_text(msg: &Message) -> String {
         MessageKind::Order { item_count, .. } => format!("[order: {item_count} items]"),
         MessageKind::Sticker => "[sticker]".to_string(),
         MessageKind::Unsupported { label } => format!("[unsupported message: {label}]"),
+        MessageKind::Unavailable => core::model::UNDECRYPTABLE_PLACEHOLDER.to_string(),
     };
     if msg.edited {
         text.push_str(" (edited)");
@@ -210,6 +211,24 @@ mod tests {
         let txt = export_text(&chats[0], &msgs, "2026-11-14");
         assert!(txt.contains("[10:00] Me: schedule moved to Thursday (edited)"), "{txt}");
         assert!(txt.contains("[this message was deleted]"), "{txt}");
+    }
+
+    #[test]
+    fn an_undecryptable_message_exports_as_the_placeholder_sentence() {
+        use core::model::MessageKind;
+        let chats = demo_chats();
+        let mut lost = Message::theirs(20, "Sarah", "", "10:20");
+        lost.kind = MessageKind::Unavailable;
+        let text = Message::theirs(21, "Sarah", "see you at eight", "10:21");
+        let msgs = vec![lost, text];
+        let md = export_markdown(&chats[0], &msgs, "2026-11-14");
+        // The placeholder is a real row of the conversation
+        // (it is not view-once content): it exports as the
+        // standard sentence, and the count includes it.
+        assert!(md.contains("2 messages"), "{md}");
+        assert!(md.contains(core::model::UNDECRYPTABLE_PLACEHOLDER), "{md}");
+        let txt = export_text(&chats[0], &msgs, "2026-11-14");
+        assert!(txt.contains(core::model::UNDECRYPTABLE_PLACEHOLDER), "{txt}");
     }
 
     #[test]

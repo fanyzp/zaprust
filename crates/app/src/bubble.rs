@@ -629,12 +629,6 @@ pub(crate) struct MediaCtx {
     /// This video is a GIF: it loops in the viewer and its tile
     /// wears the GIF badge.
     pub(crate) video_gif: bool,
-    /// This sticker is animated: its tile wears the badge when
-    /// it can only present a still frame.
-    pub(crate) sticker_animated: bool,
-    /// This sticker is a Lottie animation: its tile presents
-    /// the payload's static frame with the Lottie badge.
-    pub(crate) sticker_lottie: bool,
     /// This location's decoded map snapshot, when the payload
     /// embedded one.
     pub(crate) location_thumb: Option<egui::TextureId>,
@@ -685,11 +679,21 @@ const VOICE_H: f32 = 48.0;
 const VOICE_PILL_W: f32 = 42.0;
 const VOICE_PILL_H: f32 = 22.0;
 
+/// The lane the hover chevron owns at the bubble's top-right
+/// corner, reserved out of the voice row's right side: the
+/// chevron's zone starts 30 px left of the bubble's right edge
+/// and the content ends 9 px short of it, so the row's own
+/// controls (the speed pill, the download chip) stop 24 px
+/// short of the content's right edge, which puts their right
+/// edge 3 px clear of the zone, and never sit under the
+/// chevron, whose click would otherwise steal theirs.
+const CHEVRON_LANE: f32 = 24.0;
+
 /// The speed pill's rect for a voice bubble whose content origin is
 /// `(x, y)` with inner width `inner_w`.
 fn voice_pill_rect(x: f32, y: f32, inner_w: f32) -> Rect {
     Rect::from_min_size(
-        Pos2::new(x + inner_w - VOICE_PILL_W, y + 5.0),
+        Pos2::new(x + inner_w - CHEVRON_LANE - VOICE_PILL_W, y + 5.0),
         Vec2::new(VOICE_PILL_W, VOICE_PILL_H),
     )
 }
@@ -705,9 +709,9 @@ fn voice_pill_rect(x: f32, y: f32, inner_w: f32) -> Rect {
 /// covers the bars (centred on `y + 16`) with a little slack.
 fn voice_wave_rect(x: f32, y: f32, inner_w: f32, session: bool, download: bool) -> Rect {
     let reserve = if session {
-        VOICE_PILL_W + 8.0
+        VOICE_PILL_W + 8.0 + CHEVRON_LANE
     } else if download {
-        VOICE_DL + 8.0
+        VOICE_DL + 8.0 + CHEVRON_LANE
     } else {
         0.0
     };
@@ -729,7 +733,10 @@ fn voice_seek_fraction(wave: Rect, px: f32) -> f32 {
 const VOICE_DL: f32 = 26.0;
 
 fn voice_dl_rect(x: f32, y: f32, inner_w: f32) -> Rect {
-    Rect::from_min_size(Pos2::new(x + inner_w - VOICE_DL - 2.0, y + 2.0), Vec2::splat(VOICE_DL))
+    Rect::from_min_size(
+        Pos2::new(x + inner_w - CHEVRON_LANE - VOICE_DL - 2.0, y + 2.0),
+        Vec2::splat(VOICE_DL),
+    )
 }
 
 /// Document card geometry, shared by the measure, paint and
@@ -772,9 +779,8 @@ fn doc_sub_line(size_bytes: u64, page_count: Option<u32>, view_once: bool, opene
 }
 
 /// Paints a small state badge at a tile's bottom-left corner
-/// (a GIF's badge, an animated or Lottie sticker's): a dark
-/// chip with light text, the way the reference paints state
-/// over media.
+/// (a GIF video's badge): a dark chip with light text, the
+/// way the reference paints state over media.
 fn paint_tile_badge(ui: &egui::Ui, painter: &egui::Painter, tile: Rect, label: &str, t: Tokens) {
     let g = layout_text(ui, label, FontId::proportional(10.0), rgb(t.text_primary), 80.0);
     let chip = Rect::from_min_size(
@@ -951,8 +957,10 @@ fn human_size(size_bytes: u64) -> String {
 /// messages from the same sender, computed by the conversation):
 /// grouping is carried by the run spacing the caller applies,
 /// the sender name on the first message of an incoming group
-/// run, and the sender avatar on its last. Bubbles carry no
-/// tail; the radius is the same on every message.
+/// run, the sender avatar on its last, and the tail: the first
+/// bubble of a run carries the tail at its top speaker-side
+/// corner, continuation bubbles do not, the WhatsApp run
+/// grammar. The radius is the same on every message.
 #[derive(Clone, Copy)]
 pub(crate) struct BubbleLayout {
     /// First message of its group: show the sender name (group
@@ -976,10 +984,50 @@ pub(crate) struct BubbleLayout {
 /// bubble.
 const AVATAR_SLOT: f32 = 36.0;
 
-/// Bubble corner radius: the rounded-modern geometry rounds
-/// every bubble at 15 px on all sides, with no tail. The typing
-/// indicator bubble in conversation.rs uses the same constant.
-pub(crate) const BUBBLE_RADIUS: u8 = 15;
+/// Bubble corner radius: every bubble rounds at 12 px on all
+/// sides, the modest radius of the WhatsApp shape (the
+/// canonical radius scale's small step; the earlier 15 px
+/// rounded-modern exception is retired). The typing indicator
+/// bubble in conversation.rs uses the same constant.
+pub(crate) const BUBBLE_RADIUS: u8 = 12;
+
+/// Half the diagonal of the bubble tail. The tail is a small
+/// square rotated 45 degrees, centered on the bubble's top
+/// corner on the sender's side, so one half overlaps the
+/// rounded corner and the other half points outward, the
+/// treatment rendered in the qc1637 K2 parity candidate.
+/// The size has a floor from the corner radius: the diamond
+/// must reach the rounded fill along the corner diagonal,
+/// whose inset is BUBBLE_RADIUS * (1 - 1/sqrt(2)) per axis,
+/// so the half diagonal must exceed twice that inset (about
+/// 7.03 at radius 12) or a notch of background shows between
+/// the tail and the bubble. WhatsApp does not publish its
+/// exact tail dimensions, so beyond that floor the size is
+/// UNVERIFIED against the official client.
+const TAIL_HALF_DIAGONAL: f32 = 7.5;
+
+/// The four points of the tail diamond for a bubble rect,
+/// centered on the top-right corner for an outgoing bubble
+/// and the top-left corner for an incoming one, ordered top,
+/// right, bottom, left around the corner. Pure geometry so
+/// the placement is unit-testable without a painter.
+pub(crate) fn tail_points(rect: Rect, outgoing: bool) -> [Pos2; 4] {
+    let cx = if outgoing { rect.right() } else { rect.left() };
+    let cy = rect.top();
+    let d = TAIL_HALF_DIAGONAL;
+    [Pos2::new(cx, cy - d), Pos2::new(cx + d, cy), Pos2::new(cx, cy + d), Pos2::new(cx - d, cy)]
+}
+
+/// Paints the run-first tail in the bubble's own fill. The
+/// tail takes no shadow: at this size the bubble's rect
+/// shadow carries the depth on its own.
+fn paint_bubble_tail(painter: &egui::Painter, rect: Rect, outgoing: bool, color: Color32) {
+    painter.add(egui::Shape::convex_polygon(
+        tail_points(rect, outgoing).to_vec(),
+        color,
+        egui::Stroke::NONE,
+    ));
+}
 
 /// The bubble's share of the message-stream width.
 const BUBBLE_SHARE: f32 = 0.72;
@@ -1107,11 +1155,85 @@ fn sender_seed(name: &str) -> u8 {
 
 /// The hover chevron's rect: a 24 px square fully inside the
 /// bubble's top-right corner, with a 6 px margin from the right
-/// edge and 4 px from the top, so its disc never straddles the
-/// bubble edge. Shared by the paint and hit-test passes so the
-/// button is exactly where it is drawn.
+/// edge and 4 px from the top, so the button never straddles
+/// the bubble edge. Shared by the paint and hit-test passes so
+/// the button is exactly where it is drawn.
 fn chevron_rect(rect: Rect) -> Rect {
     Rect::from_min_size(Pos2::new(rect.right() - 30.0, rect.top() + 4.0), Vec2::splat(24.0))
+}
+
+/// How far the chevron's corner fade reaches from the bubble's
+/// top-right corner: 48 px left along the top edge, 32 px down
+/// the right edge. The fade is the bubble's own fill, solid at
+/// the corner and clear at those reaches, so whatever the
+/// bubble carries at its corner (a long first line, a quote
+/// card, a photo) dissolves under the chevron instead of being
+/// cut by a hard disc of panel colour, the official client's
+/// treatment. It is a legibility cue in the same sanctioned
+/// category as the strip edge fades, never a surface fill.
+const CHEVRON_FADE_W: f32 = 48.0;
+const CHEVRON_FADE_H: f32 = 32.0;
+
+/// The corner fade's alpha at `dx` px left of the bubble's
+/// right edge and `dy` px below its top: full at the corner,
+/// clear at the fade's reaches, the two ramps multiplied.
+fn chevron_fade_alpha(dx: f32, dy: f32) -> f32 {
+    (1.0 - (dx / CHEVRON_FADE_W).clamp(0.0, 1.0)) * (1.0 - (dy / CHEVRON_FADE_H).clamp(0.0, 1.0))
+}
+
+/// Paints the chevron's corner fade over the bubble `rect`:
+/// a mesh fan from an interior hub to a boundary that follows
+/// the bubble's top edge, its rounded corner (arc of
+/// `corner_radius` px; 0 for a square corner, as on an album
+/// tile away from the card's corner) and its right edge, each
+/// vertex carrying the fade alpha for its position, all scaled
+/// by the hover factor `f`.
+fn paint_chevron_fade(
+    painter: &egui::Painter,
+    rect: Rect,
+    fill: Color32,
+    corner_radius: f32,
+    f: f32,
+) {
+    let right = rect.right();
+    let top = rect.top();
+    // The patch never reaches past the bubble's own edges: on
+    // a bubble narrower or shorter than the fade's reaches the
+    // patch clamps to the bubble and the ramp rescales with it.
+    let fw = CHEVRON_FADE_W.min(rect.width());
+    let fh = CHEVRON_FADE_H.min(rect.height());
+    let color = |dx: f32, dy: f32| {
+        let a = chevron_fade_alpha(dx / fw * CHEVRON_FADE_W, dy / fh * CHEVRON_FADE_H) * f;
+        Color32::from_rgba_unmultiplied(fill.r(), fill.g(), fill.b(), (255.0 * a) as u8)
+    };
+    let mut boundary: Vec<Pos2> =
+        vec![Pos2::new(right - fw, top), Pos2::new(right - corner_radius, top)];
+    if corner_radius > 0.0 {
+        // The arc between the top edge and the right edge,
+        // centred one radius in from both.
+        let c = Pos2::new(right - corner_radius, top + corner_radius);
+        for step in 1..4 {
+            let ang = (step as f32 / 4.0) * std::f32::consts::FRAC_PI_2;
+            boundary
+                .push(Pos2::new(c.x + corner_radius * ang.sin(), c.y - corner_radius * ang.cos()));
+        }
+        boundary.push(Pos2::new(right, top + corner_radius));
+    } else {
+        boundary.push(Pos2::new(right, top));
+    }
+    boundary.push(Pos2::new(right, top + fh));
+    boundary.push(Pos2::new(right - fw, top + fh));
+    let hub = Pos2::new(right - fw * 0.5, top + fh * 0.5);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(hub, color(fw * 0.5, fh * 0.5));
+    for p in &boundary {
+        mesh.colored_vertex(*p, color(right - p.x, p.y - top));
+    }
+    for i in 0..boundary.len() {
+        let next = (i + 1) % boundary.len();
+        mesh.indices.extend([0, (i + 1) as u32, (next + 1) as u32]);
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 /// `c` at `f` of its own alpha (the chevron's fade-in).
@@ -1225,7 +1347,8 @@ fn paint_embed(
 }
 
 /// Draws one message: the bubble hugs its content, rounds at
-/// 15 px with no tail, and the time + ticks sit inside the
+/// the shared bubble radius, carries the tail when it opens
+/// its sender run, and the time + ticks sit inside the
 /// bubble at the bottom right. Painted manually because egui
 /// frames always stretch to the available width, which is
 /// exactly what made earlier versions look off. Returns an
@@ -1307,12 +1430,13 @@ pub(crate) fn message_bubble(
     }
 
     let mine = msg.is_mine();
-    let pad_x = 9.0;
-    // Vertical rhythm on the shared 4 px scale: bubbles breathe
-    // a little more than the old 6/7 padding, which read cramped
-    // next to other chat apps.
-    let pad_top = 8.0;
-    let pad_bottom = 8.0;
+    let pad_x = 8.0;
+    // Vertical rhythm on the shared 4 px scale: the compact
+    // pass (owner, 1 Dec 2026) takes the bubble padding back
+    // to 6 px top and bottom; the earlier 8 px read airy next
+    // to the tightened stream gaps.
+    let pad_top = 6.0;
+    let pad_bottom = 6.0;
     // The group avatar column comes off the row before the
     // bubble's own width share is measured, so an indented run
     // never pushes the bubble past the usual cap.
@@ -1849,11 +1973,13 @@ pub(crate) fn message_bubble(
                 + 6.0
                 + list_block_h(ui, sections, button_label, footer, wrap_w, text_color, secondary);
         }
-        MessageKind::Unsupported { label } => {
-            // The not-supported line is the bubble's text; the
-            // payload label rides under it as a secondary line
-            // when it names something more specific than the
-            // line itself already says.
+        MessageKind::Unsupported { .. } => {
+            // The not-supported line is the whole text, in the
+            // official client's form: one line, no per-kind
+            // subtitle under it. (The conversation stream
+            // renders this kind as a centered system row; this
+            // arm covers any other surface that still paints
+            // it as a bubble.)
             body_galley = layout_text(
                 ui,
                 &crate::i18n::t("conversation.unsupported"),
@@ -1863,12 +1989,6 @@ pub(crate) fn message_bubble(
             );
             content_w = content_w.max(body_galley.size().x);
             kind_h = body_galley.size().y;
-            if !label.is_empty() {
-                let label_g =
-                    layout_text(ui, label, FontId::proportional(12.0), secondary, inner_max);
-                content_w = content_w.max(label_g.size().x);
-                kind_h += 2.0 + label_g.size().y;
-            }
         }
     }
 
@@ -2340,6 +2460,15 @@ pub(crate) fn message_bubble(
             crate::theme::bubble_shadow(t).as_shape(rect, CornerRadius::same(BUBBLE_RADIUS)),
         ));
         painter.rect_filled(rect, CornerRadius::same(BUBBLE_RADIUS), bubble_color);
+        // The first bubble of a sender run carries the tail at
+        // its top speaker-side corner, in the bubble's own
+        // fill, inside the bubble's existing footprint.
+        // Stickers never carry one: in the official client a
+        // sticker is bare artwork with no bubble silhouette to
+        // grow a tail from.
+        if layout.group_first && msg.kind != MessageKind::Sticker {
+            paint_bubble_tail(painter, rect, mine, bubble_color);
+        }
         crate::theme::paint_raised_edge(painter, rect, BUBBLE_RADIUS, t, bubble_fill);
 
         // Group sender avatar: the column is reserved for every
@@ -2352,13 +2481,9 @@ pub(crate) fn message_bubble(
                 (Some(_), Some(tex)) => {
                     crate::widgets::paint_photo_avatar(painter, center, 13.0, tex)
                 }
-                (Some(name), None) => crate::widgets::paint_initials_avatar(
-                    painter,
-                    center,
-                    13.0,
-                    name,
-                    sender_seed(name),
-                ),
+                (Some(name), None) => {
+                    crate::widgets::paint_avatar(painter, center, 13.0, false, sender_seed(name))
+                }
                 (None, _) => crate::widgets::paint_avatar(painter, center, 13.0, false, 0),
             }
         }
@@ -2583,16 +2708,6 @@ pub(crate) fn message_bubble(
                             Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
                             Color32::WHITE,
                         );
-                    }
-                    // An animated sticker presented as a still
-                    // says so: the badge is the honest statement
-                    // that the real thing moves. A Lottie
-                    // sticker's frame is a still by construction
-                    // and wears its own badge.
-                    if media.sticker_lottie {
-                        paint_tile_badge(ui, painter, rect, "Lottie", t);
-                    } else if media.sticker_animated {
-                        paint_tile_badge(ui, painter, rect, "Animated", t);
                     }
                 } else if media.sticker_tile == crate::media::PhotoTile::Loading {
                     let spinner_rect = Rect::from_center_size(rect.center(), Vec2::splat(20.0));
@@ -3486,13 +3601,16 @@ pub(crate) fn message_bubble(
                 painter.galley(Pos2::new(x + 34.0, row_y + 2.0 + title_h), g, secondary);
             }
             MessageKind::Contact { name, phone } => {
-                // Render-only contact card: initial disc + name + number.
+                // Render-only contact card: the contact's default
+                // avatar + name + number.
                 let cy = y + 21.0;
-                painter.circle_filled(Pos2::new(x + 15.0, cy), 13.0, rgb(t.accent));
-                let initial = name.chars().next().unwrap_or('?').to_uppercase().to_string();
-                let g =
-                    layout_text(ui, &initial, FontId::proportional(12.0), rgb(t.bg_panel), 26.0);
-                painter.galley(Pos2::new(x + 10.0, cy - 8.0), g, rgb(t.bg_panel));
+                crate::widgets::paint_avatar(
+                    painter,
+                    Pos2::new(x + 15.0, cy),
+                    13.0,
+                    false,
+                    sender_seed(name),
+                );
                 let g = layout_text(ui, name, body_font.clone(), text_color, inner_w - 40.0);
                 let name_h = g.size().y;
                 painter.galley(Pos2::new(x + 36.0, y + 2.0), g, text_color);
@@ -3816,11 +3934,11 @@ pub(crate) fn message_bubble(
                     painter.galley(Pos2::new(x, cy + 2.0), g, rgb(t.text_faint));
                 }
             }
-            MessageKind::Unsupported { label } => {
-                // The explicit not-supported line, in the
+            MessageKind::Unsupported { .. } => {
+                // The explicit not-supported line alone, in the
                 // secondary color because it is the client's
-                // notice, not the sender's words; the payload
-                // label under it names what actually arrived.
+                // notice, not the sender's words. No per-kind
+                // subtitle: the official client shows none.
                 let g = layout_text(
                     ui,
                     &crate::i18n::t("conversation.unsupported"),
@@ -3828,18 +3946,7 @@ pub(crate) fn message_bubble(
                     secondary,
                     inner_w,
                 );
-                let line_h = g.size().y;
                 painter.galley(Pos2::new(x, y), g, secondary);
-                if !label.is_empty() {
-                    let g = layout_text(
-                        ui,
-                        label,
-                        FontId::proportional(12.0),
-                        rgb(t.text_faint),
-                        inner_w,
-                    );
-                    painter.galley(Pos2::new(x, y + line_h + 2.0), g, rgb(t.text_faint));
-                }
             }
         }
 
@@ -3919,24 +4026,27 @@ pub(crate) fn message_bubble(
             reaction_rows = strip.last().map_or(1, |last| last.0 + 1);
         }
 
-        // Hover chevron: a small disc that fades in at the
-        // bubble's top-right corner while the pointer is over
-        // the bubble; clicking it opens the context menu (the
+        // Hover chevron: the glyph fades in at the bubble's
+        // top-right corner while the pointer is over the
+        // bubble; clicking it opens the context menu (the
         // dispatch sits with the click handling above). The
         // chevron is the icon font's glyph, the same one the
-        // scroll-to-bottom button draws.
+        // scroll-to-bottom button draws. It carries no disc:
+        // the corner fade in the bubble's own fill dissolves
+        // whatever sits at the corner under it, and the glyph
+        // itself paints in the primary text colour, so it
+        // stays legible over text, cards and photos alike.
         let chev = crate::anim::hover_factor(ui, ("bubble_chevron", msg.id), response.hovered());
         if chev > 0.01 {
             let cr = chevron_rect(rect);
-            let center = cr.center();
-            painter.circle_filled(center, 12.0, faded(rgb(t.bg_panel_alt), chev * 0.95));
+            paint_chevron_fade(painter, rect, bubble_color, f32::from(BUBBLE_RADIUS), chev);
             crate::icons::draw(
                 painter,
                 crate::icons::Icon::ChevronDown,
-                center,
+                cr.center(),
                 crate::icons::SIZE_ROW,
-                faded(rgb(t.text_secondary), chev),
-                faded(rgb(t.bg_panel_alt), chev),
+                faded(rgb(t.text_primary), chev),
+                bubble_color,
             );
             if response.interact_pointer_pos().is_some_and(|p| cr.contains(p)) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -3972,6 +4082,7 @@ pub(crate) fn message_album(
     textures: &crate::extras::TextureCache<u64>,
     video_textures: &crate::extras::TextureCache<u64>,
     demo: Option<egui::TextureId>,
+    group_first: bool,
 ) -> Vec<BubbleAction> {
     let mut actions = Vec::new();
     let mine = items.first().is_some_and(|m| m.is_mine());
@@ -3997,6 +4108,12 @@ pub(crate) fn message_album(
     // a frame stroke and a shadow call after the Phase 1 purge
     // because it paints through its own path.
     painter.rect_filled(card, eframe::egui::CornerRadius::same(BUBBLE_RADIUS), bubble_color);
+    // An album card is a bubble: when it opens its sender run
+    // it carries the same tail, at the same corner, as a
+    // single-message bubble.
+    if group_first {
+        paint_bubble_tail(painter, card, mine, bubble_color);
+    }
     for (i, item) in items.iter().take(shown).enumerate() {
         let row = (i / 2) as f32;
         let col = (i % 2) as f32;
@@ -4063,8 +4180,35 @@ pub(crate) fn message_album(
         let resp = ui
             .interact(rect, egui::Id::unique(("album_tile", item.id)), egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
+        // The tile wears the same hover chevron as a bubble,
+        // in its own top-right corner: the corner fade and
+        // glyph a single photo gets, anchored on the tile (the
+        // grid's top-right tile shares the card's rounded
+        // corner, the rest are square). The chevron opens this
+        // item's context menu, as a secondary click on the
+        // tile does too; a primary click anywhere else on the
+        // tile opens the photo.
+        let chev = crate::anim::hover_factor(ui, ("album_chevron", item.id), resp.hovered());
+        if chev > 0.01 {
+            let corner = if i == 1 || shown == 1 { f32::from(BUBBLE_RADIUS) } else { 0.0 };
+            paint_chevron_fade(painter, rect, bubble_color, corner, chev);
+            crate::icons::draw(
+                painter,
+                crate::icons::Icon::ChevronDown,
+                chevron_rect(rect).center(),
+                crate::icons::SIZE_ROW,
+                faded(rgb(t.text_primary), chev),
+                bubble_color,
+            );
+        }
         if resp.clicked() {
-            actions.push(BubbleAction::OpenPhoto(item.id));
+            if resp.interact_pointer_pos().is_some_and(|p| chevron_rect(rect).contains(p)) {
+                actions.push(BubbleAction::ContextMenu(item.id));
+            } else {
+                actions.push(BubbleAction::OpenPhoto(item.id));
+            }
+        } else if resp.secondary_clicked() {
+            actions.push(BubbleAction::ContextMenu(item.id));
         }
     }
     if let (Some((caption_id, caption_text)), Some(g)) = (&caption, &caption_galley) {
@@ -4085,13 +4229,96 @@ pub(crate) fn message_album(
 #[cfg(test)]
 mod tests {
     use super::{
-        carousel_block_h, chevron_rect, clock_span, doc_card_h, doc_dl_rect, human_size,
-        is_placeholder_time, list_row_h_for, meta_display_text, meta_glyph_reserve,
-        poll_option_row_h, preview_site, reaction_strip_layout, tick_span, voice_wave_rect,
-        DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, META_GLYPH_SIZE, VOICE_DL,
-        VOICE_PILL_W,
+        carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, doc_card_h, doc_dl_rect,
+        human_size, is_placeholder_time, list_row_h_for, meta_display_text, meta_glyph_reserve,
+        poll_option_row_h, preview_site, reaction_strip_layout, tail_points, tick_span,
+        voice_dl_rect, voice_pill_rect, voice_wave_rect, BUBBLE_RADIUS, CHEVRON_FADE_H,
+        CHEVRON_FADE_W, CHEVRON_LANE, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H,
+        META_GLYPH_SIZE, TAIL_HALF_DIAGONAL, VOICE_DL, VOICE_PILL_W,
     };
     use eframe::egui::{Pos2, Rect, Vec2};
+
+    #[test]
+    fn bubble_radius_sits_on_the_small_step_of_the_radius_scale() {
+        // The WhatsApp shape's modest radius: the canonical
+        // scale's small step, not the retired 15 px exception.
+        assert_eq!(BUBBLE_RADIUS, crate::theme::RADIUS_SMALL);
+        assert_eq!(BUBBLE_RADIUS, 12);
+    }
+
+    #[test]
+    fn tail_diamond_centers_on_the_speaker_side_top_corner() {
+        let rect = Rect::from_min_max(Pos2::new(100.0, 50.0), Pos2::new(300.0, 110.0));
+        for (outgoing, corner) in [(true, Pos2::new(300.0, 50.0)), (false, Pos2::new(100.0, 50.0))]
+        {
+            let pts = tail_points(rect, outgoing);
+            // The diamond's centroid is the corner itself, and
+            // every vertex sits exactly one half-diagonal away.
+            let cx = pts.iter().map(|p| p.x).sum::<f32>() / 4.0;
+            let cy = pts.iter().map(|p| p.y).sum::<f32>() / 4.0;
+            assert_eq!(Pos2::new(cx, cy), corner);
+            for p in pts {
+                assert!((p.distance(corner) - TAIL_HALF_DIAGONAL).abs() < 0.001);
+            }
+            // Tip to tip the diamond spans the full diagonal on
+            // both axes, and half of it overlaps the bubble: the
+            // lowest vertex reaches half a diagonal below the
+            // top edge, the highest the same above it.
+            let top = pts.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+            let bottom = pts.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
+            assert_eq!(bottom - top, TAIL_HALF_DIAGONAL * 2.0);
+            assert_eq!(top, rect.top() - TAIL_HALF_DIAGONAL);
+            assert_eq!(bottom, rect.top() + TAIL_HALF_DIAGONAL);
+        }
+    }
+
+    #[test]
+    fn tail_diamond_overlaps_the_rounded_corner() {
+        // The diamond must stay attached to the bubble: the
+        // rounded corner's own diagonal point (where the fill
+        // begins along the corner diagonal) has to lie inside
+        // the diamond, or a notch of background opens between
+        // the tail and the bubble along the diagonal.
+        let rect = Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(220.0, 60.0));
+        let inset = BUBBLE_RADIUS as f32 * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
+        for outgoing in [true, false] {
+            let corner = if outgoing {
+                Pos2::new(rect.right(), rect.top())
+            } else {
+                Pos2::new(rect.left(), rect.top())
+            };
+            let inward = if outgoing { -1.0 } else { 1.0 };
+            let arc_point = Pos2::new(corner.x + inward * inset, corner.y + inset);
+            let manhattan = (arc_point.x - corner.x).abs() + (arc_point.y - corner.y).abs();
+            assert!(
+                manhattan <= TAIL_HALF_DIAGONAL,
+                "the corner arc point sits inside the tail diamond: {manhattan} <= {TAIL_HALF_DIAGONAL}"
+            );
+        }
+    }
+
+    #[test]
+    fn tail_diamond_mirrors_between_directions() {
+        let rect = Rect::from_min_max(Pos2::new(100.0, 50.0), Pos2::new(300.0, 110.0));
+        let out = tail_points(rect, true);
+        let inc = tail_points(rect, false);
+        // Mirrored about the rect's vertical centerline: the
+        // outgoing top vertex lands on the incoming top vertex,
+        // and the side vertices swap.
+        let mid_x = (rect.left() + rect.right()) / 2.0;
+        let mirror = |p: Pos2| Pos2::new(2.0 * mid_x - p.x, p.y);
+        assert_eq!(mirror(out[0]), inc[0]);
+        assert_eq!(mirror(out[1]), inc[3]);
+        assert_eq!(mirror(out[2]), inc[2]);
+        assert_eq!(mirror(out[3]), inc[1]);
+        // The tail never reaches past the corner's neighborhood:
+        // every vertex stays within one half-diagonal of the
+        // rect's horizontal span extended by that same amount.
+        for p in inc.iter().chain(out.iter()) {
+            assert!(p.x >= rect.left() - TAIL_HALF_DIAGONAL);
+            assert!(p.x <= rect.right() + TAIL_HALF_DIAGONAL);
+        }
+    }
 
     #[test]
     fn file_card_insets_its_row_on_every_side() {
@@ -4177,8 +4404,9 @@ mod tests {
         assert!(chev.top() >= bubble.top());
         assert!(chev.right() <= bubble.right());
         assert!(chev.bottom() <= bubble.bottom());
-        // The disc painted on the rect (radius 12 around its
-        // centre) also stays inside, with margin to spare.
+        // The zone also keeps its margins to the bubble's
+        // right and top edges, so the glyph never crowds the
+        // corner arc.
         assert!(bubble.right() - chev.right() >= 6.0);
         assert!(chev.top() - bubble.top() >= 4.0);
     }
@@ -4188,9 +4416,41 @@ mod tests {
         let plain = voice_wave_rect(0.0, 0.0, 264.0, false, false);
         assert_eq!(plain.right(), 264.0);
         let with_dl = voice_wave_rect(0.0, 0.0, 264.0, false, true);
-        assert_eq!(with_dl.right(), 264.0 - VOICE_DL - 8.0);
+        assert_eq!(with_dl.right(), 264.0 - VOICE_DL - 8.0 - CHEVRON_LANE);
         let with_pill = voice_wave_rect(0.0, 0.0, 264.0, true, false);
-        assert_eq!(with_pill.right(), 264.0 - VOICE_PILL_W - 8.0);
+        assert_eq!(with_pill.right(), 264.0 - VOICE_PILL_W - 8.0 - CHEVRON_LANE);
+    }
+
+    #[test]
+    fn voice_controls_clear_the_chevron_zone() {
+        // A plain voice bubble: content origin 9 px in from the
+        // bubble's left edge and 8 px below its top, inner width
+        // the bubble's width less both side paddings. The speed
+        // pill and the download chip must end at or left of the
+        // chevron zone's left edge, so neither control ever sits
+        // under the chevron whose click opens the menu.
+        let bubble = Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(282.0, 88.0));
+        let inner_w = bubble.width() - 18.0;
+        let zone = chevron_rect(bubble);
+        let pill = voice_pill_rect(bubble.left() + 9.0, bubble.top() + 8.0, inner_w);
+        assert!(pill.right() <= zone.left(), "pill {pill:?} vs zone {zone:?}");
+        let chip = voice_dl_rect(bubble.left() + 9.0, bubble.top() + 8.0, inner_w);
+        assert!(chip.right() <= zone.left(), "chip {chip:?} vs zone {zone:?}");
+    }
+
+    #[test]
+    fn chevron_fade_is_solid_at_the_corner_and_clear_at_its_reaches() {
+        assert_eq!(chevron_fade_alpha(0.0, 0.0), 1.0);
+        assert_eq!(chevron_fade_alpha(CHEVRON_FADE_W, 0.0), 0.0);
+        assert_eq!(chevron_fade_alpha(0.0, CHEVRON_FADE_H), 0.0);
+        assert_eq!(chevron_fade_alpha(CHEVRON_FADE_W, CHEVRON_FADE_H), 0.0);
+        // Halfway along both ramps the two halves multiply.
+        assert!(
+            (chevron_fade_alpha(CHEVRON_FADE_W / 2.0, CHEVRON_FADE_H / 2.0) - 0.25).abs() < 1e-6
+        );
+        // The ramp only ever falls as either distance grows.
+        assert!(chevron_fade_alpha(10.0, 8.0) > chevron_fade_alpha(20.0, 8.0));
+        assert!(chevron_fade_alpha(10.0, 8.0) > chevron_fade_alpha(10.0, 16.0));
     }
 
     #[test]

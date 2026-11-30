@@ -504,151 +504,162 @@ impl App {
             "stickers_grid",
             egui::ScrollArea::vertical(),
             |ui| {
-        if self.live_mode {
-            self.synced_sticker_sections(ui);
-        }
-        if packs.is_empty() {
-            ui.label(crate::i18n::t("pickers.no_packs_yet"));
-        }
-        // Stickers with no texture yet, queued for the preview
-        // worker after the draw. The draw path only binds
-        // already-decoded textures; reading and decoding happen
-        // on the worker (see extras::request_sticker_previews).
-        let mut missing: Vec<std::path::PathBuf> = Vec::new();
-        for pack in &packs {
-            ui.label(RichText::new(&pack.name).size(12.0).strong());
-            ui.horizontal_wrapped(|ui| {
-                for sticker in &pack.stickers {
-                    let name = sticker
-                        .file_stem()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    let texture_id = self.picker.sticker_textures.get(sticker).map(|h| h.id());
-                    if texture_id.is_none()
-                        && !self.picker.sticker_pending.contains(sticker)
-                        && !self.picker.sticker_failures.still_failed(sticker)
-                    {
-                        missing.push(sticker.clone());
-                    }
-                    let clicked = match texture_id {
-                        Some(id) => tile_add(ui, t, |ui| {
-                            ui.add(egui::Button::image(egui::load::SizedTexture::new(
-                                id,
-                                Vec2::new(52.0, 52.0),
-                            )))
-                            .on_hover_text(&name)
-                            .clicked()
-                        }),
-                        None => tile_add(ui, t, |ui| {
-                            // No art yet: the tile speaks the
-                            // picker's skeleton language instead of
-                            // wearing a stock button (a pending
-                            // preview pulses like the GIF tiles, a
-                            // failed one rests static), and it
-                            // still sends on click, as before.
-                            let failed = self.picker.sticker_failures.still_failed(sticker);
-                            let (rect, resp) =
-                                ui.allocate_exact_size(Vec2::new(52.0, 52.0), egui::Sense::click());
-                            // The same pulse the GIF skeleton
-                            // tiles breathe on (a failed preview
-                            // rests at full strength instead).
-                            let now = ui.ctx().input(|i| i.time);
-                            let pulse = if failed {
-                                1.0
-                            } else {
-                                0.55 + 0.3
-                                    * f32::sin((now * crate::motion::SKELETON_PULSE_RATE) as f32)
-                            };
-                            let base = rgb(t.bg_panel_alt);
-                            ui.painter().rect_filled(
-                                rect,
-                                CornerRadius::same(8),
-                                egui::Color32::from_rgba_unmultiplied(
-                                    base.r(),
-                                    base.g(),
-                                    base.b(),
-                                    (255.0 * pulse) as u8,
-                                ),
-                            );
-                            ui.painter().rect_stroke(
-                                rect,
-                                CornerRadius::same(8),
-                                egui::Stroke::new(1.0_f32, rgb(t.border)),
-                                egui::StrokeKind::Inside,
-                            );
-                            ui.painter().text(
-                                rect.center(),
-                                egui::Align2::CENTER_CENTER,
-                                "Sticker",
-                                egui::FontId::proportional(10.0),
-                                rgb(t.text_faint),
-                            );
-                            resp.on_hover_text(&name).clicked()
-                        }),
-                    };
-                    if clicked {
-                        self.send_sticker(ui.ctx(), sticker, &name);
-                    }
+                if self.live_mode {
+                    self.synced_sticker_sections(ui);
                 }
-            });
-            ui.horizontal(|ui| {
-                if crate::widgets::button(ui, t, "Delete pack", crate::widgets::Btn::Danger)
-                    .clicked()
-                {
-                    // Deleting a pack removes files with no
-                    // undo: it confirms through the shared modal
-                    // (section 24), which also speaks the result.
-                    self.ui_confirm = Some(crate::state::UiConfirm::DeleteStickerPack {
-                        dir: pack.dir.clone(),
-                        name: pack.name.clone(),
+                if packs.is_empty() {
+                    ui.label(crate::i18n::t("pickers.no_packs_yet"));
+                }
+                // Stickers with no texture yet, queued for the preview
+                // worker after the draw. The draw path only binds
+                // already-decoded textures; reading and decoding happen
+                // on the worker (see extras::request_sticker_previews).
+                let mut missing: Vec<std::path::PathBuf> = Vec::new();
+                for pack in &packs {
+                    ui.label(RichText::new(&pack.name).size(12.0).strong());
+                    ui.horizontal_wrapped(|ui| {
+                        for sticker in &pack.stickers {
+                            let name = sticker
+                                .file_stem()
+                                .map(|s| s.to_string_lossy().into_owned())
+                                .unwrap_or_default();
+                            let texture_id =
+                                self.picker.sticker_textures.get(sticker).map(|h| h.id());
+                            if texture_id.is_none()
+                                && !self.picker.sticker_pending.contains(sticker)
+                                && !self.picker.sticker_failures.still_failed(sticker)
+                            {
+                                missing.push(sticker.clone());
+                            }
+                            let clicked = match texture_id {
+                                Some(id) => tile_add(ui, t, |ui| {
+                                    ui.add(egui::Button::image(egui::load::SizedTexture::new(
+                                        id,
+                                        Vec2::new(52.0, 52.0),
+                                    )))
+                                    .on_hover_text(&name)
+                                    .clicked()
+                                }),
+                                None => tile_add(ui, t, |ui| {
+                                    // No art yet: the tile speaks the
+                                    // picker's skeleton language instead of
+                                    // wearing a stock button (a pending
+                                    // preview pulses like the GIF tiles, a
+                                    // failed one rests static), and it
+                                    // still sends on click, as before.
+                                    let failed = self.picker.sticker_failures.still_failed(sticker);
+                                    let (rect, resp) = ui.allocate_exact_size(
+                                        Vec2::new(52.0, 52.0),
+                                        egui::Sense::click(),
+                                    );
+                                    // The same pulse the GIF skeleton
+                                    // tiles breathe on (a failed preview
+                                    // rests at full strength instead).
+                                    let now = ui.ctx().input(|i| i.time);
+                                    let pulse = if failed {
+                                        1.0
+                                    } else {
+                                        0.55 + 0.3
+                                            * f32::sin(
+                                                (now * crate::motion::SKELETON_PULSE_RATE) as f32,
+                                            )
+                                    };
+                                    let base = rgb(t.bg_panel_alt);
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        CornerRadius::same(8),
+                                        egui::Color32::from_rgba_unmultiplied(
+                                            base.r(),
+                                            base.g(),
+                                            base.b(),
+                                            (255.0 * pulse) as u8,
+                                        ),
+                                    );
+                                    ui.painter().rect_stroke(
+                                        rect,
+                                        CornerRadius::same(8),
+                                        egui::Stroke::new(1.0_f32, rgb(t.border)),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    ui.painter().text(
+                                        rect.center(),
+                                        egui::Align2::CENTER_CENTER,
+                                        "Sticker",
+                                        egui::FontId::proportional(10.0),
+                                        rgb(t.text_faint),
+                                    );
+                                    resp.on_hover_text(&name).clicked()
+                                }),
+                            };
+                            if clicked {
+                                self.send_sticker(ui.ctx(), sticker, &name);
+                            }
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        if crate::widgets::button(ui, t, "Delete pack", crate::widgets::Btn::Danger)
+                            .clicked()
+                        {
+                            // Deleting a pack removes files with no
+                            // undo: it confirms through the shared modal
+                            // (section 24), which also speaks the result.
+                            self.ui_confirm = Some(crate::state::UiConfirm::DeleteStickerPack {
+                                dir: pack.dir.clone(),
+                                name: pack.name.clone(),
+                            });
+                        }
                     });
                 }
-            });
-        }
-        ui.add_space(SP_2_5);
-        ui.label(
-            RichText::new(crate::i18n::t("pickers.new_pack_name"))
-                .size(12.0)
-                .color(rgb(t.text_secondary)),
-        );
-        ui.horizontal(|ui| {
-            crate::widgets::text_field(ui, t, &mut self.picker.sticker_new_pack, "", 220.0);
-            if crate::widgets::button(ui, t, "New pack", crate::widgets::Btn::Secondary).clicked()
-                && !self.picker.sticker_new_pack.trim().is_empty()
-            {
-                let name = self.picker.sticker_new_pack.clone();
-                match stickers::create_pack(&root, &name) {
-                    Ok(_) => self.picker.sticker_new_pack.clear(),
-                    Err(e) => self.notice = Some(Notice::error(e)),
-                }
-            }
-        });
-        ui.label(
-            RichText::new(crate::i18n::t("pickers.new_sticker_text"))
-                .size(12.0)
-                .color(rgb(t.text_secondary)),
-        );
-        ui.horizontal(|ui| {
-            crate::widgets::text_field(ui, t, &mut self.picker.sticker_new_text, "", 220.0);
-            if crate::widgets::button(ui, t, "Add text sticker", crate::widgets::Btn::Secondary)
-                .clicked()
-            {
-                if let Some(first) = packs.first() {
-                    let text = self.picker.sticker_new_text.clone();
-                    match stickers::add_text_sticker(&first.dir, &text) {
-                        Ok(_) => self.picker.sticker_new_text.clear(),
-                        Err(e) => self.notice = Some(Notice::error(e)),
+                ui.add_space(SP_2_5);
+                ui.label(
+                    RichText::new(crate::i18n::t("pickers.new_pack_name"))
+                        .size(12.0)
+                        .color(rgb(t.text_secondary)),
+                );
+                ui.horizontal(|ui| {
+                    crate::widgets::text_field(ui, t, &mut self.picker.sticker_new_pack, "", 220.0);
+                    if crate::widgets::button(ui, t, "New pack", crate::widgets::Btn::Secondary)
+                        .clicked()
+                        && !self.picker.sticker_new_pack.trim().is_empty()
+                    {
+                        let name = self.picker.sticker_new_pack.clone();
+                        match stickers::create_pack(&root, &name) {
+                            Ok(_) => self.picker.sticker_new_pack.clear(),
+                            Err(e) => self.notice = Some(Notice::error(e)),
+                        }
                     }
-                } else {
-                    self.notice = Some(Notice::info("Create a pack first.".to_owned()));
-                }
-            }
-        });
-        ui.label(
-            RichText::new(crate::i18n::t("pickers.text_stickers_first_pack"))
-                .size(10.0)
-                .color(rgb(self.tokens.text_faint)),
-        );
+                });
+                ui.label(
+                    RichText::new(crate::i18n::t("pickers.new_sticker_text"))
+                        .size(12.0)
+                        .color(rgb(t.text_secondary)),
+                );
+                ui.horizontal(|ui| {
+                    crate::widgets::text_field(ui, t, &mut self.picker.sticker_new_text, "", 220.0);
+                    if crate::widgets::button(
+                        ui,
+                        t,
+                        "Add text sticker",
+                        crate::widgets::Btn::Secondary,
+                    )
+                    .clicked()
+                    {
+                        if let Some(first) = packs.first() {
+                            let text = self.picker.sticker_new_text.clone();
+                            match stickers::add_text_sticker(&first.dir, &text) {
+                                Ok(_) => self.picker.sticker_new_text.clear(),
+                                Err(e) => self.notice = Some(Notice::error(e)),
+                            }
+                        } else {
+                            self.notice = Some(Notice::info("Create a pack first.".to_owned()));
+                        }
+                    }
+                });
+                ui.label(
+                    RichText::new(crate::i18n::t("pickers.text_stickers_first_pack"))
+                        .size(10.0)
+                        .color(rgb(self.tokens.text_faint)),
+                );
                 missing
             },
         )

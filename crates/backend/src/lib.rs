@@ -3211,8 +3211,6 @@ pub struct DocumentRef {
     pub file_length: u64,
 }
 
-/// A message as the backend reports it (protocol-neutral).
-#[derive(Debug, Clone, PartialEq)]
 /// The forwarding counter at which WhatsApp labels a message
 /// "Forwarded many times": its forwarding-limits help page
 /// states a message forwarded through a chain of five or more
@@ -3220,6 +3218,8 @@ pub struct DocumentRef {
 /// preparation saturates the counter at the same threshold.
 pub const FORWARDED_MANY_TIMES_THRESHOLD: u32 = 5;
 
+/// A message as the backend reports it (protocol-neutral).
+#[derive(Debug, Clone, PartialEq)]
 pub struct LiveMessage {
     /// Protocol message ID (stable within its chat).
     pub id: String,

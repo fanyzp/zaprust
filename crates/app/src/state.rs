@@ -4947,6 +4947,8 @@ mod tests {
         assert_eq!(crate::i18n::t("nav.chats"), "Chats", "strings resolve to English");
         let doc = fresh.settings_json();
         assert!(doc.get("language").is_none(), "the retired key is never written back");
+    }
+
     /// The GIF search removal upgrade path: a settings
     /// document written while the feature existed carries
     /// "giphy_prefs". It must load through the real load path

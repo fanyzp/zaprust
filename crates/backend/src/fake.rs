@@ -206,6 +206,12 @@ pub struct FakeBackend {
     /// `ZAPRUST_FAKE_FAIL` environment variable (comma-separated
     /// kind names) so failure states are reachable in QA captures.
     pub fail_next: Vec<&'static str>,
+    /// Whether the fake account is a WhatsApp Business account:
+    /// status posts and status deletes are refused for it, the
+    /// way the real backend refuses them (the Business linked
+    /// devices FAQ lists adding and deleting status as
+    /// unsupported on linked devices).
+    pub business_account: bool,
 }
 
 /// The failure-injection list the app demo starts with, from
@@ -227,14 +233,26 @@ impl FakeBackend {
     /// "linked" screenshots.
     #[must_use]
     pub fn auto() -> Self {
-        Self { auto_connect: true, command_log: None, demo_script: false, fail_next: Vec::new() }
+        Self {
+            auto_connect: true,
+            command_log: None,
+            demo_script: false,
+            fail_next: Vec::new(),
+            business_account: false,
+        }
     }
 
     /// A fake that waits at the pairing step, for the QR/code
     /// screenshots and for tests of the waiting states.
     #[must_use]
     pub fn waiting() -> Self {
-        Self { auto_connect: false, command_log: None, demo_script: false, fail_next: Vec::new() }
+        Self {
+            auto_connect: false,
+            command_log: None,
+            demo_script: false,
+            fail_next: Vec::new(),
+            business_account: false,
+        }
     }
 
     /// A fake that records privacy-relevant commands into `log`.
@@ -245,6 +263,7 @@ impl FakeBackend {
             command_log: Some(log),
             demo_script: false,
             fail_next: Vec::new(),
+            business_account: false,
         }
     }
 
@@ -253,7 +272,13 @@ impl FakeBackend {
     /// linked script lands.
     #[must_use]
     pub fn demo() -> Self {
-        Self { auto_connect: true, command_log: None, demo_script: true, fail_next: env_failures() }
+        Self {
+            auto_connect: true,
+            command_log: None,
+            demo_script: true,
+            fail_next: env_failures(),
+            business_account: false,
+        }
     }
 }
 
@@ -2941,7 +2966,11 @@ impl Backend for FakeBackend {
         // delta into it, and the fetch reads it back, like
         // the server-side state the real backend queries.
         let mut own_business_state: Option<crate::LiveBusinessProfile> =
-            if business_fixture_enabled() { Some(fixture_own_business_profile()) } else { None };
+            if business_fixture_enabled() || self.business_account {
+                Some(fixture_own_business_profile())
+            } else {
+                None
+            };
         let mut message_state: std::collections::HashMap<(String, String), LiveMessage> =
             scripted_messages()
                 .into_iter()
@@ -3219,7 +3248,12 @@ impl Backend for FakeBackend {
                     // The recorded success is deterministic, but
                     // the refusals are the real backend's too: an
                     // empty text or an empty audience never posts.
-                    if text.trim().is_empty() {
+                    if own_business_state.is_some() {
+                        events.emit(BackendEvent::StatusPostFailed {
+                            message: "Adding status is not supported on linked devices for a WhatsApp Business account."
+                                .to_owned(),
+                        });
+                    } else if text.trim().is_empty() {
                         events.emit(BackendEvent::StatusPostFailed {
                             message: "That status is empty, nothing was posted.".to_owned(),
                         });
@@ -3286,7 +3320,12 @@ impl Backend for FakeBackend {
                     // The real backend's refusal rules, in its
                     // order: empty payload, unpostable kind,
                     // empty audience.
-                    if data.is_empty() {
+                    if own_business_state.is_some() {
+                        events.emit(BackendEvent::StatusPostFailed {
+                            message: "Adding status is not supported on linked devices for a WhatsApp Business account."
+                                .to_owned(),
+                        });
+                    } else if data.is_empty() {
                         events.emit(BackendEvent::StatusPostFailed {
                             message: "That file is empty, nothing was posted.".to_owned(),
                         });
@@ -3353,7 +3392,13 @@ impl Backend for FakeBackend {
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .push(format!("delete_status:{message_id}:{}", recipients.len()));
                     }
-                    if recipients.is_empty() {
+                    if own_business_state.is_some() {
+                        events.emit(BackendEvent::StatusDeleteFailed {
+                            message_id,
+                            message: "Deleting status is not supported on linked devices for a WhatsApp Business account."
+                                .to_owned(),
+                        });
+                    } else if recipients.is_empty() {
                         events.emit(BackendEvent::StatusDeleteFailed {
                             message_id,
                             message: "There is nobody to send that delete to.".to_owned(),

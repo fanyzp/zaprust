@@ -2155,7 +2155,12 @@ pub(super) async fn run_async(
                     // of being sent to nobody.
                     let audience: Vec<Jid> =
                         recipients.iter().filter_map(|r| r.parse::<Jid>().ok()).collect();
-                    if text.trim().is_empty() {
+                    if super::business::own_account_is_business(&client).await {
+                        events.emit(BackendEvent::StatusPostFailed {
+                            message: "Adding status is not supported on linked devices for a WhatsApp Business account."
+                                .to_owned(),
+                        });
+                    } else if text.trim().is_empty() {
                         events.emit(BackendEvent::StatusPostFailed {
                             message: "That status is empty, nothing was posted.".to_owned(),
                         });
@@ -2198,7 +2203,12 @@ pub(super) async fn run_async(
                     // receive it is refused before any upload.
                     let audience: Vec<Jid> =
                         recipients.iter().filter_map(|r| r.parse::<Jid>().ok()).collect();
-                    if data.is_empty() {
+                    if super::business::own_account_is_business(&client).await {
+                        events.emit(BackendEvent::StatusPostFailed {
+                            message: "Adding status is not supported on linked devices for a WhatsApp Business account."
+                                .to_owned(),
+                        });
+                    } else if data.is_empty() {
                         events.emit(BackendEvent::StatusPostFailed {
                             message: "That file is empty, nothing was posted.".to_owned(),
                         });
@@ -2275,7 +2285,13 @@ pub(super) async fn run_async(
                     // to revoke to, so it is refused honestly.
                     let audience: Vec<Jid> =
                         recipients.iter().filter_map(|r| r.parse::<Jid>().ok()).collect();
-                    if audience.is_empty() {
+                    if super::business::own_account_is_business(&client).await {
+                        events.emit(BackendEvent::StatusDeleteFailed {
+                            message_id,
+                            message: "Deleting status is not supported on linked devices for a WhatsApp Business account."
+                                .to_owned(),
+                        });
+                    } else if audience.is_empty() {
                         events.emit(BackendEvent::StatusDeleteFailed {
                             message_id,
                             message: "There is nobody to send that delete to.".to_owned(),

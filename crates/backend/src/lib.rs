@@ -902,7 +902,10 @@ pub enum BackendCommand {
     /// Answered with [`BackendEvent::StatusPosted`] on success
     /// and [`BackendEvent::StatusPostFailed`] on failure. An
     /// empty text or an empty recipient list is refused by the
-    /// backends with `StatusPostFailed`, never posted.
+    /// backends with `StatusPostFailed`, never posted. A
+    /// WhatsApp Business account is refused the same way:
+    /// adding status is not supported on linked devices for
+    /// Business accounts.
     PostTextStatus {
         /// The status text.
         text: String,
@@ -930,7 +933,8 @@ pub enum BackendCommand {
     /// a refused post of either kind settles the same composer).
     /// An empty payload, an unsupported kind, or an empty
     /// recipient list is refused with `StatusPostFailed`, never
-    /// posted.
+    /// posted. A WhatsApp Business account is refused the same
+    /// way, as for [`BackendCommand::PostTextStatus`].
     PostMediaStatus {
         /// Photo or video; every other kind is refused.
         kind: MediaKind,
@@ -996,7 +1000,10 @@ pub enum BackendCommand {
     /// can name; a device that was not in the original audience
     /// simply never sees the revoke). Answered with
     /// [`BackendEvent::StatusDeleted`] on success and
-    /// [`BackendEvent::StatusDeleteFailed`] on failure.
+    /// [`BackendEvent::StatusDeleteFailed`] on failure. A
+    /// WhatsApp Business account is refused with
+    /// `StatusDeleteFailed`: deleting status is not supported
+    /// on linked devices for Business accounts.
     DeleteStatus {
         /// Protocol ID of the status to delete.
         message_id: String,

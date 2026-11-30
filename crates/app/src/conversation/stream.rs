@@ -559,6 +559,37 @@ impl App {
                         idx += run;
                         continue;
                     }
+                    // An unsupported message reads the same
+                    // way the official client shows it: one
+                    // quiet centered system line carrying the
+                    // not-supported notice, never a participant's
+                    // bubble with a sender header, and no
+                    // per-kind subtitle under the line (the
+                    // official client shows no such subtitle;
+                    // the payload kind stays in the chat list
+                    // preview and the export, where it already
+                    // lives as the message body).
+                    if matches!(msg.kind, core::model::MessageKind::Unsupported { .. }) {
+                        system_chip(ui, t, &crate::i18n::t("conversation.unsupported"));
+                        ui.add_space(RUN_GAP_SPACE);
+                        if windowed {
+                            let settled = (ui.cursor().top() - iter_top - iter_rise).max(0.0);
+                            self.stream_heights.insert(
+                                crate::conversation::anchor::RowKey::Row(
+                                    self.conversation[iterations[iter_idx].0].id,
+                                ),
+                                settled,
+                            );
+                            if anchor_fix.is_some_and(|(ti, _)| ti == iter_idx) {
+                                anchor_fix_rect = Some(egui::Rect::from_min_size(
+                                    egui::Pos2::new(rect.left(), iter_top),
+                                    egui::Vec2::new(rect.width(), ui.cursor().top() - iter_top),
+                                ));
+                            }
+                        }
+                        idx += 1;
+                        continue;
+                    }
                     // System notices (group events, timer
                     // changes) read as centered chips, WhatsApp-style,
                     // never as a participant's bubble.
@@ -1896,7 +1927,7 @@ fn iter_estimate(conversation: &[Message], first: usize, len: usize) -> f32 {
         core::model::MessageKind::ListMsg { sections, .. } => {
             90.0 + 30.0 * sections.iter().map(|s| s.rows.len()).sum::<usize>() as f32
         }
-        core::model::MessageKind::Unsupported { .. } => 68.0,
+        core::model::MessageKind::Unsupported { .. } => 46.0,
         core::model::MessageKind::Text => 68.0,
     }
 }

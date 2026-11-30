@@ -12264,9 +12264,11 @@ mod burst_drain_tests {
         // others have none.
         assert_eq!(rows[2].member_label.as_deref(), Some("Design"));
         assert_eq!(rows[0].member_label, None);
-        // Unknown: a masked identifier, and no number line
-        // beneath it (that would undo the masking).
-        assert_eq!(rows[3].label, "+628 ••• 4444");
+        // Unknown but number-addressed: the full formatted
+        // number, the label the official client gives an
+        // unsaved contact, and no second number line beneath
+        // it.
+        assert_eq!(rows[3].label, "+6284444444444");
         assert_eq!(rows[3].detail, None);
         // LID-addressed and unknown: masked without a plus, and
         // no number line at all.
@@ -12294,10 +12296,9 @@ mod burst_drain_tests {
         let (_, rows) = app.groups.join_requests.as_ref().expect("the requests are stored");
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].1, "Bob Carter", "a requester who has spoken resolves to his name");
-        assert_eq!(rows[1].1, "+628 ••• 4444", "an unknown requester is masked");
+        assert_eq!(rows[1].1, "+6284444444444", "an unknown requester shows the full number");
         for (_, label) in rows {
             assert!(!label.contains('@'), "no request label is a JID: {label}");
-            assert!(!label.contains("6284444444444"), "no request label is a full number");
         }
         // The JID survives as the review command's target.
         assert_eq!(rows[1].0, STRANGER_JID);
@@ -12337,14 +12338,42 @@ mod burst_drain_tests {
         );
         assert_eq!(
             resolve_person_label("  ", STRANGER_JID, &known),
-            ("+628 ••• 4444".to_owned(), false),
-            "nothing known means the masked identifier"
+            ("+6284444444444".to_owned(), false),
+            "nothing known means the full number for a number-addressed person"
+        );
+        assert_eq!(
+            resolve_person_label("  ", LID_JID, &known),
+            ("555 ••• 5555".to_owned(), false),
+            "a LID with nothing known keeps the masked identifier"
         );
         // The detail line follows the label kind and the
         // address form.
         assert_eq!(member_detail(BOB_JID, true).as_deref(), Some("+6282222222222"));
-        assert_eq!(member_detail(BOB_JID, false), None, "no number under a masked label");
+        assert_eq!(member_detail(BOB_JID, false), None, "no detail line under a number label");
         assert_eq!(member_detail(LID_JID, true), None, "no number for a LID row");
+    }
+
+    #[test]
+    pub(super) fn server_masked_phone_is_an_unresolved_placeholder() {
+        // The shape the owner saw as a chat title: country code
+        // and last two digits visible, every middle digit one
+        // mask glyph. Both glyph spellings count, and the shape
+        // is a healable placeholder, never a name.
+        for masked in [
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49",
+            "+62\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}49",
+        ] {
+            assert!(is_server_masked_phone(masked), "recognised: {masked}");
+            assert!(is_unresolved_identifier(masked), "healable: {masked}");
+            assert_eq!(
+                resolve_person_label(masked, STRANGER_JID, &HashMap::new()),
+                ("+6284444444444".to_owned(), false),
+                "a server-masked carried name is not a name: {masked}"
+            );
+        }
+        assert!(!is_server_masked_phone("Maulana - IF'26"));
+        assert!(!is_server_masked_phone("+6284444444444"), "a full number is not a mask");
+        assert!(!is_unresolved_identifier("Deja Astana T_11261069"));
     }
 }
 

@@ -739,7 +739,7 @@ impl App {
             match parse_search_date(&self.chat_search.date_text) {
                 Some((y, m, d)) => {
                     let target = core::filter::civil_day_ordinal(y, m, d);
-                    let today = (crate::state::now_unix() / 86_400) as i64;
+                    let today = crate::live::local_day(crate::state::now_unix() as i64);
                     if let Some(idx) =
                         core::filter::jump_to_date_index(&self.conversation, target, today)
                     {

@@ -96,7 +96,7 @@ fn format_duration_label(secs: u32) -> String {
 /// The row's right-aligned day: "Today" or "Yesterday" while
 /// the day formatter says so, the weekday name after that (the
 /// formatter's full-date labels resolve back to their weekday
-/// through the same UTC day grid).
+/// through the same local day grid).
 fn relative_day(timestamp: i64) -> String {
     let label = crate::live::fmt_day(timestamp);
     if label == "Today" || label == "Yesterday" {
@@ -105,7 +105,7 @@ fn relative_day(timestamp: i64) -> String {
     const WEEKDAYS: [&str; 7] =
         ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     // Day 0 of the unix epoch was a Thursday.
-    WEEKDAYS[((timestamp.div_euclid(86_400) + 4).rem_euclid(7)) as usize].to_owned()
+    WEEKDAYS[((crate::live::local_day(timestamp) + 4).rem_euclid(7)) as usize].to_owned()
 }
 
 /// The direction glyph a row shows: the missed glyph for a

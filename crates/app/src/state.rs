@@ -3149,9 +3149,9 @@ pub(crate) fn now_unix() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// `YYYY-MM-DD` for today (UTC), computed without a date library.
+/// `YYYY-MM-DD` for today (local), computed without a date library.
 pub(crate) fn today_string() -> String {
-    let days = (now_unix() / 86_400) as i64;
+    let days = crate::live::local_day(now_unix() as i64);
     // Howard Hinnant's civil-from-days algorithm.
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;

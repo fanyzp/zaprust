@@ -26,6 +26,11 @@ stickers = { path = "../features/stickers" }
 giphy = { path = "../features/giphy" }
 directories = "6"
 open = "5"
+# The local UTC offset for displayed times (message and
+# chat times are local, like every other client): the
+# system zone name resolved against the compiled-in
+# IANA database.
+tzdb = "0.6"
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "clipboard"] }
 egui = { version = "0.37", features = ["default_fonts"] }
 # Bundled monochrome Noto Emoji: without this the emoji picker,

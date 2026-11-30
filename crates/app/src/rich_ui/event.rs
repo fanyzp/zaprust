@@ -26,18 +26,25 @@ fn validate_event_draft(draft: &EventDraft) -> Result<EventFields, &'static str>
     if name.is_empty() {
         return Err("event.error_name");
     }
-    let Some(start_time) =
+    // The form's fields are local wall time; the parser
+    // returns them encoded as if UTC, so convert to the
+    // instant they name locally before anything compares
+    // or sends them.
+    let Some(start_wall) =
         core::rich::parse_event_datetime(draft.date.trim(), draft.start_time.trim())
     else {
         return Err("event.error_start");
     };
+    let start_time = crate::live::unix_from_local_wall(start_wall);
     let end_time = if draft.end_time.trim().is_empty() {
         None
     } else {
-        let Some(end) = core::rich::parse_event_datetime(draft.date.trim(), draft.end_time.trim())
+        let Some(end_wall) =
+            core::rich::parse_event_datetime(draft.date.trim(), draft.end_time.trim())
         else {
             return Err("event.error_start");
         };
+        let end = crate::live::unix_from_local_wall(end_wall);
         if end <= start_time {
             return Err("event.error_end");
         }
@@ -262,7 +269,9 @@ impl App {
         // The form's end field is same-day only: an end on
         // another day (or none) starts empty rather than
         // silently moving the event when saved untouched.
-        let end = if *end_time > 0 && end_time.div_euclid(86_400) == start_time.div_euclid(86_400) {
+        let end = if *end_time > 0
+            && crate::live::local_day(*end_time) == crate::live::local_day(*start_time)
+        {
             crate::live::fmt_event_form_fields(*end_time).1
         } else {
             String::new()

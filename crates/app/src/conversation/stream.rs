@@ -873,6 +873,23 @@ impl App {
                     });
                     let action = bubble_scope.inner;
                     let bubble_rect = bubble_scope.response.rect;
+                    // The context menu hangs from its message:
+                    // remember the rect of the bubble that asked
+                    // for the menu, and keep refreshing it while
+                    // that message's menu is open, so the anchor
+                    // follows the stream when it scrolls. The
+                    // menu reads it from temp data beside its
+                    // message snapshot.
+                    if matches!(action, Some(BubbleAction::ContextMenu(_)))
+                        || self.bubble_menu == Some(msg.id)
+                    {
+                        ui.ctx().data_mut(|d| {
+                            d.insert_temp(
+                                egui::Id::unique("bubble_menu_anchor"),
+                                (msg.id, bubble_rect),
+                            );
+                        });
+                    }
                     if let Some(action) = action {
                         actions.push(action);
                     }

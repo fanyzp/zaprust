@@ -1606,30 +1606,32 @@ mod tests {
 
     fn group_update(members: &[&str]) -> CallEvent {
         use whatsapp_rust::wacore::types::group_call::{GroupCallParticipant, GroupCallUpdate};
+        // The library's call types are non-exhaustive: values
+        // arrive from the wire, so the tests assemble them
+        // through the provided constructor and builder rather
+        // than struct literals.
         let participants = members
             .iter()
-            .map(|jid| GroupCallParticipant {
-                jid: jid.parse().expect("participant jid parses"),
-                pn: None,
-                state: Some("connected".to_owned()),
-                participant_type: None,
-                error: None,
-                devices: Vec::new(),
+            .map(|jid| {
+                let mut participant =
+                    GroupCallParticipant::new(jid.parse().expect("participant jid parses"), Vec::new());
+                participant.state = Some("connected".to_owned());
+                participant
             })
             .collect();
-        CallEvent::GroupUpdated(Box::new(GroupCallUpdate {
-            call_id: "call-1".to_owned(),
-            call_creator: caller(),
-            group_jid: None,
-            transaction_id: 1,
-            media: "audio".to_owned(),
-            connected_limit: 0,
-            joinable: false,
-            av_upgradable: false,
-            rekey_requested: false,
-            participants,
-            relay: None,
-        }))
+        CallEvent::GroupUpdated(Box::new(
+            GroupCallUpdate::builder()
+                .call_id("call-1".to_owned())
+                .call_creator(caller())
+                .transaction_id(1)
+                .media("audio".to_owned())
+                .connected_limit(0)
+                .joinable(false)
+                .av_upgradable(false)
+                .rekey_requested(false)
+                .participants(participants)
+                .build(),
+        ))
     }
 
     fn roster_participants(
@@ -1669,11 +1671,10 @@ mod tests {
         book.on_event(
             &CallEvent::ScreenShareChanged {
                 participant: caller(),
-                screen_share: whatsapp_rust::wacore::types::group_call::ScreenShare {
-                    state: whatsapp_rust::wacore::types::group_call::ScreenShareState::Started,
-                    version: 1,
-                    screen_share_id: None,
-                },
+                screen_share: whatsapp_rust::wacore::types::group_call::ScreenShare::builder()
+                    .state(whatsapp_rust::wacore::types::group_call::ScreenShareState::Started)
+                    .version(1)
+                    .build(),
             },
             &sink,
             "call-1",

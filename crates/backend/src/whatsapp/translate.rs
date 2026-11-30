@@ -2471,12 +2471,16 @@ pub(super) fn translate_newsletter_message(
     msg.view_once = view_once;
     msg.edited =
         matches!(entry.edit, whatsapp_rust::wacore::types::message::EditAttribute::AdminEdit);
-    msg.forwarded = entry.forwards_count.is_some_and(|count| count > 0);
-    // The entry's own forward counter is the score the
-    // "Forwarded many times" label reads, the channel twin of
-    // the context info's forwarding_score on chat messages.
-    msg.forwarding_score =
-        entry.forwards_count.map(|count| u32::try_from(count).unwrap_or(u32::MAX)).unwrap_or(0);
+    msg.forwarded = false;
+    // The entry's own forward counter is NOT a forwarding
+    // score: it counts how many times viewers forwarded the
+    // post out of the channel, while the chat path's
+    // forwarding_score is the chain length the message
+    // travelled into its chat. A channel post carries no
+    // incoming chain, so neither the "Forwarded" label nor
+    // "Forwarded many times" can stand on it; the score
+    // stays zero.
+    msg.forwarding_score = 0;
     msg.reactions = entry
         .reactions
         .iter()

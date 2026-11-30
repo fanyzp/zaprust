@@ -16960,6 +16960,137 @@ mod chat_state_routing_tests {
         assert!(!call.declined, "a failed Decline dispatch marks nothing declined");
     }
 
+    /// A phase report for a different call must not release
+    /// this call's action latch: the latch means "my action
+    /// on THIS call is unconfirmed", and a foreign call's
+    /// events confirm nothing about it. A second call ringing
+    /// behind this one is exactly the foreign event that
+    /// occurs in practice.
+    #[test]
+    pub(super) fn a_foreign_call_changed_keeps_the_action_latch() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        app.on_incoming_call("call-1", chat_id, false, false);
+        app.accept_active_call();
+        let call = app.calls.active.as_ref().expect("the call stands");
+        assert!(call.action_pending, "control: the accept arms the latch");
+        tx.send(call_changed("call-2", backend::CallPhase::Active, 0, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        let call = app.calls.active.as_ref().expect("the call stands");
+        assert_eq!(call.call_id, "call-1", "the foreign event does not touch the call");
+        assert!(call.action_pending, "a foreign call's phase report releases nothing");
+        // Control: this call's own phase report releases it.
+        tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        let call = app.calls.active.as_ref().expect("the call stands");
+        assert!(!call.action_pending, "the call's own phase report releases the latch");
+    }
+
+    /// A second call ringing while a call is active is
+    /// presented when the active call's card clears: the
+    /// backend held its offer, so the ring the user never saw
+    /// still gets its chance instead of vanishing with the
+    /// first call's card.
+    #[test]
+    pub(super) fn a_second_call_is_presented_when_the_active_card_clears() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        app.on_incoming_call("call-1", chat_id, false, false);
+        app.accept_active_call();
+        tx.send(call_changed("call-1", backend::CallPhase::Active, 12, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        // The second call rings behind the active one.
+        app.on_incoming_call("call-2", chat_id, true, false);
+        let call = app.calls.active.as_ref().expect("the first call stands");
+        assert_eq!(call.call_id, "call-1", "the active call is not displaced");
+        // The first call ends; its summary card shows.
+        tx.send(call_changed("call-1", backend::CallPhase::Ended, 12, Some("Call ended")))
+            .unwrap();
+        drain_all(&mut app, &ctx);
+        let call = app.calls.active.as_ref().expect("the summary stands");
+        assert_eq!(call.phase, crate::call_ui::CallUiPhase::Ended);
+        // The summary's auto-dismiss backstop fires (its
+        // twenty seconds are long past): the waiting call's
+        // ring takes the cleared card's place.
+        if let Some(call) = &mut app.calls.active {
+            call.ended_at =
+                Some(std::time::Instant::now() - std::time::Duration::from_secs(21));
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(1200.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.draw_call_overlay(ctx));
+        out.textures_delta.clear();
+        let call = app.calls.active.as_ref().expect("the waiting call is presented");
+        assert_eq!(call.call_id, "call-2");
+        assert_eq!(call.phase, crate::call_ui::CallUiPhase::Incoming);
+        assert!(call.video, "the waiting call keeps its kind");
+    }
+
+    /// A call that is live when the backend crashes leaves
+    /// its history entry: the crash is the only end this call
+    /// gets, so the boundary writes the record from the
+    /// call's tracked state at its last reported duration.
+    #[test]
+    pub(super) fn a_call_live_at_a_crash_is_recorded() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        app.on_incoming_call("call-1", chat_id, false, false);
+        app.accept_active_call();
+        tx.send(call_changed("call-1", backend::CallPhase::Active, 65, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(
+            super::burst_drain_tests::archived_calls(&app).is_empty(),
+            "control: nothing is recorded mid-call"
+        );
+        tx.send(BackendEvent::Crashed { summary: "worker died".to_owned(), restarted: false })
+            .unwrap();
+        drain_all(&mut app, &ctx);
+        let records = super::burst_drain_tests::archived_calls(&app);
+        assert_eq!(records.len(), 1, "the crashed call leaves exactly one record: {records:?}");
+        assert_eq!(records[0].call_id, "call-1");
+        assert_eq!(records[0].duration_secs, 65, "at its last reported duration");
+        assert!(!records[0].missed, "a connected call is not a missed one");
+        assert!(app.calls.active.is_none(), "the dead call's card still clears");
+    }
+
+    /// Logging out mid-call records the call in the archive
+    /// before the session goes: the archive on disk is what
+    /// survives a logout, and no end event can arrive after
+    /// teardown.
+    #[test]
+    pub(super) fn a_call_live_at_logout_is_recorded_in_the_archive() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        let dir =
+            std::env::temp_dir().join(format!("zaprust-call-logout-record-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("archive.db");
+        let _ = std::fs::remove_file(&path);
+        let key = [7u8; 32];
+        app.live.as_mut().unwrap().store = Some(store::Store::open(&path, &key).unwrap());
+        app.on_incoming_call("call-1", chat_id, false, false);
+        app.accept_active_call();
+        tx.send(call_changed("call-1", backend::CallPhase::Active, 30, None)).unwrap();
+        drain_all(&mut app, &ctx);
+        app.end_live_session();
+        let reopened = store::Store::open(&path, &key).unwrap();
+        let records = reopened.call_history().unwrap();
+        assert_eq!(records.len(), 1, "the archive holds the call after logout: {records:?}");
+        assert_eq!(records[0].call_id, "call-1");
+        assert_eq!(records[0].duration_secs, 30);
+        assert!(!records[0].missed, "a connected call is not a missed one");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Stages a group call whose waiting room holds one
     /// guest, for the cycle-18 waiting-room legs: the chat
     /// is seeded, the call stands on it, and the backend's

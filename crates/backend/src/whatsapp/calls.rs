@@ -1510,4 +1510,211 @@ mod tests {
             } if call_id == "call-offline"
         ));
     }
+
+    use whatsapp_rust::voip::CallEvent;
+
+    /// A group reaction the engine rejects after queueing it
+    /// must still settle the app's send: the facade's
+    /// `send_reaction` returns as soon as the reaction is
+    /// queued, so the rejection event on the call's stream is
+    /// the only failure signal there is, and the app's queued
+    /// reaction entry pops only when a CallControlFailed for
+    /// the reaction arrives. Update and epoch rejections
+    /// settle nothing (no app send waits on them), so they
+    /// must stay silent.
+    #[test]
+    fn group_reaction_rejection_settles_the_reaction_send() {
+        let mut book = CallPumpBook::default();
+        let (sink, rx) = test_sink();
+        book.on_event(
+            &CallEvent::GroupControlRejected {
+                control: whatsapp_rust::wacore::voip_control::MediaGroupControlKind::Reaction,
+            },
+            &sink,
+            "call-1",
+            "120207978164425@g.us",
+        );
+        let announced = rx.try_recv().expect("the rejection is reported");
+        assert!(
+            matches!(
+                announced,
+                crate::BackendEvent::CallControlFailed {
+                    control: crate::CallControl::Reaction,
+                    ..
+                }
+            ),
+            "a rejected reaction answers with its own failure event: {announced:?}"
+        );
+        book.on_event(
+            &CallEvent::GroupControlRejected {
+                control: whatsapp_rust::wacore::voip_control::MediaGroupControlKind::Epoch,
+            },
+            &sink,
+            "call-1",
+            "120207978164425@g.us",
+        );
+        assert!(rx.try_recv().is_err(), "an epoch rejection settles no app send");
+    }
+
+    fn group_update(members: &[&str]) -> CallEvent {
+        use whatsapp_rust::wacore::types::group_call::{GroupCallParticipant, GroupCallUpdate};
+        let participants = members
+            .iter()
+            .map(|jid| GroupCallParticipant {
+                jid: jid.parse().expect("participant jid parses"),
+                pn: None,
+                state: Some("connected".to_owned()),
+                participant_type: None,
+                error: None,
+                devices: Vec::new(),
+            })
+            .collect();
+        CallEvent::GroupUpdated(Box::new(GroupCallUpdate {
+            call_id: "call-1".to_owned(),
+            call_creator: caller(),
+            group_jid: None,
+            transaction_id: 1,
+            media: "audio".to_owned(),
+            connected_limit: 0,
+            joinable: false,
+            av_upgradable: false,
+            rekey_requested: false,
+            participants,
+            relay: None,
+        }))
+    }
+
+    fn roster_participants(
+        rx: &std::sync::mpsc::Receiver<crate::BackendEvent>,
+    ) -> Vec<crate::CallParticipant> {
+        match rx.try_recv().expect("a roster is emitted") {
+            crate::BackendEvent::CallParticipants { participants } => participants,
+            other => panic!("expected a roster, got {other:?}"),
+        }
+    }
+
+    /// The hand and share flags are folded into JID-keyed maps
+    /// that outlive roster snapshots (the engine's participant
+    /// records carry no such fields). A flag set during one
+    /// membership must not survive the member leaving: when
+    /// they rejoin, the fresh snapshot's member starts with no
+    /// hand raised and no share running.
+    #[test]
+    fn hand_and_share_flags_do_not_survive_a_leave_and_rejoin() {
+        let mut book = CallPumpBook::default();
+        let (sink, rx) = test_sink();
+        let member = "12025550111@s.whatsapp.net";
+        book.on_event(&group_update(&[member]), &sink, "call-1", "120207978164425@g.us");
+        let roster = roster_participants(&rx);
+        assert!(
+            !roster[0].hand_raised && !roster[0].sharing,
+            "control: a fresh member carries no flags"
+        );
+        book.on_event(
+            &CallEvent::HandRaised { participant: caller(), raised: true },
+            &sink,
+            "call-1",
+            "120207978164425@g.us",
+        );
+        let roster = roster_participants(&rx);
+        assert!(roster[0].hand_raised, "control: the raise lands while the member is in");
+        book.on_event(
+            &CallEvent::ScreenShareChanged {
+                participant: caller(),
+                screen_share: whatsapp_rust::wacore::types::group_call::ScreenShare {
+                    state: whatsapp_rust::wacore::types::group_call::ScreenShareState::Started,
+                    version: 1,
+                    screen_share_id: None,
+                },
+            },
+            &sink,
+            "call-1",
+            "120207978164425@g.us",
+        );
+        let roster = roster_participants(&rx);
+        assert!(roster[0].sharing, "control: the share lands while the member is in");
+        // The member leaves: the next snapshot has no trace
+        // of them.
+        book.on_event(&group_update(&[]), &sink, "call-1", "120207978164425@g.us");
+        assert!(roster_participants(&rx).is_empty(), "control: the leave empties the roster");
+        // They rejoin on a fresh snapshot: the previous
+        // membership's raise and share are over.
+        book.on_event(&group_update(&[member]), &sink, "call-1", "120207978164425@g.us");
+        let roster = roster_participants(&rx);
+        assert!(!roster[0].hand_raised, "a rejoined member's hand starts lowered");
+        assert!(!roster[0].sharing, "a rejoined member is not still sharing");
+    }
+
+    /// A wire reject that fails must leave the ringing offer
+    /// in its slot: the caller is still ringing, so a retry,
+    /// an EndCall, an Accept, and the caller's own Terminate
+    /// all still have a call to act on. A reject that lands
+    /// clears the slot and announces the decline.
+    #[test]
+    fn a_failed_reject_keeps_the_ringing_offer() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime builds");
+        runtime.block_on(async {
+            let slot = ringing_slot("call-a");
+            let (sink, rx) = test_sink();
+            reject_incoming_call(&slot, &sink, |_event| async {
+                Err("the connection dropped".to_owned())
+            })
+            .await;
+            let announced = rx.try_recv().expect("the failure is announced");
+            assert!(
+                matches!(announced, crate::BackendEvent::Error { .. }),
+                "a failed reject answers with an error, not an end: {announced:?}"
+            );
+            assert!(
+                lock_cache(&slot).as_ref().is_some_and(|e| is_offer_for(e, "call-a")),
+                "the ringing offer survives a failed reject"
+            );
+            // The caller's own Terminate still resolves the
+            // call afterwards.
+            handle_call_event(&call_event(terminate_action("call-a")), &slot, &sink);
+            assert!(lock_cache(&slot).is_none(), "the Terminate clears the slot");
+            let announced = rx.try_recv().expect("the Terminate is announced");
+            assert!(
+                matches!(
+                    announced,
+                    crate::BackendEvent::CallChanged {
+                        phase: crate::CallPhase::Ended,
+                        ..
+                    }
+                ),
+                "the surviving call still ends through its Terminate: {announced:?}"
+            );
+        });
+    }
+
+    /// The successful leg of the reject: the slot clears and
+    /// the call ends as declined.
+    #[test]
+    fn a_landed_reject_clears_the_slot_and_declines() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime builds");
+        runtime.block_on(async {
+            let slot = ringing_slot("call-a");
+            let (sink, rx) = test_sink();
+            reject_incoming_call(&slot, &sink, |_event| async { Ok(()) }).await;
+            assert!(lock_cache(&slot).is_none(), "a landed reject clears the slot");
+            let announced = rx.try_recv().expect("the decline is announced");
+            assert!(
+                matches!(
+                    announced,
+                    crate::BackendEvent::CallChanged {
+                        phase: crate::CallPhase::Ended,
+                        ref reason,
+                        ..
+                    } if reason.as_deref() == Some("Declined")
+                ),
+                "the call ends as declined: {announced:?}"
+            );
+        });
+    }
 }

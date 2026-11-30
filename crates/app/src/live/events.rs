@@ -17938,6 +17938,7 @@ mod chat_state_routing_tests {
             error: None,
             deleting: false,
             dispatched: None,
+            show_viewers: false,
         });
         app.contact_about.insert(CHAT_JID.to_owned(), "busy".to_owned());
         app.privacy_state.insert("lastseen".to_owned(), "none".to_owned());

@@ -61,7 +61,7 @@ impl CrashReport {
     /// the stamp must name the application that crashed, and the
     /// two only coincide while the workspace version stays
     /// unified. Secret-shaped values are
-    /// scrubbed HERE, at capture (SEC-15), not only inside
+    /// scrubbed HERE, at capture, not only inside
     /// [`CrashReport::write_to`]: the panic hook holds the original
     /// report and prints `report.summary()` to stderr, so the
     /// in-memory report must already be redacted or stderr would
@@ -91,7 +91,7 @@ impl CrashReport {
     /// The returned text is redacted (secret shapes, phone-like
     /// runs, and the current user's home prefix when it can be
     /// determined from the environment), because the panic hook
-    /// prints exactly this string to stderr (SEC-15): stderr and
+    /// prints exactly this string to stderr: stderr and
     /// the crash file must carry the same redacted text.
     #[must_use]
     pub fn summary(&self) -> String {
@@ -153,7 +153,7 @@ impl CrashReport {
         // Owner-only from creation (0600 on Unix): a report is
         // exactly the kind of file a user is asked to share, and
         // the startup hardening pass should not be its only
-        // protection (privacy audit A4/A5, C4). The open mode
+        // protection. The open mode
         // applies when the file is created; the set_permissions
         // after the write asserts it for a file that somehow
         // already existed at the unique path.
@@ -178,7 +178,7 @@ impl CrashReport {
 
     /// Loads a report from a JSON file.
     ///
-    /// The fields are re-redacted on load (SEC-15): a crash file is
+    /// The fields are re-redacted on load: a crash file is
     /// not trusted as already-redacted just because it is on disk,
     /// it may come from an older build or have been placed in
     /// `crashes/` by hand, and it is displayed and offered for
@@ -252,7 +252,7 @@ pub(crate) fn scrub(text: &str, home: &Path) -> String {
 }
 
 /// Secret scrub for crash text: the shared debug scrubber plus the
-/// shapes it does not cover (SEC-14, crash-side layer).
+/// shapes it does not cover (crash-side layer).
 ///
 /// `crate::debug::redact` requires a literal `=` for labelled
 /// assignments, so JSON-shaped secrets survive it:
@@ -664,7 +664,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// Privacy audit C4: a written report is owner-only (0600)
+    /// A written report is owner-only (0600)
     /// from creation, not merely tightened by a later pass.
     #[cfg(unix)]
     #[test]
@@ -717,7 +717,7 @@ mod tests {
 
     #[test]
     fn capture_redacts_json_shaped_and_basic_auth_secrets() {
-        // SEC-14: JSON spellings and Basic auth must not survive,
+        // JSON spellings and Basic auth must not survive,
         // in the in-memory report, its summary, or the file.
         let report = CrashReport::capture(
             env!("CARGO_PKG_VERSION"),
@@ -754,7 +754,7 @@ mod tests {
 
     #[test]
     fn read_from_reredacts_a_hand_placed_report() {
-        // SEC-15: a crash file that was NOT produced by the current
+        // A crash file that was NOT produced by the current
         // write_to (older build / hand-placed) is scrubbed on load.
         let dir = temp_dir("reredact");
         let path = dir.join("crash-1.json");

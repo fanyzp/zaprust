@@ -240,7 +240,7 @@ pub fn parse_event_datetime(date: &str, time: &str) -> Option<i64> {
 pub fn poll_percents(options: &[(String, u32)]) -> Vec<u32> {
     // The total is u64: each count may itself be u32::MAX
     // (the backend clamps per option), so a u32 sum of two
-    // large counts overflows (item 88).
+    // large counts overflows.
     let total: u64 = options.iter().map(|(_, v)| u64::from(*v)).sum();
     if total == 0 {
         return vec![0; options.len()];
@@ -382,8 +382,8 @@ fn decode_entities(s: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Item 78 (cycle 13): a vote on a wire-supplied
-    /// u32::MAX tally saturates instead of overflowing.
+    /// A vote on a wire-supplied u32::MAX tally saturates
+    /// instead of overflowing.
     #[test]
     fn a_vote_on_a_wire_max_poll_tally_saturates() {
         let (options, mine) = apply_vote(&[("A".to_owned(), u32::MAX)], &[], false, 0);
@@ -391,9 +391,9 @@ mod tests {
         assert_eq!(mine, vec![0]);
     }
 
-    /// Item 79 (cycle 13): a reaction on a wire-supplied
-    /// u32::MAX count stays at the maximum instead of
-    /// wrapping to 0 and losing the row.
+    /// A reaction on a wire-supplied u32::MAX count stays
+    /// at the maximum instead of wrapping to 0 and losing
+    /// the row.
     #[test]
     fn a_reaction_on_a_wire_max_count_saturates() {
         let (out, mine) =

@@ -88,7 +88,7 @@ pub fn filter_chats<'a>(chats: &'a [Chat], filter: ChatFilter, query: &str) -> V
 /// to the Channels surface, not to the Chats badge.
 #[must_use]
 pub fn total_unread(chats: &[Chat]) -> u32 {
-    // Each count is adopted verbatim from the wire (item 60),
+    // Each count is adopted verbatim from the wire,
     // so the total saturates instead of overflowing.
     chats
         .iter()
@@ -509,8 +509,8 @@ mod tests {
         assert!(filter_chats(&chats, ChatFilter::All, "no-such-chat").is_empty());
     }
 
-    /// Item 64 (cycle 12): two wire-maximum counts must
-    /// saturate the total, not overflow it.
+    /// Two wire-maximum counts must saturate the total,
+    /// not overflow it.
     #[test]
     fn total_unread_saturates_over_two_max_counts() {
         let mut chats = demo_chats();

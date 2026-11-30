@@ -9,7 +9,7 @@
 //! data: a JSON document in the [`Tokens::from_json`] /
 //! [`CustomTheme`] format can still pin or override tokens.
 //!
-//! Named presets ([`THEME_PRESETS`], qc1641) are the second
+//! Named presets ([`THEME_PRESETS`]) are the second
 //! sanctioned token source: each is an embedded [`CustomTheme`]
 //! JSON document (data, not a code path) resolved through the same
 //! machinery, and the core contrast tests pin every preset to the
@@ -183,8 +183,8 @@ impl ThemeId {
 /// Seed colors the generator is pinned against in tests. One seed
 /// plus a dark or light scheme generates the entire token set; the
 /// names are plain color names of our own. Only the first entry
-/// ([`DEFAULT_SEED`]) drives the shipped schemes: since qc1654
-/// there is no user-selectable seed, so this table is a test
+/// ([`DEFAULT_SEED`]) drives the shipped schemes: there
+/// is no user-selectable seed, so this table is a test
 /// fixture for the generator, not a settings surface.
 pub const SEED_PRESETS: [(&str, Rgb); 6] = [
     ("Blue", Rgb(0x0B, 0x57, 0xD0)),
@@ -196,15 +196,15 @@ pub const SEED_PRESETS: [(&str, Rgb); 6] = [
 ];
 
 /// The seed the built-in Dark / Light schemes are generated from:
-/// the Green preset, the WhatsApp green (#00A884). Since the
-/// 1.0.0 relaunch the built-in schemes follow WhatsApp's native
-/// styling: the green is the interactive accent in both schemes
+/// the Green preset, the WhatsApp green (#00A884). The
+/// built-in schemes follow WhatsApp's native styling: the green
+/// is the interactive accent in both schemes
 /// and the dark ladder stands on WhatsApp's dark surface values.
 pub const DEFAULT_SEED: Rgb = Rgb(0x00, 0xA8, 0x84);
 
 /// How warm the generated neutrals run: a surface-hue choice the
-/// theme carries, not a user color pick (qc1654 Item W). The
-/// built-in dark scheme is `Cool` (qc1663: the warm dark ladder
+/// theme carries, not a user color pick. The
+/// built-in dark scheme is `Cool` (the warm dark ladder
 /// read as brown), the built-in light scheme is `Warm`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Warmth {
@@ -219,8 +219,7 @@ pub enum Warmth {
     Warm,
 }
 
-/// The emboss strength steps the QA candidate captures sweep
-/// (qc1654 Item W). `Light` is the shipped default.
+/// The emboss strength steps. `Light` is the shipped default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum EmbossStrength {
     /// The retired flat standard: no hairline, no resting shadow.
@@ -234,8 +233,8 @@ pub enum EmbossStrength {
     Medium,
 }
 
-/// The surface-vitality treatment stamped over every token set
-/// (qc1654 Item W): the emboss parameters (a top-edge hairline
+/// The surface-vitality treatment stamped over every token set:
+/// the emboss parameters (a top-edge hairline
 /// and a soft under-shadow for raised surfaces), the ladder
 /// separation the generated surfaces were widened by, and the
 /// neutral warmth the generated surfaces carry. Not a color and
@@ -277,8 +276,7 @@ impl Treatment {
     /// step, ladder separation 2.0, and the scheme's warmth
     /// (cool neutrals on dark, warm on light). The light
     /// scheme scales its shadow alpha down (0.10) and keeps
-    /// the raised-edge derivation for its hairline, per the
-    /// qc1654 candidate ranges.
+    /// the raised-edge derivation for its hairline.
     #[must_use]
     pub fn for_scheme(dark: bool) -> Self {
         Self::from_strength(EmbossStrength::Light, dark)
@@ -286,7 +284,7 @@ impl Treatment {
 
     /// A treatment at one emboss strength for a scheme, with
     /// the default separation and warmth. Dark-scheme numbers
-    /// are the candidate sheet's; the light scheme scales its
+    /// are fixed per step; the light scheme scales its
     /// shadow alpha per the same ranges and expresses its
     /// hairline as the raised-edge white mix.
     #[must_use]
@@ -481,7 +479,7 @@ impl Tokens {
             treatment: Treatment::default(),
         };
         // The treatment is stamped per scheme, like every
-        // resolved token set (qc1654 Item W): a parsed theme
+        // resolved token set: a parsed theme
         // carries the shipped treatment for its own scheme.
         let mut tokens = tokens;
         tokens.treatment = Treatment::for_scheme(!tokens.is_light());
@@ -490,7 +488,7 @@ impl Tokens {
     }
 
     /// The design floors a token set must satisfy, built-in or
-    /// custom (P2-29): the surface ladder must be monotonic in
+    /// custom: the surface ladder must be monotonic in
     /// luminance (app background, panel, panel alt, chat
     /// background in one consistent direction), primary text
     /// must reach 4.5:1 on the panel and app backgrounds, and
@@ -586,7 +584,7 @@ impl Tokens {
     }
 
     /// Generates a complete token set from one seed color under
-    /// an explicit [`Treatment`] (qc1654 Item W): the treatment's
+    /// an explicit [`Treatment`]: the treatment's
     /// warmth picks the surface hue (the shipped dark scheme
     /// runs cool, a fixed blue-green hue at the WhatsApp dark
     /// tint; the shipped light scheme runs warm, about 35
@@ -696,7 +694,7 @@ impl Tokens {
                 // Secondary steps up to 0.70: the canonical muted
                 // (#A3A3A3, 0.64) was authored against the darker
                 // canonical surfaces and falls under the AA floor
-                // on the lifted panel (qc1659).
+                // on the lifted panel.
                 text_primary: ink(0.84),
                 text_secondary: ink(0.70),
                 text_faint: ink(0.57),
@@ -910,7 +908,7 @@ pub fn raised_edge(fill: Rgb, text: Rgb) -> Rgb {
 
 /// [`raised_edge`] at an explicit mix proportion: the emboss
 /// hairline the app paints from the stamped treatment's
-/// highlight strength (qc1654 Item W), so a QA strength sweep
+/// highlight strength, so a strength sweep
 /// moves the painted edge and the derivation together. The
 /// anchor choice matches `raised_edge`: the text color on
 /// dark fills, white on light fills.
@@ -1412,8 +1410,8 @@ mod tests {
     #[test]
     fn schemes_and_seeds_have_distinct_backgrounds() {
         assert_ne!(Tokens::dark().bg_app, Tokens::light().bg_app);
-        // Surfaces no longer follow the seed (qc1654 Items K and
-        // W): their hue is the treatment's warmth, a theme-level
+        // Surfaces do not follow the seed: their hue is the
+        // treatment's warmth, a theme-level
         // property, so two seeds generate the same surfaces and
         // differ only through the accent family.
         let blue = Tokens::dynamic(SEED_PRESETS[0].1, true);
@@ -1552,7 +1550,7 @@ mod tests {
         }
         out.push(("Default dark".to_owned(), ThemeId::Dark.tokens()));
         out.push(("Default light".to_owned(), ThemeId::Light.tokens()));
-        // Every shipped preset (qc1641) is held to the same floors
+        // Every shipped preset is held to the same floors
         // as the generated schemes by every test that consumes
         // this list: a preset that fails does not ship.
         for preset in THEME_PRESETS {
@@ -1659,9 +1657,9 @@ mod tests {
                 );
             }
             // The conversation surface and incoming bubbles must
-            // sit on their own steps too (a Round 2 review catch:
-            // four themes had bg_chat == bg_app or == bg_panel and
-            // bubble_in == bg_panel, flattening the chat surface).
+            // sit on their own steps too: bg_chat must differ
+            // from bg_app and bg_panel, and bubble_in from bg_panel,
+            // or the chat surface flattens.
             assert_ne!(t.bg_chat, t.bg_app, "{name}: bg_chat must differ from bg_app");
             assert_ne!(t.bg_chat, t.bg_panel, "{name}: bg_chat must differ from bg_panel");
             assert_ne!(t.bubble_in, t.bg_chat, "{name}: bubble_in must differ from bg_chat");
@@ -1938,7 +1936,7 @@ mod tests {
         assert!(t.glow);
     }
 
-    /// qc1654 Item W: every resolved token set carries the
+    /// Every resolved token set carries the
     /// stamped treatment: dynamic schemes in both schemes and
     /// every preset. The Light emboss step is the shipped
     /// default, with the scheme-scaled shadow alphas.
@@ -1973,7 +1971,7 @@ mod tests {
         assert_eq!(off.shadow_offset_y, 0);
     }
 
-    /// qc1654 Item W: ladder separation widens the inter-surface
+    /// Ladder separation widens the inter-surface
     /// deltas without inverting the ladder, at the shipped 2.0
     /// and at the retired 1.5.
     #[test]
@@ -1996,8 +1994,7 @@ mod tests {
             let light = Tokens::dynamic_treated(DEFAULT_SEED, false, light_treatment);
             // The light order is the WhatsApp light ladder:
             // white panels over the app sheet, then the chat,
-            // the raised step and the chip (the 2026-11-30
-            // alignment put the panel above the app sheet).
+            // the raised step and the chip.
             assert!(
                 lum(light.bg_panel) > lum(light.bg_app)
                     && lum(light.bg_app) > lum(light.bg_chat)
@@ -2006,8 +2003,7 @@ mod tests {
                 "light ladder inverted at separation {separation_x100}"
             );
             // The incoming bubble separates from the chat
-            // background by more than the un-widened ladder did
-            // (the audit's worst light-scheme step).
+            // background by more than the un-widened ladder did.
             let base = Tokens::dynamic_treated(
                 DEFAULT_SEED,
                 false,
@@ -2021,7 +2017,7 @@ mod tests {
         }
     }
 
-    /// qc1654 Item W: the widened schemes still meet
+    /// The widened schemes still meet
     /// the design floors: primary text 4.5:1 and secondary 3:1
     /// on the panel and app surfaces (the validate_ladder
     /// floors), at the shipped separation and at 1.5.
@@ -2051,7 +2047,7 @@ mod tests {
         // Warmth moves hue, not lightness: the built-in dark
         // surfaces sit at the fixed cool hue, an explicit warm
         // treatment at the warm hue, at the same lightness
-        // ladder (qc1663).
+        // ladder.
         let cool = Tokens::dark();
         let (cool_h, _, _) = rgb_to_hsl(cool.bg_panel);
         assert!(
@@ -2077,9 +2073,6 @@ mod tests {
     /// floor (#0B141A, lightness 0.073): a deliberate deep
     /// blue-green, not the retired near-black 0.04 floor, and
     /// the stops rise from it at the shipped 2.0 separation.
-    /// (Supersedes the qc1659 soft-gray floor pin: the 1.0.0
-    /// relaunch aligns the ladder to the WhatsApp dark values
-    /// on the owner's order, 2026-11-30.)
     #[test]
     fn dark_floor_is_a_soft_gray() {
         let t = Tokens::dark();
@@ -2104,16 +2097,14 @@ mod tests {
         );
     }
 
-    /// qc1663, extended at the 1.0.0 relaunch: the built-in
-    /// dark ladder is cool, not warm (owner verdict on the
-    /// shipped 1.0.2 ladder: it read as brown). Every surface
+    /// The built-in dark ladder is cool, not warm (the warm
+    /// ladder read as brown). Every surface
     /// step orders blue above green above red, the panel step
     /// carries the WhatsApp dark tint delta, and the lightness
     /// ladder is the shipped one (the same steps an explicit
     /// warm treatment produces). The light scheme keeps its
     /// warm hue family, measured on its app sheet: at the
-    /// panel's 0.99 lightness (white, per the 2026-11-30
-    /// WhatsApp light alignment) the tint is under one
+    /// panel's 0.99 lightness (white) the tint is under one
     /// quantization step and its hue is not measurable.
     #[test]
     fn dark_ladder_is_cool_gray() {

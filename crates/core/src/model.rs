@@ -1843,8 +1843,8 @@ mod tests {
         assert!(chats.iter().all(|c| EPHEMERAL_OPTIONS.contains(&c.ephemeral_secs)));
     }
 
-    /// Demo-idiomatic invariants (regression test for the demo
-    /// audit): for every demo chat, the stored conversation's last
+    /// Demo-idiomatic invariants: for every demo chat, the
+    /// stored conversation's last
     /// message IS the chat-list preview, timestamps never go
     /// backwards, and the unread badge never exceeds, and when
     /// positive, exactly matches, the trailing run of incoming
@@ -2090,8 +2090,8 @@ mod tests {
 
     #[test]
     fn flatten_preview_collapses_a_multiline_body_to_one_line() {
-        // The owner's live capture (23 Nov 2026): a bot post
-        // with newlines painted as overlapping lines in the
+        // A bot post with newlines painted as overlapping
+        // lines in the
         // one-line chat row. The preview form is one line; the
         // stored body is never the preview form.
         assert_eq!(

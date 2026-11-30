@@ -178,7 +178,7 @@ impl ReleaseInfo {
         let version = Version::parse(&raw.tag_name).ok_or(UpdateError::BadReleaseData)?;
         let mut assets = Vec::with_capacity(raw.assets.len());
         for a in raw.assets {
-            // SEC-04: never trust `browser_download_url` verbatim.
+            // Never trust `browser_download_url` verbatim.
             // The updater downloads and executes whatever an asset
             // URL points at, so every URL must be HTTPS and hosted
             // by GitHub itself before it is stored at all.
@@ -283,7 +283,7 @@ pub const SHA256SUMS_ASSET: &str = "SHA256SUMS";
 
 /// The name of the checksum signature asset on every release: the
 /// base64 Ed25519 signature over the exact bytes of `SHA256SUMS`,
-/// made with the offline release key (SEC-F04). A release without
+/// made with the offline release key. A release without
 /// this asset, or with a signature that does not verify, is
 /// refused by the updater: the checksums alone only prove the
 /// download was not corrupted, not that the publisher made it.
@@ -305,7 +305,7 @@ pub const RELEASE_SIGNING_PUBKEY: [u8; 32] = [
 #[must_use]
 pub fn verify_sums_signature(sums: &[u8], signature_text: &str) -> bool {
     use base64::Engine;
-    // Whitespace is stripped before decoding (P2-61): a
+    // Whitespace is stripped before decoding: a
     // signature file wrapped at 76 columns (a `base64` call
     // without `-w0`) is the same signature, and refusing it
     // would make every update to that release read as
@@ -505,7 +505,7 @@ pub enum UpdateError {
     /// The release payload could not be understood.
     BadReleaseData,
     /// A release asset URL was not HTTPS or not hosted by GitHub
-    /// (SEC-04), so the whole release was refused.
+    /// GitHub, so the whole release was refused.
     UntrustedAssetUrl,
     /// The downloaded file's SHA-256 did not match the hash the
     /// release published for it. Kept distinct from every other
@@ -522,7 +522,7 @@ pub enum UpdateError {
     /// The release publishes no binary for this OS/architecture.
     NoAssetForPlatform,
     /// The download's byte count did not match the size the
-    /// release declared for the asset (SEC-05).
+    /// release declared for the asset.
     SizeMismatch {
         /// Declared size in bytes.
         expected: u64,
@@ -620,9 +620,9 @@ mod tests {
 
     #[test]
     fn version_parse_rejects_empty_prerelease_and_build() {
-        // A trailing separator with nothing after it used to parse
-        // as the plain release: `v1.0.0-` compared equal to
-        // `1.0.0`. Malformed tags are rejected outright.
+        // A trailing separator with nothing after it must not
+        // parse as the plain release: `v1.0.0-` must not compare
+        // equal to `1.0.0`. Malformed tags are rejected outright.
         assert!(Version::parse("1.0.0-").is_none());
         assert!(Version::parse("v1.0.0-").is_none());
         assert!(Version::parse("1.0.0+").is_none());

@@ -153,9 +153,8 @@ impl LockCode {
 mod tests {
     use super::*;
 
-    /// Item 72 (cycle 12): a persisted part that is not
-    /// ASCII hex is malformed input (no code), never a
-    /// char-boundary panic at load.
+    /// A persisted part that is not ASCII hex is malformed
+    /// input (no code), never a char-boundary panic at load.
     #[test]
     fn from_parts_with_non_ascii_even_length_parts_is_no_code() {
         let valid = LockCode::new("9999");

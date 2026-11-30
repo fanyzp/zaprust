@@ -6,9 +6,8 @@
 //! and the host, whether a literal IP or every DNS answer for the
 //! name, must be a public internet address. Anything else could
 //! make the client ping internal network addresses and leak the
-//! user's presence and IP to whoever supplied the URL (security
-//! audit SEC-01; the same validation now also guards the GIPHY
-//! media fetch, SEC-F02).
+//! user's presence and IP to whoever supplied the URL. The
+//! same validation also guards the GIPHY media fetch.
 
 /// Whether a URL contains a backslash before its fragment.
 ///
@@ -203,7 +202,7 @@ pub struct ValidatedTarget {
 /// the returned addresses instead of letting the HTTP stack
 /// resolve the name again at connect time; a second resolution
 /// could answer differently and reopen the DNS rebinding window
-/// the check is meant to close (SEC-F05). Callers that follow
+/// the check is meant to close. Callers that follow
 /// redirects must validate every hop and pin each hop to its own
 /// target.
 #[must_use]
@@ -446,7 +445,7 @@ mod tests {
         for bad in [
             // The WHATWG parser ends the authority at the '\', so
             // it would connect to the host before it while this
-            // validator used to check the name after the last '@'.
+            // validator would check the name after the last '@'.
             "https://127.0.0.1\\@example.com/x",
             "https://example.com\\@127.0.0.1/x",
             "https://8.8.8.8\\@example.com/x",

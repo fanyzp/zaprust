@@ -82,7 +82,7 @@ enum KeyHealth {
 
 /// A pool of keys for one slot, with rotation and health tracking.
 ///
-/// Manual `Debug` (SEC-20): a pool holds raw secret values, so its
+/// Manual `Debug`: a pool holds raw secret values, so its
 /// debug form shows only how many keys it holds, never a value.
 #[derive(Clone, Default)]
 pub struct KeyPool {
@@ -250,7 +250,7 @@ pub trait CredentialBackend {
 
 /// In-memory backend (tests, ephemeral sessions).
 ///
-/// Manual `Debug` (SEC-20): the map holds raw secret values, so its
+/// Manual `Debug`: the map holds raw secret values, so its
 /// debug form shows only slot names and per-slot key counts.
 #[derive(Default)]
 pub struct MemoryBackend {
@@ -292,7 +292,7 @@ impl CredentialBackend for MemoryBackend {
 /// the file is created with `0600` permissions, it holds secrets.
 ///
 /// The values are stored as plaintext JSON: mode-protected, not
-/// encrypted (privacy audit A10). That is a deliberate trade for
+/// encrypted. That is a deliberate trade for
 /// the fallback path. Encrypting the file would need a key, and
 /// the only key the app holds for local data is itself served by
 /// this store's backends or by a key file in the same directory,
@@ -355,7 +355,7 @@ impl CredentialBackend for FileBackend {
 }
 
 fn write_secret_file(path: &std::path::Path, text: &str) -> Result<(), CredentialError> {
-    // SEC-19: never truncate the live secrets file in place. Write
+    // Never truncate the live secrets file in place. Write
     // the full contents to a fresh temp file in the SAME directory
     // (0600 from creation on Unix, before any secret bytes land in
     // it), fsync it, then rename over the target. The rename is
@@ -553,7 +553,7 @@ fn save_all_slots(
     slots: &BTreeMap<String, Vec<String>>,
 ) -> Result<(), CredentialError> {
     let previous = read_slot_adopting(current, legacy, "__slots__")?.unwrap_or_default();
-    // SEC-08: mirror the file backend, whose whole-map rewrite
+    // Mirror the file backend, whose whole-map rewrite
     // makes removed keys disappear. The keyring has no such
     // rewrite, so slots that were indexed before but are gone now
     // (or have been emptied, e.g. by `remove_key` dropping the last
@@ -907,9 +907,10 @@ mod tests {
 
     #[test]
     fn add_and_remove_never_persist_env_overrides() {
-        // With an override active, add/remove used to start from
-        // the env-provided list and write it back, baking the
-        // throwaway env key into the stored file. The `.env.local`
+        // With an override active, add/remove must start from
+        // the stored pool, never the env-provided list: writing
+        // that list back would bake the throwaway env key into
+        // the stored file. The `.env.local`
         // override map stands in for the real
         // `ZAPRUST_CRED_EXAMPLE_API_KEY` variable here (same seam
         // `keys_for` reads).
@@ -954,7 +955,7 @@ mod tests {
 
     #[test]
     fn debug_impls_redact_secret_values() {
-        // SEC-20: formatting a pool or the memory backend must show
+        // Formatting a pool or the memory backend must show
         // names/counts only, never a key value.
         let pool = pool_of(&["sk-super-secret-value", "another-secret-value"]);
         let pool_dbg = format!("{pool:?}");
@@ -976,7 +977,7 @@ mod tests {
 
     #[test]
     fn file_backend_rewrite_is_atomic_and_leaves_no_temp() {
-        // SEC-19: a second save replaces the file (rename, not
+        // A second save replaces the file (rename, not
         // truncate-in-place) and leaves no temp file behind.
         let dir = std::env::temp_dir().join(format!("zaprust-cred-atomic-{}", std::process::id()));
         let path = dir.join("secrets.json");
@@ -1150,7 +1151,7 @@ mod tests {
         )
         .expect("save");
         assert_eq!(load_all_slots(&current, &legacy).expect("load")["s"], vec!["b".to_string()]);
-        // Removing the last key deletes the entry (SEC-08) and
+        // Removing the last key deletes the entry and
         // empties the index.
         save_all_slots(&current, &legacy, &BTreeMap::new()).expect("save");
         assert!(load_all_slots(&current, &legacy).expect("load").is_empty());

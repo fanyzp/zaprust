@@ -4274,6 +4274,7 @@ mod tests {
         DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, MAX_BUBBLE_W, META_GLYPH_SIZE,
         TAIL_HALF_DIAGONAL, VOICE_DL, VOICE_PILL_W,
     };
+    use eframe::egui::{Pos2, Rect, Vec2};
 
 #[test]
     fn album_grid_keeps_its_full_size_at_desktop_widths() {

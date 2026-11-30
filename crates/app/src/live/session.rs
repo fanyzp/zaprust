@@ -505,7 +505,11 @@ impl crate::state::App {
         // bogus "status" DM row for status@broadcast: it never
         // becomes a chat here (its stored messages stay in the
         // archive, unrendered, for the Updates round).
-        self.chats = chats.iter().filter(|c| c.jid != "status@broadcast").map(to_chat).collect();
+        self.chats = chats
+            .iter()
+            .filter(|c| c.jid != "status@broadcast" && c.kind != backend::LiveChatKind::Broadcast)
+            .map(to_chat)
+            .collect();
         // The formal pending load that keeps event application
         // held while the slices run (see the doc comment
         // above): its sender lives in the staging state, so
@@ -984,6 +988,11 @@ impl crate::state::App {
         // dispatch that could ever clear it.
         self.pending_group_info.clear();
         self.groups.member_label_pending = None;
+        // The self-read adoption ledger is this session's
+        // memory: the next session re-seeds its badges from the
+        // archive and must be free to adopt the same messages
+        // against those fresh counts.
+        self.self_read_adopted.clear();
         // The mark-unread and edit rollback snapshots are
         // settled only by the ended session's outcome events
         // too, so they go with it: a stale snapshot would be
@@ -1068,6 +1077,101 @@ impl crate::state::App {
         // to the ended run: its answer can never arrive now,
         // and the busy flag gates every later link action.
         self.calls.link_busy = false;
+        // The outgoing call's adoption flags belonged to
+        // the ended run too: they are remembered only until
+        // the run's first phase event adopts the call, an
+        // event that can never arrive now, and a surviving
+        // flag would be adopted by the next run's first
+        // unrelated call instead, claiming a video or
+        // call-link call that is neither.
+        self.calls.outgoing_video = false;
+        self.calls.outgoing_link = false;
+        // The remaining optimistic rollback snapshots are
+        // settled only by the ended run's outcome events,
+        // exactly like the edit, unread, poll and RSVP
+        // snapshots above: a survivor would be spent by
+        // the next run instead, and the send paths take
+        // their snapshots first-wins (entry().or_insert),
+        // so a stale snapshot is not even overwritten by
+        // the next run's own send before its failure
+        // restores it. The set: reactions and channel
+        // reactions, stars, pins, keeps, chat actions,
+        // lock actions, blocks, leaves, disappearing
+        // timers, revokes, delete-for-me rows, and the
+        // business saves and toggles (label definitions,
+        // chat and message label toggles, quick replies).
+        self.pending_reactions.clear();
+        self.pending_channel_reactions.clear();
+        self.pending_stars.clear();
+        self.pending_pins.clear();
+        self.pending_keeps.clear();
+        self.pending_chat_actions.clear();
+        self.pending_lock_actions.clear();
+        self.pending_blocks.clear();
+        self.pending_leave.clear();
+        self.pending_timers.clear();
+        self.pending_revokes.clear();
+        self.pending_delete_for_me.clear();
+        self.business.pending_label_saves.clear();
+        self.business.pending_chat_labels.clear();
+        self.business.pending_message_labels.clear();
+        self.business.pending_quick_saves.clear();
+        // The clear and delete waits are in-flight markers
+        // of the same family: their confirming reports
+        // belonged to the ended run, and a surviving entry
+        // would let the next run's first matching report
+        // settle (and clear the busy notice for) a wait it
+        // never began.
+        self.pending_clears.clear();
+        self.pending_chat_deletes.clear();
+        // A group create in flight belonged to the ended
+        // run: the first group upsert of the next run
+        // would otherwise claim the create's outcome and
+        // speak its notice for a group this run did not
+        // create (the hazard the backend Error arm already
+        // guards for its own path). The add-participant
+        // wait is settled by the ended run's refreshed
+        // member list the same way.
+        self.groups.create_pending = false;
+        self.groups.participant_add_awaiting = None;
+        // An own business profile save in flight and an
+        // open order dialog belonged to the ended run:
+        // their answers can never arrive now, the saving
+        // flag gates the editor's save, and the dialog's
+        // Loading state has no other way out.
+        self.business.own_saving = false;
+        self.business.order_dialog = None;
+        // Media downloads in flight belonged to the ended
+        // run: their MediaSaved answers can never arrive
+        // now, and a surviving entry spins its message's
+        // download chip in the next run forever (the
+        // backend Error arm clears the set for its path;
+        // the boundary is the same shape).
+        self.media.downloads.clear();
+        // Status reactions in flight and the status
+        // audience adoption latch belonged to the ended
+        // run: a surviving reaction snapshot would be
+        // restored by the next run's first status
+        // reaction failure, and a surviving latch would
+        // suppress the next session's one audience ask,
+        // leaving the previous session's adopted audience
+        // standing as the new session's own. The adopted
+        // values themselves are left to the next
+        // session's privacy state to re-adopt.
+        self.updates.reaction_pending.clear();
+        self.updates.status_privacy_synced = false;
+        // The About fetch-once marks belonged to the
+        // ended session, like the group member marks
+        // above: a surviving mark suppresses the next
+        // session's ask for that contact forever. The
+        // fetched texts are a mirror and go at logout
+        // (see end_live_session).
+        self.contact_about_requested.clear();
+        // A number lookup in flight belonged to the
+        // ended run: its outcome events carry the number
+        // back, and none can arrive now, so the dialog's
+        // checking state would wait forever.
+        self.new_chat.checking = None;
     }
 
     /// Ends the current live session for good after a logout:
@@ -1133,6 +1237,38 @@ impl crate::state::App {
             self.app_lock_enabled = false;
             self.persist_settings();
         }
+        // The status feed is a live data mirror like the
+        // chats: what the ended account received, posted,
+        // viewed and muted is not the next account's to
+        // see, and the viewer walking it goes with it.
+        // Statuses are receive-driven, so a fresh link's
+        // feed is whatever its own sync redelivers.
+        self.updates.feed.clear();
+        self.updates.mine.clear();
+        self.updates.viewed.clear();
+        self.updates.status_muted.clear();
+        self.updates.reaction_actors.clear();
+        self.updates.viewer = None;
+        // The fetched About texts and the reported
+        // privacy values are the ended account's mirrors
+        // too: the next session asks and adopts its own
+        // (the fetch-once marks went in
+        // release_in_flight_state). The exception lists
+        // follow their own contract: a fresh session
+        // starts from what it can see, not from what the
+        // ended session set.
+        self.contact_about.clear();
+        self.privacy_state.clear();
+        self.privacy_exception_lists.clear();
+        // The account's own business profile goes with
+        // the account, like my_profile above: its ensure
+        // gates on the value being present, so a survivor
+        // would stand as the next account's own profile
+        // and suppress its fetch for good.
+        self.business.own_profile = None;
+        self.business.own_profile_failed = None;
+        self.business.own_form = None;
+        self.business.own_error = None;
         self.app_locked_now = false;
         self.lock_logout_armed = false;
         self.screen = crate::state::Screen::Connect;
@@ -1269,7 +1405,13 @@ impl crate::state::App {
         Some(QuotedRef {
             message_id,
             sender_jid,
-            excerpt: excerpt.chars().take(200).collect(),
+            // The excerpt is resolved at send time, not read
+            // from the snapshot parked when the reply was
+            // armed: a target edited since then quotes its
+            // edited text, and a target deleted for everyone
+            // since then quotes its tombstone placeholder,
+            // never the wiped body (see `quote_excerpt_now`).
+            excerpt: self.quote_excerpt_now(*id, excerpt),
             remote_jid: None,
         })
     }

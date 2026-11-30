@@ -224,12 +224,14 @@ pub enum MessageKind {
     /// are fetched on demand like a photo's, through the sticker
     /// fetch path.
     Sticker,
-    /// A message whose content this client cannot render. It
-    /// still files as a real message bubble (sender, timestamp,
-    /// an explicit not-supported line), because it is a message
-    /// someone sent; the label names the payload kind the
-    /// translation identified, and the message body holds the
-    /// same label for previews and search.
+    /// A message whose content this client cannot render. In
+    /// the conversation it reads as one quiet centered system
+    /// line carrying the not-supported notice, the official
+    /// client's form for such a message: no participant bubble,
+    /// no sender header, no per-kind subtitle. The label names
+    /// the payload kind the translation identified, and the
+    /// message body holds the same label for previews, search
+    /// and export, so what arrived stays identifiable there.
     Unsupported {
         /// The payload kind's label (e.g. "Template message").
         label: String,
@@ -388,6 +390,13 @@ pub struct Message {
     pub pinned: bool,
     /// Whether this message was forwarded into the chat.
     pub forwarded: bool,
+    /// How many chats this message was forwarded through
+    /// before it arrived, from the wire context. At five and
+    /// above the message is labelled "Forwarded many times",
+    /// the label WhatsApp itself uses from a chain of five
+    /// chats (the backend crate holds the threshold constant).
+    #[serde(default)]
+    pub forwarding_score: u32,
     /// Unix second at which this message disappears, for chats
     /// with a disappearing-messages timer. `0` means the message
     /// never expires (every message sent before a timer was set,
@@ -420,6 +429,7 @@ impl Message {
             kept: false,
             pinned: false,
             forwarded: false,
+            forwarding_score: 0,
             expires_at: 0,
         }
     }
@@ -451,6 +461,7 @@ impl Message {
             kept: false,
             pinned: false,
             forwarded: false,
+            forwarding_score: 0,
             expires_at: 0,
         }
     }
@@ -1218,6 +1229,7 @@ pub fn demo_conversation() -> Vec<Message> {
             kept: false,
             pinned: false,
             forwarded: false,
+            forwarding_score: 0,
             expires_at: 0,
         },
         Message::theirs(

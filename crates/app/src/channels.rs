@@ -110,7 +110,7 @@ impl App {
                     }
                     ui.label(
                         RichText::new(crate::i18n::t("nav.channels"))
-                            .font(crate::theme::medium(15.0))
+                            .font(crate::theme::semibold(19.0))
                             .color(rgb(t.text_primary)),
                     );
                     if live {
@@ -202,6 +202,7 @@ impl App {
                                 state,
                                 None,
                                 photo,
+                                false,
                                 &[],
                             );
                             if resp.clicked() {
@@ -378,9 +379,12 @@ impl App {
             &crate::i18n::t("channels.desc_placeholder"),
             w,
         );
-        if let Some(error) = &self.channel_create_error {
+        if let Some(error) = self.channel_create_error.clone() {
             ui.add_space(SP_1);
             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+            if self.channel_create_error_reportable {
+                self.draw_error_actions(ui, &error, None, "channels: create channel");
+            }
         }
         ui.add_space(SP_2);
         let mut create = false;
@@ -411,8 +415,10 @@ impl App {
             let name = self.channel_create_name.trim().to_owned();
             if name.is_empty() {
                 self.channel_create_error = Some(crate::i18n::t("channels.name_required"));
+                self.channel_create_error_reportable = false;
             } else {
                 self.channel_create_error = None;
+                self.channel_create_error_reportable = false;
                 self.send_backend(BackendCommand::CreateChannel {
                     name,
                     description: self.channel_create_desc.trim().to_owned(),
@@ -542,7 +548,7 @@ impl crate::state::App {
     /// has asked for the channel's picture, then hand back
     /// the decoded texture to paint. No session, no JID or
     /// no picture yet resolves to None and the row paints
-    /// its initial disc.
+    /// its default avatar.
     pub(crate) fn channel_row_photo(
         &mut self,
         ctx: &egui::Context,

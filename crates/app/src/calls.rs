@@ -91,18 +91,22 @@ fn format_duration_label(secs: u32) -> String {
 }
 
 /// The row's right-aligned day: "Today" or "Yesterday" while
-/// the day formatter says so, the weekday name after that (the
-/// formatter's full-date labels resolve back to their weekday
-/// through the same UTC day grid).
+/// the timestamp falls on those days, the weekday name after
+/// that, all in the active locale. The relative days are
+/// decided on the day grid itself, never by matching the day
+/// formatter's words (those follow the locale, so an
+/// English-literal match sent today's calls to the weekday
+/// branch in every other language).
 fn relative_day(timestamp: i64) -> String {
-    let label = crate::live::fmt_day(timestamp);
-    if label == "Today" || label == "Yesterday" {
-        return label;
+    let day = timestamp.div_euclid(86_400);
+    let today = (crate::state::now_unix() / 86_400) as i64;
+    match day - today {
+        0 => crate::i18n::t("time.today"),
+        -1 => crate::i18n::t("time.yesterday"),
+        // Day 0 of the unix epoch was a Thursday; the weekday
+        // names are indexed from Sunday.
+        _ => crate::i18n::weekday_name(((day + 4).rem_euclid(7)) as u32),
     }
-    const WEEKDAYS: [&str; 7] =
-        ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-    // Day 0 of the unix epoch was a Thursday.
-    WEEKDAYS[((timestamp.div_euclid(86_400) + 4).rem_euclid(7)) as usize].to_owned()
 }
 
 /// The direction glyph a row shows: the missed glyph for a
@@ -223,15 +227,12 @@ fn draw_call_row(
             );
         }
         None => {
-            let disc = crate::widgets::avatar_color((entry.chat_id % 251) as u8);
-            painter.circle_filled(avatar_center, crate::chat_list::AVATAR_R, disc);
-            crate::icons::draw(
+            crate::widgets::paint_avatar(
                 painter,
-                crate::icons::Icon::Person,
                 avatar_center,
-                crate::chat_list::AVATAR_R * 1.15,
-                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 235),
-                disc,
+                crate::chat_list::AVATAR_R,
+                false,
+                (entry.chat_id % 251) as u8,
             );
         }
     }
@@ -548,7 +549,7 @@ impl App {
                         }
                     });
                 });
-                ui.add_space(SP_2_5);
+                ui.add_space(SP_2);
                 // The All / Missed filter as a chip row, the
                 // same strip portrait uses.
                 calls_filter_chips(ui, t, &mut self.calls.missed_only);
@@ -561,7 +562,7 @@ impl App {
                     &crate::i18n::t("calls.search_hint"),
                     &mut self.calls.search,
                 );
-                ui.add_space(SP_2_5);
+                ui.add_space(SP_2);
                 if self.live_mode {
                     // Call links: create one to share, or join
                     // with one. Two secondary actions under a
@@ -597,7 +598,7 @@ impl App {
                             self.calls.link_preview = None;
                         }
                     });
-                    ui.add_space(SP_2_5);
+                    ui.add_space(SP_2);
                 }
                 // The content region takes the rest of the
                 // panel; there is no footer text under it (the
@@ -1385,6 +1386,23 @@ mod tests {
         // 1970-01-01: the day formatter gives its full date, so
         // the row shows the weekday, and that day was a Thursday.
         assert_eq!(relative_day(0), "Thursday");
+    }
+
+    #[test]
+    fn relative_days_follow_the_active_locale() {
+        // Regression: the relative days were decided by
+        // matching the day formatter's English words, so under
+        // Indonesian today's calls fell through to the weekday
+        // branch. Resolve under id, restore en, then assert.
+        let now = crate::state::now_unix() as i64;
+        crate::i18n::set_locale("id");
+        let today = relative_day(now);
+        let yesterday = relative_day(now - 86_400);
+        let epoch = relative_day(0);
+        crate::i18n::set_locale("en");
+        assert_eq!(today, "Hari ini");
+        assert_eq!(yesterday, "Kemarin");
+        assert_eq!(epoch, "Kamis", "weekday names localize too");
     }
 
     #[test]

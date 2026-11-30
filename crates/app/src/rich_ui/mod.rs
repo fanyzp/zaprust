@@ -226,9 +226,25 @@ impl App {
         self.reaction_picker_id = None;
     }
 
-    /// Starts editing one of my own text messages.
+    /// Starts editing one of my own text messages. An echo
+    /// whose send has not settled (still Sending, or Failed)
+    /// cannot be edited: the message does not exist on the
+    /// server yet (or never landed), and the edit command is
+    /// not routed through the chat's send queue, so it would
+    /// race the queued original or name a nonexistent
+    /// message, leaving the local apply with nothing honest
+    /// behind it. The context menu hides Edit for the same
+    /// states; this is the backstop behind that gate. A
+    /// settled message never returns to these states, so an
+    /// edit armed here can never rot underneath the composer.
     pub(crate) fn start_edit(&mut self, msg_id: u64) {
         if let Some(msg) = self.conversation.iter().find(|m| m.id == msg_id) {
+            if matches!(
+                msg.delivery,
+                Some(core::model::Delivery::Sending | core::model::Delivery::Failed)
+            ) {
+                return;
+            }
             self.composer.draft = msg.body.clone();
             self.composer.editing_id = Some(msg_id);
         }
@@ -610,7 +626,15 @@ impl App {
         // chrome speaks the one icon language.
         let mut texts: Vec<(crate::icons::Icon, &'static str)> = Vec::new();
         if msg.forwarded {
-            texts.push((crate::icons::Icon::Forward, "Forwarded"));
+            // WhatsApp swaps the plain label for the stronger
+            // one once a message has travelled a chain of five
+            // or more chats.
+            let label = if msg.forwarding_score >= backend::FORWARDED_MANY_TIMES_THRESHOLD {
+                "Forwarded many times"
+            } else {
+                "Forwarded"
+            };
+            texts.push((crate::icons::Icon::Forward, label));
         }
         if msg.pinned {
             texts.push((crate::icons::Icon::Pin, "Pinned"));
@@ -686,7 +710,6 @@ impl App {
         self.draw_message_info(ctx);
         self.draw_rich_menu(ctx);
         self.draw_poll_builder(ctx);
-        self.draw_interactive_builder(ctx);
         self.draw_event_builder(ctx);
         self.draw_location_dialog(ctx);
         self.draw_contact_picker(ctx);
@@ -1285,6 +1308,11 @@ impl App {
         copy.id = new_id;
         copy.sender = None;
         copy.forwarded = true;
+        // The copy joins the forwarding chain: one more hop,
+        // the same count the wire context carries.
+        if msg.forwarded {
+            copy.forwarding_score = msg.forwarding_score.saturating_add(1);
+        }
         copy.delivery = Some(core::model::Delivery::Read);
         copy.reactions = Vec::new();
         if target_chat == source_chat {

@@ -9,7 +9,7 @@
 //! asking the stream to scroll to and highlight that message.
 
 use crate::state::{App, Screen};
-use crate::theme::{rgb, SP_2, SP_2_5};
+use crate::theme::{rgb, SP_2};
 use core::filter::ChatFilter;
 use core::model::{Chat, Message, MessageKind, PreviewMedia};
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
@@ -105,10 +105,10 @@ fn twelve_hour(time: &str) -> String {
 pub(crate) fn compact_date(msg: &Message) -> String {
     match msg.day_label() {
         "Today" => msg.time.clone(),
-        "Yesterday" => "Yesterday".to_owned(),
+        "Yesterday" => crate::i18n::t("time.yesterday"),
         label => match parse_full_date(label) {
             Some((y, m, d)) => {
-                let month = &crate::live::MONTH_NAMES[(m - 1) as usize][..3];
+                let month: String = crate::i18n::month_name(m).chars().take(3).collect();
                 format!("{d} {month} {y}")
             }
             None => label.to_owned(),
@@ -348,6 +348,44 @@ impl App {
         StarredMemo { key, view, entries, visible, chats_by_id, none_starred }
     }
 
+    /// The profile photos for the chats the Starred panel's
+    /// visible rows belong to, keyed by chat id and resolved
+    /// through the same funnel the chat list paints from
+    /// ([`App::chat_avatar_photo`]): a chat that wears its
+    /// photo in the list wears it here too, and a chat with
+    /// no photo resolves to no entry, so its row keeps the
+    /// painted fallback. The resolution runs up front, before
+    /// the panel paints, because painting holds the memo
+    /// borrowed while the resolver needs the app mutably (its
+    /// ensure pass starts fetches and decodes into the shared
+    /// texture caches).
+    pub(crate) fn starred_photos(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> std::collections::HashMap<u64, egui::TextureId> {
+        let chats: Vec<Chat> = {
+            let memo = self.starred_view();
+            let mut seen = std::collections::HashSet::new();
+            let mut chats = Vec::new();
+            for &index in &memo.visible {
+                let (chat_id, _, _) = &memo.entries[index];
+                if seen.insert(*chat_id) {
+                    if let Some(chat) = memo.chats_by_id.get(chat_id).map(|&i| &memo.view[i]) {
+                        chats.push(chat.clone());
+                    }
+                }
+            }
+            chats
+        };
+        let mut photos = std::collections::HashMap::new();
+        for chat in &chats {
+            if let Some(tex) = self.chat_avatar_photo(ctx, chat) {
+                photos.insert(chat.id, tex);
+            }
+        }
+        photos
+    }
+
     /// Draws the Starred panel in place of the chat list and
     /// applies row clicks. The panel never touches the open
     /// conversation except when a row is clicked, which opens
@@ -355,6 +393,7 @@ impl App {
     /// message in its stream.
     pub(crate) fn draw_starred_panel(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
+        let photos = self.starred_photos(root.ctx());
         let memo = self.starred_view();
         let none_starred = memo.none_starred;
         // The search pill edits a local copy, written back
@@ -395,7 +434,7 @@ impl App {
                             .color(rgb(t.text_primary)),
                     );
                 });
-                ui.add_space(SP_2_5);
+                ui.add_space(SP_2);
                 // Search pill, the shared list-panel component.
                 crate::widgets::search_pill(
                     ui,
@@ -449,11 +488,12 @@ impl App {
                                 memo.chats_by_id.get(chat_id).map(|&index| &memo.view[index])
                             {
                                 let center = row.avatar_center();
-                                crate::widgets::paint_chat_avatar(
+                                crate::widgets::paint_chat_avatar_photo(
                                     painter,
                                     center,
                                     crate::chat_list::AVATAR_R,
                                     chat,
+                                    photos.get(chat_id).copied(),
                                 );
                             }
                             let text_left = rect.left() + crate::chat_list::TEXT_X;
@@ -604,6 +644,76 @@ mod tests {
     use super::{compact_date, parse_full_date, snippet, twelve_hour};
     use core::model::{Message, MessageKind};
 
+    /// The demo dataset with its presentation seeds (the
+    /// starred messages among them), in the state a `--demo`
+    /// launch builds: `App::new` under a plain launch starts
+    /// live and discards the dataset, so the test installs it
+    /// the same way the demo branch of `App::new` does.
+    fn demo_app(ctx: &egui::Context) -> crate::state::App {
+        let mut app = crate::state::App::new(crate::state::Args::parse(), ctx);
+        app.live = None;
+        app.live_mode = false;
+        app.notice = None;
+        let mut chats = core::model::demo_chats();
+        for chat in &mut chats {
+            chat.messages = core::model::demo_messages_for(chat.id);
+            chat.sync_preview_from_last();
+            for msg in &mut chat.messages {
+                if matches!(msg.id, 102 | 2003 | 3003) {
+                    msg.starred = true;
+                }
+            }
+        }
+        app.conversation =
+            chats.iter().find(|c| c.id == 1).map(|c| c.messages.clone()).unwrap_or_default();
+        app.chats = chats;
+        app
+    }
+
+    #[test]
+    fn starred_rows_resolve_the_chat_list_photo() {
+        // The demo seed stars message 2003 in Sarah Miller's
+        // one-to-one chat, and her bundled portrait is the
+        // photo the chat list paints for that chat. The
+        // Starred panel must resolve the same texture for her
+        // rows instead of painting the fallback disc.
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        let sarah = app
+            .chats
+            .iter()
+            .find(|c| c.title == "Sarah Miller")
+            .expect("the demo set has Sarah Miller")
+            .clone();
+        let list_photo = app.chat_avatar_photo(&ctx, &sarah);
+        assert!(list_photo.is_some(), "the chat list paints Sarah's portrait");
+        let photos = app.starred_photos(&ctx);
+        assert_eq!(
+            photos.get(&sarah.id),
+            list_photo.as_ref(),
+            "the starred row resolves the same photo as the chat list"
+        );
+    }
+
+    #[test]
+    fn starred_photos_invent_nothing_the_list_lacks() {
+        // The demo seed also stars a message in the showcase
+        // group, which carries no photo in demo mode: the
+        // chat list paints its glyph, and the panel must
+        // resolve no photo for it either.
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        let group = app
+            .chats
+            .iter()
+            .find(|c| c.title == "Lake House Christmas")
+            .expect("the demo set has the showcase group")
+            .clone();
+        assert!(app.chat_avatar_photo(&ctx, &group).is_none());
+        let photos = app.starred_photos(&ctx);
+        assert!(!photos.contains_key(&group.id));
+    }
+
     #[test]
     fn view_once_snippet_is_only_the_placeholder() {
         // Starring a view-once message must
@@ -645,6 +755,22 @@ mod tests {
         // A label that does not parse is shown as-is.
         msg.day = "Someday".to_owned();
         assert_eq!(compact_date(&msg), "Someday");
+    }
+
+    #[test]
+    fn compact_dates_follow_the_active_locale() {
+        // The stored label stays canonical; the compact form
+        // paints in the reader's language. Resolve under id,
+        // restore en, then assert.
+        let mut msg = Message::theirs(1, "Sarah", "hi", "17:48");
+        msg.day = "Yesterday".to_owned();
+        crate::i18n::set_locale("id");
+        let yesterday = compact_date(&msg);
+        msg.day = "22 August 2026".to_owned();
+        let older = compact_date(&msg);
+        crate::i18n::set_locale("en");
+        assert_eq!(yesterday, "Kemarin");
+        assert_eq!(older, "22 Agu 2026", "the short month follows the locale (Agustus)");
     }
 
     #[test]

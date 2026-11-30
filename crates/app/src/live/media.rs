@@ -71,6 +71,15 @@ impl crate::state::App {
         if self.media.photo_fetch.contains_key(&msg_id) {
             return;
         }
+        // A view-once photo is never fetched on the live
+        // path: WhatsApp does not serve view-once content to
+        // linked devices, so there is nothing to display or
+        // open. Legacy archives can still carry a reference
+        // for one; it is not used. (Fake sessions returned
+        // above: their fixtures stay fetchable.)
+        if self.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&msg_id)) {
+            return;
+        }
         let (chat_jid, photo_ref) = {
             let Some(session) = &self.live else { return };
             let Some(chat_jid) = session.jids.get(&self.selected_chat).cloned() else {
@@ -229,7 +238,10 @@ impl crate::state::App {
                     self.media.live_avatar_textures.insert(jid.to_owned(), tex);
                     return;
                 }
-                self.media.avatar_decode_failed.insert((jid.to_owned(), fingerprint));
+                crate::state::insert_decode_negative(
+                    &mut self.media.avatar_decode_failed,
+                    (jid.to_owned(), fingerprint),
+                );
             }
         }
         // The request guards run first: the community
@@ -284,7 +296,7 @@ impl crate::state::App {
     /// The decoded live profile picture for one identity, when
     /// the avatar pipeline has produced one. Surfaces call
     /// `ensure_avatar` first and paint this through the shared
-    /// avatar dispatch; `None` paints the initial disc.
+    /// avatar dispatch; `None` paints the default avatar.
     pub(crate) fn live_avatar(&self, jid: &str) -> Option<&egui::TextureHandle> {
         self.media.live_avatar_textures.get(jid)
     }
@@ -312,7 +324,7 @@ impl crate::state::App {
     /// call card): in a live session, the chat JID's real
     /// profile picture through the avatar pipeline; otherwise
     /// the demo portrait for a DM persona. `None` paints the
-    /// initial disc or group glyph.
+    /// default avatar for the chat's kind.
     pub(crate) fn chat_avatar_photo(
         &mut self,
         ctx: &egui::Context,
@@ -343,6 +355,14 @@ impl crate::state::App {
             return;
         }
         if self.media.sticker_fetch.contains_key(&msg_id) {
+            return;
+        }
+        // A view-once sticker's bytes are sealed content:
+        // never fetched on the live path. Fake sessions keep
+        // the fixture flow.
+        if !self.demo_fixtures_allowed()
+            && self.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&msg_id))
+        {
             return;
         }
         if self
@@ -730,7 +750,10 @@ impl crate::state::App {
             return None;
         }
         let Some(handle) = crate::media::decode_photo(ctx, &bytes) else {
-            media.thumb_decode_failed.insert((msg_id, fingerprint));
+            crate::state::insert_decode_negative(
+                &mut media.thumb_decode_failed,
+                (msg_id, fingerprint),
+            );
             return None;
         };
         let size = handle.size_vec2();
@@ -759,7 +782,10 @@ impl crate::state::App {
             return None;
         }
         let Some(handle) = crate::media::decode_photo(ctx, &bytes) else {
-            media.thumb_decode_failed.insert((msg_id, fingerprint));
+            crate::state::insert_decode_negative(
+                &mut media.thumb_decode_failed,
+                (msg_id, fingerprint),
+            );
             return None;
         };
         let size = handle.size_vec2();
@@ -792,7 +818,10 @@ impl crate::state::App {
             return None;
         }
         let Some(handle) = crate::media::decode_photo(ctx, bytes) else {
-            media.thumb_decode_failed.insert((msg_id, fingerprint));
+            crate::state::insert_decode_negative(
+                &mut media.thumb_decode_failed,
+                (msg_id, fingerprint),
+            );
             return None;
         };
         let size = handle.size_vec2();
@@ -834,6 +863,13 @@ impl crate::state::App {
             || self.media.video_bytes.contains_key(&msg_id)
             || self.media.video_fetch.contains_key(&msg_id)
         {
+            return;
+        }
+        // A view-once video is never fetched on the live
+        // path: no byte of view-once content moves to a
+        // linked device, and nothing lands in the video
+        // cache. Fake sessions keep the fixture flow.
+        if view_once && !self.demo_fixtures_allowed() {
             return;
         }
         let (chat_jid, video_ref) = {
@@ -880,6 +916,11 @@ impl crate::state::App {
             || self.media.video_textures.contains_key(&msg_id)
             || self.media.poster_fetch.contains_key(&msg_id)
         {
+            return;
+        }
+        // A view-once video's poster is a frame of the sealed
+        // content: never fetched on the live path.
+        if self.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&msg_id)) {
             return;
         }
         let (chat_jid, poster_ref) = {

@@ -2117,28 +2117,56 @@ impl App {
         if self.live_mode {
             let Some(session) = &self.live else { return };
             let Some(store) = &session.store else { return };
-            let Ok(found) = store.search_messages(&query, CAP + 1) else { return };
-            self.global_search.capped = found.len() > CAP;
-            for hit in found.into_iter().take(CAP) {
-                let chat_id = crate::live::jid_id(&hit.chat_jid);
-                let Some(chat) = self.chats.iter().find(|c| c.id == chat_id) else {
-                    continue;
-                };
-                // Locked chats are invisible to global search:
-                // their content sits behind the lock code, and
-                // a hit here would quote it outside the gate.
-                if chat.locked {
-                    continue;
+            // The store page is newest first across every
+            // chat, but hits are dropped below for locked
+            // chats and chats missing from the roster, so a
+            // single page of CAP + 1 can be all drops while
+            // older matches exist. Fetch widening pages until
+            // CAP hits survive the filter or the store runs
+            // out; each wider page repeats the previous one
+            // as a prefix, so only the new tail is filtered.
+            // The widest fetch is bounded, so a query that
+            // matches only dropped chats cannot walk the
+            // whole archive on every refresh.
+            const MAX_FETCH: usize = 100_001;
+            let mut hits: Vec<crate::state::GlobalHit> = Vec::new();
+            let mut seen = 0usize;
+            let mut want = CAP + 1;
+            loop {
+                let Ok(found) = store.search_messages(&query, want) else { return };
+                let total = found.len();
+                for hit in found.into_iter().skip(seen) {
+                    let chat_id = crate::live::jid_id(&hit.chat_jid);
+                    let Some(chat) = self.chats.iter().find(|c| c.id == chat_id) else {
+                        continue;
+                    };
+                    // Locked chats are invisible to global search:
+                    // their content sits behind the lock code, and
+                    // a hit here would quote it outside the gate.
+                    if chat.locked {
+                        continue;
+                    }
+                    let chat_title = self.display_chat_title(chat);
+                    hits.push(crate::state::GlobalHit {
+                        chat_id,
+                        msg_id: crate::live::message_id(&hit.chat_jid, &hit.message_id),
+                        chat_title,
+                        sender: if hit.from_me { None } else { Some(hit.sender.clone()) },
+                        snippet: search_snippet(&hit.body, &query),
+                        when: hit_date(hit.timestamp),
+                    });
+                    if hits.len() > CAP {
+                        break;
+                    }
                 }
-                let chat_title = self.display_chat_title(chat);
-                self.global_search.hits.push(crate::state::GlobalHit {
-                    chat_id,
-                    msg_id: crate::live::message_id(&hit.chat_jid, &hit.message_id),
-                    chat_title,
-                    sender: if hit.from_me { None } else { Some(hit.sender.clone()) },
-                    snippet: search_snippet(&hit.body, &query),
-                    when: hit_date(hit.timestamp),
-                });
+                seen = total;
+                if hits.len() > CAP || total < want || want >= MAX_FETCH {
+                    self.global_search.capped = hits.len() > CAP;
+                    hits.truncate(CAP);
+                    self.global_search.hits = hits;
+                    break;
+                }
+                want = (want * 10).min(MAX_FETCH);
             }
             return;
         }

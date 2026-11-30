@@ -1435,6 +1435,22 @@ impl crate::state::App {
                         .sender_jid
                         .as_deref()
                         .is_some_and(|j| self.blocked_chats.contains(&jid_id(j)));
+                // Whether the message mentions the account
+                // holder: the wire's mentioned JIDs against the
+                // account's own JIDs, device parts aside. It is
+                // the one exception WhatsApp keeps to its rule
+                // that archived chats do not notify, so the
+                // planner needs it beside the archived flag
+                // (the keep-archived step above has already run,
+                // so the flag read here is the settled one).
+                let own_jids = self.own_jids();
+                let mentions_me = !own_jids.is_empty()
+                    && live.mentions.iter().any(|mentioned| {
+                        own_jids.iter().any(|own| {
+                            crate::chat_list::strip_device_part(own)
+                                == crate::chat_list::strip_device_part(mentioned)
+                        })
+                    });
                 self.pending_notifications.push(crate::notify::NotifyRequest {
                     chat_id,
                     title: chat.title.clone(),
@@ -1442,6 +1458,8 @@ impl crate::state::App {
                     muted: chat.muted,
                     blocked,
                     locked: chat.locked,
+                    archived: chat.archived,
+                    mentions_me,
                     sender: live.sender.clone(),
                     // The queued body is the only text the popup
                     // planner can ever show, so a view-once

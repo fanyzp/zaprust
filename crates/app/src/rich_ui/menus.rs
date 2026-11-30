@@ -52,6 +52,17 @@ impl App {
         };
         let mine = msg.sender.is_none();
         let is_text = msg.kind == MessageKind::Text;
+        // An edit can only name a message the server already
+        // holds: an echo still Sending has not landed yet and
+        // a Failed one never did, so neither offers Edit (the
+        // edit command is not routed through the chat's send
+        // queue; it would race the queued original or name a
+        // message that does not exist). `start_edit` refuses
+        // the same states as the backstop behind this gate.
+        let edit_settled = !matches!(
+            msg.delivery,
+            Some(core::model::Delivery::Sending | core::model::Delivery::Failed)
+        );
         // An event message carries its own actions (edit and
         // cancel for its creator) below; a canceled event
         // offers neither, it can only be read.
@@ -158,6 +169,7 @@ impl App {
                             close = true;
                         }
                         if !in_channel
+                            && msg.kind != MessageKind::Unavailable
                             && crate::widgets::menu_item_icon(
                                 ui,
                                 t,
@@ -170,7 +182,7 @@ impl App {
                             self.composer.reply_to = Some((
                                 msg.id,
                                 msg.sender.clone().unwrap_or_else(|| crate::i18n::t("viewer.you")),
-                                msg.body.chars().take(80).collect(),
+                                crate::widgets::truncate_chars(&msg.body, 80),
                             ));
                             close = true;
                         }
@@ -201,6 +213,7 @@ impl App {
                         }
                         if mine
                             && is_text
+                            && edit_settled
                             && crate::widgets::menu_item_icon(
                                 ui,
                                 t,
@@ -318,9 +331,13 @@ impl App {
                         // View-once media gets neither Forward nor
                         // Save: it is viewed once, in place, and the
                         // client never offers a way to keep or relay
-                        // it (the actions refuse as a backstop).
+                        // it (the actions refuse as a backstop). An
+                        // undecryptable placeholder has no content
+                        // to relay either, so it gets no Forward
+                        // (and no Reply above) for the same reason.
                         let view_once = msg.is_view_once();
                         if !view_once
+                            && msg.kind != MessageKind::Unavailable
                             && !in_channel
                             && crate::widgets::menu_item_icon(
                                 ui,
@@ -945,20 +962,6 @@ impl App {
                             && crate::widgets::menu_item_icon(
                                 ui,
                                 t,
-                                Some(crate::icons::Icon::Blocks),
-                                &crate::i18n::t("attach.interactive"),
-                                None,
-                            )
-                            .clicked()
-                        {
-                            self.composer.interactive_draft =
-                                Some(crate::state::InteractiveDraft::new());
-                            close = true;
-                        }
-                        if !in_channel
-                            && crate::widgets::menu_item_icon(
-                                ui,
-                                t,
                                 Some(crate::icons::Icon::CalendarMonth),
                                 &crate::i18n::t("attach.event"),
                                 None,
@@ -974,18 +977,6 @@ impl App {
                                 start_time: "19:00".to_owned(),
                                 ..Default::default()
                             });
-                            close = true;
-                        }
-                        crate::widgets::soft_separator(ui, t);
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::X),
-                            &crate::i18n::t("common.close"),
-                            Some("Esc"),
-                        )
-                        .clicked()
-                        {
                             close = true;
                         }
                     });
@@ -1221,15 +1212,23 @@ impl App {
         }
     }
 
-    /// The "New chat" dialog: one phone number field (design
-    /// standard section 23). Checking asks the backend whether
-    /// the number is on WhatsApp; a resolved person opens
-    /// their conversation (the ContactResolved handler), a
-    /// number that is not on WhatsApp gets a plain inline
-    /// answer (not an error), and a failed lookup gets an
-    /// inline error (never reported as not found). Looking up
-    /// needs a session, so demo mode shows the honest note
-    /// instead of a Check button, like the join dialog.
+    /// The unified "New chat" popup: one popup for starting a
+    /// chat, creating a group, and adding a contact (the flows
+    /// the chat list used to split across a by-number dialog, a
+    /// separate create-group entry, and nothing at all for
+    /// contacts). The picker step carries the contact search,
+    /// the New group and Add contact action rows, the self-chat
+    /// entry, and the contact list (the saved contacts merged
+    /// with the roster's direct chats; see
+    /// `App::new_chat_contacts`). New group routes into the
+    /// existing create-group dialog; Add contact opens the
+    /// new-contact form as the popup's second step, whose
+    /// Message action starts a chat with the number without
+    /// saving anything and whose Save contact action writes the
+    /// contact through the backend and then opens the chat.
+    /// Lookups and saves need a session, so in demo mode the
+    /// form shows the honest note instead of its action
+    /// buttons, like the by-number dialog did before it.
     pub(crate) fn draw_new_chat_dialog(&mut self, ctx: &egui::Context) {
         let Some(grp_p) =
             crate::anim::popup_phase(ctx, "new_chat", self.new_chat.open, self.motion)
@@ -1238,8 +1237,23 @@ impl App {
         };
         let exiting = !self.new_chat.open;
         let t = self.tokens;
-        let mut check = false;
         let mut close = false;
+        let mut back = false;
+        let mut open_group = false;
+        let mut open_form = false;
+        let mut open_self = false;
+        let mut picked: Option<crate::state::NewChatContact> = None;
+        let mut message = false;
+        let mut save = false;
+        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            // Escape leaves one level at a time: the form
+            // returns to the picker, the picker closes.
+            if self.new_chat.step == crate::state::NewChatStep::ContactForm {
+                back = true;
+            } else {
+                close = true;
+            }
+        }
         egui::Area::new(egui::Id::unique("new_chat"))
             .pivot(Align2::CENTER_CENTER)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1249,85 +1263,61 @@ impl App {
                     ui.set_opacity(grp_p);
                 }
                 show_popup(self.popup_frame(), self.tokens, ui, |ui| {
-                    ui.set_width(300.0);
+                    // 360 at rest, but never wider than the
+                    // window minus the frame margins and a
+                    // breathing gap: at the app's minimum
+                    // window width the close button must stay
+                    // on screen.
+                    let width = (ctx.content_rect().width() - 48.0).clamp(240.0, 360.0);
+                    ui.set_width(width);
                     ui.add_enabled_ui(!exiting, |ui| {
-                        ui.label(
-                            RichText::new(crate::i18n::t("chats.new_chat_title"))
-                                .size(15.0)
-                                .strong(),
-                        );
-                        ui.add_space(SP_1_5);
-                        ui.label(
-                            RichText::new(crate::i18n::t("chats.phone_label"))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
-                        );
-                        ui.add_enabled_ui(self.new_chat.checking.is_none(), |ui| {
-                            crate::widgets::text_field(
-                                ui,
-                                t,
-                                &mut self.new_chat.phone,
-                                "+62 812 3456 7890",
-                                280.0,
-                            );
-                        });
-                        if !self.live_mode {
-                            ui.label(
-                                RichText::new(crate::i18n::t("chats.new_chat_live_only"))
-                                    .size(10.0)
-                                    .color(rgb(t.text_faint)),
-                            );
-                        }
-                        if self.new_chat.checking.is_some() {
-                            ui.add_space(SP_1);
-                            crate::widgets::loading_row(
-                                ui,
-                                &crate::i18n::t("chats.checking_number"),
-                                14.0,
-                                t.text_secondary,
-                            );
-                        }
-                        if let Some(phone) = &self.new_chat.not_found {
-                            ui.add_space(SP_1);
-                            ui.label(
-                                RichText::new(crate::i18n::tf(
-                                    "chats.not_on_whatsapp",
-                                    "phone",
-                                    phone,
-                                ))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
-                            );
-                        }
-                        if let Some(error) = &self.new_chat.error {
-                            ui.add_space(SP_1);
-                            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-                        }
-                        ui.add_space(SP_2);
+                        let title = match self.new_chat.step {
+                            crate::state::NewChatStep::Picker => {
+                                crate::i18n::t("chats.new_chat_title")
+                            }
+                            crate::state::NewChatStep::ContactForm => {
+                                crate::i18n::t("chats.new_contact_title")
+                            }
+                        };
                         ui.horizontal(|ui| {
-                            if crate::widgets::button(
+                            ui.label(RichText::new(title).size(15.0).strong());
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if crate::widgets::icon_button(
+                                        ui,
+                                        t,
+                                        crate::icons::Icon::X,
+                                        28.0,
+                                        &crate::i18n::t("common.close"),
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        close = true;
+                                    }
+                                },
+                            );
+                        });
+                        ui.add_space(SP_1_5);
+                        match self.new_chat.step {
+                            crate::state::NewChatStep::Picker => self.new_chat_picker_body(
                                 ui,
                                 t,
-                                &crate::i18n::t("common.cancel"),
-                                crate::widgets::Btn::Secondary,
-                            )
-                            .clicked()
-                            {
-                                close = true;
-                            }
-                            if self.live_mode
-                                && self.new_chat.checking.is_none()
-                                && crate::widgets::button(
-                                    ui,
-                                    t,
-                                    &crate::i18n::t("chats.start_chat"),
-                                    crate::widgets::Btn::Primary,
-                                )
-                                .clicked()
-                            {
-                                check = true;
-                            }
-                        });
+                                &mut open_group,
+                                &mut open_form,
+                                &mut open_self,
+                                &mut picked,
+                            ),
+                            crate::state::NewChatStep::ContactForm => self.new_chat_form_body(
+                                ui,
+                                t,
+                                width,
+                                &mut back,
+                                &mut message,
+                                &mut save,
+                            ),
+                        }
                     });
                 });
             });
@@ -1337,20 +1327,466 @@ impl App {
             ctx.content_rect().center(),
             grp_p,
         );
-        if check {
-            self.start_new_chat_lookup();
+        if open_group {
+            self.close_new_chat();
+            self.groups.create_open = true;
         }
-        if close {
-            // Closing abandons any in-flight check: its
-            // outcome events key off the tracked input, which
-            // is cleared here, so a late answer changes
-            // nothing.
-            self.new_chat.open = false;
+        if open_form {
+            // The form's number starts from the picker search
+            // when what was typed there is a number: the user
+            // searched a number that is not a contact yet and
+            // chose Add contact for exactly that number.
+            let digits: String =
+                self.new_chat.search.chars().filter(char::is_ascii_digit).collect();
+            if digits.len() >= 7 {
+                self.new_chat.phone = self.new_chat.search.trim().to_owned();
+            }
+            self.new_chat.step = crate::state::NewChatStep::ContactForm;
+        }
+        if open_self {
+            self.open_new_chat_self();
+        }
+        if let Some(contact) = picked {
+            self.open_new_chat_contact(&contact);
+        }
+        if message {
+            self.do_new_contact_message();
+        }
+        if save {
+            self.do_new_contact_save();
+        }
+        if back {
+            // Back abandons what the form started: an
+            // in-flight check or save loses its claim, so a
+            // late outcome cannot open a chat or move the
+            // picker after the user left the form.
+            self.new_chat.step = crate::state::NewChatStep::Picker;
             self.new_chat.checking = None;
+            self.new_chat.saving = None;
             self.new_chat.not_found = None;
             self.new_chat.error = None;
+            self.new_chat.save_error = None;
+        }
+        if close {
+            self.close_new_chat();
         }
     }
+
+    /// The profile photo for one picker contact row,
+    /// resolved through the same funnels the rest of the app
+    /// paints from: a roster row resolves its chat's photo
+    /// ([`App::chat_avatar_photo`], the chat list's own path),
+    /// and a saved contact with no chat yet resolves by its
+    /// number JID ([`App::member_avatar_photo`]). A contact
+    /// with no photo anywhere resolves to `None`, and its row
+    /// keeps the painted initials fallback.
+    pub(crate) fn new_chat_contact_photo(
+        &mut self,
+        ctx: &egui::Context,
+        contact: &crate::state::NewChatContact,
+    ) -> Option<egui::TextureId> {
+        if let Some(id) = contact.chat_id {
+            let chat = self.chats.iter().find(|c| c.id == id).cloned()?;
+            return self.chat_avatar_photo(ctx, &chat);
+        }
+        if contact.phone.is_empty() {
+            return None;
+        }
+        let jid = format!("{}@s.whatsapp.net", contact.phone);
+        self.member_avatar_photo(ctx, &jid, &contact.name)
+    }
+
+    /// The new-chat popup's picker step: the contact search,
+    /// the New group and Add contact action rows, the
+    /// self-chat entry, and the merged contact list. Clicks
+    /// are reported through the out flags and applied by the
+    /// caller after the popup has painted.
+    fn new_chat_picker_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        open_group: &mut bool,
+        open_form: &mut bool,
+        open_self: &mut bool,
+        picked: &mut Option<crate::state::NewChatContact>,
+    ) {
+        crate::widgets::search_pill(
+            ui,
+            t,
+            egui::Id::unique("new_chat_search"),
+            &crate::i18n::t("chats.search_contacts"),
+            &mut self.new_chat.search,
+        );
+        ui.add_space(SP_1_5);
+        if new_chat_action_row(
+            ui,
+            t,
+            crate::icons::Icon::GroupAdd,
+            &crate::i18n::t("chats.new_group"),
+        ) {
+            *open_group = true;
+        }
+        if new_chat_action_row(
+            ui,
+            t,
+            crate::icons::Icon::Plus,
+            &crate::i18n::t("chats.add_contact"),
+        ) {
+            *open_form = true;
+        }
+        // A lookup in flight for a contact whose chat does
+        // not exist yet runs with the popup open; its answer
+        // (the chat opens, or the number is not on WhatsApp,
+        // or the lookup failed) lands here, above the list.
+        if self.new_chat.checking.is_some() {
+            ui.add_space(SP_1);
+            crate::widgets::loading_row(
+                ui,
+                &crate::i18n::t("chats.checking_number"),
+                14.0,
+                t.text_secondary,
+            );
+        }
+        if let Some(phone) = &self.new_chat.not_found {
+            ui.add_space(SP_1);
+            ui.label(
+                RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
+                    .size(12.0)
+                    .color(rgb(t.text_secondary)),
+            );
+        }
+        if let Some(error) = &self.new_chat.error {
+            ui.add_space(SP_1);
+            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+        }
+        // The self-chat entry: the account's own name with
+        // the (You) suffix, over the message-yourself line.
+        let own_name = self.own_display_name();
+        let own_jids = self.own_jids();
+        if !own_name.is_empty() || !own_jids.is_empty() {
+            let title = if own_name.is_empty() {
+                own_jids
+                    .iter()
+                    .find(|j| j.ends_with("@s.whatsapp.net"))
+                    .map(|j| format!("+{}", j.split('@').next().unwrap_or("")))
+                    .unwrap_or_default()
+            } else {
+                crate::chat_list::self_chat_title("", &own_name, &crate::i18n::t("chat.you_suffix"))
+            };
+            let row = crate::widgets::list_row_std(
+                ui,
+                t,
+                ("new_chat_self", title.clone()),
+                false,
+                egui::Sense::click(),
+            );
+            crate::widgets::paint_own_avatar(ui.painter(), row.avatar_center(), 25.0);
+            crate::widgets::paint_row_title(
+                ui,
+                &row,
+                &title,
+                crate::theme::medium(17.0),
+                rgb(t.text_primary),
+                row.rect.width() - 86.0,
+            );
+            crate::widgets::paint_row_snippet(
+                ui,
+                &row,
+                &crate::i18n::t("chats.message_yourself"),
+                egui::FontId::proportional(14.0),
+                rgb(t.text_secondary),
+                row.rect.right() - 14.0,
+            );
+            if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                *open_self = true;
+            }
+        }
+        let contacts =
+            crate::live::filter_new_chat_contacts(&self.new_chat_contacts(), &self.new_chat.search);
+        if contacts.is_empty() {
+            ui.add_space(SP_2);
+            ui.label(
+                RichText::new(crate::i18n::t("chats.no_contacts"))
+                    .size(13.0)
+                    .color(rgb(t.text_faint)),
+            );
+            ui.add_space(SP_1);
+        } else {
+            ui.add_space(SP_1);
+            // The list takes what the window leaves after the
+            // popup's fixed rows (title, search, the two action
+            // rows, the self row), capped at its resting
+            // height: at the minimum window height the popup
+            // still fits, close button and all.
+            let list_max = (ui.ctx().content_rect().height() - 300.0).clamp(96.0, 290.0);
+            // The rows' photos resolve up front, before the
+            // scroll area paints: the resolver needs the app
+            // mutably (its ensure pass starts fetches and
+            // decodes into the shared texture caches), which
+            // the paint closure cannot give it.
+            let photos: Vec<Option<egui::TextureId>> = contacts
+                .iter()
+                .map(|contact| self.new_chat_contact_photo(ui.ctx(), contact))
+                .collect();
+            egui::ScrollArea::vertical().id_salt("new_chat_contacts").max_height(list_max).show(
+                ui,
+                |ui| {
+                    for (contact, photo) in contacts.iter().zip(photos.iter()) {
+                        if new_chat_contact_row(ui, t, contact, *photo) {
+                            *picked = Some(contact.clone());
+                        }
+                    }
+                },
+            );
+        }
+    }
+
+    /// The new-chat popup's new-contact form step: the phone
+    /// number, the first name and surname, the also-save-to-
+    /// phone switch, and the Cancel / Message / Save contact
+    /// actions with the reference semantics (Message starts
+    /// the chat saving nothing; Save contact writes the
+    /// contact first and then opens the chat). Lookup and
+    /// save outcomes show inline, as the by-number dialog
+    /// showed them.
+    fn new_chat_form_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        width: f32,
+        back: &mut bool,
+        message: &mut bool,
+        save: &mut bool,
+    ) {
+        ui.label(
+            RichText::new(crate::i18n::t("chats.new_contact_intro"))
+                .size(13.0)
+                .color(rgb(t.text_secondary)),
+        );
+        ui.add_space(SP_2);
+        let busy = self.new_chat.checking.is_some() || self.new_chat.saving.is_some();
+        // Field widths follow the popup's (possibly
+        // window-clamped) width: the phone field spans the
+        // content, the name pair splits what remains.
+        let phone_w = width - 20.0;
+        let name_w = (phone_w - 8.0) / 2.0;
+        ui.add_enabled_ui(!busy, |ui| {
+            crate::widgets::text_field(
+                ui,
+                t,
+                &mut self.new_chat.phone,
+                "+62 812 3456 7890",
+                phone_w,
+            );
+            ui.add_space(SP_1_5);
+            ui.horizontal(|ui| {
+                crate::widgets::text_field(
+                    ui,
+                    t,
+                    &mut self.new_chat.first_name,
+                    &crate::i18n::t("chats.first_name"),
+                    name_w,
+                );
+                crate::widgets::text_field(
+                    ui,
+                    t,
+                    &mut self.new_chat.surname,
+                    &crate::i18n::t("chats.surname"),
+                    name_w,
+                );
+            });
+            ui.add_space(SP_1);
+            if crate::widgets::checkbox_row(
+                ui,
+                t,
+                self.new_chat.also_save,
+                &crate::i18n::t("chats.also_save_phone"),
+            ) {
+                self.new_chat.also_save = !self.new_chat.also_save;
+            }
+        });
+        if !self.live_mode {
+            ui.label(
+                RichText::new(crate::i18n::t("chats.new_chat_live_only"))
+                    .size(10.0)
+                    .color(rgb(t.text_faint)),
+            );
+        }
+        if self.new_chat.saving.is_some() {
+            ui.add_space(SP_1);
+            crate::widgets::loading_row(
+                ui,
+                &crate::i18n::t("chats.saving_contact"),
+                14.0,
+                t.text_secondary,
+            );
+        }
+        if self.new_chat.checking.is_some() {
+            ui.add_space(SP_1);
+            crate::widgets::loading_row(
+                ui,
+                &crate::i18n::t("chats.checking_number"),
+                14.0,
+                t.text_secondary,
+            );
+        }
+        if let Some(phone) = &self.new_chat.not_found {
+            ui.add_space(SP_1);
+            ui.label(
+                RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
+                    .size(12.0)
+                    .color(rgb(t.text_secondary)),
+            );
+        }
+        if let Some(error) = &self.new_chat.error {
+            ui.add_space(SP_1);
+            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+        }
+        if let Some(error) = &self.new_chat.save_error {
+            ui.add_space(SP_1);
+            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+        }
+        ui.add_space(SP_2);
+        ui.horizontal(|ui| {
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("common.cancel"),
+                crate::widgets::Btn::Secondary,
+            )
+            .clicked()
+            {
+                *back = true;
+            }
+            if self.live_mode {
+                let can_act = !busy && !self.new_chat.phone.trim().is_empty();
+                ui.add_enabled_ui(can_act, |ui| {
+                    if crate::widgets::button(
+                        ui,
+                        t,
+                        &crate::i18n::t("common.message"),
+                        crate::widgets::Btn::Primary,
+                    )
+                    .clicked()
+                    {
+                        *message = true;
+                    }
+                });
+                let can_save = can_act && !self.new_chat.first_name.trim().is_empty();
+                ui.add_enabled_ui(can_save, |ui| {
+                    if crate::widgets::button(
+                        ui,
+                        t,
+                        &crate::i18n::t("chats.save_contact"),
+                        crate::widgets::Btn::Secondary,
+                    )
+                    .clicked()
+                    {
+                        *save = true;
+                    }
+                });
+            }
+        });
+    }
+}
+
+/// One action row of the new-chat popup's picker step: an
+/// accent disc carrying the action's glyph in the avatar
+/// slot, its label in the text column, on the shared list
+/// row wash. Returns true when clicked.
+fn new_chat_action_row(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    icon: crate::icons::Icon,
+    label: &str,
+) -> bool {
+    let row = crate::widgets::list_row(
+        ui,
+        t,
+        ("new_chat_action", label.to_owned()),
+        56.0,
+        false,
+        egui::Sense::click(),
+    );
+    let center = row.avatar_center();
+    ui.painter().circle_filled(center, 20.0, rgb(t.accent));
+    crate::icons::draw(
+        ui.painter(),
+        icon,
+        center,
+        crate::icons::SIZE_MENU,
+        rgb(t.on_accent()),
+        rgb(t.accent),
+    );
+    ui.painter().text(
+        egui::Pos2::new(row.text_left(), row.rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        crate::theme::medium(15.0),
+        rgb(t.text_primary),
+    );
+    row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// One contact row of the new-chat popup's picker step: the
+/// contact's profile photo when one resolves (see
+/// [`App::new_chat_contact_photo`]), else the initials
+/// avatar, then the name and the number under it, on the
+/// shared standard list row. Returns true when clicked.
+fn new_chat_contact_row(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    contact: &crate::state::NewChatContact,
+    photo: Option<egui::TextureId>,
+) -> bool {
+    let row = crate::widgets::list_row_std(
+        ui,
+        t,
+        ("new_chat_contact", contact.name.clone(), contact.phone.clone()),
+        false,
+        egui::Sense::click(),
+    );
+    if let Some(tex) = photo {
+        crate::widgets::paint_photo_avatar(ui.painter(), row.avatar_center(), 25.0, tex);
+    } else {
+        crate::widgets::paint_avatar(
+            ui.painter(),
+            row.avatar_center(),
+            25.0,
+            false,
+            new_chat_seed(&contact.name, &contact.phone),
+        );
+    }
+    crate::widgets::paint_row_title(
+        ui,
+        &row,
+        &contact.name,
+        crate::theme::medium(17.0),
+        rgb(t.text_primary),
+        row.rect.width() - 86.0,
+    );
+    if !contact.phone.is_empty() {
+        crate::widgets::paint_row_snippet(
+            ui,
+            &row,
+            &format!("+{}", contact.phone),
+            egui::FontId::proportional(14.0),
+            rgb(t.text_secondary),
+            row.rect.right() - 14.0,
+        );
+    }
+    row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// The avatar color seed for a picker row: a stable hash of
+/// the person's name and number, so a contact wears the
+/// same disc color in every frame and session.
+fn new_chat_seed(name: &str, phone: &str) -> u8 {
+    let mut hash: u32 = 0;
+    for byte in name.bytes().chain(phone.bytes()) {
+        hash = hash.wrapping_mul(31).wrapping_add(u32::from(byte));
+    }
+    (hash % 251) as u8
 }
 
 #[cfg(test)]
@@ -1465,6 +1901,28 @@ mod tests {
         assert_eq!(app.forward_from, None, "the click did not land on Forward");
     }
 
+    /// An undecryptable placeholder has no content to act
+    /// on: its menu keeps the state rows (Star) but paints
+    /// no Reply, no Forward, and no Copy text row, so the
+    /// placeholder sentence can never be quoted, relayed,
+    /// or copied as if it were the sender's words.
+    #[test]
+    fn undecryptable_menu_paints_no_content_action_rows() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        let mut msg = Message::theirs(4244, "Alice", "", "09:43");
+        msg.kind = MessageKind::Unavailable;
+        app.conversation = vec![msg];
+        app.bubble_menu = Some(4244);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        assert!(label_centre(&painted, "Star").is_some(), "the menu itself painted");
+        assert!(label_centre(&painted, "Reply").is_none(), "no reply row for a placeholder");
+        assert!(label_centre(&painted, "Forward…").is_none(), "no forward row for a placeholder");
+        assert!(label_centre(&painted, "Copy text").is_none(), "no copy row for a placeholder");
+    }
+
     /// Copy text is a text-message action: a media message's
     /// menu paints its other rows but no Copy text row.
     #[test]
@@ -1480,5 +1938,171 @@ mod tests {
         let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
         assert!(label_centre(&painted, "Star").is_some(), "the menu itself painted");
         assert!(label_centre(&painted, "Copy text").is_none(), "no copy row for media");
+    }
+
+    /// A demo-mode app carrying the demo dataset's chats, in
+    /// the state a `--demo` launch builds: `App::new` under a
+    /// plain launch starts live and discards the dataset, so
+    /// the test installs it the same way the demo branch of
+    /// `App::new` does.
+    fn picker_app(ctx: &egui::Context) -> App {
+        let mut app = menu_app(ctx);
+        app.chats = core::model::demo_chats();
+        app
+    }
+
+    fn picker_contact(app: &App, name: &str) -> crate::state::NewChatContact {
+        app.new_chat_contacts()
+            .into_iter()
+            .find(|c| c.name == name)
+            .unwrap_or_else(|| panic!("the demo picker lists {name}"))
+    }
+
+    /// A demo chat retitled to a name no portrait table
+    /// knows: a roster contact with no photo anywhere.
+    fn photo_less_chat(app: &App) -> core::model::Chat {
+        let mut chat =
+            app.chats.iter().find(|c| c.title == "Mom").expect("the demo set has Mom").clone();
+        chat.id = 900;
+        chat.title = "Aaron Novak".to_owned();
+        chat
+    }
+
+    /// The owner's screenshot: Dexter Morgan's picker row
+    /// painted his initials while the chat list behind the
+    /// popup painted his portrait. The picker must resolve
+    /// the same texture the chat list resolves for the same
+    /// chat, for every roster row that has one (David Kim,
+    /// the other row in that screenshot, included).
+    #[test]
+    fn picker_rows_resolve_the_chat_list_photo() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        for name in ["Dexter Morgan", "David Kim"] {
+            let contact = picker_contact(&app, name);
+            let chat = app
+                .chats
+                .iter()
+                .find(|c| Some(c.id) == contact.chat_id)
+                .unwrap_or_else(|| panic!("{name} is a roster row"))
+                .clone();
+            let list_photo = app.chat_avatar_photo(&ctx, &chat);
+            assert!(list_photo.is_some(), "the chat list paints {name}'s portrait");
+            assert_eq!(
+                app.new_chat_contact_photo(&ctx, &contact),
+                list_photo,
+                "the picker row resolves the same photo as the chat list for {name}"
+            );
+        }
+    }
+
+    /// A roster contact with no photo anywhere keeps the
+    /// fallback: the picker resolver invents nothing for a
+    /// chat the chat list itself paints without a photo.
+    #[test]
+    fn picker_photos_invent_nothing_the_list_lacks() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        let chat = photo_less_chat(&app);
+        app.chats.push(chat.clone());
+        assert!(app.chat_avatar_photo(&ctx, &chat).is_none());
+        let contact = picker_contact(&app, "Aaron Novak");
+        assert_eq!(app.new_chat_contact_photo(&ctx, &contact), None);
+    }
+
+    /// A saved contact with no chat resolves by its number
+    /// JID through the member funnel: in demo mode that
+    /// funnel serves the name-keyed portrait table, so a
+    /// persona's saved row resolves her portrait, a
+    /// stranger's resolves nothing, and a row with no number
+    /// has no JID to resolve at all.
+    #[test]
+    fn picker_saved_rows_resolve_by_number_jid() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        let mom = crate::state::NewChatContact {
+            name: "Mom".to_owned(),
+            phone: "15550101010".to_owned(),
+            chat_id: None,
+        };
+        assert_eq!(
+            app.new_chat_contact_photo(&ctx, &mom),
+            app.demo_avatar(&ctx, "Mom"),
+            "a saved row resolves the portrait the member funnel serves"
+        );
+        assert!(app.new_chat_contact_photo(&ctx, &mom).is_some());
+        let stranger = crate::state::NewChatContact {
+            name: "Aaron Novak".to_owned(),
+            phone: "15559999999".to_owned(),
+            chat_id: None,
+        };
+        assert_eq!(app.new_chat_contact_photo(&ctx, &stranger), None);
+        let no_number = crate::state::NewChatContact {
+            name: "Mom".to_owned(),
+            phone: String::new(),
+            chat_id: None,
+        };
+        assert_eq!(app.new_chat_contact_photo(&ctx, &no_number), None);
+    }
+
+    fn run_new_chat(app: &mut App, ctx: &egui::Context, time: f64) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            time: Some(time),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.draw_new_chat_dialog(ctx));
+        // No renderer will ever apply this frame's texture
+        // deltas; clear them so dropping the output is quiet.
+        out.textures_delta.clear();
+        out
+    }
+
+    fn frame_has_text(out: &egui::FullOutput, text: &str) -> bool {
+        out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) => shape.galley.job.text == text,
+            _ => false,
+        })
+    }
+
+    fn frame_photo_textures(out: &egui::FullOutput) -> Vec<egui::TextureId> {
+        out.shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Mesh(mesh) => Some(mesh.texture_id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The painted picker itself, over the demo roster:
+    /// Dexter Morgan's row paints his portrait mesh (the
+    /// chat list's texture), not the "DM" initials, David
+    /// Kim's row paints no "DK" either, and a roster contact
+    /// with no portrait paints the silhouette fallback.
+    #[test]
+    fn picker_paints_photos_and_keeps_the_silhouette_fallback() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        let extra = photo_less_chat(&app);
+        app.chats.push(extra);
+        app.new_chat.open = true;
+        let dexter_tex =
+            app.demo_avatar(&ctx, "Dexter Morgan").expect("Dexter has a demo portrait");
+        // The first frames size the popup area and lay the
+        // scroll area out; the third paints the settled rows.
+        let _ = run_new_chat(&mut app, &ctx, 0.0);
+        let _ = run_new_chat(&mut app, &ctx, 0.05);
+        let painted = run_new_chat(&mut app, &ctx, 0.10);
+        assert!(
+            frame_photo_textures(&painted).contains(&dexter_tex),
+            "Dexter's row paints his portrait"
+        );
+        assert!(!frame_has_text(&painted, "DM"), "no initials disc for Dexter");
+        assert!(!frame_has_text(&painted, "DK"), "no initials disc for David Kim");
+        assert!(!frame_has_text(&painted, "AN"), "the photo-less row paints no initials");
     }
 }

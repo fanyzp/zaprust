@@ -659,7 +659,11 @@ impl App {
         let _ = std::fs::create_dir_all(&dir);
         let path = pasted_image_path_in(&dir);
         if let Err(e) = rgba.save(&path) {
-            self.notice = Some(Notice::error(format!("Could not save the pasted image: {e}")));
+            self.notice = Some(Notice::error_detailed(
+                format!("Could not save the pasted image: {e}"),
+                e.to_string(),
+                "attach: save pasted image",
+            ));
             return;
         }
         self.stage_files(ctx, vec![path.clone()]);

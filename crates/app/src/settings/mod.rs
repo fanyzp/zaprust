@@ -9,22 +9,21 @@
 //!
 //! Everything here is built into the app; there is no plugin
 //! system. The page modules are appearance, chats,
-//! notifications, privacy, features, storage and about.
+//! notifications, privacy, storage and about.
 
 mod about;
 mod appearance;
 mod blocked;
 mod business;
 mod chats;
-mod features;
 mod notifications;
 mod privacy;
 mod shortcuts;
 mod storage;
 
 use crate::state::{App, Notice};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_4_5, SP_SECTION};
-use crate::widgets::{avatar, form_row, number_field, radio_row, select, text_field_password};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_SECTION};
+use crate::widgets::{avatar, radio_row};
 use core::theme::ThemeId;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
@@ -57,20 +56,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Theme",
         title_id: "Tema",
         keywords: "dark light auto mode gelap terang nord monokai gray whatsapp preset palette",
-    },
-    SettingEntry {
-        id: "appearance.saturation",
-        tab: "Appearance",
-        title_en: "Saturation",
-        title_id: "Saturasi",
-        keywords: "color intensity slider warna",
-    },
-    SettingEntry {
-        id: "appearance.contrast",
-        tab: "Appearance",
-        title_en: "Contrast",
-        title_id: "Kontras",
-        keywords: "color slider warna",
     },
     SettingEntry {
         id: "appearance.font_size",
@@ -106,13 +91,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Enter sends",
         title_id: "Enter sends",
         keywords: "ctrl enter keyboard kirim",
-    },
-    SettingEntry {
-        id: "chats.spell_check",
-        tab: "Chats",
-        title_en: "Spell check",
-        title_id: "Pemeriksa ejaan",
-        keywords: "spelling dictionary underline misspelled ejaan kamus garis bawah salah eja",
     },
     SettingEntry {
         id: "chats.keep_archived",
@@ -155,13 +133,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Read receipts",
         title_id: "Read receipts",
         keywords: "blue ticks centang biru dibaca",
-    },
-    SettingEntry {
-        id: "privacy.typing",
-        tab: "Privacy & Security",
-        title_en: "Typing indicators",
-        title_id: "Typing indicators",
-        keywords: "typing presence mengetik",
     },
     SettingEntry {
         id: "privacy.link_previews",
@@ -322,27 +293,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "keyboard shortcut ctrl alt l lock kunci pintasan",
     },
     SettingEntry {
-        id: "features.api_keys",
-        tab: "Features",
-        title_en: "API keys",
-        title_id: "Kunci API",
-        keywords: "credentials keyring store kunci",
-    },
-    SettingEntry {
-        id: "features.gif_rating",
-        tab: "Features",
-        title_en: "Content rating",
-        title_id: "Content rating",
-        keywords: "giphy gif rating",
-    },
-    SettingEntry {
-        id: "features.gif_limit",
-        tab: "Features",
-        title_en: "Results per search",
-        title_id: "Hasil per pencarian",
-        keywords: "giphy gif limit search jumlah pencarian",
-    },
-    SettingEntry {
         id: "storage.archive",
         tab: "Data & Storage",
         title_en: "Archive database & messages",
@@ -411,13 +361,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Created by",
         title_id: "Created by",
         keywords: "author fanyzp pembuat",
-    },
-    SettingEntry {
-        id: "about.contributors",
-        tab: "About",
-        title_en: "Contributors",
-        title_id: "Contributors",
-        keywords: "solo project kontributor",
     },
     SettingEntry {
         id: "about.report_bug",
@@ -556,24 +499,6 @@ pub(super) fn row_hl_stacked(
     paint_highlight(ui, hl, motion, id, rect, t);
 }
 
-/// `form_row` plus the search-jump highlight for the row with
-/// registry id `id`.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn form_row_hl<R>(
-    ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
-    id: &str,
-    t: core::theme::Tokens,
-    label: &str,
-    hint: Option<&str>,
-    add: impl FnOnce(&mut egui::Ui) -> R,
-) -> R {
-    let (r, rect) = form_row(ui, t, label, hint, add);
-    paint_highlight(ui, hl, motion, id, rect, t);
-    r
-}
-
 /// The category icon for a settings tab id, shared by the
 /// navigation column and the legacy simple list panel.
 fn settings_tab_icon(item: &str) -> crate::icons::Icon {
@@ -583,7 +508,6 @@ fn settings_tab_icon(item: &str) -> crate::icons::Icon {
         "Notifications" => crate::icons::Icon::Bell,
         "Privacy & Security" => crate::icons::Icon::Shield,
         "Shortcuts" => crate::icons::Icon::Keyboard,
-        "Features" => crate::icons::Icon::Blocks,
         "Business" => crate::icons::Icon::Storefront,
         "Data & Storage" => crate::icons::Icon::Database,
         _ => crate::icons::Icon::Info,
@@ -621,7 +545,7 @@ impl App {
                     // header and list share one flat panel, and
                     // spacing separates them (design standard,
                     // hairline discipline).
-                    ui.add_space(SP_4_5);
+                    ui.add_space(SP_3);
                 }
                 for item in panel_items(title) {
                     let selected = title == "Settings" && self.settings_tab == item;
@@ -895,14 +819,13 @@ impl App {
                                 "Notifications" => self.page_notifications(ui, t),
                                 "Privacy & Security" => self.page_privacy(ui, t),
                                 "Shortcuts" => self.page_shortcuts(ui, t),
-                                "Features" => self.page_features(ui, t),
                                 "Business" => self.page_business(ui, t),
                                 "Data & Storage" => self.page_storage(ui, t),
                                 _ => self.page_about(ui, t),
                             }
                         });
                     }
-                    ui.add_space(SP_4_5);
+                    ui.add_space(SP_3);
                 });
             },
         );
@@ -1166,7 +1089,6 @@ fn tab_label(item: &str) -> String {
         "Notifications" => crate::i18n::t("settings.notifications"),
         "Privacy & Security" => crate::i18n::t("settings.privacy"),
         "Shortcuts" => crate::i18n::t("settings.shortcuts"),
-        "Features" => crate::i18n::t("settings.features"),
         "Business" => crate::i18n::t("business.title"),
         "Data & Storage" => crate::i18n::t("settings.storage"),
         "About" => crate::i18n::t("settings.about"),
@@ -1293,8 +1215,8 @@ fn segmented(
 /// reference client's settings rhythm (rows in a section
 /// carry no hairlines; the hairline belongs between
 /// sections, where settings_card closes the group). The
-/// total matches the spacing the old in-group hairline
-/// occupied, so row rhythm does not shift.
+/// compact pass (owner, 1 Dec 2026) halves the break from
+/// 16 px to 8 px.
 fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
     divider_inset(ui, t, 0.0);
 }
@@ -1304,15 +1226,16 @@ fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
 /// timer rows 34); with the in-group hairline gone it only
 /// keeps the call sites' spacing.
 fn divider_inset(ui: &mut egui::Ui, _t: core::theme::Tokens, _inset: f32) {
-    ui.add_space(SP_4);
+    ui.add_space(SP_2);
 }
 
 /// The height the row grammar gives a label column: the
 /// title (16 px) and the description (14 px), the reference
 /// client's settings text pairing, each wrapped at the
-/// column's capped width, with 10 px of air above and
-/// below, floored at 52 px so a bare title row still reads
-/// as a settings row instead of a line of text.
+/// column's capped width, with 6 px of air above and
+/// below (compact pass, owner, 1 Dec 2026), floored at
+/// 44 px so a bare title row still reads as a settings row
+/// instead of a line of text.
 fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
     let (title_h, desc_h) = ui.ctx().fonts_mut(|f| {
         let title_h = {
@@ -1337,7 +1260,7 @@ fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
         };
         (title_h, desc_h)
     });
-    (title_h + desc_h + 20.0).max(52.0)
+    (title_h + desc_h + 12.0).max(44.0)
 }
 
 /// A settings row: title + description on the left, control on
@@ -1384,16 +1307,6 @@ fn row_with(
         },
     );
     resp.response.rect
-}
-
-/// The calibration slider's rail width inside its field:
-/// the field minus the value box's reserve, floored only at
-/// a usable minimum. The old floor of 80 px made rail plus
-/// value box wider than the field at the minimum window,
-/// so the value painted past the card and the scroll
-/// viewport clipped it.
-pub(super) fn slider_rail_width(field_w: f32) -> f32 {
-    (field_w - 72.0).max(24.0)
 }
 
 /// Whether a two-button control of the given width must
@@ -1546,7 +1459,7 @@ fn row_with_wrapped_text(
     let control_w = width - label_w - 8.0;
     let height = row_height(ui, title, desc, label_w)
         .max(wrapped_text_height(ui, text, size, control_w) + 16.0)
-        .max(52.0);
+        .max(44.0);
     let resp = ui.allocate_ui_with_layout(
         Vec2::new(width, height),
         egui::Layout::left_to_right(egui::Align::Center),
@@ -1777,7 +1690,6 @@ pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
             "Notifications",
             "Privacy & Security",
             "Shortcuts",
-            "Features",
             "Business",
             "Data & Storage",
             "About",
@@ -1876,18 +1788,6 @@ mod tests {
         assert!(!choice_row_stacks(336.0));
         assert!(!choice_row_stacks(550.0));
         assert!(!choice_row_stacks(1440.0));
-    }
-
-    #[test]
-    fn slider_rail_width_keeps_rail_and_value_inside_the_field() {
-        // The minimum window's field is 112 wide: the rail
-        // takes what the value reserve leaves, so rail plus
-        // value box stay inside the field.
-        assert_eq!(slider_rail_width(112.0), 40.0);
-        // Roomy fields keep the established rail exactly.
-        assert_eq!(slider_rail_width(472.0), 400.0);
-        // A degenerate field still yields a usable rail.
-        assert_eq!(slider_rail_width(60.0), 24.0);
     }
 
     #[test]
@@ -2006,13 +1906,63 @@ mod tests {
     }
 
     #[test]
+    fn removed_contributors_row_is_not_searchable() {
+        // The About page dropped its Contributors row (it
+        // repeated the Repository link), but the registry
+        // entry stayed behind: search offered a result whose
+        // activation switched the page and armed a highlight
+        // for a row that does not exist. The entry is gone;
+        // the queries that used to find it, in both
+        // languages, must not surface it.
+        for query in ["contributors", "kontributor", "solo project"] {
+            assert!(
+                !result_ids(query).iter().any(|(_, id)| *id == "about.contributors"),
+                "the removed row must not surface for {query:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_registry_entry_is_painted_by_a_page() {
+        // The registry's contract (see SettingEntry): entries
+        // exist only for rows the pages actually render, and
+        // a search activation highlights the row through the
+        // id the page paints. An entry no page paints is a
+        // dead result: the jump switches the page and arms a
+        // highlight nothing ever shows or consumes. The
+        // painted ids live in the page sources (the Shortcuts
+        // page paints the ids from the SHORTCUTS table, so
+        // that file is part of the corpus).
+        let corpus = concat!(
+            include_str!("about.rs"),
+            include_str!("appearance.rs"),
+            include_str!("blocked.rs"),
+            include_str!("business.rs"),
+            include_str!("chats.rs"),
+            include_str!("notifications.rs"),
+            include_str!("privacy.rs"),
+            include_str!("shortcuts.rs"),
+            include_str!("storage.rs"),
+            include_str!("../shortcuts.rs"),
+        );
+        for entry in SETTINGS_REGISTRY {
+            let quoted = format!("\"{}\"", entry.id);
+            assert!(
+                corpus.contains(&quoted),
+                "registry entry {} is painted by no settings page",
+                entry.id
+            );
+        }
+    }
+
+    #[test]
     fn removed_feature_switches_are_not_searchable() {
         // The Features switch rows are gone (the features
         // are built in), so their registry entries went
         // with them; the queries that used to find the
-        // switches must not surface them. The GIF configuration
-        // rows that stayed are still searchable (see the
-        // gif_limit registry test below).
+        // switches must not surface them. The GIF search
+        // rows went with the feature itself, so its switch
+        // query must not surface anything either.
         for (query, id) in
             [("markdown", "export-chat"), ("stickers", "stickers"), ("gif search", "giphy")]
         {
@@ -2090,53 +2040,6 @@ mod tests {
         // the label is exactly the workspace version the
         // updater compares against.
         assert_eq!(version_label(), env!("CARGO_PKG_VERSION"));
-    }
-
-    #[test]
-    fn rating_labels_are_human_and_stored_values_unchanged() {
-        // The dropdown renders labels; the stored GIPHY codes
-        // are what `giphy::fetch_params` validates and what
-        // gets written back, so the mapping is display-only.
-        assert_eq!(super::features::rating_label("g"), "General");
-        assert_eq!(super::features::rating_label("pg"), "PG");
-        assert_eq!(super::features::rating_label("pg-13"), "PG-13");
-        assert_eq!(super::features::rating_label("r"), "R");
-        // An unknown stored value renders as the default's
-        // label, matching the fallback in fetch_params.
-        assert_eq!(super::features::rating_label("bogus"), "General");
-    }
-
-    #[test]
-    fn gif_limit_registry_entry_uses_the_search_name() {
-        // The row was renamed from "Results per fetch" to
-        // "Results per search"; the registry entry (the search
-        // index's single source of truth) carries the new title
-        // in both languages, and the old name finds nothing.
-        let entry = SETTINGS_REGISTRY.iter().find(|e| e.id == "features.gif_limit").unwrap();
-        assert_eq!(entry.title_en, "Results per search");
-        assert_eq!(entry.title_id, "Hasil per pencarian");
-        assert!(result_ids("results per search").contains(&("Features", "features.gif_limit")));
-        assert!(settings_search_results("results per fetch").is_empty());
-        assert!(result_ids("pencarian").contains(&("Features", "features.gif_limit")));
-    }
-
-    #[test]
-    fn advanced_disclosure_starts_collapsed_and_holds_the_sliders() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let app = App::new(Args::parse(), &ctx);
-        assert!(!app.appearance_advanced_open, "the disclosure is collapsed by default");
-        // Only the two calibration sliders live under it;
-        // every other Appearance row stays on the page surface.
-        assert!(super::appearance::advanced_contains("appearance.saturation"));
-        assert!(super::appearance::advanced_contains("appearance.contrast"));
-        assert!(!super::appearance::advanced_contains("appearance.theme"));
-        assert!(!super::appearance::advanced_contains("appearance.motion"));
-        // And both sliders stay searchable while collapsed:
-        // the registry entries are the index, the page opens
-        // the disclosure when a jump targets them.
-        assert!(result_ids("saturation").contains(&("Appearance", "appearance.saturation")));
-        assert!(result_ids("contrast").contains(&("Appearance", "appearance.contrast")));
     }
 
     #[test]

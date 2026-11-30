@@ -6,8 +6,10 @@ name: Build
 # version tags (build plus an automatic signed release), and
 # manual runs. A manual run must name an existing version
 # tag; the build jobs check out that tag and the release job
-# publishes it. Pushes to contributor branches (fanyzp/*)
-# never trigger it.
+# validates the tag, then publishes it from the release
+# environment, whose deployment policy only allows runs
+# from main and from version tags. Pushes to contributor
+# branches (fanyzp/*) never trigger it.
 #
 # The release job stages the five release assets, generates
 # SHA256SUMS, signs it with the RELEASE_SIGNING_KEY secret
@@ -35,9 +37,13 @@ jobs:
     name: linux-x86_64
     runs-on: ubuntu-latest
     steps:
+      # A dispatch checks out the tag by its fully qualified
+      # ref, so a branch that happens to share the tag's name
+      # can never be built in its place. Pushes keep
+      # github.ref (the branch for main, the tag for tags).
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       - name: System dependencies
         run: |
@@ -94,7 +100,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
       # the Windows runners carry it in the preinstalled
@@ -148,9 +154,47 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     needs: [linux-x86_64, windows-x86_64]
     runs-on: ubuntu-latest
+    # Serialize release jobs across runs: the publish step
+    # reads the current Latest marker and then creates a
+    # release, and two overlapping runs must not interleave
+    # those steps. cancel-in-progress stays false, so a
+    # running release is never cancelled mid-publish, and
+    # queue: max lets up to 100 waiting release jobs keep
+    # their place instead of the default single pending
+    # slot, where a newer job would replace an older one.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+      queue: max
+    # The release environment gates this job: its deployment
+    # policy only allows runs from main and from version
+    # tags, so a run from any other ref cannot reach the
+    # RELEASE_SIGNING_KEY secret.
+    environment: release
     permissions:
       contents: write
     steps:
+      # A dispatch names its tag as free text, and checkout
+      # would accept a branch name in its place, so prove the
+      # tag is a well-formed version tag that exists on the
+      # remote before anything is published under its name.
+      - name: Validate release tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'; then
+            echo "refusing to release '$TAG': not a version tag (expected vMAJOR.MINOR.PATCH)" >&2
+            exit 1
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null; then
+            echo "refusing to release '$TAG': no such tag exists" >&2
+            exit 1
+          fi
+          echo "release tag $TAG validated"
+
       # The release metadata (install.sh, the pinned pubkey in
       # update.rs, and docs/releases/<tag>.md) comes from main,
       # so a dispatch can publish a tag that predates the notes
@@ -159,7 +203,7 @@ jobs:
       - name: Check out main (release metadata)
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: refs/heads/main
 
       - name: Download Linux artifact
         uses: actions/download-artifact@v4
@@ -230,8 +274,57 @@ jobs:
           else
             notes_args=(--generate-notes)
           fi
+          # Only a version newer than the current latest
+          # release may take the Latest marker; re-releasing
+          # an older version must not move the marker back,
+          # because install.sh and the updater follow it. A
+          # failed lookup is not proof that no release
+          # exists: retry it, then confirm absence from the
+          # release list, and stop rather than publish blind.
+          latest_args=(--latest=false)
+          current_latest=""
+          for attempt in 1 2 3; do
+            if current_latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2>/dev/null)"; then
+              break
+            fi
+            current_latest=""
+            if [ "$attempt" -lt 3 ]; then sleep 5; fi
+          done
+          if [ -z "$current_latest" ]; then
+            release_count="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq 'length')"
+            if [ "$release_count" != "0" ]; then
+              echo "the current latest release could not be read; refusing to publish blind" >&2
+              exit 1
+            fi
+            latest_args=(--latest)
+          else
+            comparison=0
+            python3 -c '
+          import re, sys
+          def key(v):
+              m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$", v)
+              if m is None:
+                  return None
+              core = tuple(int(x) for x in m.groups()[:3])
+              pre = m.group(4)
+              if pre is None:
+                  return (core, 1, ())
+              ids = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split("."))
+              return (core, 0, ids)
+          a, b = key(sys.argv[1]), key(sys.argv[2])
+          if a is None or b is None:
+              sys.exit(2)
+          sys.exit(0 if a > b else 1)
+          ' "$TAG" "$current_latest" || comparison=$?
+            if [ "$comparison" -eq 0 ]; then
+              latest_args=(--latest)
+            elif [ "$comparison" -ne 1 ]; then
+              echo "could not compare '$TAG' with the current latest '$current_latest'; refusing to publish blind" >&2
+              exit 1
+            fi
+          fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --title "$TAG" --latest "${notes_args[@]}" \
+            --title "$TAG" "${latest_args[@]}" "${notes_args[@]}" \
             release/install.sh release/zaprust-linux-x86_64 \
             release/zaprust-linux-x86_64.rpm \
             release/zaprust-windows-x86_64.exe release/ZapRust-Setup.exe \

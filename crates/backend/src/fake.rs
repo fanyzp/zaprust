@@ -100,6 +100,7 @@ pub const FAKE_BIZ_JID: &str = "10000000035@s.whatsapp.net";
 /// Label ids of the scripted synced labels (business-fixture
 /// gate only).
 pub const FAKE_LABEL_URGENT_ID: &str = "fake-label-urgent";
+/// Second scripted label id.
 pub const FAKE_LABEL_VIP_ID: &str = "fake-label-vip";
 /// Order id of the scripted order message (business-fixture
 /// gate only).
@@ -157,7 +158,9 @@ pub const FAKE_STRESS_NAME: &str =
 /// JIDs of the scripted group call's other members and of the
 /// waiting-room guest.
 pub const FAKE_MEMBER2_JID: &str = "10000000004@s.whatsapp.net";
+/// Third scripted group member.
 pub const FAKE_MEMBER3_JID: &str = "10000000007@s.whatsapp.net";
+/// The waiting-room guest's JID.
 pub const FAKE_GUEST_JID: &str = "10000000013@s.whatsapp.net";
 
 /// JID of the Dexter Morgan demo DM: an easter egg in the

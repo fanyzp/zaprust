@@ -1286,12 +1286,14 @@ impl Store {
                                     OR excluded.title LIKE '% ••• %'
                                     OR (excluded.title LIKE '+%' AND (excluded.title LIKE '%•%'
                                         OR excluded.title LIKE '%∙%' OR excluded.title LIKE '%․%'
-                                        OR excluded.title LIKE '%█%')))
+                                        OR excluded.title LIKE '%█%' OR excluded.title LIKE '%·%'
+                                        OR excluded.title LIKE '%●%' OR excluded.title LIKE '%∗%')))
                                   AND NOT ((length(chats.title) >= 9 AND chats.title NOT GLOB '*[^0-9]*')
                                            OR chats.title LIKE '% ••• %'
                                            OR (chats.title LIKE '+%' AND (chats.title LIKE '%•%'
                                                OR chats.title LIKE '%∙%' OR chats.title LIKE '%․%'
-                                               OR chats.title LIKE '%█%')))
+                                               OR chats.title LIKE '%█%' OR chats.title LIKE '%·%'
+                                               OR chats.title LIKE '%●%' OR chats.title LIKE '%∗%')))
                              THEN chats.title ELSE excluded.title END,
                 kind = excluded.kind,
                 preview = CASE WHEN excluded.timestamp >= chats.timestamp
@@ -1350,7 +1352,8 @@ impl Store {
                   OR (length(title) >= 9 AND title NOT GLOB '*[^0-9]*')
                   OR title LIKE '% ••• %'
                   OR (title LIKE '+%' AND (title LIKE '%•%' OR title LIKE '%∙%'
-                      OR title LIKE '%․%' OR title LIKE '%█%'))
+                      OR title LIKE '%․%' OR title LIKE '%█%' OR title LIKE '%·%'
+                      OR title LIKE '%●%' OR title LIKE '%∗%'))
                   OR (length(title) >= 10 AND title LIKE '+%'
                       AND substr(title, 2) NOT GLOB '*[^0-9]*'))",
             params![chat_jid, title],
@@ -1454,7 +1457,8 @@ impl Store {
              AND ((length(sender) >= 9 AND sender NOT GLOB '*[^0-9]*')
                   OR sender LIKE '% ••• %'
                   OR (sender LIKE '+%' AND (sender LIKE '%•%' OR sender LIKE '%∙%'
-                      OR sender LIKE '%․%' OR sender LIKE '%█%')))",
+                      OR sender LIKE '%․%' OR sender LIKE '%█%' OR sender LIKE '%·%'
+                      OR sender LIKE '%●%' OR sender LIKE '%∗%')))",
             params![sender_jid, name],
         )?;
         // The preview may carry the sender's raw user part
@@ -3769,7 +3773,7 @@ fn server_masked_candidates(user: &str) -> Vec<String> {
     if user.len() < 7 || !user.bytes().all(|b| b.is_ascii_digit()) {
         return Vec::new();
     }
-    ['•', '∙', '․', '█']
+    ['•', '∙', '․', '█', '·', '●', '∗']
         .into_iter()
         .map(|glyph| {
             format!(

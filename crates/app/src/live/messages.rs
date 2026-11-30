@@ -3142,20 +3142,29 @@ mod reaction_tests {
         );
     }
 
-    /// A GIF send that completes after the user switched
-    /// chats still files its echo in the target chat: the
-    /// download finishing late must not cost the archive
-    /// row, or a quit before the confirming upsert loses a
-    /// send the server already accepted.
+    /// A media echo that completes after the user switched
+    /// chats still files in the target chat: the send finishing
+    /// late must not cost the archive row, or a quit before the
+    /// confirming upsert loses a send the server already
+    /// accepted.
     #[test]
-    fn a_gif_send_completing_after_a_chat_switch_is_archived() {
+    fn a_media_echo_after_a_chat_switch_is_archived() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let other_id = jid_id(GROUP_JID);
         app.selected_chat = jid_id(DM_JID);
         app.live.as_mut().unwrap().jids.insert(other_id, GROUP_JID.to_owned());
-        app.complete_live_gif_send(GROUP_JID, "party", vec![1, 2, 3]);
+        app.echo_live_media(
+            other_id,
+            core::model::MessageKind::Video {
+                caption: "party".to_owned(),
+                view_once: false,
+                secs: 3,
+            },
+            "party",
+            "proto-media-1",
+        );
         let rows = app.live.as_ref().unwrap().store.as_ref().unwrap().messages(GROUP_JID).unwrap();
-        assert_eq!(rows.len(), 1, "the late-completing GIF send left no archive row");
+        assert_eq!(rows.len(), 1, "the late-completing media echo left no archive row");
         assert_eq!(rows[0].0.delivery, Some(backend::DeliveryState::Sending));
     }
 

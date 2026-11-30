@@ -13882,14 +13882,12 @@ mod chat_state_routing_tests {
         );
         app.media.textures.insert(1, handle.clone());
         app.media.avatar_textures.insert("Sender".to_owned(), handle.clone());
-        app.picker.giphy_textures.insert("https://example.com/g".to_owned(), handle.clone());
         app.picker.sticker_textures.insert(std::path::PathBuf::from("sticker.png"), handle);
 
         app.clear_in_memory_caches();
 
         assert!(app.media.textures.get(&1).is_none());
         assert!(app.media.avatar_textures.get("Sender").is_none());
-        assert!(app.picker.giphy_textures.get("https://example.com/g").is_none());
         assert!(app
             .picker
             .sticker_textures

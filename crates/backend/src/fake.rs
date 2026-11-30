@@ -8797,6 +8797,64 @@ mod tests {
         ch.commands.send(BackendCommand::Shutdown).unwrap();
     }
 
+    /// A WhatsApp Business account cannot add or delete status
+    /// from a linked device (Business linked devices FAQ), so a
+    /// business fake refuses all three status mutations while a
+    /// consumer fake posts and deletes (the tests above).
+    #[test]
+    fn business_account_status_mutations_are_refused() {
+        let fake = FakeBackend { business_account: true, ..FakeBackend::auto() };
+        let ch = start(fake);
+        ch.commands
+            .send(BackendCommand::PostTextStatus {
+                text: "Out for a walk".to_owned(),
+                recipients: vec![FAKE_DM_JID.to_owned()],
+                privacy: "contacts".to_owned(),
+            })
+            .unwrap();
+        match next(&ch) {
+            BackendEvent::StatusPostFailed { message } => {
+                assert_eq!(
+                    message,
+                    "Adding status is not supported on linked devices for a WhatsApp Business account."
+                );
+            }
+            other => panic!("expected StatusPostFailed, got {other:?}"),
+        }
+        ch.commands
+            .send(BackendCommand::PostMediaStatus {
+                kind: crate::MediaKind::Photo,
+                data: vec![1],
+                mime: "image/png".to_owned(),
+                caption: String::new(),
+                thumbnail: Vec::new(),
+                seconds: 0,
+                recipients: vec![FAKE_DM_JID.to_owned()],
+                privacy: "contacts".to_owned(),
+            })
+            .unwrap();
+        assert!(
+            matches!(next(&ch), BackendEvent::StatusPostFailed { .. }),
+            "media status post refused for a business account"
+        );
+        ch.commands
+            .send(BackendCommand::DeleteStatus {
+                message_id: "fake-status-mine-1".to_owned(),
+                recipients: vec![FAKE_DM_JID.to_owned()],
+            })
+            .unwrap();
+        match next(&ch) {
+            BackendEvent::StatusDeleteFailed { message, .. } => {
+                assert_eq!(
+                    message,
+                    "Deleting status is not supported on linked devices for a WhatsApp Business account."
+                );
+            }
+            other => panic!("expected StatusDeleteFailed, got {other:?}"),
+        }
+        ch.commands.send(BackendCommand::Shutdown).unwrap();
+    }
+
     #[test]
     fn injected_failures_answer_the_typed_failure_events() {
         let fake = FakeBackend {

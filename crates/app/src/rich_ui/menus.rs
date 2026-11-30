@@ -52,6 +52,17 @@ impl App {
         };
         let mine = msg.sender.is_none();
         let is_text = msg.kind == MessageKind::Text;
+        // An edit can only name a message the server already
+        // holds: an echo still Sending has not landed yet and
+        // a Failed one never did, so neither offers Edit (the
+        // edit command is not routed through the chat's send
+        // queue; it would race the queued original or name a
+        // message that does not exist). `start_edit` refuses
+        // the same states as the backstop behind this gate.
+        let edit_settled = !matches!(
+            msg.delivery,
+            Some(core::model::Delivery::Sending | core::model::Delivery::Failed)
+        );
         // An event message carries its own actions (edit and
         // cancel for its creator) below; a canceled event
         // offers neither, it can only be read.
@@ -170,7 +181,7 @@ impl App {
                             self.composer.reply_to = Some((
                                 msg.id,
                                 msg.sender.clone().unwrap_or_else(|| crate::i18n::t("viewer.you")),
-                                msg.body.chars().take(80).collect(),
+                                crate::widgets::truncate_chars(&msg.body, 80),
                             ));
                             close = true;
                         }
@@ -201,6 +212,7 @@ impl App {
                         }
                         if mine
                             && is_text
+                            && edit_settled
                             && crate::widgets::menu_item_icon(
                                 ui,
                                 t,
@@ -945,20 +957,6 @@ impl App {
                             && crate::widgets::menu_item_icon(
                                 ui,
                                 t,
-                                Some(crate::icons::Icon::Blocks),
-                                &crate::i18n::t("attach.interactive"),
-                                None,
-                            )
-                            .clicked()
-                        {
-                            self.composer.interactive_draft =
-                                Some(crate::state::InteractiveDraft::new());
-                            close = true;
-                        }
-                        if !in_channel
-                            && crate::widgets::menu_item_icon(
-                                ui,
-                                t,
                                 Some(crate::icons::Icon::CalendarMonth),
                                 &crate::i18n::t("attach.event"),
                                 None,
@@ -974,18 +972,6 @@ impl App {
                                 start_time: "19:00".to_owned(),
                                 ..Default::default()
                             });
-                            close = true;
-                        }
-                        crate::widgets::soft_separator(ui, t);
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::X),
-                            &crate::i18n::t("common.close"),
-                            Some("Esc"),
-                        )
-                        .clicked()
-                        {
                             close = true;
                         }
                     });

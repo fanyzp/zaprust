@@ -136,7 +136,10 @@ impl App {
                 full_rect.left() + fmargin - 6.0,
                 full_rect.bottom() - (COMPOSER_LIFT + 6.0) - self.composer.stack_h,
             ),
-            Pos2::new(full_rect.right() - fmargin + 6.0, full_rect.bottom() - 8.0),
+            Pos2::new(
+                full_rect.right() - fmargin + 6.0,
+                full_rect.bottom() - (COMPOSER_LIFT - 6.0),
+            ),
         );
         ui.painter().rect_filled(
             underlay,
@@ -196,7 +199,7 @@ impl App {
                             .corner_radius(CornerRadius::same(pill_r))
                             .stroke(Stroke::new(1.0_f32, rgb(t.border)))
                             .shadow(crate::theme::composer_shadow(t))
-                            .inner_margin(Margin::symmetric(12, 8))
+                            .inner_margin(Margin::symmetric(12, 6))
                             .show(ui, |ui| {
                                 ui.set_width(pill_w - 24.0);
                                 // Staged media bar: the attach flow's
@@ -380,7 +383,17 @@ impl App {
                                     });
                                     ui.add_space(SP_HALF);
                                 }
-                                if let Some((_, qsender, qbody)) = self.composer.reply_to.clone() {
+                                if let Some((qid, qsender, qsnapshot)) =
+                                    self.composer.reply_to.clone()
+                                {
+                                    // The bar shows the quote as
+                                    // it stands now, not as it was
+                                    // when the reply was armed: an
+                                    // edited target shows its
+                                    // edited text, a deleted one
+                                    // its placeholder (see
+                                    // `quote_excerpt_now`).
+                                    let qbody = self.quote_excerpt_now(qid, &qsnapshot);
                                     // The reply bar is an inner
                                     // card inside the pill (the
                                     // depth rule: the
@@ -415,9 +428,9 @@ impl App {
                                                         .color(qs_color),
                                                 );
                                                 ui.label(
-                                                    RichText::new(
-                                                        qbody.chars().take(64).collect::<String>(),
-                                                    )
+                                                    RichText::new(crate::widgets::truncate_chars(
+                                                        &qbody, 64,
+                                                    ))
                                                     .size(crate::bubble::INNER_BODY_SIZE)
                                                     .color(rgb(t.text_secondary)),
                                                 );
@@ -667,7 +680,7 @@ impl App {
                                                 )
                                                 .frame(
                                                     egui::Frame::NONE
-                                                        .inner_margin(Margin::symmetric(4, 8)),
+                                                        .inner_margin(Margin::symmetric(4, 6)),
                                                 );
                                             // While the quick-reply
                                             // chooser owns Enter (the
@@ -735,17 +748,6 @@ impl App {
                                                 response.request_focus();
                                             }
                                             input_focused = response.has_focus();
-                                            // Spell-check underlines
-                                            // (row 128): painted over
-                                            // the laid-out draft from
-                                            // the edit's own galley,
-                                            // clipped to the text
-                                            // rect, so they track
-                                            // wrapping and scrolling
-                                            // exactly.
-                                            if self.spell_check && !staged_active {
-                                                self.paint_spell_underlines(ui, &edit_output, t);
-                                            }
                                             // Read-by-action: focusing or
                                             // typing in the composer is a
                                             // real read action (see live.rs).
@@ -1053,6 +1055,16 @@ impl App {
                                     // on the wire (extendedText context),
                                     // not just on the local echo.
                                     let quoted = self.live_quote_for_reply();
+                                    // The echo carries the same
+                                    // excerpt the wire just took
+                                    // (resolved at send time by
+                                    // `live_quote_for_reply`), so
+                                    // the local quote cannot show
+                                    // text the sent quote does
+                                    // not, most importantly a body
+                                    // deleted since the reply was
+                                    // armed.
+                                    let wire_excerpt = quoted.as_ref().map(|q| q.excerpt.clone());
                                     self.send_live_text(&body, quoted);
                                     // Attach the quote
                                     // context to the local
@@ -1062,7 +1074,7 @@ impl App {
                                         if reply_in_chat {
                                             if let Some(echo) = self.conversation.last_mut() {
                                                 echo.quoted_sender = Some(qs);
-                                                echo.quoted_body = Some(qb);
+                                                echo.quoted_body = Some(wire_excerpt.unwrap_or(qb));
                                             }
                                         }
                                     }
@@ -1082,10 +1094,17 @@ impl App {
                                             stamp.clone(),
                                         )
                                     };
-                                    if let Some((_, qs, qb)) = self.composer.reply_to.take() {
+                                    if let Some((qid, qs, qb)) = self.composer.reply_to.take() {
                                         if reply_in_chat {
                                             msg.quoted_sender = Some(qs);
-                                            msg.quoted_body = Some(qb);
+                                            // Resolved at send time
+                                            // like the live quote, so
+                                            // a target edited or
+                                            // deleted since the reply
+                                            // was armed is not quoted
+                                            // with its stale text.
+                                            msg.quoted_body =
+                                                Some(self.quote_excerpt_now(qid, &qb));
                                         }
                                     }
                                     self.conversation.push(msg.clone());
@@ -1344,9 +1363,9 @@ impl App {
 pub(crate) const COMPOSER_MAX_ROWS: usize = 5;
 
 /// Vertical space the text field's own frame adds around the
-/// text: the `Margin::symmetric(4, 8)` inner margin on the
+/// text: the `Margin::symmetric(4, 6)` inner margin on the
 /// composer's text edit, top plus bottom.
-const COMPOSER_FIELD_MARGIN_Y: f32 = 16.0;
+const COMPOSER_FIELD_MARGIN_Y: f32 = 12.0;
 
 /// The height the composer input row is floored at: the
 /// 36 px icon buttons it always contains.
@@ -1354,8 +1373,8 @@ const COMPOSER_ROW_MIN_H: f32 = 36.0;
 
 /// The composer pill's vertical inner margins, top plus
 /// bottom (the pill Frame is built with
-/// `Margin::symmetric(12, 8)`).
-const COMPOSER_PILL_MARGIN_Y: f32 = 16.0;
+/// `Margin::symmetric(12, 6)`).
+const COMPOSER_PILL_MARGIN_Y: f32 = 12.0;
 
 /// The composer text field's egui id, named explicitly so the
 /// chat-open autofocus can request focus for the field before
@@ -1644,12 +1663,12 @@ mod tests {
     // The line height the shipped theme produces for the
     // Body font (14 px Inter): the value the layout probe
     // measured in the running app, where a one-line field is
-    // 33 px tall including its 16 px of frame margins.
+    // 29 px tall including its 12 px of frame margins.
     const LINE_H: f32 = 17.0;
 
     #[test]
     fn empty_draft_is_the_one_line_pill() {
-        assert_eq!(composer_field_height(1, LINE_H), 33.0);
+        assert_eq!(composer_field_height(1, LINE_H), 29.0);
         // The row is floored at the 36 px icon buttons, so a
         // one-line (or degenerate zero-row) draft yields
         // exactly the one-line row the shipped pill has.
@@ -1659,15 +1678,15 @@ mod tests {
 
     #[test]
     fn multiline_draft_grows_one_line_at_a_time() {
-        assert_eq!(composer_field_height(2, LINE_H), 50.0);
-        assert_eq!(composer_row_height(2, LINE_H), 50.0);
-        assert_eq!(composer_row_height(3, LINE_H), 67.0);
+        assert_eq!(composer_field_height(2, LINE_H), 46.0);
+        assert_eq!(composer_row_height(2, LINE_H), 46.0);
+        assert_eq!(composer_row_height(3, LINE_H), 63.0);
     }
 
     #[test]
     fn growth_is_capped_at_the_max_rows() {
         assert_eq!(composer_row_height(12, LINE_H), composer_row_height(COMPOSER_MAX_ROWS, LINE_H));
-        assert_eq!(composer_field_height(12, LINE_H), 101.0);
+        assert_eq!(composer_field_height(12, LINE_H), 97.0);
     }
 
     #[test]
@@ -1719,7 +1738,7 @@ mod tests {
         // maps back to the one-line height, so clearing the
         // draft (or sending it) shrinks the pill on the same
         // frame.
-        assert_eq!(composer_row_height(5, LINE_H), 101.0);
+        assert_eq!(composer_row_height(5, LINE_H), 97.0);
         assert_eq!(composer_row_height(1, LINE_H), 36.0);
     }
 }

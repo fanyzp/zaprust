@@ -172,13 +172,15 @@ pub(crate) const BADGE_HEIGHT: f32 = 20.0;
 pub(crate) const BADGE_FONT: f32 = 12.0;
 /// Badge horizontal padding, per side.
 pub(crate) const BADGE_PAD_X: f32 = 6.0;
-/// Chip height: WhatsApp's filter chip is a 32 px pill
-/// carrying 14 px text.
-pub(crate) const CHIP_HEIGHT: f32 = 32.0;
+/// Chip height: the compact pass (owner, 1 Dec 2026) takes
+/// the filter chip from a 32 px pill to 28 px, the height the
+/// chat list's chip strip already reserves, carrying 14 px
+/// text.
+pub(crate) const CHIP_HEIGHT: f32 = 28.0;
 /// Chip text size.
 pub(crate) const CHIP_FONT: f32 = 14.0;
 /// Chip horizontal padding, per side.
-pub(crate) const CHIP_PAD_X: f32 = 14.0;
+pub(crate) const CHIP_PAD_X: f32 = 12.0;
 
 /// The measured size of one count badge at `scale` (the chat
 /// row's pop animation scales the badge; every other caller
@@ -367,51 +369,6 @@ pub(crate) fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) ->
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Paints the edge fade of a horizontally scrolling strip: a
-/// gradient from transparent to the surface colour `bg` at each
-/// edge where content is clipped, so a strip that continues past
-/// the panel edge says so instead of cutting a chip mid-label.
-/// Flat colour only at full opacity; the fade itself is a
-/// two-stop alpha ramp, the one sanctioned gradient in the app
-/// (it is a clipping cue, not a surface fill).
-pub(crate) fn strip_edge_fades(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    bg: Rgb,
-    fade_left: bool,
-    fade_right: bool,
-) {
-    const W: f32 = 28.0;
-    let base = rgb(bg);
-    let solid = Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), 255);
-    let clear = Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), 0);
-    let mut mesh = egui::Mesh::default();
-    let mut quad = |x0: f32, x1: f32, c0: Color32, c1: Color32| {
-        let base_idx = mesh.vertices.len() as u32;
-        mesh.colored_vertex(egui::Pos2::new(x0, rect.top()), c0);
-        mesh.colored_vertex(egui::Pos2::new(x1, rect.top()), c1);
-        mesh.colored_vertex(egui::Pos2::new(x0, rect.bottom()), c0);
-        mesh.colored_vertex(egui::Pos2::new(x1, rect.bottom()), c1);
-        mesh.indices.extend([
-            base_idx,
-            base_idx + 1,
-            base_idx + 2,
-            base_idx + 2,
-            base_idx + 1,
-            base_idx + 3,
-        ]);
-    };
-    if fade_left {
-        quad(rect.left(), rect.left() + W, solid, clear);
-    }
-    if fade_right {
-        quad(rect.right() - W, rect.right(), clear, solid);
-    }
-    if !mesh.is_empty() {
-        painter.add(egui::Shape::mesh(mesh));
-    }
-}
-
 /// The one chip row: chips laid out left to right at their
 /// measured sizes, flowing onto a second row when the row is
 /// full, so every chip is fully visible at any panel width.
@@ -424,9 +381,7 @@ pub(crate) fn strip_edge_fades(
 /// advertising the continuation; flowing removes the clip
 /// by construction, and the selected
 /// chip needs no scrolling into view because it is never out
-/// of view. (The calls shortcut strip still scrolls and still
-/// uses `strip_edge_fades`; it is a row of contact circles,
-/// not chips, and its content is unbounded by design.)
+/// of view.
 pub(crate) fn chip_flow_row(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     ui.scope(|ui| {
         // The wrapped rows take the same gap as the chips in

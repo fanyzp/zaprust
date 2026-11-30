@@ -153,7 +153,7 @@ impl App {
                 // scroll offsets (content coordinates) and
                 // painted positions through it.
                 let content_top = ui.cursor().top();
-                ui.add_space(SP_2_5);
+                ui.add_space(SP_2);
                 // The older-history loading row (design
                 // standard section 22): painted only while a
                 // page request for this chat is outstanding
@@ -430,7 +430,7 @@ impl App {
                     let day_break =
                         idx == 0 || msg.day_label() != self.conversation[idx - 1].day_label();
                     if day_break {
-                        day_chip(ui, t, msg.day_label());
+                        day_chip(ui, t, &crate::live::day_label_display(msg.day_label()));
                         ui.add_space(SP_2);
                     } else if idx > 0 && time_chip_between(&self.conversation[idx - 1], msg) {
                         // A centered time chip when a real pause
@@ -474,6 +474,21 @@ impl App {
                             }
                         }
                         let run_items = &self.conversation[idx..idx + run];
+                        // The album card opens a sender run when a
+                        // separator precedes it or the previous
+                        // message belongs to another sender: the
+                        // same test the single-bubble path applies
+                        // for group_first, so the card carries the
+                        // tail exactly when a bubble would.
+                        let album_key = group_key(msg, key_of(msg));
+                        let album_group_first = sep_break
+                            || match (&album_key, idx.checked_sub(1).map(|i| &self.conversation[i]))
+                            {
+                                (Some(k), Some(prev)) => {
+                                    group_key(prev, key_of(prev)).as_ref() != Some(k)
+                                }
+                                _ => true,
+                            };
                         let (alpha, rise) = crate::anim::message_entrance(
                             ui,
                             chat.id,
@@ -530,6 +545,7 @@ impl App {
                                     &self.media.textures,
                                     &self.media.video_textures,
                                     album_demo,
+                                    album_group_first,
                                 )
                             })
                             .inner;
@@ -557,6 +573,98 @@ impl App {
                             }
                         }
                         idx += run;
+                        continue;
+                    }
+                    // An unsupported message reads the same
+                    // way the official client shows it: one
+                    // quiet centered system line carrying the
+                    // not-supported notice, never a participant's
+                    // bubble with a sender header, and no
+                    // per-kind subtitle under the line (the
+                    // official client shows no such subtitle;
+                    // the payload kind stays in the chat list
+                    // preview and the export, where it already
+                    // lives as the message body).
+                    if matches!(msg.kind, core::model::MessageKind::Unsupported { .. }) {
+                        system_chip(ui, t, &crate::i18n::t("conversation.unsupported"));
+                        ui.add_space(RUN_GAP_SPACE);
+                        if windowed {
+                            let settled = (ui.cursor().top() - iter_top - iter_rise).max(0.0);
+                            self.stream_heights.insert(
+                                crate::conversation::anchor::RowKey::Row(
+                                    self.conversation[iterations[iter_idx].0].id,
+                                ),
+                                settled,
+                            );
+                            if anchor_fix.is_some_and(|(ti, _)| ti == iter_idx) {
+                                anchor_fix_rect = Some(egui::Rect::from_min_size(
+                                    egui::Pos2::new(rect.left(), iter_top),
+                                    egui::Vec2::new(rect.width(), ui.cursor().top() - iter_top),
+                                ));
+                            }
+                        }
+                        // A locate (search jump, starred jump)
+                        // can target this row: it used to ride
+                        // the bubble path, so the scroll, the
+                        // fading highlight and the search wash
+                        // apply to the notice row exactly as
+                        // they apply to a bubble.
+                        let notice_rect = egui::Rect::from_min_size(
+                            egui::Pos2::new(rect.left(), iter_top),
+                            egui::Vec2::new(rect.width(), ui.cursor().top() - iter_top),
+                        );
+                        if self.scroll_to_message == Some(msg.id) {
+                            ui.scroll_to_rect_animation(
+                                notice_rect,
+                                Some(egui::Align::Center),
+                                egui::style::ScrollAnimation::new(
+                                    2600.0,
+                                    egui::emath::Rangef::new(0.18, 0.22),
+                                ),
+                            );
+                        }
+                        if self.highlight_message == Some(msg.id) {
+                            let now_t = ui.ctx().input(|i| i.time);
+                            if self.highlight_started.is_none() {
+                                self.highlight_started = Some(now_t);
+                            }
+                            let start = self.highlight_started.unwrap_or(now_t);
+                            let progress = ((now_t - start) / 1.8) as f32;
+                            if progress < 1.0 {
+                                let alpha = ((1.0 - progress) * 70.0) as u8;
+                                let mut wash = rgb(t.accent);
+                                wash = egui::Color32::from_rgba_unmultiplied(
+                                    wash.r(),
+                                    wash.g(),
+                                    wash.b(),
+                                    alpha,
+                                );
+                                ui.painter().rect_filled(
+                                    notice_rect.expand(3.0),
+                                    CornerRadius::same(crate::bubble::BUBBLE_RADIUS + 2),
+                                    wash,
+                                );
+                                ui.ctx().request_repaint();
+                            } else {
+                                self.highlight_message = None;
+                                self.highlight_started = None;
+                            }
+                        }
+                        if self.chat_search.open && self.chat_search.current == Some(msg.id) {
+                            let mut wash = rgb(t.accent);
+                            wash = egui::Color32::from_rgba_unmultiplied(
+                                wash.r(),
+                                wash.g(),
+                                wash.b(),
+                                55,
+                            );
+                            ui.painter().rect_filled(
+                                notice_rect.expand(3.0),
+                                CornerRadius::same(crate::bubble::BUBBLE_RADIUS + 2),
+                                wash,
+                            );
+                        }
+                        idx += 1;
                         continue;
                     }
                     // System notices (group events, timer
@@ -683,7 +791,7 @@ impl App {
                     // embedded cache), the GIF flag and the
                     // view-once state of the kinds whose kind
                     // carries no flag of its own.
-                    let (sticker_animated, sticker_lottie) = self
+                    let (_, sticker_lottie) = self
                         .live
                         .as_ref()
                         .and_then(|s| s.sticker_anim.get(&msg.id).copied())
@@ -701,7 +809,10 @@ impl App {
                                 if let Some(tex) = crate::media::decode_photo(ui.ctx(), &frame) {
                                     self.media.textures.insert(msg.id, tex);
                                 } else {
-                                    self.media.thumb_decode_failed.insert((msg.id, fingerprint));
+                                    crate::state::insert_decode_negative(
+                                        &mut self.media.thumb_decode_failed,
+                                        (msg.id, fingerprint),
+                                    );
                                 }
                             }
                         }
@@ -792,8 +903,6 @@ impl App {
                             .live
                             .as_ref()
                             .is_some_and(|s| s.gif_videos.contains(&msg.id)),
-                        sticker_animated,
-                        sticker_lottie,
                         location_thumb: location_thumb_pair.map(|(id, _)| id),
                         document_thumb: document_thumb_pair.map(|(id, _)| id),
                         preview_thumb: preview_thumb_pair.map(|(id, _)| id),
@@ -1448,9 +1557,9 @@ impl App {
 /// the same sender pack tight, a new run breathes, and a run
 /// carrying reaction pills keeps its own slightly tighter
 /// clearance (the pills hang below the bubble into the gap).
-const RUN_TIGHT_SPACE: f32 = 3.0;
-const RUN_GAP_SPACE: f32 = 14.0;
-const REACTED_SPACE: f32 = 13.0;
+const RUN_TIGHT_SPACE: f32 = 2.0;
+const RUN_GAP_SPACE: f32 = 12.0;
+const REACTED_SPACE: f32 = 12.0;
 
 /// Assigns sender-name colors for one conversation: palette
 /// colors go to distinct senders in first-appearance order,
@@ -1835,7 +1944,14 @@ fn time_chip_between(prev: &Message, msg: &Message) -> bool {
 /// display name in the demo), so two group members who share
 /// a display name never pack into one run.
 fn group_key(m: &Message, key: Option<String>) -> Option<(bool, Option<String>)> {
-    if m.kind == core::model::MessageKind::System {
+    // System rows and unsupported notices are not participant
+    // messages: they break a sender group instead of joining
+    // it, so the bubbles around them keep their own group
+    // header and avatar placement.
+    if matches!(
+        m.kind,
+        core::model::MessageKind::System | core::model::MessageKind::Unsupported { .. }
+    ) {
         None
     } else {
         Some((m.is_mine(), key))
@@ -1896,7 +2012,7 @@ fn iter_estimate(conversation: &[Message], first: usize, len: usize) -> f32 {
         core::model::MessageKind::ListMsg { sections, .. } => {
             90.0 + 30.0 * sections.iter().map(|s| s.rows.len()).sum::<usize>() as f32
         }
-        core::model::MessageKind::Unsupported { .. } => 68.0,
+        core::model::MessageKind::Unsupported { .. } => 46.0,
         core::model::MessageKind::Text => 68.0,
     }
 }

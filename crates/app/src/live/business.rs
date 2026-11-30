@@ -349,6 +349,7 @@ impl crate::state::App {
                     && !self.business.deleted_label_ids.contains(&label_id)
                 {
                     self.business.label_editor_error = Some(message.clone());
+                    self.business.label_editor_error_reportable = true;
                 }
             }
             backend::LabelAction::SetChat { label_id, chat_jid, .. } => {
@@ -416,6 +417,7 @@ impl crate::state::App {
         let name = draft_name.trim().to_owned();
         if name.is_empty() {
             self.business.label_editor_error = Some(crate::i18n::t("labels.name_required"));
+            self.business.label_editor_error_reportable = false;
             return;
         }
         let (id, is_new) = match draft_id {
@@ -760,9 +762,11 @@ impl crate::state::App {
                 failed: None,
                 collections: None,
                 collections_loading: false,
+                landed: false,
             });
         state.loading = false;
         state.failed = None;
+        state.landed = true;
         for product in products {
             // A page that answers twice lands once: the same
             // product id never appends again.
@@ -786,6 +790,7 @@ impl crate::state::App {
                 failed: None,
                 collections: None,
                 collections_loading: false,
+                landed: false,
             });
         state.loading = false;
         state.failed = Some(message);
@@ -805,6 +810,7 @@ impl crate::state::App {
                 failed: None,
                 collections: None,
                 collections_loading: false,
+                landed: false,
             });
         state.collections = Some(collections);
         state.collections_loading = false;
@@ -823,6 +829,7 @@ impl crate::state::App {
                 failed: None,
                 collections: None,
                 collections_loading: false,
+                landed: false,
             });
         state.collections_loading = false;
     }
@@ -1674,13 +1681,58 @@ mod tests {
 
     /// the collections leg of the plan: a
     /// collections failure that never landed is retried
-    /// on reopen too.
+    /// on reopen too. The catalog page is landed first,
+    /// so the plan's catalog leg is settled and only the
+    /// collections leg speaks.
     #[test]
     fn a_failed_collections_fetch_is_retried_when_the_catalog_is_reopened() {
         let mut app = bare_app();
+        app.apply_catalog_fetched("123@s.whatsapp.net".into(), Vec::new(), None);
         app.apply_collections_fetch_failed("123@s.whatsapp.net".into(), "boom".into());
         let state = &app.business.catalogs["123@s.whatsapp.net"];
         assert_eq!(state.fetch_plan(), (false, true), "the unlanded collections refetch");
+    }
+
+    /// a first page whose fetch died with its session
+    /// is asked for again on reopen: the boundary
+    /// released its loading flag and recorded no
+    /// failure, so an entry whose first page never
+    /// landed reads exactly like a landed empty
+    /// catalog, and no opener ever refetches it. On
+    /// the tree without the landed mark this state's
+    /// plan is (false, false) after the release and
+    /// the catalog is stranded empty.
+    #[test]
+    fn a_first_page_that_never_landed_is_refetched_when_the_catalog_is_reopened() {
+        let mut app = bare_app();
+        // The collections answer lands first (it
+        // creates the entry), then the first page's
+        // fetch is in flight in the same entry.
+        app.apply_collections_fetched("123@s.whatsapp.net".into(), Vec::new());
+        app.business
+            .catalogs
+            .get_mut("123@s.whatsapp.net")
+            .expect("the collections answer created the entry")
+            .loading = true;
+        // While the fetch is in flight a reopen asks
+        // for nothing (preserved behavior).
+        let state = &app.business.catalogs["123@s.whatsapp.net"];
+        assert_eq!(state.fetch_plan(), (false, false), "an in-flight first page is not re-asked");
+        // The session ends: the boundary releases the
+        // loading flag, and no answer ever lands.
+        app.release_in_flight_state();
+        let state = &app.business.catalogs["123@s.whatsapp.net"];
+        assert!(!state.loading, "control: the boundary released the loading flag");
+        assert_eq!(
+            state.fetch_plan(),
+            (true, false),
+            "the never-landed first page is asked for again; the landed collections are not"
+        );
+        // And a landed empty catalog is not re-asked:
+        // the landed mark is what tells the two apart.
+        app.apply_catalog_fetched("123@s.whatsapp.net".into(), Vec::new(), None);
+        let state = &app.business.catalogs["123@s.whatsapp.net"];
+        assert_eq!(state.fetch_plan(), (false, false), "a landed empty catalog rests");
     }
 
     /// a first page of only hidden products

@@ -627,9 +627,11 @@ impl App {
             }
             let mut failed = false;
             let mut replaced = false;
+            let mut saw_items = false;
             for msg in drained {
                 match msg {
                     GiphyMsg::Items(Ok(items)) => {
+                        saw_items = true;
                         self.picker.giphy_items = items;
                         // A result has arrived, even an empty
                         // one: the tab stops reading as loading.
@@ -638,6 +640,7 @@ impl App {
                         replaced = self.load_visible_giphy_previews(ctx);
                     }
                     GiphyMsg::Items(Err(e)) => {
+                        saw_items = true;
                         // An error is a response too: the wait
                         // is over, whatever it brought.
                         self.picker.giphy_responded = true;
@@ -662,6 +665,19 @@ impl App {
                         }
                     }
                 }
+            }
+            if disconnected && !saw_items && !self.picker.giphy_responded {
+                // The fetch worker died without reporting (a
+                // panic, a spawn that never started): the wait
+                // is over, so end it with an error, exactly as
+                // the media fetch poll below does, instead of
+                // leaving the tab on its loading row forever.
+                // The preview worker cannot land here: it only
+                // starts after an Items result has set
+                // giphy_responded, so its disconnect is the
+                // ordinary end of a preview batch.
+                self.picker.giphy_responded = true;
+                self.notice = Some(Notice::error("GIF: the fetch worker stopped.".to_owned()));
             }
             if failed || (disconnected && !replaced) {
                 self.picker.giphy_rx = None;

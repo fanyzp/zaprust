@@ -1133,37 +1133,6 @@ pub(super) fn video_download_params(
     .map_err(|_| "That video's stored download reference is not usable.".to_owned())
 }
 
-/// Downloads a video message's bytes into memory for playback.
-/// Only view-once videos take this path: viewing inside the app
-/// is what view-once permits, while writing the bytes to a file
-/// is what it forbids (regular videos stream to the cache file
-/// instead, see [`fetch_video_to_file`]). The byte budget still
-/// applies.
-pub(super) async fn fetch_video_bytes(
-    client: &whatsapp_rust::Client,
-    proto: &whatsapp_rust::prelude::wa::Message,
-) -> Result<Vec<u8>, String> {
-    let proto = unwrap_media_proto(proto);
-    let Some(video) = proto.video_message.as_option().or_else(|| proto.ptv_message.as_option())
-    else {
-        return Err("That message is not a video.".to_owned());
-    };
-    check_declared_length(video.file_length)?;
-    client.download(video, download_limits()).await.map_err(download_error_message)
-}
-
-/// Downloads a view-once video's bytes into memory from its
-/// archived reference. Same in-memory discipline as
-/// [`fetch_video_bytes`].
-pub(super) async fn fetch_video_by_ref(
-    client: &whatsapp_rust::Client,
-    reference: &crate::VideoRef,
-) -> Result<Vec<u8>, String> {
-    check_declared_length(Some(reference.file_length))?;
-    let params = video_download_params(reference)?;
-    client.download(&params, download_limits()).await.map_err(download_error_message)
-}
-
 /// The declared plaintext length a poster download runs under.
 /// The wire states no length for the poster, so this is a
 /// budget figure, not a measurement: a poster is one JPEG
@@ -1517,10 +1486,12 @@ pub(super) fn location_thumbnail_of(
     proto: &whatsapp_rust::prelude::wa::Message,
 ) -> Option<Vec<u8>> {
     let base = unwrap_media_proto(proto);
-    let thumb =
-        base.location_message.as_option().and_then(|l| l.jpeg_thumbnail.clone()).or_else(|| {
-            base.live_location_message.as_option().and_then(|l| l.jpeg_thumbnail.clone())
-        });
+    // Only the static pin's snapshot: a live location's
+    // snapshot pictures the live position, and live locations
+    // are unsupported on linked devices (their messages file
+    // as placeholders, never as cards), so theirs is not
+    // carried.
+    let thumb = base.location_message.as_option().and_then(|l| l.jpeg_thumbnail.clone());
     thumb.filter(|t| !t.is_empty() && t.len() <= MAX_PHOTO_THUMBNAIL_BYTES)
 }
 
@@ -1638,6 +1609,85 @@ pub(super) type RetryTargets = std::sync::Arc<
         std::collections::VecDeque<(String, String)>,
     )>,
 >;
+
+/// The forwarding state a message's context info states: whether
+/// the sender's client marked it forwarded, and the forwarding
+/// counter it carried (`forwarding_score`). The counter is what
+/// WhatsApp's "Forwarded many times" label reads (see
+/// [`crate::FORWARDED_MANY_TIMES_THRESHOLD`]); a payload with no
+/// context info, or one that states neither field, yields
+/// `(false, 0)`. Read with the same per-kind walk as
+/// [`mentioned_jids_of`]: in practice one content kind is set,
+/// but the walk reads whichever slot the payload used.
+pub(super) fn forwarding_of(proto: &whatsapp_rust::prelude::wa::Message) -> (bool, u32) {
+    let base = unwrap_media_proto(proto);
+    let mut forwarded = false;
+    let mut score = 0u32;
+    let mut read = |context: Option<&whatsapp_rust::prelude::wa::ContextInfo>| {
+        if let Some(context) = context {
+            forwarded |= context.is_forwarded.unwrap_or(false);
+            score = score.max(context.forwarding_score.unwrap_or(0));
+        }
+    };
+    if let Some(m) = base.extended_text_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.image_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.video_message.as_option().or_else(|| base.ptv_message.as_option()) {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.document_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.audio_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.sticker_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.buttons_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.list_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.interactive_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.location_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.live_location_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.contact_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.contacts_array_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.product_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.template_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.group_invite_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.poll_creation_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.event_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.album_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    (forwarded, score)
+}
 
 /// Records one message's retry addressing, with the proto
 /// cache's FIFO eviction discipline.

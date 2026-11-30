@@ -33,8 +33,8 @@ use super::translate::{
 };
 use super::util::{
     abort_latest, build_message_target, cap_event_secrets, cap_poll_secrets, download_proto,
-    error_words, event_response_payload, fetch_photo_by_ref, fetch_photo_bytes, fetch_video_by_ref,
-    fetch_video_bytes, fetch_video_file_by_ref, fetch_video_to_file, fetch_voice_by_ref,
+    error_words, event_response_payload, fetch_photo_by_ref, fetch_photo_bytes,
+    fetch_video_file_by_ref, fetch_video_to_file, fetch_voice_by_ref,
     fetch_voice_bytes, lock_cache, parse_address, poll_vote_payload, proto_is_view_once,
     received_event_secret, received_poll_secret, selected_indices, send_failure, spawn_latest,
     unix_now, EventSecrets, LatestTask, PollSecrets, ProtoCache,
@@ -48,6 +48,18 @@ use super::util::{
 /// library's documented contract (a full mailbox drops the newest
 /// event), so this is headroom, not a guarantee.
 const EVENT_QUEUE_CAPACITY: usize = 4096;
+
+/// The failure every fetch of view-once content answers with.
+/// A linked device is not meant to receive view-once content
+/// (the reference libraries surface only an unavailable
+/// placeholder for it), so the backend serves none of it: no
+/// display fetch, no playback fetch, no poster, no download.
+/// The translation already withholds the content's references
+/// and thumbnails; these refusals are the session-side half,
+/// covering the payloads the session itself still holds in its
+/// protocol cache.
+const VIEW_ONCE_UNAVAILABLE: &str =
+    "View-once media is not available on this device. View it on your phone.";
 
 /// Total budget for one media send (upload plus send) at the
 /// dispatch loop's call site. The library's media HTTP client
@@ -685,6 +697,15 @@ fn status_privacy_setting(spelling: &str) -> whatsapp_rust::StatusPrivacySetting
         "denylist" => whatsapp_rust::StatusPrivacySetting::DenyList,
         _ => whatsapp_rust::StatusPrivacySetting::Contacts,
     }
+}
+
+/// Whether a JID addresses a broadcast list: any `@broadcast`
+/// address except the status broadcast, which is not a list.
+/// Creating and viewing broadcast lists are unsupported on
+/// linked devices and the reference libraries refuse sends
+/// addressed to them, so this backend refuses them too.
+fn is_broadcast_list(jid: &str) -> bool {
+    jid != super::translate::STATUS_BROADCAST_JID && jid.ends_with("@broadcast")
 }
 
 /// The chat a command sends to, when the command is one of the
@@ -1983,6 +2004,27 @@ pub(super) async fn run_async(
         // own order, and its outcome flows back through the same
         // event channel as every serial handler's.
         if let Some(chat) = chat_send_target(&cmd).map(str::to_owned) {
+            if is_broadcast_list(&chat) {
+                // A send addressed to a broadcast list never
+                // reaches the send queues: broadcast lists are
+                // not supported on linked devices, so the send
+                // is refused here, in the one place every chat
+                // send passes. The refusal names the send's own
+                // ID, like every other send failure; an id-less
+                // send is dropped instead of failed by a name it
+                // never carried (the fail_queued_sends rule).
+                if let Some((chat_jid, Some(message_id))) = queued_send_identity(&cmd) {
+                    events.emit(BackendEvent::MessageSendFailed {
+                        chat_jid,
+                        message_id,
+                        failure: crate::SendFailure {
+                            kind: crate::SendFailureKind::Rejected,
+                            stage: crate::SendFailureStage::Other,
+                        },
+                    });
+                }
+                continue;
+            }
             let spawn_drain = send_queues
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -3539,6 +3581,17 @@ pub(super) async fn run_async(
                         .get(&(from_chat_jid.clone(), message_id.clone()))
                         .cloned();
                     match (proto, to_chat_jid.parse::<Jid>()) {
+                        (Some(_), Ok(_)) if is_broadcast_list(&to_chat_jid) => {
+                            // Forwarding into a broadcast list is
+                            // a send like any other, and sends to
+                            // broadcast lists are refused on
+                            // linked devices.
+                            events.emit(BackendEvent::Error {
+                                message: "Sending to a broadcast list is not supported \
+                                          on linked devices."
+                                    .to_owned(),
+                            });
+                        }
                         (Some(proto), Ok(_)) if proto_is_view_once(&proto) => {
                             // The app gates this too; the backend
                             // refuses as well so no caller can relay
@@ -4591,12 +4644,24 @@ pub(super) async fn run_async(
                         .0
                         .get(&(chat_jid.clone(), message_id.clone()))
                         .cloned();
+                    // View-once content is never downloaded on
+                    // a linked device (see
+                    // VIEW_ONCE_UNAVAILABLE): the app refuses
+                    // the gesture already, and the backend
+                    // refuses as well so no caller can save
+                    // media the sender sealed.
+                    let sealed = proto.as_ref().is_some_and(|p| proto_is_view_once(p));
+                    if sealed {
+                        events.emit(BackendEvent::Error {
+                            message: "View-once media cannot be downloaded.".to_owned(),
+                        });
+                    }
                     // A document received before this session is
                     // no longer in the protocol cache; its
                     // archived reference still downloads it, the
                     // same fallback the display fetches use.
-                    let handled_by_ref = proto.is_none() && document_ref.is_some();
-                    if proto.is_none() {
+                    let handled_by_ref = !sealed && proto.is_none() && document_ref.is_some();
+                    if !sealed && proto.is_none() {
                         if let Some(reference) = document_ref {
                             let client = client.clone();
                             let events = events.clone();
@@ -4642,7 +4707,7 @@ pub(super) async fn run_async(
                             });
                         }
                     }
-                    if !handled_by_ref {
+                    if !sealed && !handled_by_ref {
                         match proto {
                             Some(proto) => {
                                 // The download runs as its own task: a
@@ -4744,37 +4809,53 @@ pub(super) async fn run_async(
                     let events = events.clone();
                     let targets = retry_for_commands.clone();
                     tokio::spawn(async move {
-                        let fetched = match (&proto, &photo_ref) {
-                            (Some(proto), _) => fetch_photo_bytes(&client, proto).await,
-                            (None, Some(reference)) => fetch_photo_by_ref(&client, reference).await,
-                            (None, None) => Err("That photo is not available: it was received \
-                                                 before this session and has no stored \
-                                                 download reference."
-                                .to_owned()),
-                        };
-                        // A failed download gets one media-retry
-                        // recovery: WhatsApp media objects expire
-                        // from the CDN, history photos above all,
-                        // and the author's device can re-upload.
-                        let fetched = match fetched {
-                            Ok(bytes) => Ok(bytes),
-                            Err(message) => {
-                                let fields = proto
-                                    .as_ref()
-                                    .and_then(|p| super::util::media_fields_of(p))
-                                    .or_else(|| photo_ref.as_ref().map(super::util::photo_fields));
-                                match fields {
-                                    Some(fields) => retry_fetch_bytes(
-                                        &client,
-                                        &events,
-                                        &targets,
-                                        &chat_jid,
-                                        &message_id,
-                                        &fields,
-                                    )
-                                    .await
-                                    .ok_or(message),
-                                    None => Err(message),
+                        // View-once content is never served on a
+                        // linked device (see
+                        // VIEW_ONCE_UNAVAILABLE): the refusal
+                        // replaces the fetch and its media-retry
+                        // recovery alike, because the retry would
+                        // re-request the sealed bytes from the
+                        // author's device.
+                        let sealed = proto.as_ref().is_some_and(|p| proto_is_view_once(p));
+                        let fetched = if sealed {
+                            Err(VIEW_ONCE_UNAVAILABLE.to_owned())
+                        } else {
+                            let fetched = match (&proto, &photo_ref) {
+                                (Some(proto), _) => fetch_photo_bytes(&client, proto).await,
+                                (None, Some(reference)) => {
+                                    fetch_photo_by_ref(&client, reference).await
+                                }
+                                (None, None) => Err("That photo is not available: it was received \
+                                                     before this session and has no stored \
+                                                     download reference."
+                                    .to_owned()),
+                            };
+                            // A failed download gets one media-retry
+                            // recovery: WhatsApp media objects expire
+                            // from the CDN, history photos above all,
+                            // and the author's device can re-upload.
+                            match fetched {
+                                Ok(bytes) => Ok(bytes),
+                                Err(message) => {
+                                    let fields = proto
+                                        .as_ref()
+                                        .and_then(|p| super::util::media_fields_of(p))
+                                        .or_else(|| {
+                                            photo_ref.as_ref().map(super::util::photo_fields)
+                                        });
+                                    match fields {
+                                        Some(fields) => retry_fetch_bytes(
+                                            &client,
+                                            &events,
+                                            &targets,
+                                            &chat_jid,
+                                            &message_id,
+                                            &fields,
+                                        )
+                                        .await
+                                        .ok_or(message),
+                                        None => Err(message),
+                                    }
                                 }
                             }
                         };
@@ -4807,37 +4888,51 @@ pub(super) async fn run_async(
                     let events = events.clone();
                     let targets = retry_for_commands.clone();
                     tokio::spawn(async move {
-                        let fetched = match (&proto, &voice_ref) {
-                            (Some(proto), _) => fetch_voice_bytes(&client, proto).await,
-                            (None, Some(reference)) => fetch_voice_by_ref(&client, reference).await,
-                            (None, None) => {
-                                Err("That voice note is not available: it was received \
-                                                 before this session and has no stored \
-                                                 download reference."
-                                    .to_owned())
-                            }
-                        };
-                        // One media-retry recovery on failure,
-                        // same as FetchPhoto.
-                        let fetched = match fetched {
-                            Ok(bytes) => Ok(bytes),
-                            Err(message) => {
-                                let fields = proto
-                                    .as_ref()
-                                    .and_then(|p| super::util::media_fields_of(p))
-                                    .or_else(|| voice_ref.as_ref().map(super::util::voice_fields));
-                                match fields {
-                                    Some(fields) => retry_fetch_bytes(
-                                        &client,
-                                        &events,
-                                        &targets,
-                                        &chat_jid,
-                                        &message_id,
-                                        &fields,
-                                    )
-                                    .await
-                                    .ok_or(message),
-                                    None => Err(message),
+                        // View-once content is never served on a
+                        // linked device (see
+                        // VIEW_ONCE_UNAVAILABLE): the refusal
+                        // replaces the fetch and its media-retry
+                        // recovery alike.
+                        let sealed = proto.as_ref().is_some_and(|p| proto_is_view_once(p));
+                        let fetched = if sealed {
+                            Err(VIEW_ONCE_UNAVAILABLE.to_owned())
+                        } else {
+                            let fetched = match (&proto, &voice_ref) {
+                                (Some(proto), _) => fetch_voice_bytes(&client, proto).await,
+                                (None, Some(reference)) => {
+                                    fetch_voice_by_ref(&client, reference).await
+                                }
+                                (None, None) => {
+                                    Err("That voice note is not available: it was received \
+                                                     before this session and has no stored \
+                                                     download reference."
+                                        .to_owned())
+                                }
+                            };
+                            // One media-retry recovery on failure,
+                            // same as FetchPhoto.
+                            match fetched {
+                                Ok(bytes) => Ok(bytes),
+                                Err(message) => {
+                                    let fields = proto
+                                        .as_ref()
+                                        .and_then(|p| super::util::media_fields_of(p))
+                                        .or_else(|| {
+                                            voice_ref.as_ref().map(super::util::voice_fields)
+                                        });
+                                    match fields {
+                                        Some(fields) => retry_fetch_bytes(
+                                            &client,
+                                            &events,
+                                            &targets,
+                                            &chat_jid,
+                                            &message_id,
+                                            &fields,
+                                        )
+                                        .await
+                                        .ok_or(message),
+                                        None => Err(message),
+                                    }
                                 }
                             }
                         };
@@ -4859,79 +4954,40 @@ pub(super) async fn run_async(
                     // Playback fetch (see the command's docs).
                     // Resolution order mirrors FetchPhoto: the
                     // session's protocol payload first, then the
-                    // archived reference. The view-once flag picks
-                    // the discipline: view-once bytes travel in
-                    // memory only, regular videos stream into the
-                    // video cache folder. The transfer runs as its
-                    // own task so the dispatch loop never waits
-                    // behind the network.
+                    // archived reference, streaming into the video
+                    // cache folder. The transfer runs as its own
+                    // task so the dispatch loop never waits behind
+                    // the network. View-once videos are refused
+                    // before any of that: whether the caller
+                    // states the flag or the cached payload
+                    // carries it, no byte of view-once content
+                    // moves on a linked device, in memory or into
+                    // the cache folder alike (see
+                    // VIEW_ONCE_UNAVAILABLE).
                     let proto = lock_cache(&proto_cache)
                         .0
                         .get(&(chat_jid.clone(), message_id.clone()))
                         .cloned();
-                    let client = client.clone();
-                    let events = events.clone();
-                    let targets = retry_for_commands.clone();
-                    let dir = config.data_dir.join("video-cache");
-                    // The stem follows the same naming contract
-                    // as media downloads (see FetchPhoto's sibling
-                    // DownloadMedia arm), so the app's bookkeeping
-                    // can name the cached file without a second
-                    // scheme.
-                    let stem = crate::downloaded_media_stem(&chat_jid, &message_id);
-                    tokio::spawn(async move {
-                        if view_once {
-                            let fetched = match (&proto, &video_ref) {
-                                (Some(proto), _) => fetch_video_bytes(&client, proto).await,
-                                (None, Some(reference)) => {
-                                    fetch_video_by_ref(&client, reference).await
-                                }
-                                (None, None) => {
-                                    Err("That video is not available: it was received \
-                                                     before this session and has no stored \
-                                                     download reference."
-                                        .to_owned())
-                                }
-                            };
-                            // One media-retry recovery on failure,
-                            // same as FetchPhoto.
-                            let fetched = match fetched {
-                                Ok(bytes) => Ok(bytes),
-                                Err(message) => {
-                                    let fields = proto
-                                        .as_ref()
-                                        .and_then(|p| super::util::media_fields_of(p))
-                                        .or_else(|| {
-                                            video_ref.as_ref().map(super::util::video_fields)
-                                        });
-                                    match fields {
-                                        Some(fields) => retry_fetch_bytes(
-                                            &client,
-                                            &events,
-                                            &targets,
-                                            &chat_jid,
-                                            &message_id,
-                                            &fields,
-                                        )
-                                        .await
-                                        .ok_or(message),
-                                        None => Err(message),
-                                    }
-                                }
-                            };
-                            match fetched {
-                                Ok(bytes) => events.emit(BackendEvent::VideoBytes {
-                                    chat_jid,
-                                    message_id,
-                                    bytes,
-                                }),
-                                Err(message) => events.emit(BackendEvent::VideoFetchFailed {
-                                    chat_jid,
-                                    message_id,
-                                    message,
-                                }),
-                            }
-                        } else {
+                    let sealed =
+                        view_once || proto.as_ref().is_some_and(|p| proto_is_view_once(p));
+                    if sealed {
+                        events.emit(BackendEvent::VideoFetchFailed {
+                            chat_jid,
+                            message_id,
+                            message: VIEW_ONCE_UNAVAILABLE.to_owned(),
+                        });
+                    } else {
+                        let client = client.clone();
+                        let events = events.clone();
+                        let targets = retry_for_commands.clone();
+                        let dir = config.data_dir.join("video-cache");
+                        // The stem follows the same naming contract
+                        // as media downloads (see FetchPhoto's sibling
+                        // DownloadMedia arm), so the app's bookkeeping
+                        // can name the cached file without a second
+                        // scheme.
+                        let stem = crate::downloaded_media_stem(&chat_jid, &message_id);
+                        tokio::spawn(async move {
                             let fetched = match (&proto, &video_ref) {
                                 (Some(proto), _) => {
                                     fetch_video_to_file(&client, proto, &dir, &stem).await
@@ -4999,8 +5055,8 @@ pub(super) async fn run_async(
                                     message,
                                 }),
                             }
-                        }
-                    });
+                        });
+                    }
                 }
                 BackendCommand::FetchVideoPoster { chat_jid, message_id, poster_ref } => {
                     // Display fetch, in memory only, mirroring
@@ -5021,6 +5077,13 @@ pub(super) async fn run_async(
                     let events = events.clone();
                     tokio::spawn(async move {
                         let fetched = match (&proto, &poster_ref) {
+                            // A view-once video's poster is a
+                            // frame of the sealed content: never
+                            // served on a linked device (see
+                            // VIEW_ONCE_UNAVAILABLE).
+                            _ if proto.as_ref().is_some_and(|p| proto_is_view_once(p)) => {
+                                Err(VIEW_ONCE_UNAVAILABLE.to_owned())
+                            }
                             (Some(proto), _) => {
                                 super::util::fetch_poster_bytes(&client, proto).await
                             }
@@ -5059,7 +5122,14 @@ pub(super) async fn run_async(
                     let events = events.clone();
                     let targets = retry_for_commands.clone();
                     tokio::spawn(async move {
+                        // A view-once sticker's bytes are sealed
+                        // content: never served on a linked
+                        // device, and the media-retry recovery
+                        // below must not re-request them either
+                        // (see VIEW_ONCE_UNAVAILABLE).
+                        let sealed = proto.as_ref().is_some_and(|p| proto_is_view_once(p));
                         let fetched = match (&proto, &sticker_ref) {
+                            _ if sealed => Err(String::new()),
                             (Some(proto), _) => {
                                 super::util::fetch_sticker_bytes(&client, proto).await
                             }
@@ -5073,6 +5143,7 @@ pub(super) async fn run_async(
                         };
                         let fetched = match fetched {
                             Ok(bytes) => Ok(bytes),
+                            Err(message) if sealed => Err(message),
                             Err(message) => {
                                 let fields = proto
                                     .as_ref()
@@ -5925,6 +5996,18 @@ mod tests {
     fn confirmed_logout_reports_no_problem() {
         use whatsapp_rust::DeregistrationOutcome;
         assert!(logout_problem(&DeregistrationOutcome::Confirmed).is_none());
+    }
+
+    /// The broadcast-list refusal keys on the address alone:
+    /// every `@broadcast` address except the status feed is a
+    /// broadcast list, and ordinary chats never match.
+    #[test]
+    fn broadcast_list_addresses_are_recognized() {
+        assert!(is_broadcast_list("12345@broadcast"));
+        assert!(!is_broadcast_list("status@broadcast"));
+        assert!(!is_broadcast_list("12345@s.whatsapp.net"));
+        assert!(!is_broadcast_list("120363123456789012@g.us"));
+        assert!(!is_broadcast_list("12345@newsletter"));
     }
 
     /// A logout that never reached the server (the socket was

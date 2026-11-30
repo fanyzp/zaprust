@@ -23,7 +23,7 @@ mod shortcuts;
 mod storage;
 
 use crate::state::{App, Notice};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3_5, SP_4, SP_4_5, SP_SECTION};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_SECTION};
 use crate::widgets::{avatar, form_row, number_field, radio_row, select, text_field_password};
 use core::theme::ThemeId;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
@@ -59,20 +59,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "dark light auto mode gelap terang nord monokai gray whatsapp preset palette",
     },
     SettingEntry {
-        id: "appearance.saturation",
-        tab: "Appearance",
-        title_en: "Saturation",
-        title_id: "Saturasi",
-        keywords: "color intensity slider warna",
-    },
-    SettingEntry {
-        id: "appearance.contrast",
-        tab: "Appearance",
-        title_en: "Contrast",
-        title_id: "Kontras",
-        keywords: "color slider warna",
-    },
-    SettingEntry {
         id: "appearance.font_size",
         tab: "Appearance",
         title_en: "Font size",
@@ -106,13 +92,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Enter sends",
         title_id: "Enter sends",
         keywords: "ctrl enter keyboard kirim",
-    },
-    SettingEntry {
-        id: "chats.spell_check",
-        tab: "Chats",
-        title_en: "Spell check",
-        title_id: "Pemeriksa ejaan",
-        keywords: "spelling dictionary underline misspelled ejaan kamus garis bawah salah eja",
     },
     SettingEntry {
         id: "chats.keep_archived",
@@ -155,13 +134,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Read receipts",
         title_id: "Read receipts",
         keywords: "blue ticks centang biru dibaca",
-    },
-    SettingEntry {
-        id: "privacy.typing",
-        tab: "Privacy & Security",
-        title_en: "Typing indicators",
-        title_id: "Typing indicators",
-        keywords: "typing presence mengetik",
     },
     SettingEntry {
         id: "privacy.link_previews",
@@ -413,13 +385,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "author fanyzp pembuat",
     },
     SettingEntry {
-        id: "about.contributors",
-        tab: "About",
-        title_en: "Contributors",
-        title_id: "Contributors",
-        keywords: "solo project kontributor",
-    },
-    SettingEntry {
         id: "about.report_bug",
         tab: "About",
         title_en: "Report a bug",
@@ -621,7 +586,7 @@ impl App {
                     // header and list share one flat panel, and
                     // spacing separates them (design standard,
                     // hairline discipline).
-                    ui.add_space(SP_4_5);
+                    ui.add_space(SP_3);
                 }
                 for item in panel_items(title) {
                     let selected = title == "Settings" && self.settings_tab == item;
@@ -881,19 +846,28 @@ impl App {
                         // secondary surface, never a full screen.
                         self.page_blocked(ui, t);
                     } else {
-                        match self.settings_tab {
-                            "Appearance" => self.page_appearance(ui, t),
-                            "Chats" => self.page_chats(ui, t),
-                            "Notifications" => self.page_notifications(ui, t),
-                            "Privacy & Security" => self.page_privacy(ui, t),
-                            "Shortcuts" => self.page_shortcuts(ui, t),
-                            "Features" => self.page_features(ui, t),
-                            "Business" => self.page_business(ui, t),
-                            "Data & Storage" => self.page_storage(ui, t),
-                            _ => self.page_about(ui, t),
-                        }
+                        // Settings pages carry the reference
+                        // client's 24 px content inset: the page
+                        // title, the section headers and the row
+                        // titles all share that one left axis, and
+                        // controls end the same distance from the
+                        // right edge. The blocked page above is a
+                        // list panel and keeps the list geometry.
+                        egui::Frame::new().inner_margin(Margin::symmetric(24, 0)).show(ui, |ui| {
+                            match self.settings_tab {
+                                "Appearance" => self.page_appearance(ui, t),
+                                "Chats" => self.page_chats(ui, t),
+                                "Notifications" => self.page_notifications(ui, t),
+                                "Privacy & Security" => self.page_privacy(ui, t),
+                                "Shortcuts" => self.page_shortcuts(ui, t),
+                                "Features" => self.page_features(ui, t),
+                                "Business" => self.page_business(ui, t),
+                                "Data & Storage" => self.page_storage(ui, t),
+                                _ => self.page_about(ui, t),
+                            }
+                        });
                     }
-                    ui.add_space(SP_4_5);
+                    ui.add_space(SP_3);
                 });
             },
         );
@@ -905,6 +879,16 @@ impl App {
     /// only: activating one switches the page and highlights
     /// the row there; no control is ever duplicated here.
     fn settings_nav(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+        // The settings home leads with the own profile, the
+        // reference client's pattern: one flat row (avatar,
+        // name, about) above the search field and the category
+        // rows, opening the My Profile editor. Before the
+        // profile is seeded there is no name to show, and the
+        // header stays out instead of painting a placeholder.
+        if !self.my_profile.name.trim().is_empty() {
+            self.settings_profile_header(ui, t);
+            ui.add_space(SP_3);
+        }
         // The field spans its column: a fixed 200 in the
         // two-pane sidebar, the full content width in
         // single-pane mode (portrait included), where the nav
@@ -1010,6 +994,56 @@ impl App {
         self.settings_highlight = Some(SettingHighlight { id, started: now, scroll: true });
         self.settings_search.clear();
     }
+
+    /// The settings home's profile header: the own avatar,
+    /// name and about line on one flat 64 px row at the top
+    /// of the navigation column. The whole row is the My
+    /// Profile editor's entry point, like the reference
+    /// client's settings home.
+    fn settings_profile_header(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
+        let hov = crate::anim::hover_factor(ui, "settings_profile_header", response.hovered());
+        if hov > 0.001 {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(crate::theme::RADIUS_SMALL),
+                crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
+            );
+        }
+        let center = Pos2::new(rect.left() + 26.0, rect.center().y);
+        crate::profile::paint_my_avatar_disc(ui.painter(), center, 20.0, &self.my_profile, t);
+        let text_x = rect.left() + 58.0;
+        let budget = (rect.right() - text_x).max(0.0);
+        let about = self.my_profile.about.trim();
+        let name_y = if about.is_empty() { rect.center().y } else { rect.center().y - 10.0 };
+        let name = crate::widgets::ellipsize(
+            ui,
+            self.my_profile.name.trim(),
+            crate::theme::medium(16.0),
+            budget,
+        );
+        ui.painter().text(
+            Pos2::new(text_x, name_y),
+            egui::Align2::LEFT_CENTER,
+            name,
+            crate::theme::medium(16.0),
+            rgb(t.text_primary),
+        );
+        if !about.is_empty() {
+            let about = crate::widgets::ellipsize(ui, about, FontId::proportional(13.0), budget);
+            ui.painter().text(
+                Pos2::new(text_x, rect.center().y + 11.0),
+                egui::Align2::LEFT_CENTER,
+                about,
+                FontId::proportional(13.0),
+                rgb(t.text_secondary),
+            );
+        }
+        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            self.my_profile_open = true;
+        }
+    }
 }
 
 /// One row of the settings navigation column: category icon,
@@ -1022,7 +1056,7 @@ fn settings_nav_row(
     update_dot: bool,
 ) -> bool {
     let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
     // Selected is the steady panel-alt fill; hover and press
     // are the eased washes, so the row under the pointer never
     // reads as the selected one.
@@ -1066,7 +1100,7 @@ fn settings_nav_row(
         Pos2::new(rect.left() + 40.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         tab_label(item),
-        FontId::proportional(15.0),
+        FontId::proportional(16.0),
         if selected { rgb(t.text_primary) } else { rgb(t.text_secondary) },
     );
     if update_dot {
@@ -1106,60 +1140,44 @@ fn tab_label(item: &str) -> String {
     }
 }
 
-/// Page title, the same on every settings page. No
-/// description line under it: entries in this app read as
-/// title plus control, the native settings pattern.
+/// Page title, the same on every settings page: the heading
+/// step in semibold, the reference client's settings page
+/// title. No description line under it: entries in this app
+/// read as title plus control, the native settings pattern.
 fn page_header(ui: &mut egui::Ui, title: &str) {
-    ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_TITLE)));
+    ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_HEADING)));
     ui.add_space(SP_4);
 }
 
-/// Group label above a card: sentence case at the caption size,
-/// the canonical label treatment (DESIGN.md: no all-caps labels,
-/// no eyebrows).
+/// Section header above a settings group: sentence case,
+/// secondary colour, at the 14 px step the reference client's
+/// settings pages use for their section lines (no all-caps
+/// labels, no eyebrows).
 fn group_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: &str) {
-    ui.label(
-        RichText::new(text)
-            .font(crate::theme::medium(crate::theme::TEXT_LABEL))
-            .color(rgb(t.text_secondary)),
-    );
-    ui.add_space(SP_1_5);
+    ui.label(RichText::new(text).font(FontId::proportional(14.0)).color(rgb(t.text_secondary)));
+    ui.add_space(SP_2);
 }
 
-/// One grouped settings card (radius 20, 16px padding on the
-/// 4pt grid).
+/// One group of settings rows. The group is flat, the
+/// reference client's presentation: no card fill, no radius,
+/// no shadow; the rows sit on the page itself at the page
+/// inset, and the group closes with the section hairline
+/// (a full-width 1 px line in the border token) that
+/// separates it from the next section.
 fn settings_card(ui: &mut egui::Ui, t: core::theme::Tokens, body: impl FnOnce(&mut egui::Ui)) {
+    body(ui);
+    ui.add_space(SP_4);
     let width = ui.available_width();
-    // Text-bearing glass: the higher-alpha tint with the card
-    // shadow, so the settings text stays crisp while the page
-    // behind tints through at the edges of the scroll view.
-    let response = crate::theme::glass_text_frame(t, crate::theme::RADIUS_PANEL)
-        .inner_margin(Margin::symmetric(16, 12))
-        .show(ui, |ui| {
-            // Every card spans the full content width, no ragged edges
-            // where a card's width depends on its longest line. The
-            // clamp matters on the first frame inside the nav layout,
-            // where the scroll area still reports a zero width.
-            ui.set_min_width((width - 32.0).max(0.0));
-            body(ui);
-        });
-    // The emboss top edge: one hairline along
-    // the card's top, from the stamped treatment, so a stack of
-    // cards reads as raised surfaces rather than flat fills.
-    crate::theme::paint_raised_edge(
-        ui.painter(),
-        response.response.rect,
-        crate::theme::RADIUS_PANEL,
-        t,
-        t.bg_panel,
-    );
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), Sense::hover());
+    ui.painter().rect_filled(rect, CornerRadius::ZERO, rgb(t.border));
+    ui.add_space(SP_4);
 }
 
 /// The canonical segmented toggle (DESIGN.md): a surface-2
 /// track, the active segment a surface pill. Selection is tone
 /// alone: no border, no accent fill. Returns the clicked
-/// segment's index. Segment geometry matches the shared chip
-/// (label plus (20, 10) padding) so a row keeps its height
+/// segment's index. Segment geometry follows the shared chip
+/// (label plus (28, 12) padding) so a row keeps its height
 /// when it converts.
 fn segmented(
     ui: &mut egui::Ui,
@@ -1174,11 +1192,11 @@ fn segmented(
         .map(|label| {
             ui.ctx().fonts_mut(|f| {
                 f.layout_no_wrap((*label).to_owned(), font.clone(), egui::Color32::WHITE).size().x
-            }) + 20.0
+            }) + 28.0
         })
         .collect();
     let text_h = ui.ctx().fonts_mut(|f| f.row_height(&font));
-    let seg_h = text_h + 10.0;
+    let seg_h = text_h + 12.0;
     let inset = 2.0;
     let track_w = widths.iter().sum::<f32>() + inset * 2.0;
     let track_h = seg_h + inset * 2.0;
@@ -1236,62 +1254,56 @@ fn segmented(
     clicked
 }
 
-/// Group break between rows inside a card: a hairline in the
-/// border token, the canonical allowance (hairlines live
-/// inside one flat list, and a settings card is one). 8 px of
-/// air on each side of the 1 px line, so the total rhythm
-/// matches the spacing-only break it replaces while the rows
-/// gain the separator that makes a card read as a list.
+/// Break between rows inside one group: air alone, the
+/// reference client's settings rhythm (rows in a section
+/// carry no hairlines; the hairline belongs between
+/// sections, where settings_card closes the group). The
+/// compact pass (owner, 1 Dec 2026) halves the break from
+/// 16 px to 8 px.
 fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
     divider_inset(ui, t, 0.0);
 }
 
-/// Inset variant of the hairline: the line starts at the
-/// rows' label column instead of the card's edge (the theme
-/// rows name 66, where their labels start past the radio ring
-/// and the swatch; the timer rows name 34, past the ring).
-fn divider_inset(ui: &mut egui::Ui, t: core::theme::Tokens, inset: f32) {
-    ui.add_space(SP_2);
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), Sense::hover());
-    let line = egui::Rect::from_min_max(
-        Pos2::new(rect.left() + inset, rect.top()),
-        Pos2::new(rect.right(), rect.bottom()),
-    );
-    ui.painter().rect_filled(line, CornerRadius::ZERO, rgb(t.border));
+/// Inset variant of the row break: the inset named the old
+/// hairline's start column (the theme rows name 66, the
+/// timer rows 34); with the in-group hairline gone it only
+/// keeps the call sites' spacing.
+fn divider_inset(ui: &mut egui::Ui, _t: core::theme::Tokens, _inset: f32) {
     ui.add_space(SP_2);
 }
 
 /// The height the row grammar gives a label column: the
-/// title and the description, each wrapped at the column's
-/// capped width, with 8 px of air above and below, floored
-/// at 40 px so a bare title row still reads as a settings
-/// row instead of a line of text.
+/// title (16 px) and the description (14 px), the reference
+/// client's settings text pairing, each wrapped at the
+/// column's capped width, with 6 px of air above and
+/// below (compact pass, owner, 1 Dec 2026), floored at
+/// 44 px so a bare title row still reads as a settings row
+/// instead of a line of text.
 fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
     let (title_h, desc_h) = ui.ctx().fonts_mut(|f| {
         let title_h = {
             let galley = f.layout(
                 title.to_owned(),
-                FontId::proportional(15.0),
+                FontId::proportional(16.0),
                 egui::Color32::WHITE,
                 label_w,
             );
-            galley.rows.len() as f32 * f.row_height(&FontId::proportional(15.0))
+            galley.rows.len() as f32 * f.row_height(&FontId::proportional(16.0))
         };
         let desc_h = if desc.is_empty() {
             0.0
         } else {
             let galley = f.layout(
                 desc.to_owned(),
-                FontId::proportional(12.0),
+                FontId::proportional(14.0),
                 egui::Color32::WHITE,
                 label_w,
             );
-            galley.rows.len() as f32 * f.row_height(&FontId::proportional(12.0)) + 3.0
+            galley.rows.len() as f32 * f.row_height(&FontId::proportional(14.0)) + 3.0
         };
         (title_h, desc_h)
     });
-    (title_h + desc_h + 16.0).max(40.0)
+    (title_h + desc_h + 12.0).max(44.0)
 }
 
 /// A settings row: title + description on the left, control on
@@ -1338,16 +1350,6 @@ fn row_with(
         },
     );
     resp.response.rect
-}
-
-/// The calibration slider's rail width inside its field:
-/// the field minus the value box's reserve, floored only at
-/// a usable minimum. The old floor of 80 px made rail plus
-/// value box wider than the field at the minimum window,
-/// so the value painted past the card and the scroll
-/// viewport clipped it.
-pub(super) fn slider_rail_width(field_w: f32) -> f32 {
-    (field_w - 72.0).max(24.0)
 }
 
 /// Whether a two-button control of the given width must
@@ -1500,7 +1502,7 @@ fn row_with_wrapped_text(
     let control_w = width - label_w - 8.0;
     let height = row_height(ui, title, desc, label_w)
         .max(wrapped_text_height(ui, text, size, control_w) + 16.0)
-        .max(40.0);
+        .max(44.0);
     let resp = ui.allocate_ui_with_layout(
         Vec2::new(width, height),
         egui::Layout::left_to_right(egui::Align::Center),
@@ -1575,9 +1577,9 @@ fn row_with_text_control(
 /// wrapping description under it, in the secondary text token.
 fn label_column(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str, desc: &str) {
     ui.vertical(|ui| {
-        ui.label(RichText::new(title).size(15.0));
+        ui.label(RichText::new(title).size(16.0));
         if !desc.is_empty() {
-            ui.label(RichText::new(desc).size(12.0).color(rgb(t.text_secondary)));
+            ui.label(RichText::new(desc).size(14.0).color(rgb(t.text_secondary)));
         }
     });
 }
@@ -1593,7 +1595,7 @@ fn switch_label_rect(rect: egui::Rect, label_w: f32) -> egui::Rect {
 }
 
 /// A toggle row: the whole row is the switch's hit area, so
-/// the target is the row (at least 40 px tall, the full card
+/// the target is the row (at least 52 px tall, the full row
 /// width) instead of the 46 px track alone. The row answers
 /// hover and press with the radio row's wash language, the
 /// switch sits on the shared right edge and runs on the row's
@@ -1833,18 +1835,6 @@ mod tests {
     }
 
     #[test]
-    fn slider_rail_width_keeps_rail_and_value_inside_the_field() {
-        // The minimum window's field is 112 wide: the rail
-        // takes what the value reserve leaves, so rail plus
-        // value box stay inside the field.
-        assert_eq!(slider_rail_width(112.0), 40.0);
-        // Roomy fields keep the established rail exactly.
-        assert_eq!(slider_rail_width(472.0), 400.0);
-        // A degenerate field still yields a usable rail.
-        assert_eq!(slider_rail_width(60.0), 24.0);
-    }
-
-    #[test]
     fn single_control_row_stacks_when_the_control_reaches_the_title() {
         // The About version-check row at the minimum
         // window: title 101.4 + gap 8 + button 134 over a
@@ -1960,6 +1950,57 @@ mod tests {
     }
 
     #[test]
+    fn removed_contributors_row_is_not_searchable() {
+        // The About page dropped its Contributors row (it
+        // repeated the Repository link), but the registry
+        // entry stayed behind: search offered a result whose
+        // activation switched the page and armed a highlight
+        // for a row that does not exist. The entry is gone;
+        // the queries that used to find it, in both
+        // languages, must not surface it.
+        for query in ["contributors", "kontributor", "solo project"] {
+            assert!(
+                !result_ids(query).iter().any(|(_, id)| *id == "about.contributors"),
+                "the removed row must not surface for {query:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_registry_entry_is_painted_by_a_page() {
+        // The registry's contract (see SettingEntry): entries
+        // exist only for rows the pages actually render, and
+        // a search activation highlights the row through the
+        // id the page paints. An entry no page paints is a
+        // dead result: the jump switches the page and arms a
+        // highlight nothing ever shows or consumes. The
+        // painted ids live in the page sources (the Shortcuts
+        // page paints the ids from the SHORTCUTS table, so
+        // that file is part of the corpus).
+        let corpus = concat!(
+            include_str!("about.rs"),
+            include_str!("appearance.rs"),
+            include_str!("blocked.rs"),
+            include_str!("business.rs"),
+            include_str!("chats.rs"),
+            include_str!("features.rs"),
+            include_str!("notifications.rs"),
+            include_str!("privacy.rs"),
+            include_str!("shortcuts.rs"),
+            include_str!("storage.rs"),
+            include_str!("../shortcuts.rs"),
+        );
+        for entry in SETTINGS_REGISTRY {
+            let quoted = format!("\"{}\"", entry.id);
+            assert!(
+                corpus.contains(&quoted),
+                "registry entry {} is painted by no settings page",
+                entry.id
+            );
+        }
+    }
+
+    #[test]
     fn removed_feature_switches_are_not_searchable() {
         // The Features switch rows are gone (the features
         // are built in), so their registry entries went
@@ -2072,25 +2113,6 @@ mod tests {
         assert!(result_ids("results per search").contains(&("Features", "features.gif_limit")));
         assert!(settings_search_results("results per fetch").is_empty());
         assert!(result_ids("pencarian").contains(&("Features", "features.gif_limit")));
-    }
-
-    #[test]
-    fn advanced_disclosure_starts_collapsed_and_holds_the_sliders() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let app = App::new(Args::parse(), &ctx);
-        assert!(!app.appearance_advanced_open, "the disclosure is collapsed by default");
-        // Only the two calibration sliders live under it;
-        // every other Appearance row stays on the page surface.
-        assert!(super::appearance::advanced_contains("appearance.saturation"));
-        assert!(super::appearance::advanced_contains("appearance.contrast"));
-        assert!(!super::appearance::advanced_contains("appearance.theme"));
-        assert!(!super::appearance::advanced_contains("appearance.motion"));
-        // And both sliders stay searchable while collapsed:
-        // the registry entries are the index, the page opens
-        // the disclosure when a jump targets them.
-        assert!(result_ids("saturation").contains(&("Appearance", "appearance.saturation")));
-        assert!(result_ids("contrast").contains(&("Appearance", "appearance.contrast")));
     }
 
     #[test]

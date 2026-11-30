@@ -16983,7 +16983,7 @@ mod chat_state_routing_tests {
             reply: String::new(),
             error: None,
             deleting: false,
-            dispatched: false,
+            dispatched: None,
         });
         app.contact_about.insert(CHAT_JID.to_owned(), "busy".to_owned());
         app.privacy_state.insert("lastseen".to_owned(), "none".to_owned());

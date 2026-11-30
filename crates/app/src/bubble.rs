@@ -957,8 +957,10 @@ fn human_size(size_bytes: u64) -> String {
 /// messages from the same sender, computed by the conversation):
 /// grouping is carried by the run spacing the caller applies,
 /// the sender name on the first message of an incoming group
-/// run, and the sender avatar on its last. Bubbles carry no
-/// tail; the radius is the same on every message.
+/// run, the sender avatar on its last, and the tail: the first
+/// bubble of a run carries the tail at its top speaker-side
+/// corner, continuation bubbles do not, the WhatsApp run
+/// grammar. The radius is the same on every message.
 #[derive(Clone, Copy)]
 pub(crate) struct BubbleLayout {
     /// First message of its group: show the sender name (group
@@ -982,10 +984,50 @@ pub(crate) struct BubbleLayout {
 /// bubble.
 const AVATAR_SLOT: f32 = 36.0;
 
-/// Bubble corner radius: the rounded-modern geometry rounds
-/// every bubble at 15 px on all sides, with no tail. The typing
-/// indicator bubble in conversation.rs uses the same constant.
-pub(crate) const BUBBLE_RADIUS: u8 = 15;
+/// Bubble corner radius: every bubble rounds at 12 px on all
+/// sides, the modest radius of the WhatsApp shape (the
+/// canonical radius scale's small step; the earlier 15 px
+/// rounded-modern exception is retired). The typing indicator
+/// bubble in conversation.rs uses the same constant.
+pub(crate) const BUBBLE_RADIUS: u8 = 12;
+
+/// Half the diagonal of the bubble tail. The tail is a small
+/// square rotated 45 degrees, centered on the bubble's top
+/// corner on the sender's side, so one half overlaps the
+/// rounded corner and the other half points outward, the
+/// treatment rendered in the qc1637 K2 parity candidate.
+/// The size has a floor from the corner radius: the diamond
+/// must reach the rounded fill along the corner diagonal,
+/// whose inset is BUBBLE_RADIUS * (1 - 1/sqrt(2)) per axis,
+/// so the half diagonal must exceed twice that inset (about
+/// 7.03 at radius 12) or a notch of background shows between
+/// the tail and the bubble. WhatsApp does not publish its
+/// exact tail dimensions, so beyond that floor the size is
+/// UNVERIFIED against the official client.
+const TAIL_HALF_DIAGONAL: f32 = 7.5;
+
+/// The four points of the tail diamond for a bubble rect,
+/// centered on the top-right corner for an outgoing bubble
+/// and the top-left corner for an incoming one, ordered top,
+/// right, bottom, left around the corner. Pure geometry so
+/// the placement is unit-testable without a painter.
+pub(crate) fn tail_points(rect: Rect, outgoing: bool) -> [Pos2; 4] {
+    let cx = if outgoing { rect.right() } else { rect.left() };
+    let cy = rect.top();
+    let d = TAIL_HALF_DIAGONAL;
+    [Pos2::new(cx, cy - d), Pos2::new(cx + d, cy), Pos2::new(cx, cy + d), Pos2::new(cx - d, cy)]
+}
+
+/// Paints the run-first tail in the bubble's own fill. The
+/// tail takes no shadow: at this size the bubble's rect
+/// shadow carries the depth on its own.
+fn paint_bubble_tail(painter: &egui::Painter, rect: Rect, outgoing: bool, color: Color32) {
+    painter.add(egui::Shape::convex_polygon(
+        tail_points(rect, outgoing).to_vec(),
+        color,
+        egui::Stroke::NONE,
+    ));
+}
 
 /// The bubble's share of the message-stream width.
 const BUBBLE_SHARE: f32 = 0.72;
@@ -1305,7 +1347,8 @@ fn paint_embed(
 }
 
 /// Draws one message: the bubble hugs its content, rounds at
-/// 15 px with no tail, and the time + ticks sit inside the
+/// the shared bubble radius, carries the tail when it opens
+/// its sender run, and the time + ticks sit inside the
 /// bubble at the bottom right. Painted manually because egui
 /// frames always stretch to the available width, which is
 /// exactly what made earlier versions look off. Returns an
@@ -2384,6 +2427,15 @@ pub(crate) fn message_bubble(
             crate::theme::bubble_shadow(t).as_shape(rect, CornerRadius::same(BUBBLE_RADIUS)),
         ));
         painter.rect_filled(rect, CornerRadius::same(BUBBLE_RADIUS), bubble_color);
+        // The first bubble of a sender run carries the tail at
+        // its top speaker-side corner, in the bubble's own
+        // fill, inside the bubble's existing footprint.
+        // Stickers never carry one: in the official client a
+        // sticker is bare artwork with no bubble silhouette to
+        // grow a tail from.
+        if layout.group_first && msg.kind != MessageKind::Sticker {
+            paint_bubble_tail(painter, rect, mine, bubble_color);
+        }
         crate::theme::paint_raised_edge(painter, rect, BUBBLE_RADIUS, t, bubble_fill);
 
         // Group sender avatar: the column is reserved for every
@@ -3972,6 +4024,7 @@ pub(crate) fn message_album(
     textures: &crate::extras::TextureCache<u64>,
     video_textures: &crate::extras::TextureCache<u64>,
     demo: Option<egui::TextureId>,
+    group_first: bool,
 ) -> Vec<BubbleAction> {
     let mut actions = Vec::new();
     let mine = items.first().is_some_and(|m| m.is_mine());
@@ -3997,6 +4050,12 @@ pub(crate) fn message_album(
     // a frame stroke and a shadow call after the Phase 1 purge
     // because it paints through its own path.
     painter.rect_filled(card, eframe::egui::CornerRadius::same(BUBBLE_RADIUS), bubble_color);
+    // An album card is a bubble: when it opens its sender run
+    // it carries the same tail, at the same corner, as a
+    // single-message bubble.
+    if group_first {
+        paint_bubble_tail(painter, card, mine, bubble_color);
+    }
     for (i, item) in items.iter().take(shown).enumerate() {
         let row = (i / 2) as f32;
         let col = (i % 2) as f32;
@@ -4114,11 +4173,95 @@ mod tests {
     use super::{
         carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, doc_card_h, doc_dl_rect,
         human_size, is_placeholder_time, list_row_h_for, meta_display_text, meta_glyph_reserve,
-        poll_option_row_h, preview_site, tick_span, voice_dl_rect, voice_pill_rect,
-        voice_wave_rect, CHEVRON_FADE_H, CHEVRON_FADE_W, CHEVRON_LANE, DOC_CARD_PAD_X,
-        DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, META_GLYPH_SIZE, VOICE_DL, VOICE_PILL_W,
+        poll_option_row_h, preview_site, tail_points, tick_span, voice_dl_rect, voice_pill_rect,
+        voice_wave_rect, BUBBLE_RADIUS, CHEVRON_FADE_H, CHEVRON_FADE_W, CHEVRON_LANE,
+        DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, META_GLYPH_SIZE,
+        TAIL_HALF_DIAGONAL, VOICE_DL, VOICE_PILL_W,
+>>>>>>> origin/beta
     };
     use eframe::egui::{Pos2, Rect, Vec2};
+
+    #[test]
+    fn bubble_radius_sits_on_the_small_step_of_the_radius_scale() {
+        // The WhatsApp shape's modest radius: the canonical
+        // scale's small step, not the retired 15 px exception.
+        assert_eq!(BUBBLE_RADIUS, crate::theme::RADIUS_SMALL);
+        assert_eq!(BUBBLE_RADIUS, 12);
+    }
+
+    #[test]
+    fn tail_diamond_centers_on_the_speaker_side_top_corner() {
+        let rect = Rect::from_min_max(Pos2::new(100.0, 50.0), Pos2::new(300.0, 110.0));
+        for (outgoing, corner) in [(true, Pos2::new(300.0, 50.0)), (false, Pos2::new(100.0, 50.0))]
+        {
+            let pts = tail_points(rect, outgoing);
+            // The diamond's centroid is the corner itself, and
+            // every vertex sits exactly one half-diagonal away.
+            let cx = pts.iter().map(|p| p.x).sum::<f32>() / 4.0;
+            let cy = pts.iter().map(|p| p.y).sum::<f32>() / 4.0;
+            assert_eq!(Pos2::new(cx, cy), corner);
+            for p in pts {
+                assert!((p.distance(corner) - TAIL_HALF_DIAGONAL).abs() < 0.001);
+            }
+            // Tip to tip the diamond spans the full diagonal on
+            // both axes, and half of it overlaps the bubble: the
+            // lowest vertex reaches half a diagonal below the
+            // top edge, the highest the same above it.
+            let top = pts.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+            let bottom = pts.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
+            assert_eq!(bottom - top, TAIL_HALF_DIAGONAL * 2.0);
+            assert_eq!(top, rect.top() - TAIL_HALF_DIAGONAL);
+            assert_eq!(bottom, rect.top() + TAIL_HALF_DIAGONAL);
+        }
+    }
+
+    #[test]
+    fn tail_diamond_overlaps_the_rounded_corner() {
+        // The diamond must stay attached to the bubble: the
+        // rounded corner's own diagonal point (where the fill
+        // begins along the corner diagonal) has to lie inside
+        // the diamond, or a notch of background opens between
+        // the tail and the bubble along the diagonal.
+        let rect = Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(220.0, 60.0));
+        let inset = BUBBLE_RADIUS as f32 * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
+        for outgoing in [true, false] {
+            let corner = if outgoing {
+                Pos2::new(rect.right(), rect.top())
+            } else {
+                Pos2::new(rect.left(), rect.top())
+            };
+            let inward = if outgoing { -1.0 } else { 1.0 };
+            let arc_point = Pos2::new(corner.x + inward * inset, corner.y + inset);
+            let manhattan = (arc_point.x - corner.x).abs() + (arc_point.y - corner.y).abs();
+            assert!(
+                manhattan <= TAIL_HALF_DIAGONAL,
+                "the corner arc point sits inside the tail diamond: {manhattan} <= {TAIL_HALF_DIAGONAL}"
+            );
+        }
+    }
+
+    #[test]
+    fn tail_diamond_mirrors_between_directions() {
+        let rect = Rect::from_min_max(Pos2::new(100.0, 50.0), Pos2::new(300.0, 110.0));
+        let out = tail_points(rect, true);
+        let inc = tail_points(rect, false);
+        // Mirrored about the rect's vertical centerline: the
+        // outgoing top vertex lands on the incoming top vertex,
+        // and the side vertices swap.
+        let mid_x = (rect.left() + rect.right()) / 2.0;
+        let mirror = |p: Pos2| Pos2::new(2.0 * mid_x - p.x, p.y);
+        assert_eq!(mirror(out[0]), inc[0]);
+        assert_eq!(mirror(out[1]), inc[3]);
+        assert_eq!(mirror(out[2]), inc[2]);
+        assert_eq!(mirror(out[3]), inc[1]);
+        // The tail never reaches past the corner's neighborhood:
+        // every vertex stays within one half-diagonal of the
+        // rect's horizontal span extended by that same amount.
+        for p in inc.iter().chain(out.iter()) {
+            assert!(p.x >= rect.left() - TAIL_HALF_DIAGONAL);
+            assert!(p.x <= rect.right() + TAIL_HALF_DIAGONAL);
+        }
+    }
 
     #[test]
     fn file_card_insets_its_row_on_every_side() {

@@ -683,7 +683,7 @@ impl App {
                     // embedded cache), the GIF flag and the
                     // view-once state of the kinds whose kind
                     // carries no flag of its own.
-                    let (sticker_animated, sticker_lottie) = self
+                    let (_, sticker_lottie) = self
                         .live
                         .as_ref()
                         .and_then(|s| s.sticker_anim.get(&msg.id).copied())
@@ -785,8 +785,6 @@ impl App {
                             .live
                             .as_ref()
                             .is_some_and(|s| s.gif_videos.contains(&msg.id)),
-                        sticker_animated,
-                        sticker_lottie,
                         location_thumb: location_thumb_pair.map(|(id, _)| id),
                         document_thumb: document_thumb_pair.map(|(id, _)| id),
                         preview_thumb: preview_thumb_pair.map(|(id, _)| id),

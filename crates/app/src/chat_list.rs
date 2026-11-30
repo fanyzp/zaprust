@@ -2028,9 +2028,8 @@ pub(crate) fn search_snippet(body: &str, query: &str) -> String {
     // offsets and snap them outward to grapheme boundaries, so
     // the snippet never opens on a combining mark or the tail
     // of an emoji sequence, and never closes mid-cluster.
-    let byte_at = |char_idx: usize| {
-        flat.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(flat.len())
-    };
+    let byte_at =
+        |char_idx: usize| flat.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(flat.len());
     let start_byte = crate::widgets::ceil_grapheme_boundary(&flat, byte_at(start));
     let end_byte = crate::widgets::floor_grapheme_boundary(&flat, byte_at(end));
     let mut out = String::new();

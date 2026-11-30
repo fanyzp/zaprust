@@ -132,11 +132,7 @@ pub(crate) fn ceil_grapheme_boundary(text: &str, mut start: usize) -> usize {
     // char's end first; the walk below steps whole chars and
     // cannot start mid-char.
     if start < text.len() && !text.is_char_boundary(start) {
-        start = text
-            .char_indices()
-            .map(|(i, _)| i)
-            .find(|&i| i > start)
-            .unwrap_or(text.len());
+        start = text.char_indices().map(|(i, _)| i).find(|&i| i > start).unwrap_or(text.len());
     }
     while start < text.len() && floor_grapheme_boundary(text, start) != start {
         match text[start..].chars().next() {

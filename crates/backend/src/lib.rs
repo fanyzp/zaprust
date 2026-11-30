@@ -2529,6 +2529,14 @@ pub enum LiveMessageKind {
     /// line, never as a system notice, because it is a message
     /// someone sent, with a sender and a timestamp.
     Unsupported(String),
+    /// A message whose content could not be decrypted on the
+    /// wire (the failure mode said to show a placeholder). It
+    /// carries no content at all: no body, nothing to quote,
+    /// copy, or search. The app renders the standard
+    /// undecryptable placeholder in its place, and a later
+    /// successful decryption upserts the real message over it
+    /// under the same protocol id.
+    Unavailable,
 }
 
 /// Media kinds carried by [`LiveMessageKind::Media`].

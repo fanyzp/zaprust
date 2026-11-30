@@ -1281,22 +1281,26 @@ impl IdentityBook {
 
     /// The best display name the payload knows for a JID: a saved
     /// contact name first, then a push name, each tried under the
-    /// JID itself and under its counterpart form.
+    /// JID itself and under its counterpart form. A candidate in
+    /// the server-masked phone shape is not a name (see
+    /// [`is_masked_phone_title`]): it is skipped, so resolution
+    /// falls through to the next source instead of settling on
+    /// the mask.
     pub(super) fn name_for(&self, jid: &str) -> Option<String> {
         let jid = &bare_jid(jid);
-        if let Some(name) = self.saved.get(jid) {
+        if let Some(name) = self.saved.get(jid).filter(|n| !is_masked_phone_title(n)) {
             return Some(name.clone());
         }
         if let Some(other) = self.counterpart(jid) {
-            if let Some(name) = self.saved.get(other) {
+            if let Some(name) = self.saved.get(other).filter(|n| !is_masked_phone_title(n)) {
                 return Some(name.clone());
             }
         }
-        if let Some(name) = self.push.get(jid) {
+        if let Some(name) = self.push.get(jid).filter(|n| !is_masked_phone_title(n)) {
             return Some(name.clone());
         }
         if let Some(other) = self.counterpart(jid) {
-            if let Some(name) = self.push.get(other) {
+            if let Some(name) = self.push.get(other).filter(|n| !is_masked_phone_title(n)) {
                 return Some(name.clone());
             }
         }
@@ -1313,7 +1317,7 @@ impl IdentityBook {
         if let Some(name) = self.name_for(sender_jid) {
             return name;
         }
-        if !own_push.trim().is_empty() {
+        if !own_push.trim().is_empty() && !is_masked_phone_title(own_push) {
             return own_push.to_owned();
         }
         if let Some(phone) = self.phone_for(sender_jid) {
@@ -1339,7 +1343,7 @@ impl IdentityBook {
     /// identifier.
     pub(super) fn dm_title(&self, chat_jid: &str, sender_label: Option<&str>) -> String {
         self.name_for(chat_jid)
-            .or_else(|| sender_label.map(ToOwned::to_owned))
+            .or_else(|| sender_label.filter(|n| !is_masked_phone_title(n)).map(ToOwned::to_owned))
             .or_else(|| self.phone_for(chat_jid))
             .unwrap_or_else(|| masked_user_part(chat_jid))
     }
@@ -1436,16 +1440,25 @@ fn translate_history_conversation(
     // unresolved, so the heal pass can still bring the saved
     // contact name the payload did not carry. The raw identifier
     // is the last resort.
+    // For a direct chat, a payload name in the server-masked
+    // phone shape is not a name at all: it is the placeholder
+    // the server gives an unsaved contact, and settling on it
+    // would freeze the mask as the title (the heal pass only
+    // replaces unresolved titles). It is filtered out here so
+    // resolution falls through to the book, then the number.
+    let payload_name = |n: &String| {
+        !n.trim().is_empty() && !(kind == LiveChatKind::Dm && is_masked_phone_title(n))
+    };
     let named_title = conv
         .name
         .clone()
-        .filter(|n| !n.trim().is_empty())
-        .or_else(|| conv.display_name.clone().filter(|n| !n.trim().is_empty()))
+        .filter(|n| payload_name(n))
+        .or_else(|| conv.display_name.clone().filter(|n| payload_name(n)))
         .or_else(|| book.name_for(&chat_jid))
         .or_else(|| match kind {
-            LiveChatKind::Dm => {
-                last.and_then(|m| m.sender.clone()).filter(|name| !is_raw_identifier(name))
-            }
+            LiveChatKind::Dm => last
+                .and_then(|m| m.sender.clone())
+                .filter(|name| !is_raw_identifier(name) && !is_masked_phone_title(name)),
             _ => None,
         });
     let title_unresolved = named_title.is_none();
@@ -3531,12 +3544,46 @@ pub(super) fn masked_user_part(jid: &str) -> String {
     }
 }
 
+/// Whether a display string is a server-masked phone number:
+/// a `+`, then only digits and mask glyphs, with at least four
+/// digits and at least three mask glyphs (the WhatsApp server
+/// names an unsaved LID-era contact this way in history and
+/// participant payloads: country code and the last two digits
+/// visible, every middle digit replaced by one mask glyph).
+/// The mask glyph varies by payload (bullet, bullet operator,
+/// one dot leader, full block), so the shape is what is
+/// recognised, never one codepoint. A string with a letter, a
+/// space or any other character is not this shape: real names
+/// are never eaten by the predicate.
+pub(super) fn is_masked_phone_title(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('+') else {
+        return false;
+    };
+    let mut digits = 0usize;
+    let mut masks = 0usize;
+    for c in rest.chars() {
+        if c.is_ascii_digit() {
+            digits += 1;
+        } else if matches!(c, '•' | '∙' | '․' | '·' | '●' | '∗' | '█') {
+            masks += 1;
+        } else {
+            return false;
+        }
+    }
+    digits >= 4 && masks >= 3
+}
+
 /// Whether a chat title is still an unresolved placeholder for
-/// the chat: the raw user part, or its masked form. The session
-/// reports titles in either state for healing; a title that
-/// advanced past both (a formatted phone, a name) is settled.
+/// the chat: the raw user part, its masked form, or (for a
+/// direct chat) the server-masked phone form. The session
+/// reports titles in any of those states for healing; a title
+/// that advanced past them (a formatted phone, a name) is
+/// settled.
 pub(super) fn title_is_unresolved(title: &str, chat_jid: &str) -> bool {
-    title == user_part(chat_jid) || title == masked_user_part(chat_jid)
+    title == user_part(chat_jid)
+        || title == masked_user_part(chat_jid)
+        || ((chat_jid.ends_with("@s.whatsapp.net") || chat_jid.ends_with("@lid"))
+            && is_masked_phone_title(title))
 }
 
 /// The last-resort title for a chat nothing could name. A
@@ -3563,7 +3610,7 @@ pub(super) fn participant_name(p: &whatsapp_rust::GroupParticipant) -> String {
     if let Some(details) = &p.details {
         if let Some(name) = &details.display_name {
             let name = name.trim();
-            if !name.is_empty() {
+            if !name.is_empty() && !is_masked_phone_title(name) {
                 return name.to_owned();
             }
         }
@@ -5526,6 +5573,56 @@ mod live_pairing_fix_tests {
         assert!(!unresolved.contains(&("62899999@s.whatsapp.net".to_owned(), LiveChatKind::Dm)));
     }
 
+    /// The server-masked phone form the owner saw as a chat
+    /// title: `+62`, every middle digit replaced by one mask
+    /// glyph, the last two digits visible. In both mask-glyph
+    /// spellings (bullet operator and bullet) the payload name
+    /// is a placeholder, not a name: the history title falls
+    /// back to the full formatted number and the chat is
+    /// reported unresolved, so the heal pass can still bring
+    /// the saved contact name.
+    #[test]
+    fn history_server_masked_dm_title_is_not_a_name() {
+        for masked in [
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49",
+            "+62\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}49",
+        ] {
+            assert!(super::is_masked_phone_title(masked), "the shape is recognised: {masked}");
+            let mut conv = wa::Conversation::default();
+            conv.id = "6281234567849@s.whatsapp.net".to_owned();
+            conv.name = Some(masked.to_owned());
+            let mut sync = wa::HistorySync::default();
+            sync.conversations = vec![conv];
+            let (tx, rx) = std::sync::mpsc::sync_channel(16);
+            let sink = EventSink { tx, wake: std::sync::Arc::new(|| {}) };
+            let (unresolved, _marks) =
+                translate_history_sync(&sync, &sink, &mut super::IdentityBook::default());
+            let events: Vec<BackendEvent> = rx.try_iter().collect();
+            let title = events.iter().find_map(|e| match e {
+                BackendEvent::ChatUpsert(c) => Some(c.title.clone()),
+                _ => None,
+            });
+            assert_eq!(
+                title.as_deref(),
+                Some("+6281234567849"),
+                "the masked payload name never becomes the title: {masked}"
+            );
+            assert!(
+                unresolved.contains(&("6281234567849@s.whatsapp.net".to_owned(), LiveChatKind::Dm)),
+                "a server-masked title stays healable"
+            );
+            assert!(
+                super::title_is_unresolved(masked, "6281234567849@s.whatsapp.net"),
+                "the heal check recognises the server mask"
+            );
+        }
+        // A real name that merely contains digits and a plus is
+        // not the masked shape and is never eaten.
+        assert!(!super::is_masked_phone_title("Maulana - IF'26"));
+        assert!(!super::is_masked_phone_title("+6281234567849"));
+        assert!(!super::title_is_unresolved("Named Friend", "62899999@s.whatsapp.net"));
+    }
+
     fn call_log_record() -> whatsapp_rust::prelude::wa::CallLogRecord {
         use whatsapp_rust::prelude::wa::call_log_record::CallResult;
         let mut record = whatsapp_rust::prelude::wa::CallLogRecord::default();
@@ -6662,6 +6759,19 @@ mod live_pairing_fix_tests {
             msg.kind
         );
         assert_eq!(msg.body, "Template message");
+    }
+
+    /// A push name in the server-masked phone shape is not a
+    /// name: the sender label falls through to the formatted
+    /// phone number, exactly like an empty push name.
+    #[test]
+    fn live_labels_skip_a_server_masked_push_name() {
+        let book = super::IdentityBook::default();
+        let pn = "6281234567849@s.whatsapp.net";
+        let masked =
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
+        assert_eq!(book.sender_label(pn, masked), "+6281234567849");
+        assert_eq!(book.dm_title(pn, Some(masked)), "+6281234567849");
     }
 
     /// The live path resolves through the session book in the

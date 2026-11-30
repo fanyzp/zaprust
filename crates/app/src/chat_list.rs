@@ -1741,8 +1741,9 @@ pub(crate) fn chat_row(
     // Title line: the timestamp is measured first and the title
     // is handed exactly the width that remains (minus the badges
     // that follow it), so the two can never collide however
-    // narrow the panel gets. The name steps up a weight while
-    // the chat has unread messages.
+    // narrow the panel gets. The name keeps one weight, read or
+    // unread (WhatsApp's rule): unread is carried by the
+    // timestamp's colour and the count badge.
     let text_left = rect.left() + TEXT_X;
     let time_font = FontId::proportional(12.0);
     let time_w = ui.ctx().fonts_mut(|f| {
@@ -1764,8 +1765,7 @@ pub(crate) fn chat_row(
     };
     let badges_w =
         (if chat.verified { 20.0 } else { 0.0 }) + (if chat.meta_ai { 28.0 } else { 0.0 });
-    let title_font =
-        if chat.unread > 0 { crate::theme::semibold(15.0) } else { crate::theme::medium(15.0) };
+    let title_font = crate::theme::medium(17.0);
     let title_budget =
         (rect.right() - 6.0 - time_w - blocked_w - 8.0 - badges_w - text_left).max(0.0);
     // The title text is the caller's resolved display title
@@ -1839,7 +1839,7 @@ pub(crate) fn chat_row(
     // set by whichever meta sits there (mention badge, unread
     // badge), and the text is ellipsized to whatever width is
     // left after the prefix, measured, never counted.
-    let snippet_font = FontId::proportional(12.0);
+    let snippet_font = FontId::proportional(14.0);
     let line_y = rect.top() + SNIPPET_DY;
     let mut right_limit = rect.right() - 6.0;
     if chat.mentions > 0 {
@@ -1875,7 +1875,7 @@ pub(crate) fn chat_row(
         Some(RowState::Draft(draft)) => {
             let prefix = crate::i18n::t("chats.draft");
             let prefix_w = ui.ctx().fonts_mut(|f| {
-                f.layout_no_wrap(prefix.clone(), crate::theme::semibold(12.0), rgb(t.accent))
+                f.layout_no_wrap(prefix.clone(), crate::theme::semibold(14.0), rgb(t.accent))
                     .size()
                     .x
             });
@@ -1883,7 +1883,7 @@ pub(crate) fn chat_row(
                 Pos2::new(text_left, line_y),
                 egui::Align2::LEFT_CENTER,
                 prefix,
-                crate::theme::semibold(12.0),
+                crate::theme::semibold(14.0),
                 rgb(t.accent),
             );
             let body = core::bidi::display(&crate::widgets::ellipsize(
@@ -2241,7 +2241,7 @@ impl App {
                         ui,
                         &row,
                         &hit.chat_title,
-                        crate::theme::medium(15.0),
+                        crate::theme::medium(17.0),
                         rgb(t.text_primary),
                         title_budget,
                     );
@@ -2253,7 +2253,7 @@ impl App {
                         ui,
                         &row,
                         &line,
-                        FontId::proportional(12.0),
+                        FontId::proportional(14.0),
                         rgb(t.text_secondary),
                         rect.right() - 14.0,
                     );

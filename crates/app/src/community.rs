@@ -124,7 +124,11 @@ pub struct CommunityAdmin<'a> {
 /// A section caption on the community home ("Announcements",
 /// "Groups you're in").
 fn section_label(ui: &mut egui::Ui, t: Tokens, text: &str) {
-    ui.label(RichText::new(text).size(10.0).strong().color(rgb(t.text_faint)));
+    ui.label(
+        RichText::new(text)
+            .font(FontId::proportional(14.0))
+            .color(rgb(t.text_secondary)),
+    );
     ui.add_space(SP_1);
 }
 
@@ -169,7 +173,7 @@ fn other_group_row(ui: &mut egui::Ui, chat: &Chat, t: Tokens, pill_key: &str) ->
     // The Join pill occupies a right slot; the title and snippet
     // are ellipsized to the width left of it.
     let join_label = crate::i18n::t(pill_key);
-    let join_font = crate::theme::medium(12.0);
+    let join_font = crate::theme::medium(14.0);
     let join_w = ui.ctx().fonts_mut(|f| {
         f.layout_no_wrap(join_label.clone(), join_font.clone(), rgb(t.badge_text)).size().x
     }) + 24.0;
@@ -179,7 +183,7 @@ fn other_group_row(ui: &mut egui::Ui, chat: &Chat, t: Tokens, pill_key: &str) ->
     );
     let text_left = rect.left() + crate::chat_list::TEXT_X;
     let budget = (pill.left() - 10.0 - text_left).max(0.0);
-    let title_font = crate::theme::medium(15.0);
+    let title_font = crate::theme::medium(17.0);
     let title = crate::widgets::ellipsize(ui, &chat.title, title_font.clone(), budget);
     painter.text(
         Pos2::new(text_left, rect.top() + crate::chat_list::TITLE_DY),
@@ -189,7 +193,7 @@ fn other_group_row(ui: &mut egui::Ui, chat: &Chat, t: Tokens, pill_key: &str) ->
         rgb(t.text_primary),
     );
     let preview = crate::chat_list::chat_preview_line(chat);
-    let snippet_font = FontId::proportional(12.0);
+    let snippet_font = FontId::proportional(14.0);
     let preview = crate::widgets::ellipsize(ui, &preview, snippet_font.clone(), budget);
     if !preview.is_empty() {
         painter.text(
@@ -280,7 +284,7 @@ fn managed_group_row(ui: &mut egui::Ui, t: Tokens, chat: &Chat) -> ManagedGroupA
     );
     let text_left = rect.left() + crate::chat_list::TEXT_X;
     let budget = (kebab_rect.left() - 10.0 - text_left).max(0.0);
-    let title_font = crate::theme::medium(15.0);
+    let title_font = crate::theme::medium(17.0);
     let title = crate::widgets::ellipsize(ui, &chat.title, title_font.clone(), budget);
     painter.text(
         Pos2::new(text_left, rect.top() + crate::chat_list::TITLE_DY),
@@ -290,7 +294,7 @@ fn managed_group_row(ui: &mut egui::Ui, t: Tokens, chat: &Chat) -> ManagedGroupA
         rgb(t.text_primary),
     );
     let preview = crate::chat_list::chat_preview_line(chat);
-    let snippet_font = FontId::proportional(12.0);
+    let snippet_font = FontId::proportional(14.0);
     let preview = crate::widgets::ellipsize(ui, &preview, snippet_font.clone(), budget);
     if !preview.is_empty() {
         painter.text(
@@ -650,7 +654,7 @@ pub fn community_home(
                         "count",
                         &total_groups.to_string(),
                     ))
-                    .size(12.0)
+                    .size(14.0)
                     .color(rgb(t.text_faint)),
                 );
                 if let Some(desc) = &community.description {
@@ -675,7 +679,7 @@ pub fn community_home(
                                 &shown,
                                 0.0,
                                 egui::TextFormat {
-                                    font_id: FontId::proportional(12.0),
+                                    font_id: FontId::proportional(14.0),
                                     color: rgb(t.text_secondary),
                                     ..Default::default()
                                 },
@@ -690,7 +694,7 @@ pub fn community_home(
                                     &format!(" {label}"),
                                     0.0,
                                     egui::TextFormat {
-                                        font_id: FontId::proportional(12.0),
+                                        font_id: FontId::proportional(14.0),
                                         color: rgb(t.accent),
                                         ..Default::default()
                                     },
@@ -1243,7 +1247,7 @@ impl App {
                     }
                     ui.label(
                         RichText::new(crate::i18n::t("communities.title"))
-                            .font(crate::theme::medium(15.0))
+                            .font(crate::theme::semibold(19.0))
                             .color(rgb(t.text_primary)),
                     );
                 });
@@ -1266,7 +1270,7 @@ impl App {
                         // real creation command, so the row is a working
                         // entry, not a placeholder.
                         let (rect, resp) = ui.allocate_exact_size(
-                            Vec2::new(ui.available_width(), 62.0),
+                            Vec2::new(ui.available_width(), crate::chat_list::ROW_H),
                             Sense::click(),
                         );
                         // The shared opaque step wash (this
@@ -1281,8 +1285,8 @@ impl App {
                             false,
                         );
                         let thumb = egui::Rect::from_min_size(
-                            Pos2::new(rect.left() + 8.0, rect.center().y - 24.0),
-                            Vec2::splat(48.0),
+                            Pos2::new(rect.left() + 8.0, rect.center().y - 25.0),
+                            Vec2::splat(50.0),
                         );
                         ui.painter().rect_filled(
                             thumb,
@@ -1301,7 +1305,7 @@ impl App {
                             Pos2::new(thumb.right() + 12.0, rect.center().y),
                             egui::Align2::LEFT_CENTER,
                             crate::i18n::t("community.new"),
-                            crate::theme::semibold(15.0),
+                            crate::theme::medium(17.0),
                             rgb(t.text_primary),
                         );
                         crate::icons::draw(

@@ -110,7 +110,7 @@ impl App {
                     }
                     ui.label(
                         RichText::new(crate::i18n::t("nav.channels"))
-                            .font(crate::theme::medium(15.0))
+                            .font(crate::theme::semibold(19.0))
                             .color(rgb(t.text_primary)),
                     );
                     if live {

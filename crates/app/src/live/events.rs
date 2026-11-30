@@ -1576,15 +1576,27 @@ impl crate::state::App {
                     // Every (re)connect starts a catch-up: the
                     // backend reports progress and completion as
                     // sync events, and the status row shows the
-                    // sync until it completes (audit S12).
-                    session.syncing = true;
-                    session.sync_last_activity = Some(std::time::Instant::now());
-                    // A (re)connect starts a new sync episode:
-                    // no reported percentage and no completion
-                    // hold carry over from the previous one.
-                    session.sync_percent = None;
-                    session.sync_completed_at = None;
-                    session.sync_finishing = false;
+                    // sync until it completes (audit S12). The
+                    // episode is armed here only when this
+                    // session has not completed a sync yet: the
+                    // library can deliver SyncCompleted before
+                    // the Connected that nominally opens the
+                    // episode, and re-arming then would resurrect
+                    // a retired row (and wipe the completion
+                    // hold) until the 180 s quiet fallback. A
+                    // genuine later catch-up announces itself
+                    // through SyncProgress, which arms its own
+                    // episode and resets the same fields.
+                    if !session.synced_once {
+                        session.syncing = true;
+                        session.sync_last_activity = Some(std::time::Instant::now());
+                        // A (re)connect starts a new sync episode:
+                        // no reported percentage and no completion
+                        // hold carry over from the previous one.
+                        session.sync_percent = None;
+                        session.sync_completed_at = None;
+                        session.sync_finishing = false;
+                    }
                     session.clear_qr();
                     // A used code must never resurface on the
                     // connect screen.

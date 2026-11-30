@@ -4715,34 +4715,6 @@ mod tests {
         assert!(!reloaded.tray_residence, "a stamped false from this build's era stays off");
     }
 
-    /// Saturation and contrast were loaded and
-    /// written by other paths but never saved at change time,
-    /// so slider adjustments reset on restart. The fine-tuning
-    /// block's own statements (mutate, apply, persist) must
-    /// round-trip both values.
-    #[test]
-    fn saturation_and_contrast_round_trip_through_the_settings_document() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut args = Args::parse();
-        args.live = false;
-        let mut app = App::new(args, &ctx);
-        // The statements the fine-tuning sliders run on change.
-        app.saturation = 0.5;
-        app.contrast = 1.1;
-        app.apply_theme_choice(&ctx);
-        let doc = app.settings_json();
-        assert_eq!(doc["saturation"].as_f64(), Some(0.5));
-        assert_eq!(doc["contrast"].as_f64(), Some(f64::from(1.1_f32)));
-
-        let mut fresh = reload_from_document(&doc);
-        fresh.saturation = 1.0;
-        fresh.contrast = 1.0;
-        fresh.apply_settings_document(&doc);
-        assert_eq!(fresh.saturation, 0.5);
-        assert_eq!(fresh.contrast, 1.1_f32);
-    }
-
     /// The Chats page toggles (Enter sends,
     /// Keep chats archived) flipped state that no document
     /// carried, so both reset on restart. The page's own

@@ -20,8 +20,7 @@ use crate::{
 use super::calls::{
     accept_incoming_call, create_call_link, handle_call_event, join_call_link, offer_call_id,
     preview_call_link, reject_incoming_call, set_call_video, start_group_call, start_outgoing_call,
-    CallActive,
-    CallIncoming, CallJoining,
+    CallActive, CallIncoming, CallJoining,
 };
 use super::send::{
     delete_status, outgoing_contact_message, outgoing_location_message, outgoing_text_message,

@@ -17070,8 +17070,7 @@ mod chat_state_routing_tests {
         let call = app.calls.active.as_ref().expect("the first call stands");
         assert_eq!(call.call_id, "call-1", "the active call is not displaced");
         // The first call ends; its summary card shows.
-        tx.send(call_changed("call-1", backend::CallPhase::Ended, 12, Some("Call ended")))
-            .unwrap();
+        tx.send(call_changed("call-1", backend::CallPhase::Ended, 12, Some("Call ended"))).unwrap();
         drain_all(&mut app, &ctx);
         let call = app.calls.active.as_ref().expect("the summary stands");
         assert_eq!(call.phase, crate::call_ui::CallUiPhase::Ended);
@@ -17079,8 +17078,7 @@ mod chat_state_routing_tests {
         // twenty seconds are long past): the waiting call's
         // ring takes the cleared card's place.
         if let Some(call) = &mut app.calls.active {
-            call.ended_at =
-                Some(std::time::Instant::now() - std::time::Duration::from_secs(21));
+            call.ended_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(21));
         }
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(

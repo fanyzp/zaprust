@@ -33,9 +33,7 @@ use crate::state::{App, Screen};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_SECTION};
 use core::filter::ChatFilter;
 use core::model::{CallDirection, CallEntry, CallKind, Chat, ChatKind};
-use eframe::egui::{
-    self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2,
-};
+use eframe::egui::{self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
 /// The demo call history, seeded from the demo contacts and
 /// spread across the past week relative to `now` (unix

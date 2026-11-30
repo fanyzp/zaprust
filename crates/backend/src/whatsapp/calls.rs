@@ -528,9 +528,8 @@ pub(super) async fn reject_incoming_call<F, Fut>(
                 });
             }
         }
-        Err(words) => events.emit(BackendEvent::Error {
-            message: format!("Rejecting the call failed: {words}"),
-        }),
+        Err(words) => events
+            .emit(BackendEvent::Error { message: format!("Rejecting the call failed: {words}") }),
     }
 }
 
@@ -895,9 +894,9 @@ impl CallPumpBook {
             CallEvent::RelayAllocateFailed(code) => {
                 PumpFlow::End(format!("The call could not connect (relay error {code})."))
             }
-            CallEvent::RelayAllocateTimedOut => PumpFlow::End(
-                "The call could not connect (the relay did not answer).".to_owned(),
-            ),
+            CallEvent::RelayAllocateTimedOut => {
+                PumpFlow::End("The call could not connect (the relay did not answer).".to_owned())
+            }
             CallEvent::MediaSetupFailed(msg) => {
                 PumpFlow::End(format!("The call could not start: {msg}"))
             }
@@ -925,8 +924,7 @@ impl CallPumpBook {
                 // membership that has ended: drop it, or it
                 // greets their rejoin as if still raised or
                 // still sharing.
-                self.hand_raised
-                    .retain(|jid, _| self.roster.iter().any(|p| &p.jid == jid));
+                self.hand_raised.retain(|jid, _| self.roster.iter().any(|p| &p.jid == jid));
                 self.sharing.retain(|jid, _| self.roster.iter().any(|p| &p.jid == jid));
                 self.emit_roster(events);
                 PumpFlow::Continue
@@ -961,7 +959,11 @@ impl CallPumpBook {
                 let on = screen_share.state == ScreenShareState::Started;
                 self.sharing.insert(participant.to_string(), on);
                 self.emit_roster(events);
-                if on { PumpFlow::ShareStarted } else { PumpFlow::Continue }
+                if on {
+                    PumpFlow::ShareStarted
+                } else {
+                    PumpFlow::Continue
+                }
             }
             CallEvent::Reaction { participant, emoji, removed, .. } => {
                 events.emit(BackendEvent::CallReaction {
@@ -1020,8 +1022,7 @@ impl CallPumpBook {
 
     /// The connected whole seconds, for the end report.
     fn final_seconds(&self) -> u32 {
-        self.active_since
-            .map_or(0, |s| u32::try_from(s.elapsed().as_secs()).unwrap_or(0))
+        self.active_since.map_or(0, |s| u32::try_from(s.elapsed().as_secs()).unwrap_or(0))
     }
 }
 
@@ -1727,10 +1728,7 @@ mod tests {
             assert!(
                 matches!(
                     announced,
-                    crate::BackendEvent::CallChanged {
-                        phase: crate::CallPhase::Ended,
-                        ..
-                    }
+                    crate::BackendEvent::CallChanged { phase: crate::CallPhase::Ended, .. }
                 ),
                 "the surviving call still ends through its Terminate: {announced:?}"
             );

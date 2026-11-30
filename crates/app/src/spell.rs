@@ -1,10 +1,8 @@
 //! Composer spell checking: a pure-Rust Hunspell
-//! engine (spellbook) over two bundled dictionaries, English
-//! (en_US) and Indonesian (id_ID), whose sources and licenses
-//! live beside them in `assets/dicts/`. A word passes when
-//! either dictionary accepts it: the app's users write both
-//! languages, often in one message, and flagging the other
-//! language's words would make the feature noise.
+//! engine (spellbook) over the bundled English (en_US)
+//! dictionary, whose source and license live beside it in
+//! `assets/dicts/`. (An Indonesian dictionary shipped until
+//! late 2026 and was removed with the Indonesian locale.)
 //!
 //! The checker never flags: tokens touching digits, tokens
 //! fused into a URL, email, handle or path (see
@@ -18,21 +16,18 @@ use std::ops::Range;
 
 const EN_AFF: &str = include_str!("../assets/dicts/en_US.aff");
 const EN_DIC: &str = include_str!("../assets/dicts/en_US.dic");
-const ID_AFF: &str = include_str!("../assets/dicts/id_ID.aff");
-const ID_DIC: &str = include_str!("../assets/dicts/id_ID.dic");
 
-/// The spell checker: both dictionaries plus the user's own
-/// word sets. Built once per app run; the dictionaries are
-/// large but parse in well under a frame's budget at startup.
+/// The spell checker: the bundled dictionary plus the user's
+/// own word sets. Built once per app run; the dictionary is
+/// large but parses in well under a frame's budget at startup.
 pub(crate) struct SpellChecker {
     en: spellbook::Dictionary,
-    id: spellbook::Dictionary,
     personal: HashSet<String>,
     known_names: HashSet<String>,
 }
 
 impl SpellChecker {
-    /// Builds the checker from the bundled dictionaries and
+    /// Builds the checker from the bundled dictionary and
     /// the user's personal words. A dictionary that fails to
     /// parse is a build defect, so this returns `None` and
     /// the composer simply shows no underlines (the settings
@@ -46,16 +41,8 @@ impl SpellChecker {
                 return None;
             }
         };
-        let id = match spellbook::Dictionary::new(ID_AFF, ID_DIC) {
-            Ok(dict) => dict,
-            Err(error) => {
-                tracing::warn!("id_ID dictionary failed to parse: {error}");
-                return None;
-            }
-        };
         Some(Self {
             en,
-            id,
             personal: personal_words.iter().map(|w| w.to_lowercase()).collect(),
             known_names: HashSet::new(),
         })
@@ -81,11 +68,11 @@ impl SpellChecker {
         }
     }
 
-    /// Whether one word is spelled correctly: either
+    /// Whether one word is spelled correctly: the
     /// dictionary, the personal set, or the known names.
     /// Capitalization is tried as written, lowercased, and
     /// sentence-cased, because Hunspell's case handling for
-    /// proper nouns differs between the two dictionaries.
+    /// proper nouns is strict.
     pub(crate) fn accepts(&self, word: &str) -> bool {
         if word.chars().count() < 2 {
             return true;
@@ -94,16 +81,16 @@ impl SpellChecker {
         if self.personal.contains(&lower) || self.known_names.contains(&lower) {
             return true;
         }
-        if self.en.check(word) || self.id.check(word) {
+        if self.en.check(word) {
             return true;
         }
-        if self.en.check(&lower) || self.id.check(&lower) {
+        if self.en.check(&lower) {
             return true;
         }
         let mut chars = lower.chars();
         if let Some(first) = chars.next() {
             let titled: String = first.to_uppercase().chain(chars).collect();
-            if self.en.check(&titled) || self.id.check(&titled) {
+            if self.en.check(&titled) {
                 return true;
             }
         }
@@ -206,7 +193,7 @@ fn address_fused(bytes: &[u8], range: &Range<usize>) -> bool {
 
 /// Word tokens in `text`: maximal runs of letters with
 /// internal apostrophes kept (don't, l'amour) and
-/// surrounding apostrophes trimmed ('besok', users'),
+/// surrounding apostrophes trimmed ('tomorrow', users'),
 /// returned as byte ranges. Anything else separates.
 fn tokenize(text: &str) -> Vec<Range<usize>> {
     let mut out = Vec::new();
@@ -226,7 +213,7 @@ fn tokenize(text: &str) -> Vec<Range<usize>> {
         out.push(begin..text.len());
     }
     // Surrounding apostrophes are punctuation, not part of
-    // the word: a leading one ('besok' -> besok, a quoted
+    // the word: a leading one ('tomorrow' -> tomorrow, a quoted
     // word checked as itself) and a trailing one (users' ->
     // users) are trimmed from every token. Internal
     // apostrophes stay (don't, l'amour).
@@ -319,8 +306,7 @@ impl crate::state::App {
 /// The underline segments for one character span in a
 /// galley: one (x0, x1, y) per row the span touches, in
 /// screen coordinates. Glyphs are walked in order, which is
-/// the text's character order for the left-to-right
-/// languages the bundled dictionaries cover.
+/// the text's character order for left-to-right text.
 fn underline_segments(
     galley: &egui::Galley,
     start_char: usize,
@@ -358,7 +344,7 @@ mod tests {
     use super::*;
 
     fn checker() -> SpellChecker {
-        SpellChecker::new(&[]).expect("the bundled dictionaries parse")
+        SpellChecker::new(&[]).expect("the bundled dictionary parses")
     }
 
     #[test]
@@ -371,50 +357,19 @@ mod tests {
         assert!(!checker.accepts("mesage"));
     }
 
-    #[test]
-    fn indonesian_affixed_words_pass() {
-        // The affix rules are the whole point of bundling the
-        // real dictionary: prefixes and suffixes must resolve.
-        let checker = checker();
-        for word in [
-            "menggunakan",
-            "diketahui",
-            "pembelajaran",
-            "memperbaiki",
-            "kebersamaan",
-            "terima",
-            "kasih",
-            "besok",
-            "rapat",
-        ] {
-            assert!(checker.accepts(word), "Indonesian word rejected: {word}");
-        }
-        assert!(!checker.accepts("menggunakann"));
-        assert!(!checker.accepts("pembelajran"));
-    }
 
-    #[test]
-    fn both_languages_pass_in_one_text() {
-        let checker = checker();
-        let text = "Besok pagi kita meeting di kantor, jangan lupa membawa laptop";
-        assert!(
-            checker.misspellings(text, None).is_empty(),
-            "mixed text flagged: {:?}",
-            checker.misspellings(text, None)
-        );
-    }
 
     #[test]
     fn addresses_and_codes_are_never_flagged() {
         let checker = checker();
         for text in [
-            "lihat https://example.com/path ya",
-            "kirim ke rifan@example.id besok",
-            "kode OTP1234 dan H2O",
-            "tanya @fanyzp nanti",
-            "buka file spell.rs dan laporan.pdf ya",
-            "lihat example.com dulu",
-            "rapat jam 12:30 besok",
+            "see https://example.com/path now",
+            "send it to rifan@example.id tomorrow",
+            "the code OTP1234 and H2O",
+            "ask @fanyzp later",
+            "open the file spell.rs and report.pdf now",
+            "see example.com first",
+            "meeting at 12:30 tomorrow",
         ] {
             assert!(
                 checker.misspellings(text, None).is_empty(),
@@ -428,41 +383,36 @@ mod tests {
         // The old address rule exempted any token touching
         // a full stop, so the last word of every sentence
         // escaped the checker. All three typos in the draft
-        // below must flag, in both languages, and a correctly
-        // spelled sentence-final word still passes.
+        // below must flag, and a correctly spelled
+        // sentence-final word still passes.
         let checker = checker();
         let text = "Helo, the mesage is redy.";
         let flagged: Vec<&str> =
             checker.misspellings(text, None).iter().map(|r| &text[r.clone()]).collect();
         assert_eq!(flagged, ["Helo", "mesage", "redy"]);
-        let text = "Kita mulai pembelajran.";
-        let flagged: Vec<&str> =
-            checker.misspellings(text, None).iter().map(|r| &text[r.clone()]).collect();
-        assert_eq!(flagged, ["pembelajran"]);
         assert!(checker.misspellings("This message is ready.", None).is_empty());
-        assert!(checker.misspellings("Kita akan menggunakan ini besok.", None).is_empty());
     }
 
     #[test]
     fn single_quoted_words_are_checked_as_themselves() {
         // Tokenize kept a
         // leading apostrophe in the token, so a correctly
-        // spelled word in single quotes ('besok') matched
-        // neither dictionary and was falsely underlined. A
+        // spelled word in single quotes ('tomorrow') matched
+        // no dictionary entry and was falsely underlined. A
         // quoted word is checked as itself now: a correct
-        // one passes in both languages, a misspelled one
-        // still flags with the quotes outside the flagged
-        // range. Intra-word apostrophes are untouched:
-        // don't and users' behave exactly as before, and a
-        // token of nothing but apostrophes vanishes.
+        // one passes, a misspelled one still flags with the
+        // quotes outside the flagged range. Intra-word
+        // apostrophes are untouched: don't and users'
+        // behave exactly as before, and a token of nothing
+        // but apostrophes vanishes.
         let checker = checker();
-        assert!(checker.misspellings("kata dia 'besok' ya", None).is_empty());
+        assert!(checker.misspellings("she said 'tomorrow' twice", None).is_empty());
         assert!(checker.misspellings("he said 'hello' twice", None).is_empty());
-        assert!(checker.misspellings("kata dia \u{2019}besok\u{2019} ya", None).is_empty());
-        let text = "kata dia 'besko' ya";
+        assert!(checker.misspellings("she said \u{2019}tomorrow\u{2019} twice", None).is_empty());
+        let text = "she said 'tommorow' twice";
         let flagged: Vec<&str> =
             checker.misspellings(text, None).iter().map(|r| &text[r.clone()]).collect();
-        assert_eq!(flagged, ["besko"]);
+        assert_eq!(flagged, ["tommorow"]);
         let text = "he said 'helo' twice";
         let flagged: Vec<&str> =
             checker.misspellings(text, None).iter().map(|r| &text[r.clone()]).collect();
@@ -475,7 +425,7 @@ mod tests {
     #[test]
     fn the_caret_word_is_never_flagged() {
         let checker = checker();
-        let text = "saya sedang mengetik mesag";
+        let text = "i am typing a mesag";
         let caret = text.len();
         assert!(checker.misspellings(text, Some(caret)).is_empty());
         assert_eq!(checker.misspellings(text, None).len(), 1);
@@ -493,6 +443,6 @@ mod tests {
     #[test]
     fn acronyms_are_never_flagged() {
         let checker = checker();
-        assert!(checker.misspellings("API dan USB serta HDMI", None).is_empty());
+        assert!(checker.misspellings("API and USB or HDMI", None).is_empty());
     }
 }

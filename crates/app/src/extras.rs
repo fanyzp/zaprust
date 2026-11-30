@@ -256,12 +256,9 @@ impl App {
         // drag applies, so a hand-edited file cannot park the
         // split outside them. An absent key is the automatic
         // width budget.
-        self.list_panel_pref = v["list_panel_width"].as_f64().map(|w| {
-            (w as f32).clamp(
-                crate::state::LIST_PANEL_MIN,
-                crate::state::LIST_PANEL_MAX,
-            )
-        });
+        self.list_panel_pref = v["list_panel_width"]
+            .as_f64()
+            .map(|w| (w as f32).clamp(crate::state::LIST_PANEL_MIN, crate::state::LIST_PANEL_MAX));
         // The theme choice: ThemeId's own deserialization
         // maps retired palette names and anything unrecognized
         // onto Dark instead of failing, so any string the file

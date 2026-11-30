@@ -5387,7 +5387,9 @@ mod tests {
     /// stored position widening back as the window grows.
     #[test]
     fn effective_list_width_honors_split_and_chat_minimum() {
-        use super::{effective_list_width, CHAT_MIN_WIDTH, LIST_PANEL_MAX, LIST_PANEL_MIN, RAIL_WIDTH};
+        use super::{
+            effective_list_width, CHAT_MIN_WIDTH, LIST_PANEL_MAX, LIST_PANEL_MIN, RAIL_WIDTH,
+        };
         // No stored position: the automatic budget, unchanged.
         assert_eq!(effective_list_width(1440.0, None), LIST_PANEL_MAX);
         assert_eq!(effective_list_width(1024.0, None), 414.0);

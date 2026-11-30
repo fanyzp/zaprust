@@ -1324,7 +1324,11 @@ impl App {
                 msg_id: msg.id,
                 kind,
                 file_name: format!("{n:03}-{}.{ext}", kind.word()),
-                stamp: format!("{} · {}", msg.day_label(), msg.time),
+                stamp: format!(
+                    "{} · {}",
+                    crate::live::day_label_display(msg.day_label()),
+                    msg.time
+                ),
                 sender: msg.sender.clone().unwrap_or_else(|| "You".to_owned()),
                 caption,
                 state: crate::live::ZipItemState::Pending,

@@ -2084,7 +2084,8 @@ pub(crate) fn civil_from_days(z: i64) -> (i64, u32, u32) {
 /// "Yesterday" relative to the current day, else the full date
 /// ("14 November 2026"). Day boundaries follow the same UTC day
 /// grid [`fmt_time`] uses, so a message's day label always
-/// agrees with its clock time.
+/// agrees with its clock time. Display form: the relative
+/// words and the month name follow the active locale.
 pub(crate) fn fmt_day(timestamp: i64) -> String {
     let day = timestamp.div_euclid(86_400);
     let today = (crate::state::now_unix() / 86_400) as i64;
@@ -2093,7 +2094,55 @@ pub(crate) fn fmt_day(timestamp: i64) -> String {
         -1 => crate::i18n::t("time.yesterday"),
         _ => {
             let (y, m, d) = civil_from_days(day);
+            format!("{d} {} {y}", crate::i18n::month_name(m))
+        }
+    }
+}
+
+/// The canonical form of [`fmt_day`]: the relative words are
+/// always the English "Today"/"Yesterday" and the month names
+/// always [`MONTH_NAMES`], whatever the active locale. This is
+/// the only form that may be STORED as a message's day label:
+/// the sort, jump, and compact-date code in `core::filter` and
+/// the panels matches and parses those exact tokens, so a
+/// localized label stored there ("Hari ini", "Kemarin") falls
+/// through every match and the message sorts as the oldest day
+/// and loses its clock in compact rows. Paint surfaces turn a
+/// stored label back into the reader's language with
+/// [`day_label_display`].
+pub(crate) fn fmt_day_canonical(timestamp: i64) -> String {
+    let day = timestamp.div_euclid(86_400);
+    let today = (crate::state::now_unix() / 86_400) as i64;
+    match day - today {
+        0 => "Today".to_owned(),
+        -1 => "Yesterday".to_owned(),
+        _ => {
+            let (y, m, d) = civil_from_days(day);
             format!("{d} {} {y}", MONTH_NAMES[(m - 1) as usize])
+        }
+    }
+}
+
+/// The display form of a STORED (canonical) day label: the
+/// relative words are translated into the active locale, and
+/// a full-date label is re-rendered with the locale's month
+/// name, so a stored label paints exactly what [`fmt_day`]
+/// would say for the same day. A label that parses as neither
+/// passes through unchanged.
+#[must_use]
+pub(crate) fn day_label_display(label: &str) -> String {
+    match label {
+        "Today" => crate::i18n::t("time.today"),
+        "Yesterday" => crate::i18n::t("time.yesterday"),
+        _ => {
+            let mut parts = label.split_whitespace();
+            let parsed = (parts.next(), parts.next(), parts.next(), parts.next());
+            if let (Some(d), Some(month), Some(y), None) = parsed {
+                if let Some(m) = MONTH_NAMES.iter().position(|name| *name == month) {
+                    return format!("{d} {} {y}", crate::i18n::month_name(m as u32 + 1));
+                }
+            }
+            label.to_owned()
         }
     }
 }
@@ -2105,7 +2154,7 @@ pub(crate) fn fmt_day(timestamp: i64) -> String {
 pub(crate) fn fmt_event_when(start_time: i64, end_time: i64) -> String {
     let one = |ts: i64| {
         let (y, m, d) = civil_from_days(ts.div_euclid(86_400));
-        format!("{d} {} {y} · {}", MONTH_NAMES[(m - 1) as usize], fmt_time(ts))
+        format!("{d} {} {y} · {}", crate::i18n::month_name(m), fmt_time(ts))
     };
     match end_time {
         0 => one(start_time),
@@ -2503,7 +2552,9 @@ pub(crate) fn to_message_with_flags(live: &LiveMessage, flags: i64) -> Message {
         body: live.body.clone(),
         kind,
         time: fmt_time(live.timestamp),
-        day: fmt_day(live.timestamp),
+        // Stored labels are canonical (see fmt_day_canonical):
+        // the sort and parse code matches the English tokens.
+        day: fmt_day_canonical(live.timestamp),
         delivery: if live.from_me {
             // Delivery is synced state, never a display floor:
             // the carried state wins, and a state the wire did
@@ -3005,7 +3056,7 @@ mod send_failure_text_tests {
 
 #[cfg(test)]
 mod day_label_tests {
-    use super::civil_from_days;
+    use super::{civil_from_days, day_label_display, fmt_day, fmt_day_canonical};
 
     #[test]
     fn civil_dates_convert_on_known_days() {
@@ -3013,6 +3064,38 @@ mod day_label_tests {
         assert_eq!(civil_from_days(19_782), (2024, 2, 29), "leap day");
         assert_eq!(civil_from_days(20_771), (2026, 11, 14));
         assert_eq!(civil_from_days(-1), (1969, 12, 31));
+    }
+
+    /// The stored-label contract: whatever the active locale,
+    /// the canonical form keeps the English tokens the sort
+    /// and parse code matches, and the display form paints
+    /// exactly what fmt_day says. Resolve everything under
+    /// Indonesian first and restore English before asserting,
+    /// so the global locale never leaks into other tests.
+    #[test]
+    fn canonical_labels_ignore_locale_and_display_matches_fmt_day() {
+        let _lock = crate::i18n::LOCALE_TEST_LOCK.lock().unwrap();
+        let now = crate::state::now_unix() as i64;
+        let older = 20_771 * 86_400 + 3_600; // 14 November 2026, 01:00 UTC
+        crate::i18n::set_locale("id");
+        let canon_today = fmt_day_canonical(now);
+        let canon_yesterday = fmt_day_canonical(now - 86_400);
+        let canon_older = fmt_day_canonical(older);
+        let disp_today = day_label_display("Today");
+        let disp_yesterday = day_label_display("Yesterday");
+        let disp_older = day_label_display("14 November 2026");
+        let disp_march = day_label_display("3 March 2026");
+        let shown_older = fmt_day(older);
+        crate::i18n::set_locale("en");
+        assert_eq!(canon_today, "Today", "stored labels stay canonical under id");
+        assert_eq!(canon_yesterday, "Yesterday", "stored labels stay canonical under id");
+        assert_eq!(canon_older, "14 November 2026");
+        assert_eq!(disp_today, "Hari ini");
+        assert_eq!(disp_yesterday, "Kemarin");
+        assert_eq!(disp_older, shown_older, "a stored date paints as fmt_day renders it");
+        assert_eq!(disp_older, "14 November 2026", "November is spelled the same in id");
+        assert_eq!(disp_march, "3 Maret 2026", "a stored date paints with the locale's month");
+        assert_eq!(day_label_display("3 March 2026"), "3 March 2026", "en display is identity");
     }
 }
 

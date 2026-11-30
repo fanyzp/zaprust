@@ -418,9 +418,9 @@ impl App {
                                                         .color(qs_color),
                                                 );
                                                 ui.label(
-                                                    RichText::new(
-                                                        qbody.chars().take(64).collect::<String>(),
-                                                    )
+                                                    RichText::new(crate::widgets::truncate_chars(
+                                                        &qbody, 64,
+                                                    ))
                                                     .size(crate::bubble::INNER_BODY_SIZE)
                                                     .color(rgb(t.text_secondary)),
                                                 );

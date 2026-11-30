@@ -2017,18 +2017,48 @@ pub(crate) fn search_snippet(body: &str, query: &str) -> String {
     let needle = query.trim().to_lowercase();
     let lower = flat.to_lowercase();
     let Some(byte_pos) = lower.find(&needle) else {
-        return flat.chars().take(90).collect();
+        return crate::widgets::truncate_chars(&flat, 90);
     };
     let chars: Vec<char> = flat.chars().collect();
     let match_at = lower[..byte_pos].chars().count();
     let match_len = needle.chars().count();
     let start = match_at.saturating_sub(24);
     let end = (match_at + match_len + 56).min(chars.len());
+    // The window edges are char counts; turn them into byte
+    // offsets and snap them outward to grapheme boundaries, so
+    // the snippet never opens on a combining mark or the tail
+    // of an emoji sequence, and never closes mid-cluster.
+    let byte_at =
+        |char_idx: usize| flat.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(flat.len());
+    let mut start_byte = crate::widgets::ceil_grapheme_boundary(&flat, byte_at(start));
+    // The same guard at the opening edge: when the match's
+    // own cluster starts before the window (the lead-in cut
+    // lands inside one long ZWJ chain that also holds the
+    // match), snapping the start forward lands past the
+    // match and the snippet would show only the ellipsis.
+    // Pull the start back to the match cluster's first byte.
+    let match_start_byte = byte_at(match_at);
+    let cluster_start = crate::widgets::floor_grapheme_boundary(&flat, match_start_byte);
+    if start_byte > cluster_start {
+        start_byte = cluster_start;
+    }
+    let mut end_byte = crate::widgets::floor_grapheme_boundary(&flat, byte_at(end));
+    // The window must never floor the match itself away: when
+    // the match's own cluster runs past the window's end (one
+    // long ZWJ chain, say), the floored end can land before
+    // the match and the snippet would show only the ellipsis.
+    // Extend the end to the match cluster's end in that case.
+    let match_end_byte = byte_at(match_at + match_len);
+    if end_byte < match_end_byte {
+        end_byte = crate::widgets::ceil_grapheme_boundary(&flat, match_end_byte - 1);
+    }
     let mut out = String::new();
     if start > 0 {
         out.push('\u{2026}');
     }
-    out.extend(&chars[start..end]);
+    if end_byte > start_byte {
+        out.push_str(&flat[start_byte..end_byte]);
+    }
     if end < chars.len() {
         out.push('\u{2026}');
     }
@@ -2040,16 +2070,25 @@ pub(crate) fn search_snippet(body: &str, query: &str) -> String {
 /// show their clock, yesterday's its word, older ones a short
 /// calendar date.
 fn hit_date(timestamp: i64) -> String {
-    match crate::live::fmt_day(timestamp).as_str() {
-        "Today" => crate::live::fmt_time(timestamp),
-        "Yesterday" => "Yesterday".to_owned(),
-        label => {
+    // The relative days are decided on the day grid itself,
+    // never by matching fmt_day's words: those follow the
+    // active locale, so an English-literal match silently
+    // dropped today's clock (and yesterday's word) for every
+    // other language.
+    let day = timestamp.div_euclid(86_400);
+    let today = (crate::state::now_unix() / 86_400) as i64;
+    match day - today {
+        0 => crate::live::fmt_time(timestamp),
+        -1 => crate::i18n::t("time.yesterday"),
+        _ => {
+            let label = crate::live::fmt_day(timestamp);
             let mut parts = label.split_whitespace();
             match (parts.next(), parts.next(), parts.next()) {
                 (Some(d), Some(m), Some(y)) => {
-                    format!("{d} {} {y}", &m[..3.min(m.len())])
+                    let month: String = m.chars().take(3).collect();
+                    format!("{d} {month} {y}")
                 }
-                _ => label.to_owned(),
+                _ => label,
             }
         }
     }
@@ -2347,6 +2386,55 @@ mod search_tests {
         // No match: the head stands in.
         assert_eq!(search_snippet("nothing here", "zzz"), "nothing here");
     }
+
+    #[test]
+    fn snippet_window_keeps_a_match_spanning_the_window_end() {
+        // The match is one long ZWJ chain that runs far past
+        // the window's trailing context: flooring the window
+        // end used to land before the match, so the snippet
+        // showed only the ellipsis and hid the very text the
+        // user searched for.
+        let body = format!("👨{} tail", "\u{200d}👩".repeat(40));
+        let out = search_snippet(&body, "👨");
+        assert!(out.contains("👨\u{200d}👩"), "the matched grapheme survives: {out}");
+        assert_ne!(out, "…");
+    }
+
+    #[test]
+    fn snippet_window_never_ceils_the_match_away() {
+        // The match is the last member of one long ZWJ chain
+        // and the lead-in cut lands inside the same chain:
+        // snapping the window start forward used to land at
+        // the chain's end, past the match, so the snippet
+        // showed only the ellipsis.
+        let body = format!("{}👩", "👨\u{200d}".repeat(30));
+        let out = search_snippet(&body, "👩");
+        assert!(out.contains('👩'), "the matched grapheme survives: {out}");
+        assert_ne!(out, "…");
+    }
+
+    #[test]
+    fn snippet_head_never_splits_a_cluster() {
+        // The no-match head cut used to be a raw char take: a
+        // ZWJ sequence straddling it left the snippet ending on
+        // a dangling joiner.
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let body = format!("{}{family}{}", "a".repeat(86), "z".repeat(50));
+        let out = search_snippet(&body, "qqq");
+        assert_eq!(out, "a".repeat(86));
+    }
+
+    #[test]
+    fn snippet_window_never_opens_mid_cluster() {
+        // The lead-in cut lands inside the family emoji: the
+        // window must open on the next whole char, never on a
+        // combining mark or the tail of the sequence.
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let body = format!("{}{family}{}needle{}", "x".repeat(10), "y".repeat(20), "z".repeat(80));
+        let out = search_snippet(&body, "needle");
+        assert!(out.starts_with("\u{2026}y"), "window opens on a whole char: {out:?}");
+        assert!(!out.contains('\u{200d}'), "no joiner survives the cut: {out:?}");
+    }
 }
 
 #[cfg(test)]
@@ -2585,5 +2673,26 @@ mod fingerprint_tests {
             app.global_search.hits.iter().all(|h| h.msg_id != msg_id),
             "a message deleted under an unchanged query leaves the hit list"
         );
+    }
+}
+
+#[cfg(test)]
+mod hit_date_tests {
+    use super::hit_date;
+
+    #[test]
+    fn hit_dates_follow_the_active_locale() {
+        let _lock = crate::i18n::LOCALE_TEST_LOCK.lock().unwrap();
+        // Regression: hit_date matched the day formatter's
+        // English words, so under Indonesian a hit from today
+        // showed the day word instead of its clock. Resolve
+        // under id, restore en, then assert.
+        let now = crate::state::now_unix() as i64;
+        crate::i18n::set_locale("id");
+        let today = hit_date(now);
+        let yesterday = hit_date(now - 86_400);
+        crate::i18n::set_locale("en");
+        assert_eq!(today, crate::live::fmt_time(now), "today's hit shows its clock");
+        assert_eq!(yesterday, "Kemarin");
     }
 }

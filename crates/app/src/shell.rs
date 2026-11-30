@@ -1259,7 +1259,7 @@ impl App {
                     let when = if day_label.is_empty() {
                         time_label.clone()
                     } else {
-                        format!("{day_label} {time_label}")
+                        format!("{} {time_label}", crate::live::day_label_display(&day_label))
                     };
                     if !when.trim().is_empty() {
                         meta_parts.push(when);

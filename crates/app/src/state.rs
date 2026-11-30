@@ -2204,11 +2204,6 @@ pub(crate) struct App {
     /// The settings row a search activation just jumped to: it
     /// highlights briefly and the highlight fades (settings.rs).
     pub(crate) settings_highlight: Option<crate::settings::SettingHighlight>,
-    /// Whether the Appearance page's Advanced disclosure (the
-    /// saturation and contrast calibration sliders) is open.
-    /// Session state only, collapsed by default; the sliders'
-    /// values persist as before, this flag never does.
-    pub(crate) appearance_advanced_open: bool,
     /// The user's font-size preference (Settings, Appearance):
     /// a percent of the designed UI size, persisted in
     /// settings.json. The shell composes it with the layout
@@ -2411,8 +2406,9 @@ pub(crate) struct App {
     /// The egui context, kept so the account modal can start live
     /// mode (the backend wake hook needs it) after startup.
     pub(crate) egui_ctx: Option<egui::Context>,
-    /// Appearance fine-tuning (Settings > Appearance sliders),
-    /// applied over the active theme's tokens via
+    /// Appearance fine-tuning from the --saturation and
+    /// --contrast launch flags (QA captures only), applied over
+    /// the active theme's tokens via
     /// `core::theme::Tokens::adjust`. Defaults are 1.0 / 1.0.
     pub(crate) saturation: f32,
     /// See `saturation`.
@@ -2432,9 +2428,6 @@ pub(crate) struct App {
     /// Draft text for the "add a key" field in the credentials UI,
     /// keyed by slot id. Values are secrets, never logged.
     pub(crate) credential_drafts: std::collections::HashMap<String, String>,
-    /// Send typing indicators (Settings > Privacy). When OFF the
-    /// app never emits composing/pause chat-states.
-    pub(crate) typing_indicators: bool,
     /// Link previews for links this user sends (Settings >
     /// Privacy & Security). When ON, the backend fetches the
     /// first URL in an outgoing text message and attaches the
@@ -3442,7 +3435,6 @@ impl App {
             },
             settings_search: args.settings_search.clone().unwrap_or_default(),
             settings_highlight: None,
-            appearance_advanced_open: false,
             qa_scroll_top: args.scroll_top,
             qa_scroll_to: args.scroll_to,
             qa_community_scroll: args.community_scroll,
@@ -3566,7 +3558,6 @@ impl App {
             treatment_override: args.treatment_override,
             credentials,
             credential_drafts: std::collections::HashMap::new(),
-            typing_indicators: true,
             link_previews: true,
             link_previews_synced: None,
             privacy_state: std::collections::BTreeMap::new(),
@@ -4822,34 +4813,6 @@ mod tests {
             "tray_residence": false,
         }));
         assert!(!reloaded.tray_residence, "a stamped false from this build's era stays off");
-    }
-
-    /// Saturation and contrast were loaded and
-    /// written by other paths but never saved at change time,
-    /// so slider adjustments reset on restart. The fine-tuning
-    /// block's own statements (mutate, apply, persist) must
-    /// round-trip both values.
-    #[test]
-    fn saturation_and_contrast_round_trip_through_the_settings_document() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut args = Args::parse();
-        args.live = false;
-        let mut app = App::new(args, &ctx);
-        // The statements the fine-tuning sliders run on change.
-        app.saturation = 0.5;
-        app.contrast = 1.1;
-        app.apply_theme_choice(&ctx);
-        let doc = app.settings_json();
-        assert_eq!(doc["saturation"].as_f64(), Some(0.5));
-        assert_eq!(doc["contrast"].as_f64(), Some(f64::from(1.1_f32)));
-
-        let mut fresh = reload_from_document(&doc);
-        fresh.saturation = 1.0;
-        fresh.contrast = 1.0;
-        fresh.apply_settings_document(&doc);
-        assert_eq!(fresh.saturation, 0.5);
-        assert_eq!(fresh.contrast, 1.1_f32);
     }
 
     /// The Chats page toggles (Enter sends,

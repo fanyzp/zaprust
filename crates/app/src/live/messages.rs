@@ -1967,12 +1967,12 @@ impl crate::state::App {
     }
 
     /// Sends a composing/paused chat-state for the selected live
-    /// chat, only when the typing-indicators toggle is ON and the
-    /// state actually changed (no per-keystroke spam). Tracked per
+    /// chat, only in live mode and only when the state actually
+    /// changed (no per-keystroke spam). Tracked per
     /// chat: switching chats mid-composing pauses the old chat
     /// instead of orphaning its indicator.
     pub(crate) fn set_typing(&mut self, typing: bool) {
-        if !should_send_typing(self.typing_indicators, self.live_mode) {
+        if !self.live_mode {
             return;
         }
         let chat_id = self.selected_chat;
@@ -1994,24 +1994,6 @@ impl crate::state::App {
         if let Some(jid) = self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()) {
             self.send_backend(BackendCommand::SetTyping { chat_jid: jid, typing });
         }
-    }
-
-    /// Applies a typing-indicators toggle change from the
-    /// Privacy page. Turning the toggle off must also retract a
-    /// composing state already sent: the peer would otherwise
-    /// keep seeing "typing..." until it times out server-side,
-    /// from a client whose user just said indicators are off.
-    /// The retraction goes through [`App::send_typing_to`], which
-    /// does not consult the toggle: the gate in
-    /// [`App::set_typing`] would swallow it.
-    pub(crate) fn set_typing_indicators(&mut self, on: bool) {
-        self.typing_indicators = on;
-        if !on {
-            if let Some(chat_id) = self.typing_sent_for.take() {
-                self.send_typing_to(chat_id, false);
-            }
-        }
-        self.persist_settings();
     }
 }
 

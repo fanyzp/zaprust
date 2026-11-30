@@ -269,10 +269,6 @@
 "appearance.motion_off" = "Off"
 "appearance.language" = "Language"
 "appearance.language_caption" = "Interface language. Indonesian is partial: untranslated text falls back to English."
-"appearance.advanced" = "Advanced"
-"appearance.contrast" = "Contrast"
-"appearance.saturation" = "Saturation"
-"appearance.reset" = "Reset to defaults"
 "appearance.font_size" = "Font size"
 "appearance.font_small" = "Small"
 "appearance.font_default" = "Default"
@@ -300,7 +296,6 @@
 # ---- settings: privacy ----
 "privacy.read_receipts" = "Read receipts"
 "privacy.read_receipts_caption" = "On: messages are marked read when you read them here, not on opening alone (senders see blue ticks). Off: senders are not told; reads sync only between your own devices"
-"privacy.typing" = "Typing indicators"
 "privacy.link_previews" = "Link previews"
 "privacy.link_previews_caption" = "On: when you send a message with a link, ZapRust fetches the page and attaches its title, description and picture as a preview. Off: links go out as plain text"
 "privacy.exceptions_title" = "Replace the exception list?"

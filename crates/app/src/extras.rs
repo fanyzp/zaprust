@@ -237,14 +237,7 @@ impl App {
         self.keep_archived = v["keep_archived"].as_bool().unwrap_or(true);
         self.default_ephemeral_secs = v["default_ephemeral_secs"].as_u64().unwrap_or(0) as u32;
         self.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
-        self.typing_indicators = v["typing_indicators"].as_bool().unwrap_or(true);
         self.link_previews = v["link_previews"].as_bool().unwrap_or(true);
-        if let Some(s) = v["saturation"].as_f64() {
-            self.saturation = s as f32;
-        }
-        if let Some(c) = v["contrast"].as_f64() {
-            self.contrast = c as f32;
-        }
         if let Some(z) = v["zoom_percent"].as_u64() {
             // The same clamp the Appearance control
             // applies, so a hand-edited file cannot push
@@ -486,10 +479,7 @@ impl App {
             "keep_archived": self.keep_archived,
             "default_ephemeral_secs": self.default_ephemeral_secs,
             "chat_doodle": self.chat_doodle,
-            "typing_indicators": self.typing_indicators,
             "link_previews": self.link_previews,
-            "saturation": self.saturation,
-            "contrast": self.contrast,
             "zoom_percent": self.zoom_percent,
             "theme": self.theme_choice,
             "theme_preset": self.theme_preset,

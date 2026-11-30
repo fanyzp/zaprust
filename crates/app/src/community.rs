@@ -2076,7 +2076,7 @@ mod avatar_photo_tests {
     fn proof_app() -> Proof {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::for_test(), &ctx);
         app.live = None;
         app.live_mode = false;
         let mut session = session();

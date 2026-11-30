@@ -1547,7 +1547,7 @@ impl App {
 /// device part names one linked device of an account, not
 /// the account itself, so two forms differing only there
 /// address the same account.
-fn strip_device_part(jid: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn strip_device_part(jid: &str) -> std::borrow::Cow<'_, str> {
     let Some((user, server)) = jid.split_once('@') else {
         return std::borrow::Cow::Borrowed(jid);
     };

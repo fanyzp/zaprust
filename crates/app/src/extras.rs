@@ -237,14 +237,7 @@ impl App {
         self.keep_archived = v["keep_archived"].as_bool().unwrap_or(true);
         self.default_ephemeral_secs = v["default_ephemeral_secs"].as_u64().unwrap_or(0) as u32;
         self.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
-        self.typing_indicators = v["typing_indicators"].as_bool().unwrap_or(true);
         self.link_previews = v["link_previews"].as_bool().unwrap_or(true);
-        if let Some(s) = v["saturation"].as_f64() {
-            self.saturation = s as f32;
-        }
-        if let Some(c) = v["contrast"].as_f64() {
-            self.contrast = c as f32;
-        }
         if let Some(z) = v["zoom_percent"].as_u64() {
             // The same clamp the Appearance control
             // applies, so a hand-edited file cannot push
@@ -486,10 +479,7 @@ impl App {
             "keep_archived": self.keep_archived,
             "default_ephemeral_secs": self.default_ephemeral_secs,
             "chat_doodle": self.chat_doodle,
-            "typing_indicators": self.typing_indicators,
             "link_previews": self.link_previews,
-            "saturation": self.saturation,
-            "contrast": self.contrast,
             "zoom_percent": self.zoom_percent,
             "theme": self.theme_choice,
             "theme_preset": self.theme_preset,
@@ -627,9 +617,11 @@ impl App {
             }
             let mut failed = false;
             let mut replaced = false;
+            let mut saw_items = false;
             for msg in drained {
                 match msg {
                     GiphyMsg::Items(Ok(items)) => {
+                        saw_items = true;
                         self.picker.giphy_items = items;
                         // A result has arrived, even an empty
                         // one: the tab stops reading as loading.
@@ -638,6 +630,7 @@ impl App {
                         replaced = self.load_visible_giphy_previews(ctx);
                     }
                     GiphyMsg::Items(Err(e)) => {
+                        saw_items = true;
                         // An error is a response too: the wait
                         // is over, whatever it brought.
                         self.picker.giphy_responded = true;
@@ -662,6 +655,19 @@ impl App {
                         }
                     }
                 }
+            }
+            if disconnected && !saw_items && !self.picker.giphy_responded {
+                // The fetch worker died without reporting (a
+                // panic, a spawn that never started): the wait
+                // is over, so end it with an error, exactly as
+                // the media fetch poll below does, instead of
+                // leaving the tab on its loading row forever.
+                // The preview worker cannot land here: it only
+                // starts after an Items result has set
+                // giphy_responded, so its disconnect is the
+                // ordinary end of a preview batch.
+                self.picker.giphy_responded = true;
+                self.notice = Some(Notice::error("GIF: the fetch worker stopped.".to_owned()));
             }
             if failed || (disconnected && !replaced) {
                 self.picker.giphy_rx = None;

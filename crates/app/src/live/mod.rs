@@ -377,6 +377,19 @@ pub(crate) enum DeferredStoreWrite {
         /// The edited body.
         body: String,
     },
+    /// `store.set_message_reactions`: a message's reaction
+    /// summary and my own reaction, as the reaction updates
+    /// established them.
+    SetMessageReactions {
+        /// Chat the reacted message lives in.
+        chat_jid: String,
+        /// Protocol ID of the reacted message.
+        message_id: String,
+        /// The (emoji, count) summary.
+        reactions: Vec<(String, u32)>,
+        /// My own reaction, when I hold one.
+        my_reaction: Option<String>,
+    },
     /// No store write of its own: a marker the flush's
     /// StoreWrites step queues once per chat whose message
     /// upserts it landed, so the DeferredWrites step can
@@ -2824,13 +2837,6 @@ pub(crate) fn privacy_value_label(value: &str) -> String {
         "on_standard" => "Standard".to_owned(),
         other => other.to_owned(),
     }
-}
-
-/// The typing-indicators privacy contract: composing state is sent
-/// only in live mode with the toggle ON.
-#[must_use]
-pub(crate) fn should_send_typing(typing_indicators: bool, live_mode: bool) -> bool {
-    typing_indicators && live_mode
 }
 
 impl crate::state::App {

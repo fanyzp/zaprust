@@ -1687,11 +1687,31 @@ impl Store {
             }
             event_ballots = existing.event_ballots.clone();
         }
+        // Reactions merge like polls: a rewrite of the creation
+        // (a history re-sync, a receipt-driven re-upsert) carries
+        // no reactions, because reactions arrive as their own
+        // updates and are archived through
+        // `set_message_reactions`. Letting the rewrite's empty
+        // summary overwrite the row would erase every reaction
+        // the message has collected, so the archived summary
+        // survives a rewrite that states none; a rewrite that
+        // states one (a channel aggregate) wins, and my own
+        // reaction falls back to the stored one the same way.
+        let stored_reactions = Self::read_message_data(conn, &msg.chat_jid, &msg.id).ok().flatten();
+        let reactions = if msg.reactions.is_empty() {
+            stored_reactions.as_ref().map(|data| data.reactions.clone()).unwrap_or_default()
+        } else {
+            msg.reactions.clone()
+        };
+        let my_reaction = msg
+            .my_reaction
+            .clone()
+            .or_else(|| stored_reactions.as_ref().and_then(|data| data.my_reaction.clone()));
         let data = MessageData {
             kind: stored_kind,
             sender_jid: msg.sender_jid.clone(),
-            reactions: msg.reactions.clone(),
-            my_reaction: msg.my_reaction.clone(),
+            reactions,
+            my_reaction,
             quoted_sender: msg.quoted_sender.clone(),
             quoted_body: msg.quoted_body.clone(),
             link_preview: msg.link_preview.clone(),
@@ -3141,6 +3161,34 @@ impl Store {
         Ok(written)
     }
 
+    /// Sets one archived message's reaction summary and my own
+    /// reaction: reactions arrive as their own updates, never on
+    /// a message upsert, so this is the only path that archives
+    /// them; without it a restart reloads the message with no
+    /// reactions no matter how many it collected. The summary is
+    /// written exactly (an empty summary clears the row's
+    /// reactions: the last actor removing theirs is a real
+    /// state, not silence). Returns false when the message has
+    /// no archived row.
+    ///
+    /// # Errors
+    /// [`StoreError`] on SQLite failures or a corrupt payload.
+    pub fn set_message_reactions(
+        &self,
+        chat_jid: &str,
+        id: &str,
+        reactions: &[(String, u32)],
+        my_reaction: Option<&str>,
+    ) -> Result<bool, StoreError> {
+        self.note_revision();
+        let written =
+            Self::write_message_reactions(&self.conn, chat_jid, id, reactions, my_reaction)?;
+        if written {
+            self.note_write_commit();
+        }
+        Ok(written)
+    }
+
     /// Sets one message's archived delivery state EXACTLY,
     /// without the monotonic rule of [`Store::set_message_delivery`]:
     /// the caller is the app's own outbox recording a LOCAL
@@ -3260,6 +3308,46 @@ impl Store {
             params![data_json, chat_jid, id],
         )?;
         Ok(true)
+    }
+
+    fn write_message_reactions(
+        conn: &Connection,
+        chat_jid: &str,
+        id: &str,
+        reactions: &[(String, u32)],
+        my_reaction: Option<&str>,
+    ) -> Result<bool, StoreError> {
+        let mut data = match Self::read_message_data(conn, chat_jid, id)? {
+            Some(data) => data,
+            None => {
+                // The same plain-row case as the body writer:
+                // the message exists but carries no payload yet.
+                // A missing row is not an error, just nothing to
+                // update.
+                let exists: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM messages WHERE chat_jid = ?1 AND id = ?2)",
+                    params![chat_jid, id],
+                    |row| row.get(0),
+                )?;
+                if !exists {
+                    return Ok(false);
+                }
+                MessageData::default()
+            }
+        };
+        if data.reactions == reactions && data.my_reaction.as_deref() == my_reaction {
+            return Ok(false);
+        }
+        data.reactions = reactions.to_vec();
+        data.my_reaction = my_reaction.map(ToOwned::to_owned);
+        let data_json = serde_json::to_string(&data).map_err(|e| {
+            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+        })?;
+        let changed = conn.execute(
+            "UPDATE messages SET data = ?1 WHERE chat_jid = ?2 AND id = ?3",
+            params![data_json, chat_jid, id],
+        )?;
+        Ok(changed > 0)
     }
 
     fn write_message_body(

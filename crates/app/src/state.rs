@@ -1212,9 +1212,12 @@ pub(crate) struct MediaState {
     /// wire bytes that do not decode are attempted once,
     /// not once per frame for as long as they are visible.
     /// Replaced bytes carry a new fingerprint and retry.
+    /// Bounded by [`MAX_DECODE_FAILURE_NEGATIVES`] through
+    /// [`insert_decode_negative`], the only write path.
     pub(crate) thumb_decode_failed: std::collections::HashSet<(u64, u64)>,
     /// The same negative for staged profile picture bytes,
-    /// keyed by (JID, byte fingerprint).
+    /// keyed by (JID, byte fingerprint). Bounded like
+    /// `thumb_decode_failed`.
     pub(crate) avatar_decode_failed: std::collections::HashSet<(String, u64)>,
     /// Video byte fetches in flight or failed, per app message
     /// ID. Absence means no fetch has been requested yet. A
@@ -1255,6 +1258,34 @@ pub(crate) struct MediaState {
     /// ID, presentation timestamp bits): a frame is uploaded
     /// only when this changes.
     pub(crate) video_frame_key: Option<(u64, u64)>,
+}
+
+/// Cap on one decode-failure negative set
+/// ([`MediaState::thumb_decode_failed`] and
+/// [`MediaState::avatar_decode_failed`]). The keys are
+/// sender-controlled: any peer can mint fresh message IDs and
+/// fresh undecodable byte strings without limit, so an
+/// unbounded set grows for the whole session at the sender's
+/// pace. Honest sessions collect a handful of negatives at
+/// most, so the cap sits far above them while keeping the
+/// worst case at a few hundred kilobytes.
+pub(crate) const MAX_DECODE_FAILURE_NEGATIVES: usize = 4096;
+
+/// Inserts one entry into a decode-failure negative set,
+/// keeping the set under [`MAX_DECODE_FAILURE_NEGATIVES`]: a
+/// set already at the cap is emptied before a new key goes
+/// in. A negative is a pure optimization (it saves one decode
+/// attempt per frame), so forgetting the old entries costs at
+/// most one re-decode of a still-visible bad thumbnail; the
+/// newest failure is always remembered.
+pub(crate) fn insert_decode_negative<K: std::hash::Hash + Eq>(
+    set: &mut std::collections::HashSet<K>,
+    key: K,
+) {
+    if set.len() >= MAX_DECODE_FAILURE_NEGATIVES && !set.contains(&key) {
+        set.clear();
+    }
+    set.insert(key);
 }
 
 /// One DM contact's presence, as last reported by the backend
@@ -1490,6 +1521,15 @@ pub(crate) struct CatalogState {
     pub(crate) collections: Option<Vec<backend::LiveCollection>>,
     /// A collections fetch is in flight.
     pub(crate) collections_loading: bool,
+    /// A first page has landed for this entry: the
+    /// landed/missing distinction the collections side
+    /// gets from its `Option`. Without it, a first page
+    /// whose fetch died with its session (its loading
+    /// flag released at the boundary, no failure
+    /// recorded, no products, no cursor) is
+    /// indistinguishable from a landed empty catalog,
+    /// and no opener would ever ask for it again.
+    pub(crate) landed: bool,
 }
 
 impl CatalogState {
@@ -1498,7 +1538,12 @@ impl CatalogState {
     /// first page is retried on reopen (the
     /// entry creation made the failure record permanent,
     /// and an opener that only fetches for a missing entry
-    /// could never retry it), and collections that never
+    /// could never retry it), a first page that never
+    /// landed at all is asked for on the same reasoning
+    /// (its fetch died with a session end, which releases
+    /// the loading flag and records no failure, so only
+    /// the landed mark tells it apart from a landed empty
+    /// catalog), and collections that never
     /// landed are asked for unless a fetch is already in
     /// flight (a failed fetch and one stranded
     /// by a session end both leave collections missing, and
@@ -1508,7 +1553,8 @@ impl CatalogState {
     /// page's failure is not in the plan: its retry is the
     /// load-more row, which follows the surviving cursor.
     pub(crate) fn fetch_plan(&self) -> (bool, bool) {
-        let catalog = self.failed.is_some() && self.products.is_empty();
+        let catalog =
+            !self.loading && (!self.landed || (self.failed.is_some() && self.products.is_empty()));
         let collections = self.collections.is_none() && !self.collections_loading;
         (catalog, collections)
     }
@@ -1534,6 +1580,83 @@ pub(crate) enum ProductImageState {
     /// The fetch or the decode failed; the tile shows its
     /// placeholder and does not retry on its own.
     Failed,
+}
+
+/// The most product images retained at once. A catalog can
+/// run to thousands of products, and a `Ready` entry holds a
+/// decoded texture: without a bound, every image a process
+/// ever fetched stayed alive, because the session end only
+/// drops `Loading` entries. Sized like the sticker texture
+/// cache.
+pub(crate) const MAX_PRODUCT_IMAGES: usize = 256;
+
+/// Product images by URL, bounded to `MAX_PRODUCT_IMAGES`.
+/// Insertions past the cap evict the oldest settled entries
+/// first (`Ready`, then `Failed`); a `Loading` entry goes
+/// only when nothing else can, so an in-flight fetch keeps
+/// its slot. An evicted tile simply asks again when painted,
+/// the texture caches' contract.
+pub(crate) struct ProductImageMap {
+    entries: std::collections::HashMap<String, ProductImageState>,
+    /// Keys in insertion order, oldest first; re-inserting a
+    /// key moves it to the back.
+    order: std::collections::VecDeque<String>,
+}
+
+impl ProductImageMap {
+    pub(crate) fn new() -> Self {
+        Self { entries: std::collections::HashMap::new(), order: std::collections::VecDeque::new() }
+    }
+
+    pub(crate) fn insert(
+        &mut self,
+        url: String,
+        state: ProductImageState,
+    ) -> Option<ProductImageState> {
+        let previous = self.entries.insert(url.clone(), state);
+        if previous.is_some() {
+            if let Some(pos) = self.order.iter().position(|k| *k == url) {
+                self.order.remove(pos);
+            }
+        }
+        self.order.push_back(url);
+        self.evict_past_cap();
+        previous
+    }
+
+    pub(crate) fn get(&self, url: &str) -> Option<&ProductImageState> {
+        self.entries.get(url)
+    }
+
+    pub(crate) fn contains_key(&self, url: &str) -> bool {
+        self.entries.contains_key(url)
+    }
+
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(&String, &mut ProductImageState) -> bool) {
+        self.entries.retain(|k, v| keep(k, v));
+        self.order.retain(|k| self.entries.contains_key(k));
+    }
+
+    /// Drops the oldest entries until the cap holds.
+    fn evict_past_cap(&mut self) {
+        while self.entries.len() > MAX_PRODUCT_IMAGES {
+            let oldest = if self.order.is_empty() { None } else { Some(0) };
+            let victim = self
+                .order
+                .iter()
+                .position(|k| matches!(self.entries.get(k), Some(ProductImageState::Ready(_))))
+                .or_else(|| {
+                    self.order.iter().position(|k| {
+                        matches!(self.entries.get(k), Some(ProductImageState::Failed))
+                    })
+                })
+                .or(oldest);
+            let Some(idx) = victim else { break };
+            if let Some(key) = self.order.remove(idx) {
+                self.entries.remove(&key);
+            }
+        }
+    }
 }
 
 /// The order details dialog's load state.
@@ -1637,7 +1760,7 @@ pub(crate) struct BusinessState {
     /// Catalogs by business JID.
     pub(crate) catalogs: std::collections::HashMap<String, CatalogState>,
     /// Product images by URL.
-    pub(crate) product_images: std::collections::HashMap<String, ProductImageState>,
+    pub(crate) product_images: ProductImageMap,
     /// The JID whose catalog the profile dock is showing
     /// instead of the profile sections.
     pub(crate) catalog_open_for: Option<String>,
@@ -1685,7 +1808,7 @@ impl BusinessState {
             profiles_failed: std::collections::HashMap::new(),
             profile_fetching: std::collections::HashSet::new(),
             catalogs: std::collections::HashMap::new(),
-            product_images: std::collections::HashMap::new(),
+            product_images: ProductImageMap::new(),
             catalog_open_for: None,
             order_dialog: None,
             own_profile: None,
@@ -2199,11 +2322,6 @@ pub(crate) struct App {
     /// The settings row a search activation just jumped to: it
     /// highlights briefly and the highlight fades (settings.rs).
     pub(crate) settings_highlight: Option<crate::settings::SettingHighlight>,
-    /// Whether the Appearance page's Advanced disclosure (the
-    /// saturation and contrast calibration sliders) is open.
-    /// Session state only, collapsed by default; the sliders'
-    /// values persist as before, this flag never does.
-    pub(crate) appearance_advanced_open: bool,
     /// The user's font-size preference (Settings, Appearance):
     /// a percent of the designed UI size, persisted in
     /// settings.json. The shell composes it with the layout
@@ -2406,8 +2524,9 @@ pub(crate) struct App {
     /// The egui context, kept so the account modal can start live
     /// mode (the backend wake hook needs it) after startup.
     pub(crate) egui_ctx: Option<egui::Context>,
-    /// Appearance fine-tuning (Settings > Appearance sliders),
-    /// applied over the active theme's tokens via
+    /// Appearance fine-tuning from the --saturation and
+    /// --contrast launch flags (QA captures only), applied over
+    /// the active theme's tokens via
     /// `core::theme::Tokens::adjust`. Defaults are 1.0 / 1.0.
     pub(crate) saturation: f32,
     /// See `saturation`.
@@ -2427,9 +2546,6 @@ pub(crate) struct App {
     /// Draft text for the "add a key" field in the credentials UI,
     /// keyed by slot id. Values are secrets, never logged.
     pub(crate) credential_drafts: std::collections::HashMap<String, String>,
-    /// Send typing indicators (Settings > Privacy). When OFF the
-    /// app never emits composing/pause chat-states.
-    pub(crate) typing_indicators: bool,
     /// Link previews for links this user sends (Settings >
     /// Privacy & Security). When ON, the backend fetches the
     /// first URL in an outgoing text message and attaches the
@@ -3437,7 +3553,6 @@ impl App {
             },
             settings_search: args.settings_search.clone().unwrap_or_default(),
             settings_highlight: None,
-            appearance_advanced_open: false,
             qa_scroll_top: args.scroll_top,
             qa_scroll_to: args.scroll_to,
             qa_community_scroll: args.community_scroll,
@@ -3569,7 +3684,6 @@ impl App {
             treatment_override: args.treatment_override,
             credentials,
             credential_drafts: std::collections::HashMap::new(),
-            typing_indicators: true,
             link_previews: true,
             link_previews_synced: None,
             privacy_state: std::collections::BTreeMap::new(),
@@ -4337,6 +4451,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn product_images_evict_the_oldest_past_the_cap() {
+        let mut business = BusinessState::new();
+        // 300 settled images against the 256 cap: the oldest
+        // 44 go, the newest stay.
+        for i in 0..300 {
+            business
+                .product_images
+                .insert(format!("https://img.example/{i}"), ProductImageState::Failed);
+        }
+        assert!(!business.product_images.contains_key("https://img.example/0"));
+        assert!(!business.product_images.contains_key("https://img.example/43"));
+        assert!(business.product_images.contains_key("https://img.example/44"));
+        assert!(business.product_images.contains_key("https://img.example/299"));
+    }
+
+    #[test]
     fn unread_divider_sits_above_the_first_unread_incoming() {
         // History: mine, theirs, mine, theirs, theirs. With two
         // unread, the divider belongs above the earlier of the
@@ -4809,34 +4939,6 @@ mod tests {
             "tray_residence": false,
         }));
         assert!(!reloaded.tray_residence, "a stamped false from this build's era stays off");
-    }
-
-    /// Saturation and contrast were loaded and
-    /// written by other paths but never saved at change time,
-    /// so slider adjustments reset on restart. The fine-tuning
-    /// block's own statements (mutate, apply, persist) must
-    /// round-trip both values.
-    #[test]
-    fn saturation_and_contrast_round_trip_through_the_settings_document() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut args = Args::parse();
-        args.live = false;
-        let mut app = App::new(args, &ctx);
-        // The statements the fine-tuning sliders run on change.
-        app.saturation = 0.5;
-        app.contrast = 1.1;
-        app.apply_theme_choice(&ctx);
-        let doc = app.settings_json();
-        assert_eq!(doc["saturation"].as_f64(), Some(0.5));
-        assert_eq!(doc["contrast"].as_f64(), Some(f64::from(1.1_f32)));
-
-        let mut fresh = reload_from_document(&doc);
-        fresh.saturation = 1.0;
-        fresh.contrast = 1.0;
-        fresh.apply_settings_document(&doc);
-        assert_eq!(fresh.saturation, 0.5);
-        assert_eq!(fresh.contrast, 1.1_f32);
     }
 
     /// The Chats page toggles (Enter sends,
@@ -5488,6 +5590,54 @@ mod tests {
         app.starred_search = String::new();
         app.chats[index].messages[0].starred = false;
         assert!(app.starred_view().entries.is_empty());
+    }
+
+    /// The decode-failure negative sets stay bounded no matter
+    /// how many distinct sender-controlled keys arrive: at the
+    /// cap the set restarts, the newest failure is remembered,
+    /// and re-recording a known failure never restarts it.
+    #[test]
+    fn decode_negative_insert_stays_bounded() {
+        let mut set: std::collections::HashSet<(u64, u64)> = std::collections::HashSet::new();
+        for i in 0..MAX_DECODE_FAILURE_NEGATIVES as u64 {
+            insert_decode_negative(&mut set, (i, i));
+        }
+        assert_eq!(set.len(), MAX_DECODE_FAILURE_NEGATIVES);
+        // Re-recording a known failure at the cap changes
+        // nothing: no restart, no growth.
+        insert_decode_negative(&mut set, (0, 0));
+        assert_eq!(set.len(), MAX_DECODE_FAILURE_NEGATIVES);
+        assert!(set.contains(&(0, 0)));
+        // One fresh failure past the cap restarts the set
+        // around the newest entry instead of growing past it.
+        let fresh = (u64::MAX, u64::MAX);
+        insert_decode_negative(&mut set, fresh);
+        assert_eq!(set.len(), 1);
+        assert!(set.contains(&fresh));
+        assert!(!set.contains(&(0, 0)));
+    }
+
+    /// The same bound, proven through the paint path itself:
+    /// thousands of distinct undecodable embedded thumbnails
+    /// (a location, document or link-preview picture per
+    /// message, every one of them sender-controlled) must not
+    /// grow the negative set past the cap.
+    #[test]
+    fn embedded_thumb_negatives_stay_bounded_through_the_paint_path() {
+        let mut app = demo_app();
+        let ctx = egui::Context::default();
+        let attempts = MAX_DECODE_FAILURE_NEGATIVES + 100;
+        for i in 0..attempts as u64 {
+            let mut bytes = vec![0xABu8; 16];
+            bytes[..8].copy_from_slice(&i.to_le_bytes());
+            let painted = App::embedded_thumb_texture(&mut app.media, &ctx, i, Some(&bytes));
+            assert!(painted.is_none(), "garbage bytes never paint");
+        }
+        assert!(
+            app.media.thumb_decode_failed.len() <= MAX_DECODE_FAILURE_NEGATIVES,
+            "the negative set grew to {}",
+            app.media.thumb_decode_failed.len()
+        );
     }
 
     /// Single-pane pane selection: a fresh app shows the list

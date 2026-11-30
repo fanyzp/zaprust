@@ -1287,6 +1287,19 @@ impl crate::state::App {
                                             preview_recompute_chats.push(edited_chat);
                                         }
                                     }
+                                    DeferredStoreWrite::SetMessageReactions {
+                                        chat_jid,
+                                        message_id,
+                                        reactions,
+                                        my_reaction,
+                                    } => {
+                                        let _ = store.set_message_reactions(
+                                            &chat_jid,
+                                            &message_id,
+                                            &reactions,
+                                            my_reaction.as_deref(),
+                                        );
+                                    }
                                     DeferredStoreWrite::PreviewRecheck { chat_jid } => {
                                         // The batch's upserts
                                         // for this chat have
@@ -2039,6 +2052,43 @@ impl crate::state::App {
                             // reacted to.
                             self.reaction_actors.remove(&key);
                         }
+                    }
+                    // The archive learns the summary too:
+                    // reactions arrive only as these updates and
+                    // no message upsert carries them, so without
+                    // this write a restart reloads the message
+                    // reaction-free. A copy of the message still
+                    // queued in the active batch takes the summary
+                    // so the flush writes it with the row; with no
+                    // copy queued the write defers to the flush
+                    // (the message's own upsert may still land in
+                    // this batch); outside a batch it lands
+                    // directly.
+                    let counts =
+                        self.reaction_actors.get(&key).map(count_reactions).unwrap_or_default();
+                    let mine = self.my_reactions.get(&mid).cloned();
+                    if self.event_batch.active {
+                        let mut queued = false;
+                        for write in &mut self.event_batch.store_writes {
+                            if write.chat_jid == chat_jid && write.id == pid {
+                                write.reactions = counts.clone();
+                                write.my_reaction = mine.clone();
+                                queued = true;
+                            }
+                        }
+                        if !queued {
+                            self.event_batch.deferred_writes.push(
+                                DeferredStoreWrite::SetMessageReactions {
+                                    chat_jid: chat_jid.clone(),
+                                    message_id: pid.clone(),
+                                    reactions: counts,
+                                    my_reaction: mine,
+                                },
+                            );
+                        }
+                    } else if let Some(store) = self.live.as_ref().and_then(|s| s.store.as_ref()) {
+                        let _ =
+                            store.set_message_reactions(&chat_jid, &pid, &counts, mine.as_deref());
                     }
                     if self.selected_chat == chat_id {
                         self.sync_conversation();
@@ -4342,6 +4392,13 @@ impl crate::state::App {
                         sender: None,
                         body: String::new(),
                         locked: chat.map(|c| c.locked).unwrap_or(false),
+                        // The archived silence is a message rule
+                        // (it lives in the popup planner); a call
+                        // from an archived chat still rings, so
+                        // the flag is recorded but gates nothing
+                        // on this path.
+                        archived: chat.map(|c| c.archived).unwrap_or(false),
+                        mentions_me: false,
                     };
                     // For a call, a focused window IS looking at
                     // it: the overlay covers the window while it
@@ -12168,6 +12225,63 @@ mod burst_drain_tests {
         assert_eq!(app.pending_notifications[0].body, "message fresh-1");
     }
 
+    /// WhatsApp's archived rule: a message landing in a chat
+    /// that stays archived (keep-archived on, the default)
+    /// still queues its request, but the popup plan fires
+    /// nothing for it. The one exception WhatsApp keeps, a
+    /// group message that mentions the account holder, still
+    /// plans a popup.
+    #[test]
+    pub(super) fn archived_chat_plans_no_popup_but_a_mention_does() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        let settings = crate::notify::NotifySettings {
+            messages: true,
+            groups: true,
+            sound: false,
+            preview: true,
+        };
+        // A direct chat, archived after its first message.
+        tx.send(incoming("a-1", BASE_TS)).unwrap();
+        drain_all(&mut app, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        assert_eq!(app.pending_notifications.len(), 1, "the unarchived arrival queues");
+        app.pending_notifications.clear();
+        app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().archived = true;
+        tx.send(incoming("a-2", BASE_TS + 60)).unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(app.pending_notifications.len(), 1, "the archived arrival still queues");
+        assert!(
+            crate::notify::plan_popups(settings, &app.pending_notifications, None).is_empty(),
+            "but a chat that stays archived plans no popup"
+        );
+
+        // A group, archived the same way: a plain message
+        // stays silent, a mention of the account holder does
+        // not.
+        let group_msg = |id: &str, body: &str, ts: i64| {
+            LiveMessage::text(
+                id,
+                GROUP_JID,
+                Some("Alice Johnson".to_owned()),
+                body.to_owned(),
+                ts,
+                false,
+            )
+        };
+        tx.send(BackendEvent::MessageUpsert(group_msg("g-1", "hello everyone", BASE_TS))).unwrap();
+        drain_all(&mut app, &ctx);
+        let group_id = jid_id(GROUP_JID);
+        app.pending_notifications.clear();
+        app.chats.iter_mut().find(|c| c.id == group_id).unwrap().archived = true;
+        tx.send(BackendEvent::MessageUpsert(group_msg("g-2", "any news?", BASE_TS + 60))).unwrap();
+        let mut mention = group_msg("g-3", "ping", BASE_TS + 120);
+        mention.mentions = vec![backend::fake::FAKE_OWN_JID.to_owned()];
+        tx.send(BackendEvent::MessageUpsert(mention)).unwrap();
+        drain_all(&mut app, &ctx);
+        let popups = crate::notify::plan_popups(settings, &app.pending_notifications, None);
+        assert_eq!(popups.len(), 1, "only the mention plans a popup: {popups:?}");
+    }
+
     /// Privacy finding D5: member and join-request rows lead
     /// with a name, never the raw phone number or the full JID.
     /// The backend leaves the name empty when the server
@@ -12352,7 +12466,7 @@ mod burst_drain_tests {
 mod chat_state_routing_tests {
     use super::burst_drain_tests::{
         call_changed, dm_upsert, make_real, photo_message, sticker_message, video_message,
-        voice_message,
+        viewed_status, voice_message,
     };
     use super::*;
     use crate::state::{App, Args};
@@ -13722,35 +13836,6 @@ mod chat_state_routing_tests {
             "the adopted value is what persist_settings writes"
         );
         assert!(cmd_rx.try_recv().is_err(), "adopting a pushed value sends nothing back");
-    }
-
-    /// Turning typing indicators off retracts a composing state
-    /// already sent: the peer must not keep
-    /// seeing "typing..." until the server-side timeout from a
-    /// client whose user just turned indicators off.
-    #[test]
-    pub(super) fn typing_off_retracts_the_composing_chat() {
-        let (mut app, _tx, _ctx, cmd_rx) = live_app();
-        let chat_id = 4242;
-        app.live.as_mut().unwrap().jids.insert(chat_id, "6281234567890@s.whatsapp.net".to_owned());
-        app.typing_indicators = true;
-        app.typing_sent_for = Some(chat_id);
-
-        app.set_typing_indicators(false);
-        assert!(!app.typing_indicators);
-        assert_eq!(app.typing_sent_for, None);
-        assert_eq!(
-            cmd_rx.try_recv(),
-            Ok(BackendCommand::SetTyping {
-                chat_jid: "6281234567890@s.whatsapp.net".to_owned(),
-                typing: false,
-            }),
-            "flipping the toggle off must retract the composing state"
-        );
-
-        // Turning it back on sends nothing by itself.
-        app.set_typing_indicators(true);
-        assert!(cmd_rx.try_recv().is_err());
     }
 
     /// Cycling away from `contact_blacklist` asks first (audit
@@ -17233,6 +17318,171 @@ mod chat_state_routing_tests {
         );
     }
 
+    /// The crash boundary releases every in-flight
+    /// rollback snapshot and adoption latch, not only
+    /// the first family that was swept: each map below
+    /// is documented as settled by its run's report or
+    /// restored by its run's failure event, and message
+    /// ids are deterministic across sessions, so a
+    /// survivor is consumed by the restarted run as if
+    /// it were its own (the next send's snapshot insert
+    /// is first-wins, so the dead run's snapshot is even
+    /// the one a failure restores). On the tree before
+    /// this sweep every release assert below fails: the
+    /// maps and flags cross the crash untouched.
+    #[test]
+    fn a_crash_releases_every_in_flight_snapshot_and_latch() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        // One entry in each snapshot or latch whose
+        // settling event belonged to the crashed run.
+        app.pending_reactions.insert(42, Some("👍".to_owned()));
+        app.pending_channel_reactions.insert(42, vec![("👍".to_owned(), 1)]);
+        app.pending_stars.insert(42, true);
+        app.pending_pins.insert(42, true);
+        app.pending_keeps.insert(42, true);
+        app.pending_chat_actions.insert((42, "archive"), (false, false, false, 0));
+        app.pending_lock_actions.insert(42, true);
+        app.pending_blocks.insert(42, false);
+        app.pending_leave.insert(42, false);
+        app.pending_timers.insert(42, 3_600);
+        app.pending_revokes.insert(42, false);
+        app.pending_delete_for_me.insert(42, (7, photo_message("m-del", BASE_TS, false), BASE_TS));
+        app.pending_clears.insert(42, true);
+        app.pending_chat_deletes.insert(42);
+        app.business.pending_label_saves.insert("l1".to_owned(), None);
+        app.business.pending_chat_labels.insert(("l1".to_owned(), CHAT_JID.to_owned()), true);
+        app.business
+            .pending_message_labels
+            .insert(("l1".to_owned(), CHAT_JID.to_owned(), "m1".to_owned()), false);
+        app.business.pending_quick_saves.insert("q1".to_owned(), None);
+        app.business.own_saving = true;
+        app.business.order_dialog = Some(crate::state::OrderDialog {
+            chat_jid: CHAT_JID.to_owned(),
+            order_id: "o1".to_owned(),
+            item_count: 1,
+            total_amount_1000: 1_000,
+            currency: "IDR".to_owned(),
+            status: "paid".to_owned(),
+            state: crate::state::OrderDialogState::Loading,
+        });
+        app.groups.create_pending = true;
+        app.groups.participant_add_awaiting = Some((42, CHAT_JID.to_owned()));
+        app.calls.outgoing_video = true;
+        app.calls.outgoing_link = true;
+        app.media.downloads.insert(42);
+        app.updates.reaction_pending.insert("st1".to_owned(), None);
+        app.updates.status_privacy_synced = true;
+        app.contact_about_requested.insert(CHAT_JID.to_owned());
+        app.new_chat.checking = Some("+62".to_owned());
+        // Preservation control: a recorded profile fetch
+        // failure is the retry latch, not in-flight
+        // state, and the boundary deliberately keeps it.
+        app.business.profiles_failed.insert(CHAT_JID.to_owned(), "boom".to_owned());
+
+        tx.send(BackendEvent::Crashed { summary: "worker died".to_owned(), restarted: true })
+            .unwrap();
+        drain_all(&mut app, &ctx);
+
+        assert!(app.live.is_some(), "control: the session restarts in place");
+        assert!(app.pending_reactions.is_empty(), "reaction snapshot released");
+        assert!(app.pending_channel_reactions.is_empty(), "channel reaction snapshot released");
+        assert!(app.pending_stars.is_empty(), "star snapshot released");
+        assert!(app.pending_pins.is_empty(), "pin snapshot released");
+        assert!(app.pending_keeps.is_empty(), "keep snapshot released");
+        assert!(app.pending_chat_actions.is_empty(), "chat action snapshot released");
+        assert!(app.pending_lock_actions.is_empty(), "lock action snapshot released");
+        assert!(app.pending_blocks.is_empty(), "block snapshot released");
+        assert!(app.pending_leave.is_empty(), "leave snapshot released");
+        assert!(app.pending_timers.is_empty(), "timer snapshot released");
+        assert!(app.pending_revokes.is_empty(), "revoke snapshot released");
+        assert!(app.pending_delete_for_me.is_empty(), "delete-for-me snapshot released");
+        assert!(app.pending_clears.is_empty(), "clear snapshot released");
+        assert!(app.pending_chat_deletes.is_empty(), "chat delete snapshot released");
+        assert!(app.business.pending_label_saves.is_empty(), "label save snapshot released");
+        assert!(app.business.pending_chat_labels.is_empty(), "chat label snapshot released");
+        assert!(app.business.pending_message_labels.is_empty(), "message label snapshot released");
+        assert!(app.business.pending_quick_saves.is_empty(), "quick reply snapshot released");
+        assert!(!app.business.own_saving, "own profile save flag released");
+        assert!(app.business.order_dialog.is_none(), "the order dialog's Loading state released");
+        assert!(!app.groups.create_pending, "the group create claim released");
+        assert!(app.groups.participant_add_awaiting.is_none(), "the participant add wait released");
+        assert!(!app.calls.outgoing_video, "the outgoing video adoption flag released");
+        assert!(!app.calls.outgoing_link, "the outgoing link adoption flag released");
+        assert!(app.media.downloads.is_empty(), "the in-flight download set released");
+        assert!(app.updates.reaction_pending.is_empty(), "status reaction snapshot released");
+        assert!(!app.updates.status_privacy_synced, "the status privacy adoption latch released");
+        assert!(app.contact_about_requested.is_empty(), "about fetch marks released");
+        assert!(app.new_chat.checking.is_none(), "the number lookup in flight released");
+        assert_eq!(
+            app.business.profiles_failed.get(CHAT_JID).map(String::as_str),
+            Some("boom"),
+            "the failure latch is kept on purpose"
+        );
+    }
+
+    /// Logout drops the mirrors that belong to the
+    /// account that just unlinked: the Updates state is
+    /// documented as session-scoped, the about and
+    /// privacy mirrors describe the unlinked account,
+    /// and the account's own business profile must not
+    /// stand as the next account's own (its fetch is
+    /// skipped while a profile is held). On the tree
+    /// before this fix every clear assert below fails.
+    #[test]
+    fn logout_clears_the_unlinked_accounts_mirrors() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        app.apply_status_received(viewed_status("st1", CHAT_JID));
+        let mut mine = viewed_status("st2", CHAT_JID);
+        mine.from_me = true;
+        mine.author_name = None;
+        app.apply_status_received(mine);
+        app.updates.viewed.insert("st1".to_owned());
+        app.updates.status_muted.insert(CHAT_JID.to_owned());
+        app.updates.reaction_actors.insert("st1".to_owned(), std::collections::HashMap::new());
+        app.updates.viewer = Some(crate::state::StatusViewer {
+            author_jid: CHAT_JID.to_owned(),
+            mine: false,
+            index: 0,
+            reply: String::new(),
+            error: None,
+            deleting: false,
+            dispatched: None,
+        });
+        app.contact_about.insert(CHAT_JID.to_owned(), "busy".to_owned());
+        app.privacy_state.insert("lastseen".to_owned(), "none".to_owned());
+        app.privacy_exception_lists.insert("lastseen".to_owned(), vec![CHAT_JID.to_owned()]);
+        app.business.own_profile = Some(None);
+        app.business.own_profile_failed = Some("boom".to_owned());
+        app.pending_stars.insert(42, true);
+        app.groups.create_pending = true;
+        // Preservation control: the other contacts'
+        // profile failure latch is kept (see above).
+        app.business.profiles_failed.insert(CHAT_JID.to_owned(), "boom".to_owned());
+        assert!(!app.updates.feed.is_empty(), "control: the feed was seeded");
+        assert!(!app.updates.mine.is_empty(), "control: my statuses were seeded");
+
+        app.end_live_session();
+
+        assert!(app.live.is_none(), "control: the session is gone");
+        assert!(app.updates.feed.is_empty(), "the unlinked account's statuses leave with it");
+        assert!(app.updates.mine.is_empty(), "the unlinked account's own statuses leave with it");
+        assert!(app.updates.viewed.is_empty(), "viewed marks cleared");
+        assert!(app.updates.status_muted.is_empty(), "status mutes cleared");
+        assert!(app.updates.reaction_actors.is_empty(), "reaction viewers cleared");
+        assert!(app.updates.viewer.is_none(), "the open status viewer cleared");
+        assert!(app.contact_about.is_empty(), "about mirrors cleared");
+        assert!(app.privacy_state.is_empty(), "privacy values cleared");
+        assert!(app.privacy_exception_lists.is_empty(), "privacy exception lists cleared");
+        assert!(app.business.own_profile.is_none(), "the own business profile cleared");
+        assert!(app.business.own_profile_failed.is_none(), "the own profile failure cleared");
+        assert!(app.pending_stars.is_empty(), "logout releases in-flight state too");
+        assert!(!app.groups.create_pending, "logout releases the group create claim too");
+        assert!(
+            app.business.profiles_failed.contains_key(CHAT_JID),
+            "the failure latch is kept on purpose"
+        );
+    }
+
     /// The archive flip and the mark-unread badge
     /// wait for their dispatches.
     #[test]
@@ -19412,6 +19662,7 @@ mod chat_state_routing_tests {
                 failed: None,
                 collections: None,
                 collections_loading: false,
+                landed: false,
             },
         );
         // The session ends with both page fetches and the
@@ -19428,6 +19679,11 @@ mod chat_state_routing_tests {
         assert!(state.offers_next_page(), "the surviving cursor offers its page again");
         let other = app.business.catalogs.get(OTHER_JID).expect("the other catalog exists");
         assert!(!other.loading, "the other catalog's loading flag is released too");
+        assert!(
+            other.fetch_plan().0,
+            "the other catalog's first page never landed, so a reopen asks for it again \
+             instead of reading the entry as a landed empty catalog"
+        );
         assert!(
             !app.business.product_images.contains_key(IMAGE_URL),
             "the ended session's product image Loading entry is released"
@@ -21232,6 +21488,46 @@ mod chat_state_routing_tests {
             app.link_previews_synced, None,
             "a handover that never left stays unsynced, so a later frame retries"
         );
+    }
+
+    /// A GIPHY fetch worker that dies without reporting
+    /// (its channel disconnects with no Items message) must
+    /// end the tab's wait with an error, not leave the
+    /// loading row standing forever: the media fetch poll
+    /// already treats a dead worker this way, and the GIF
+    /// tab's drain must match it.
+    #[test]
+    pub(super) fn a_dead_giphy_worker_ends_the_wait_with_an_error() {
+        let (mut app, _tx, ctx, _cmd_rx) = live_app();
+        let (tx, rx) = std::sync::mpsc::channel::<crate::extras::GiphyMsg>();
+        drop(tx);
+        app.picker.giphy_rx = Some(rx);
+        app.picker.giphy_responded = false;
+        app.poll_workers(&ctx);
+        assert!(app.picker.giphy_responded, "the wait is over");
+        assert!(app.picker.giphy_rx.is_none(), "the dead channel is dropped");
+        assert_eq!(
+            app.notice_str(),
+            Some("GIF: the fetch worker stopped."),
+            "the failure is reported, not silent"
+        );
+    }
+
+    /// The preview worker's disconnect is the ordinary end
+    /// of a preview batch: it lands after a result already
+    /// set giphy_responded, so it must not be misread as a
+    /// dead fetch worker.
+    #[test]
+    pub(super) fn a_preview_worker_disconnect_is_not_a_fetch_failure() {
+        let (mut app, _tx, ctx, _cmd_rx) = live_app();
+        let (tx, rx) = std::sync::mpsc::channel::<crate::extras::GiphyMsg>();
+        drop(tx);
+        app.picker.giphy_rx = Some(rx);
+        app.picker.giphy_responded = true;
+        app.notice = None;
+        app.poll_workers(&ctx);
+        assert!(app.picker.giphy_rx.is_none(), "the spent channel is dropped");
+        assert_eq!(app.notice_str(), None, "no error is reported for a finished batch");
     }
 
     /// The frame loop's group

@@ -318,12 +318,7 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Version",
         keywords: "build version",
     },
-    SettingEntry {
-        id: "about.license",
-        tab: "About",
-        title_en: "License",
-        keywords: "mit",
-    },
+    SettingEntry { id: "about.license", tab: "About", title_en: "License", keywords: "mit" },
     SettingEntry {
         id: "about.repository",
         tab: "About",
@@ -1931,9 +1926,7 @@ mod tests {
         assert!(result_ids("defense").contains(&("Privacy & Security", "privacy.defense_mode")));
         assert!(result_ids("status privacy")
             .contains(&("Privacy & Security", "privacy.status_privacy")));
-        assert!(
-            result_ids("audience").contains(&("Privacy & Security", "privacy.status_privacy"))
-        );
+        assert!(result_ids("audience").contains(&("Privacy & Security", "privacy.status_privacy")));
     }
 
     #[test]

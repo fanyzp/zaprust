@@ -357,8 +357,6 @@ mod tests {
         assert!(!checker.accepts("mesage"));
     }
 
-
-
     #[test]
     fn addresses_and_codes_are_never_flagged() {
         let checker = checker();

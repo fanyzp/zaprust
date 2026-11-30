@@ -2292,14 +2292,6 @@ impl App {
             },
         );
         self.global_search.hits = hits;
-        if self.global_search.capped {
-            ui.add_space(SP_1);
-            ui.label(
-                RichText::new(crate::i18n::tf("search.more", "count", "100"))
-                    .size(12.0)
-                    .color(rgb(t.text_faint)),
-            );
-        }
         if let Some((chat_id, msg_id)) = open {
             // Opening a result follows the Starred panel's path:
             // switch chats when needed (the demo working copy

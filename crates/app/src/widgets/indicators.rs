@@ -4,6 +4,7 @@
 use crate::theme::{rgb, SP_1_5, SP_6};
 use core::theme::{Rgb, Tokens};
 use eframe::egui::{self, Color32, FontId, Pos2, RichText, Stroke};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// Shortens `text` to fit `max_w` at `font`, cutting on a char
 /// boundary and appending an ellipsis. The fit is measured with
@@ -50,46 +51,30 @@ pub(crate) fn ellipsize_fit(text: &str, fits: impl Fn(&str) -> bool) -> String {
     format!("{}…", &text[..floor_grapheme_boundary(text, bounds[lo])])
 }
 
-/// Lowers a char-boundary byte offset so the cut never splits
-/// a grapheme cluster: not a base letter from its
-/// combining marks, not a flag's regional-indicator pair, not
-/// a ZWJ emoji sequence. The width search above works on char
-/// boundaries; this walks the chosen boundary back over any
-/// continuation characters that belong to the previous
-/// cluster, and over a ZWJ joiner itself. No segmentation
-/// crate: the continuation classes are small and stable.
-pub(crate) fn floor_grapheme_boundary(text: &str, mut end: usize) -> usize {
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    let pos = chars.iter().position(|(i, _)| *i == end).unwrap_or(chars.len());
-    let mut cut = pos;
-    while cut > 0 {
-        let next = chars.get(cut).map(|(_, c)| *c);
-        let prev = chars[cut - 1].1;
-        let splits = match next {
-            // Combining marks, variation selectors and skin
-            // tones belong to the previous cluster.
-            Some(c) if is_combining(c) => true,
-            // A ZWJ joins the next cluster to the previous
-            // one: a cut before it strands the joiner, a cut
-            // after it splits the sequence.
-            Some('\u{200d}') => true,
-            _ => prev == '\u{200d}',
-        };
-        // A regional-indicator pair (a flag) splits when the
-        // run of indicators before the cut is odd.
-        let flag_split = next.is_some_and(is_regional_indicator)
-            && chars[..cut].iter().rev().take_while(|(_, c)| is_regional_indicator(*c)).count() % 2
-                == 1;
-        if splits || flag_split {
-            cut -= 1;
-            end = chars[cut].0;
-        } else {
-            break;
-        }
+/// Lowers a byte offset so the cut never splits a grapheme
+/// cluster: not a base letter from its combining or spacing
+/// marks, not a flag's regional-indicator pair, not a ZWJ
+/// emoji sequence, not a Hangul jamo run. The boundaries are
+/// the UAX #29 extended grapheme cluster boundaries from the
+/// unicode-segmentation crate: the continuation classes are
+/// too broad and too script-specific to hand-roll reliably
+/// (a Devanagari vowel sign is a spacing mark, not a
+/// combining one, and a hand list silently misses it).
+/// A byte offset inside a multi-byte char floors to the
+/// start of the cluster containing that char.
+pub(crate) fn floor_grapheme_boundary(text: &str, end: usize) -> usize {
+    if end >= text.len() {
+        return text.len();
     }
-    end
+    text.grapheme_indices(true).map(|(i, _)| i).take_while(|&i| i <= end).last().unwrap_or(0)
 }
 
+/// Whether a char continues the grapheme before it as a
+/// mark: combining marks (Mn, Me) and the spacing marks (Mc)
+/// of the major scripts. Only [`truncate_chars`] consults
+/// this, to decide which marks ride on the last in-budget
+/// char; the boundary decisions themselves belong to
+/// [`floor_grapheme_boundary`] and [`ceil_grapheme_boundary`].
 fn is_combining(c: char) -> bool {
     matches!(c,
         '\u{0300}'..='\u{036f}'
@@ -99,8 +84,53 @@ fn is_combining(c: char) -> bool {
         | '\u{064b}'..='\u{065f}'
         | '\u{0670}'..='\u{0670}'
         | '\u{06d6}'..='\u{06dc}'
+        | '\u{0903}'..='\u{0903}'
+        | '\u{093b}'..='\u{093b}'
+        | '\u{093e}'..='\u{0940}'
+        | '\u{0949}'..='\u{094c}'
+        | '\u{094e}'..='\u{094f}'
+        | '\u{0983}'..='\u{0983}'
+        | '\u{09be}'..='\u{09c4}'
+        | '\u{09c7}'..='\u{09c8}'
+        | '\u{09cb}'..='\u{09cc}'
+        | '\u{09d7}'..='\u{09d7}'
+        | '\u{0a3e}'..='\u{0a40}'
+        | '\u{0a83}'..='\u{0a83}'
+        | '\u{0abe}'..='\u{0ac0}'
+        | '\u{0ac9}'..='\u{0ac9}'
+        | '\u{0ae2}'..='\u{0ae3}'
+        | '\u{0b03}'..='\u{0b03}'
+        | '\u{0b3e}'..='\u{0b3e}'
+        | '\u{0b40}'..='\u{0b40}'
+        | '\u{0b47}'..='\u{0b48}'
+        | '\u{0b4b}'..='\u{0b4c}'
+        | '\u{0b56}'..='\u{0b57}'
+        | '\u{0b62}'..='\u{0b63}'
+        | '\u{0b82}'..='\u{0b82}'
+        | '\u{0bc6}'..='\u{0bc8}'
+        | '\u{0bca}'..='\u{0bcc}'
+        | '\u{0bd7}'..='\u{0bd7}'
+        | '\u{0c3e}'..='\u{0c40}'
+        | '\u{0c46}'..='\u{0c48}'
+        | '\u{0c4a}'..='\u{0c4c}'
+        | '\u{0c55}'..='\u{0c56}'
+        | '\u{0c62}'..='\u{0c63}'
+        | '\u{0cbe}'..='\u{0cc4}'
+        | '\u{0cc6}'..='\u{0cc8}'
+        | '\u{0cca}'..='\u{0ccc}'
+        | '\u{0cd5}'..='\u{0cd6}'
+        | '\u{0ce2}'..='\u{0ce3}'
+        | '\u{0d3e}'..='\u{0d40}'
+        | '\u{0d46}'..='\u{0d48}'
+        | '\u{0d4a}'..='\u{0d4c}'
+        | '\u{0d57}'..='\u{0d57}'
+        | '\u{0d62}'..='\u{0d63}'
         | '\u{0e31}'..='\u{0e3a}'
         | '\u{0e47}'..='\u{0e4e}'
+        | '\u{102b}'..='\u{102c}'
+        | '\u{1038}'..='\u{1038}'
+        | '\u{103b}'..='\u{103c}'
+        | '\u{17b6}'..='\u{17be}'
         | '\u{1ab0}'..='\u{1aff}'
         | '\u{1dc0}'..='\u{1dff}'
         | '\u{20d0}'..='\u{20f0}'
@@ -109,8 +139,44 @@ fn is_combining(c: char) -> bool {
         | '\u{1f3fb}'..='\u{1f3ff}')
 }
 
-fn is_regional_indicator(c: char) -> bool {
-    matches!(c, '\u{1f1e6}'..='\u{1f1ff}')
+/// Raises a byte offset to the next grapheme boundary: the
+/// mirror of [`floor_grapheme_boundary`] for a cut that
+/// opens a window mid-text, so the window never starts on a
+/// combining mark, a joiner, or the second half of a flag.
+/// A byte offset inside a multi-byte char raises to the end
+/// of the cluster containing that char.
+pub(crate) fn ceil_grapheme_boundary(text: &str, start: usize) -> usize {
+    if start >= text.len() {
+        return text.len();
+    }
+    text.grapheme_indices(true).map(|(i, _)| i).find(|&i| i >= start).unwrap_or(text.len())
+}
+
+/// Truncates to at most `max_chars` characters with the cut
+/// floored to a grapheme boundary, for the fixed-budget
+/// previews (quote excerpts, snippets, collapsed prose) that
+/// used to take a raw `chars().take(n)`: a raw char cut can
+/// land inside a cluster and paint a dangling joiner, a lone
+/// regional indicator, or a base letter stripped of the mark
+/// that completes it.
+pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
+    let Some((end, _)) = text.char_indices().nth(max_chars) else {
+        return text.to_owned();
+    };
+    // Combining marks ride on the last char inside the
+    // budget: a cut landing right before them would strip a
+    // mark from a letter the budget already paid for, so the
+    // end first extends over any marks that follow before
+    // the floor below drops any cluster still split.
+    let mut end = end;
+    while end < text.len() {
+        let c = text[end..].chars().next().unwrap();
+        if !is_combining(c) {
+            break;
+        }
+        end += c.len_utf8();
+    }
+    text[..floor_grapheme_boundary(text, end)].to_owned()
 }
 
 /// The one empty state for list panels: a quiet secondary label
@@ -171,4 +237,53 @@ pub(crate) fn soft_separator(ui: &mut egui::Ui, t: Tokens) {
         Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100)),
     );
     ui.add_space(SP_1_5);
+}
+
+#[cfg(test)]
+mod grapheme_tests {
+    use super::{ceil_grapheme_boundary, truncate_chars};
+
+    #[test]
+    fn truncate_never_splits_a_cluster() {
+        // A ZWJ family emoji straddling the cut: the raw char
+        // take would end the preview on the joiner.
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let text = format!("ab{family}cd");
+        let out = truncate_chars(&text, 4);
+        assert_eq!(out, "ab", "the whole cluster goes, never half of it");
+        // A flag (regional-indicator pair) straddling the cut.
+        let flag = "\u{1f1ee}\u{1f1e9}";
+        let text = format!("ab{flag}cd");
+        assert_eq!(truncate_chars(&text, 3), "ab");
+        // A combining mark stays with its base letter.
+        let text = "cafe\u{301} society";
+        assert_eq!(truncate_chars(text, 4), "cafe\u{301}");
+        // Short text passes through whole.
+        assert_eq!(truncate_chars("short", 90), "short");
+    }
+
+    #[test]
+    fn ceil_raises_a_mid_cluster_offset() {
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let text = format!("ab{family}cd");
+        // Byte 3 is inside the cluster (after its first char):
+        // the ceiling is the cluster's end, right before 'c'.
+        let end = 2 + family.len();
+        assert_eq!(ceil_grapheme_boundary(&text, 3), end);
+        assert_eq!(ceil_grapheme_boundary(&text, 0), 0);
+        assert_eq!(ceil_grapheme_boundary(&text, end), end);
+    }
+
+    #[test]
+    fn truncate_keeps_a_spacing_mark_with_its_base() {
+        // A Devanagari consonant and its vowel sign are one
+        // grapheme, but the sign is a spacing mark (Mc), not a
+        // combining mark: a hand-rolled mark list that only
+        // knows combining ranges splits the syllable. The cut
+        // lands right before the sign, on the budget the base
+        // consonant already paid for.
+        let syllable = "\u{937}\u{93f}";
+        let text = format!("{}{syllable} tail", "a".repeat(63));
+        assert_eq!(truncate_chars(&text, 64), format!("{}{syllable}", "a".repeat(63)));
+    }
 }

@@ -36,10 +36,7 @@ pub fn export_markdown(chat: &Chat, messages: &[Message], exported_at: &str) -> 
     if !chat.subtitle.is_empty() {
         out.push_str(&format!("_{}_\n\n", chat.subtitle));
     }
-    out.push_str(&format!(
-        "{exported_at} · {} messages\n\n---\n\n",
-        messages.len()
-    ));
+    out.push_str(&format!("{exported_at} · {} messages\n\n---\n\n", messages.len()));
     for msg in messages {
         if msg.kind == MessageKind::System {
             out.push_str(&format!("> _{}_\n\n", msg.body));
@@ -67,11 +64,7 @@ pub fn export_markdown(chat: &Chat, messages: &[Message], exported_at: &str) -> 
 pub fn export_text(chat: &Chat, messages: &[Message], exported_at: &str) -> String {
     let messages: Vec<&Message> = messages.iter().filter(|m| !m.is_view_once()).collect();
     let mut out = String::new();
-    out.push_str(&format!(
-        "{} · {exported_at} · {} messages\n\n",
-        chat.title,
-        messages.len()
-    ));
+    out.push_str(&format!("{} · {exported_at} · {} messages\n\n", chat.title, messages.len()));
     for msg in messages {
         if msg.kind == MessageKind::System {
             out.push_str(&format!("--- {} ---\n", msg.body));

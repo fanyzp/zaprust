@@ -1287,6 +1287,19 @@ impl crate::state::App {
                                             preview_recompute_chats.push(edited_chat);
                                         }
                                     }
+                                    DeferredStoreWrite::SetMessageReactions {
+                                        chat_jid,
+                                        message_id,
+                                        reactions,
+                                        my_reaction,
+                                    } => {
+                                        let _ = store.set_message_reactions(
+                                            &chat_jid,
+                                            &message_id,
+                                            &reactions,
+                                            my_reaction.as_deref(),
+                                        );
+                                    }
                                     DeferredStoreWrite::PreviewRecheck { chat_jid } => {
                                         // The batch's upserts
                                         // for this chat have
@@ -2039,6 +2052,43 @@ impl crate::state::App {
                             // reacted to.
                             self.reaction_actors.remove(&key);
                         }
+                    }
+                    // The archive learns the summary too:
+                    // reactions arrive only as these updates and
+                    // no message upsert carries them, so without
+                    // this write a restart reloads the message
+                    // reaction-free. A copy of the message still
+                    // queued in the active batch takes the summary
+                    // so the flush writes it with the row; with no
+                    // copy queued the write defers to the flush
+                    // (the message's own upsert may still land in
+                    // this batch); outside a batch it lands
+                    // directly.
+                    let counts =
+                        self.reaction_actors.get(&key).map(count_reactions).unwrap_or_default();
+                    let mine = self.my_reactions.get(&mid).cloned();
+                    if self.event_batch.active {
+                        let mut queued = false;
+                        for write in &mut self.event_batch.store_writes {
+                            if write.chat_jid == chat_jid && write.id == pid {
+                                write.reactions = counts.clone();
+                                write.my_reaction = mine.clone();
+                                queued = true;
+                            }
+                        }
+                        if !queued {
+                            self.event_batch.deferred_writes.push(
+                                DeferredStoreWrite::SetMessageReactions {
+                                    chat_jid: chat_jid.clone(),
+                                    message_id: pid.clone(),
+                                    reactions: counts,
+                                    my_reaction: mine,
+                                },
+                            );
+                        }
+                    } else if let Some(store) = self.live.as_ref().and_then(|s| s.store.as_ref()) {
+                        let _ =
+                            store.set_message_reactions(&chat_jid, &pid, &counts, mine.as_deref());
                     }
                     if self.selected_chat == chat_id {
                         self.sync_conversation();

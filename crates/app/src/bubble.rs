@@ -616,6 +616,12 @@ pub(crate) struct MediaCtx {
     pub(crate) quoted_color: Option<Color32>,
     /// This view-once photo was already opened (receipt state).
     pub(crate) view_once_opened: bool,
+    /// This view-once message arrived on the live path, where
+    /// WhatsApp does not serve view-once content to linked
+    /// devices: the bubble is an unavailable placeholder (no
+    /// thumbnail, no open action) instead of the openable
+    /// view-once row the demo fixtures paint.
+    pub(crate) view_once_unavailable: bool,
     /// A save-to-disk download of this message's media is in
     /// flight: its download chip spins instead of offering the
     /// download again.
@@ -806,7 +812,12 @@ fn paint_view_once_row(
     tex: Option<egui::TextureId>,
     label: &str,
     opened: bool,
+    unavailable: bool,
 ) {
+    // The unavailable placeholder never paints the wire
+    // thumbnail: on a linked device the sealed content stays
+    // on the phone, thumbnail included.
+    let tex = if unavailable { None } else { tex };
     let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(VIEW_ONCE_THUMB));
     painter.rect_filled(thumb, CornerRadius::same(8), inner_card_fill(t, mine));
     if let Some(tex) = tex {
@@ -823,7 +834,7 @@ fn paint_view_once_row(
             Color32::from_rgba_unmultiplied(bubble.0, bubble.1, bubble.2, 150),
         );
     }
-    let icon_color = if opened { rgb(t.text_faint) } else { rgb(t.accent) };
+    let icon_color = if opened || unavailable { rgb(t.text_faint) } else { rgb(t.accent) };
     let center = Pos2::new(x + VIEW_ONCE_THUMB + 18.0, y + VIEW_ONCE_THUMB / 2.0);
     crate::icons::draw(
         painter,
@@ -837,7 +848,16 @@ fn paint_view_once_row(
     let text_x = x + VIEW_ONCE_THUMB + 30.0;
     let g = layout_text(ui, label, FontId::proportional(15.0), label_color, inner_w - (text_x - x));
     painter.galley(Pos2::new(text_x, y + 8.0), g, label_color);
-    if !opened {
+    if unavailable {
+        let g = layout_text(
+            ui,
+            &crate::i18n::t("view_once.unavailable"),
+            FontId::proportional(10.0),
+            rgb(t.text_faint),
+            inner_w - (text_x - x),
+        );
+        painter.galley(Pos2::new(text_x, y + 29.0), g, rgb(t.text_faint));
+    } else if !opened {
         let g = layout_text(
             ui,
             "View once",
@@ -1511,6 +1531,16 @@ pub(crate) fn message_bubble(
             content_w = content_w.max(170.0);
             kind_h = 34.0;
         }
+        MessageKind::Voice { .. }
+            if media.view_once && media.view_once_unavailable && !media.view_once_opened =>
+        {
+            // A view-once voice note on the live path is the
+            // unavailable placeholder row, not a player:
+            // view-once content stays on the phone.
+            body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
+            content_w = content_w.max(222.0);
+            kind_h = VIEW_ONCE_THUMB;
+        }
         MessageKind::Voice { .. } => {
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
             content_w = content_w.max(264.0_f32.min(inner_max));
@@ -1890,6 +1920,16 @@ pub(crate) fn message_bubble(
             }
             if action.is_none() {
                 action = match msg.kind {
+                    MessageKind::Voice { .. }
+                        if media.view_once
+                            && media.view_once_unavailable
+                            && !media.view_once_opened =>
+                    {
+                        // The unavailable placeholder is not a
+                        // player: no playback, seek, or save on
+                        // the live path.
+                        None
+                    }
                     MessageKind::Voice { .. } => {
                         // A click on the speed pill cycles the rate; a
                         // click on the waveform seeks; a click on the
@@ -1957,7 +1997,7 @@ pub(crate) fn message_bubble(
                     }
                     MessageKind::Image { view_once: true, .. }
                     | MessageKind::Video { view_once: true, .. }
-                        if !media.view_once_opened =>
+                        if !media.view_once_opened && !media.view_once_unavailable =>
                     {
                         Some(BubbleAction::OpenViewOnce(msg.id))
                     }
@@ -2398,6 +2438,7 @@ pub(crate) fn message_bubble(
                     media.photo_thumb.or(media.photo),
                     if opened { "Opened" } else { "Photo" },
                     opened,
+                    media.view_once_unavailable && !opened,
                 );
             }
             MessageKind::Image { caption, view_once: false } => {
@@ -2568,6 +2609,7 @@ pub(crate) fn message_bubble(
                         media.video_thumb,
                         if opened { "Opened" } else { "Video" },
                         opened,
+                        media.view_once_unavailable && !opened,
                     );
                 } else {
                     let tile_h = photo_tile_h(media.video_aspect, inner_w);
@@ -2641,6 +2683,23 @@ pub(crate) fn message_bubble(
             }
             MessageKind::Voice { .. } if media.view_once && media.view_once_opened => {
                 paint_opened_receipt(ui, painter, x, y, inner_w, t);
+            }
+            MessageKind::Voice { .. }
+                if media.view_once && media.view_once_unavailable && !media.view_once_opened =>
+            {
+                paint_view_once_row(
+                    ui,
+                    painter,
+                    x,
+                    y,
+                    inner_w,
+                    t,
+                    mine,
+                    None,
+                    "Voice message",
+                    false,
+                    true,
+                );
             }
             MessageKind::Voice { secs, waveform } => {
                 // WhatsApp layout: a round play button on the left,

@@ -4692,6 +4692,13 @@ impl crate::state::App {
             // materialize it as one.
             return;
         }
+        if live.kind == LiveChatKind::Broadcast {
+            // A broadcast list is not an openable conversation
+            // on a linked device (the backend drops it too):
+            // no source, live or archived, may surface it as
+            // a chat row.
+            return;
+        }
         let id = jid_id(&live.jid);
         // A history upsert's unread count is the payload's own
         // seed: record the chat as seeded so its history

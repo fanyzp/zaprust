@@ -505,7 +505,11 @@ impl crate::state::App {
         // bogus "status" DM row for status@broadcast: it never
         // becomes a chat here (its stored messages stay in the
         // archive, unrendered, for the Updates round).
-        self.chats = chats.iter().filter(|c| c.jid != "status@broadcast").map(to_chat).collect();
+        self.chats = chats
+            .iter()
+            .filter(|c| c.jid != "status@broadcast" && c.kind != backend::LiveChatKind::Broadcast)
+            .map(to_chat)
+            .collect();
         // The formal pending load that keeps event application
         // held while the slices run (see the doc comment
         // above): its sender lives in the staging state, so

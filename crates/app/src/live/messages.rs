@@ -839,6 +839,15 @@ impl crate::state::App {
             // Updates feed round owns received statuses.
             return false;
         }
+        if live.chat_jid.ends_with("@broadcast") {
+            // A broadcast list message is not a conversation
+            // message either (the backend drops these at
+            // translation; the same rule at the app boundary):
+            // broadcast lists are not openable conversations
+            // on a linked device, so nothing files, archives,
+            // or notifies for one.
+            return false;
+        }
         let chat_id = jid_id(&live.chat_jid);
         // The chat's activity stamp before this upsert records
         // the message's own: the chat list sorts on the stamp,

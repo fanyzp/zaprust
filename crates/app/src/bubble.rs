@@ -4079,8 +4079,11 @@ mod tests {
         let rect = Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(220.0, 60.0));
         let inset = BUBBLE_RADIUS as f32 * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
         for outgoing in [true, false] {
-            let corner =
-                if outgoing { Pos2::new(rect.right(), rect.top()) } else { Pos2::new(rect.left(), rect.top()) };
+            let corner = if outgoing {
+                Pos2::new(rect.right(), rect.top())
+            } else {
+                Pos2::new(rect.left(), rect.top())
+            };
             let inward = if outgoing { -1.0 } else { 1.0 };
             let arc_point = Pos2::new(corner.x + inward * inset, corner.y + inset);
             let manhattan = (arc_point.x - corner.x).abs() + (arc_point.y - corner.y).abs();

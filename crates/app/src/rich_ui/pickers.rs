@@ -414,9 +414,15 @@ impl App {
 
     /// One synced section's tiles. A resolved tile with no
     /// bytes yet queues its by-reference fetch on first sight
-    /// (once: the in-flight and failed sets remember); when
-    /// the bytes land, the tile paints the sticker, and a
-    /// click sends it through the picker's sticker send.
+    /// (once: the in-flight and failed sets remember), under
+    /// a small in-flight budget the row refills as fetches
+    /// settle; when the bytes land, the tile paints the
+    /// sticker, and a click sends it through the picker's
+    /// sticker send. A tile whose fetch failed is not
+    /// drawn at all: the reference is dead for this
+    /// session (the CDN answered 403/404), and an inert
+    /// placeholder that ignores clicks only reads as a
+    /// sticker that never loads.
     fn synced_sticker_row(
         &mut self,
         ui: &mut egui::Ui,
@@ -424,20 +430,24 @@ impl App {
         scan: &[(String, backend::StickerRef, i64)],
     ) {
         let t = self.tokens;
-        let mut to_fetch: Vec<(String, backend::StickerRef)> = Vec::new();
-        let mut to_send: Option<Vec<u8>> = None;
-        ui.horizontal_wrapped(|ui| {
-            for hash in hashes {
-                let texture_id = self.picker.synced_sticker_textures.get(hash).map(|h| h.id());
-                if texture_id.is_none()
+        let to_fetch = synced_sticker_fetch_plan(
+            hashes,
+            scan,
+            |hash| {
+                self.picker.synced_sticker_textures.get(hash).is_none()
                     && !self.picker.synced_sticker_bytes.contains_key(hash)
                     && !self.picker.synced_sticker_fetching.contains(hash)
                     && !self.picker.synced_sticker_failed.contains(hash)
-                {
-                    if let Some((_, reference, _)) = scan.iter().find(|(h, _, _)| h == hash) {
-                        to_fetch.push((hash.clone(), reference.clone()));
-                    }
+            },
+            self.picker.synced_sticker_fetching.len(),
+        );
+        let mut to_send: Option<Vec<u8>> = None;
+        ui.horizontal_wrapped(|ui| {
+            for hash in hashes {
+                if self.picker.synced_sticker_failed.contains(hash) {
+                    continue;
                 }
+                let texture_id = self.picker.synced_sticker_textures.get(hash).map(|h| h.id());
                 let clicked = match texture_id {
                     Some(id) => tile_add(ui, t, |ui| {
                         ui.add(egui::Button::image(egui::load::SizedTexture::new(
@@ -1127,6 +1137,42 @@ fn live_kind_for_media_echo(kind: &MessageKind) -> backend::LiveMessageKind {
 /// a second archive browser.
 const SYNCED_RECENTS_CAP: usize = 40;
 
+/// How many by-reference sticker fetches may be in
+/// flight at once across the synced sections. Opening
+/// the tab used to queue one fetch per unresolved tile
+/// in a single burst (46 within milliseconds in one
+/// reported session, most of them dead references the
+/// CDN rejected at once); the rows refill this budget
+/// as fetches settle.
+const SYNCED_STICKER_FETCH_BUDGET: usize = 6;
+
+/// Plans one draw's by-reference sticker fetches: the
+/// hashes that still need their bytes, in row order,
+/// limited to the in-flight budget that is still free.
+/// Pure, so the burst shape is testable without a UI.
+fn synced_sticker_fetch_plan(
+    hashes: &[String],
+    scan: &[(String, backend::StickerRef, i64)],
+    mut needs_fetch: impl FnMut(&str) -> bool,
+    in_flight: usize,
+) -> Vec<(String, backend::StickerRef)> {
+    let mut budget = SYNCED_STICKER_FETCH_BUDGET.saturating_sub(in_flight);
+    let mut plan = Vec::new();
+    for hash in hashes {
+        if budget == 0 {
+            break;
+        }
+        if !needs_fetch(hash) {
+            continue;
+        }
+        if let Some((_, reference, _)) = scan.iter().find(|(h, _, _)| h == hash) {
+            plan.push((hash.clone(), reference.clone()));
+            budget -= 1;
+        }
+    }
+    plan
+}
+
 /// Converts a sticker image (the packs render PNG) into the WebP
 /// form WhatsApp stickers use: square 512x512, transparent
 /// background preserved, image fitted inside without distortion.
@@ -1169,7 +1215,56 @@ fn emoji_button(ui: &mut egui::Ui, emoji: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::sticker_webp;
+    use super::synced_sticker_fetch_plan;
     use super::MessageKind;
+    use super::SYNCED_STICKER_FETCH_BUDGET;
+
+    fn scan_of(hashes: &[String]) -> Vec<(String, backend::StickerRef, i64)> {
+        hashes
+            .iter()
+            .map(|h| {
+                (
+                    h.clone(),
+                    backend::StickerRef {
+                        direct_path: format!("/{h}"),
+                        media_key: vec![0; 32],
+                        file_sha256: vec![0; 32],
+                        file_enc_sha256: vec![0; 32],
+                        file_length: 1,
+                    },
+                    0,
+                )
+            })
+            .collect()
+    }
+
+    /// Opening the tab plans at most the budget of
+    /// fetches, however many tiles are unresolved: the
+    /// rest wait for later draws as fetches settle.
+    #[test]
+    fn the_fetch_plan_never_exceeds_the_in_flight_budget() {
+        let hashes: Vec<String> = (0..46).map(|i| format!("hash-{i}")).collect();
+        let scan = scan_of(&hashes);
+        let plan = synced_sticker_fetch_plan(&hashes, &scan, |_| true, 0);
+        assert_eq!(plan.len(), SYNCED_STICKER_FETCH_BUDGET);
+        assert_eq!(plan[0].0, "hash-0", "the plan keeps the row order");
+        let plan = synced_sticker_fetch_plan(&hashes, &scan, |_| true, 4);
+        assert_eq!(plan.len(), SYNCED_STICKER_FETCH_BUDGET - 4);
+        let plan = synced_sticker_fetch_plan(&hashes, &scan, |_| true, SYNCED_STICKER_FETCH_BUDGET);
+        assert!(plan.is_empty(), "a full in-flight set plans nothing new");
+    }
+
+    /// Hashes that need nothing (bytes in, in flight, or
+    /// failed) never enter the plan and never consume
+    /// budget.
+    #[test]
+    fn the_fetch_plan_skips_hashes_that_need_nothing() {
+        let hashes: Vec<String> = (0..10).map(|i| format!("hash-{i}")).collect();
+        let scan = scan_of(&hashes);
+        let plan = synced_sticker_fetch_plan(&hashes, &scan, |h| h != "hash-0" && h != "hash-1", 0);
+        assert_eq!(plan.len(), 8);
+        assert!(plan.iter().all(|(h, _)| h != "hash-0" && h != "hash-1"));
+    }
 
     /// A demo sticker send files a sticker bubble, not a
     /// photo: the demo conversation shows the same kind the

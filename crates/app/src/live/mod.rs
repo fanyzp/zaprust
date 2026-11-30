@@ -2696,6 +2696,7 @@ pub(crate) fn to_kind(kind: &backend::LiveMessageKind) -> MessageKind {
         backend::LiveMessageKind::Unsupported(label) => {
             MessageKind::Unsupported { label: label.clone() }
         }
+        backend::LiveMessageKind::Unavailable => MessageKind::Unavailable,
     }
 }
 
@@ -2832,7 +2833,9 @@ pub(crate) fn to_message_with_flags(live: &LiveMessage, flags: i64) -> Message {
 /// the caption the backend carried on the body. Mirrors
 /// [`Message::preview_text`] for the converted mirror messages.
 fn glanceable_text(live: &LiveMessage) -> String {
-    if live.view_once {
+    if matches!(live.kind, backend::LiveMessageKind::Unavailable) {
+        core::model::UNDECRYPTABLE_PLACEHOLDER.to_owned()
+    } else if live.view_once {
         core::model::VIEW_ONCE_PREVIEW.to_owned()
     } else {
         // A preview is one line: a multi-line body is flattened

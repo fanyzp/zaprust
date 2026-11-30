@@ -2524,6 +2524,13 @@ impl crate::state::App {
                         if m.id == mid {
                             m.body = new_body.clone();
                             m.edited = true;
+                            if m.kind == core::model::MessageKind::Unavailable {
+                                // A decryptable edit is the
+                                // message's content arriving at
+                                // last: the placeholder heals
+                                // into the text message it is.
+                                m.kind = core::model::MessageKind::Text;
+                            }
                             mirrored = true;
                         }
                     }
@@ -2543,6 +2550,9 @@ impl crate::state::App {
                         if write.chat_jid == chat_jid && write.id == pid {
                             write.body = new_body.clone();
                             write.edited = true;
+                            if write.kind == backend::LiveMessageKind::Unavailable {
+                                write.kind = backend::LiveMessageKind::Text;
+                            }
                             queued = true;
                         }
                     }
@@ -7827,7 +7837,54 @@ mod burst_drain_tests {
         drain_all(&mut app, &ctx);
         let messages = stored_messages(&app);
         assert_eq!(messages.len(), 1, "one placeholder, not two");
-        assert!(messages[0].1.body.contains("could not be decrypted"));
+        // The placeholder is a dedicated kind with no body:
+        // the sentence every surface shows is derived from
+        // the kind, never stored as message content.
+        assert_eq!(messages[0].1.kind, core::model::MessageKind::Unavailable);
+        assert!(messages[0].1.body.is_empty(), "a placeholder carries no body");
+        assert_eq!(messages[0].1.preview_text(), core::model::UNDECRYPTABLE_PLACEHOLDER);
+    }
+
+    /// A message that first arrives undecryptable and later
+    /// receives a decryptable edit heals out of the
+    /// placeholder kind: the edit supplies the real content,
+    /// so the row becomes a text message carrying the edited
+    /// body in the mirror, the chat preview, and the archive.
+    #[test]
+    pub(super) fn an_edit_of_an_undecryptable_message_reveals_the_text() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        tx.send(dm_upsert(CHAT_JID)).unwrap();
+        tx.send(BackendEvent::MessageUnavailable {
+            chat_jid: CHAT_JID.to_owned(),
+            message_id: "lost-1".to_owned(),
+            sender_jid: Some(CHAT_JID.to_owned()),
+            from_me: false,
+            timestamp: BASE_TS,
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(
+            stored_messages(&app)[0].1.kind,
+            core::model::MessageKind::Unavailable,
+            "control: the row starts as a placeholder"
+        );
+        tx.send(BackendEvent::MessageEdited {
+            chat_jid: CHAT_JID.to_owned(),
+            message_id: "lost-1".to_owned(),
+            new_body: "the healed text".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        let messages = stored_messages(&app);
+        assert_eq!(messages.len(), 1, "the edit creates no second row");
+        assert_eq!(
+            messages[0].1.kind,
+            core::model::MessageKind::Text,
+            "the edit promotes the placeholder to a text message"
+        );
+        assert_eq!(messages[0].1.body, "the healed text");
+        assert!(messages[0].1.edited, "the healed row carries the edited marker");
+        assert_eq!(chat_of(&app, jid_id(CHAT_JID)).preview, "the healed text");
     }
 
     /// An undecryptable group message arrives with no

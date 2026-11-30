@@ -169,6 +169,7 @@ impl App {
                             close = true;
                         }
                         if !in_channel
+                            && msg.kind != MessageKind::Unavailable
                             && crate::widgets::menu_item_icon(
                                 ui,
                                 t,
@@ -330,9 +331,13 @@ impl App {
                         // View-once media gets neither Forward nor
                         // Save: it is viewed once, in place, and the
                         // client never offers a way to keep or relay
-                        // it (the actions refuse as a backstop).
+                        // it (the actions refuse as a backstop). An
+                        // undecryptable placeholder has no content
+                        // to relay either, so it gets no Forward
+                        // (and no Reply above) for the same reason.
                         let view_once = msg.is_view_once();
                         if !view_once
+                            && msg.kind != MessageKind::Unavailable
                             && !in_channel
                             && crate::widgets::menu_item_icon(
                                 ui,
@@ -1854,6 +1859,28 @@ mod tests {
         assert!(app.composer.reply_to.is_none(), "the click did not land on Reply");
         assert_eq!(app.reaction_picker_id, None, "the click did not land on React");
         assert_eq!(app.forward_from, None, "the click did not land on Forward");
+    }
+
+    /// An undecryptable placeholder has no content to act
+    /// on: its menu keeps the state rows (Star) but paints
+    /// no Reply, no Forward, and no Copy text row, so the
+    /// placeholder sentence can never be quoted, relayed,
+    /// or copied as if it were the sender's words.
+    #[test]
+    fn undecryptable_menu_paints_no_content_action_rows() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        let mut msg = Message::theirs(4244, "Alice", "", "09:43");
+        msg.kind = MessageKind::Unavailable;
+        app.conversation = vec![msg];
+        app.bubble_menu = Some(4244);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        assert!(label_centre(&painted, "Star").is_some(), "the menu itself painted");
+        assert!(label_centre(&painted, "Reply").is_none(), "no reply row for a placeholder");
+        assert!(label_centre(&painted, "Forward…").is_none(), "no forward row for a placeholder");
+        assert!(label_centre(&painted, "Copy text").is_none(), "no copy row for a placeholder");
     }
 
     /// Copy text is a text-message action: a media message's

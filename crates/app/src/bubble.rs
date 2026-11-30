@@ -1376,6 +1376,36 @@ fn order_summary_line(
     line
 }
 
+/// Reaction strip geometry: 18 px pills hang off the bubble's
+/// bottom edge, the first row straddling it, with 5 px between
+/// pills and an 8 px inset from the bubble's edges.
+const REACTION_PILL_H: f32 = 18.0;
+const REACTION_PILL_GAP: f32 = 5.0;
+const REACTION_STRIP_INSET: f32 = 8.0;
+/// Wrapped rows stack below the first at this pitch (the pill
+/// plus a 4 px breathing gap).
+const REACTION_ROW_PITCH: f32 = 22.0;
+
+/// Lays reaction pills out along the strip: each pill's row
+/// and its x offset from the strip's left edge, in order.
+/// `max_w` is the widest a row may grow (the bubble's width
+/// less the strip insets). A pill wider than `max_w` keeps a
+/// row of its own rather than being split.
+fn reaction_strip_layout(pill_widths: &[f32], max_w: f32) -> Vec<(usize, f32)> {
+    let mut out = Vec::with_capacity(pill_widths.len());
+    let mut row = 0;
+    let mut x = 0.0;
+    for &w in pill_widths {
+        if x > 0.0 && x + w > max_w {
+            row += 1;
+            x = 0.0;
+        }
+        out.push((row, x));
+        x += w + REACTION_PILL_GAP;
+    }
+    out
+}
+
 pub(crate) fn message_bubble(
     ui: &mut egui::Ui,
     msg: &Message,
@@ -2017,6 +2047,9 @@ pub(crate) fn message_bubble(
     let align_layout =
         if mine { Layout::right_to_left(Align::Min) } else { Layout::left_to_right(Align::Min) };
     let mut action = None;
+    // Rows the reaction strip wraps into, learned by the
+    // paint pass; extra rows reserve their height below.
+    let mut reaction_rows = 1usize;
     ui.with_layout(align_layout, |ui| {
         // Every bubble senses clicks: primary drives voice /
         // view-once / poll voting, secondary opens the context menu.
@@ -3958,21 +3991,39 @@ pub(crate) fn message_bubble(
         }
 
         if !msg.reactions.is_empty() {
-            let mut rx = rect.left() + 8.0;
-            let ry = rect.bottom() - 9.0;
-            for (emoji, count) in &msg.reactions {
-                let label = format!("{emoji} {count}");
-                let w = measure_text(ui, &label, small_font.clone()) + 13.0;
-                let pill = Rect::from_min_size(Pos2::new(rx, ry), Vec2::new(w, 18.0));
+            // The strip wraps at the bubble's width: a pill
+            // that no longer fits starts a new row below, so
+            // the strip never runs past the bubble's edge.
+            let pills: Vec<(String, f32)> = msg
+                .reactions
+                .iter()
+                .map(|(emoji, count)| {
+                    let label = format!("{emoji} {count}");
+                    let w = measure_text(ui, &label, small_font.clone()) + 13.0;
+                    (label, w)
+                })
+                .collect();
+            let widths: Vec<f32> = pills.iter().map(|(_, w)| *w).collect();
+            let max_w = (rect.width() - REACTION_STRIP_INSET * 2.0).max(0.0);
+            let strip = reaction_strip_layout(&widths, max_w);
+            let first_y = rect.bottom() - 9.0;
+            for ((label, w), &(row, x_off)) in pills.iter().zip(&strip) {
+                let pill = Rect::from_min_size(
+                    Pos2::new(
+                        rect.left() + REACTION_STRIP_INSET + x_off,
+                        first_y + row as f32 * REACTION_ROW_PITCH,
+                    ),
+                    Vec2::new(*w, REACTION_PILL_H),
+                );
                 painter.rect_filled(
                     pill,
                     CornerRadius::same((pill.height() / 2.0).round() as u8),
                     rgb(t.bg_panel_alt),
                 );
-                let g = layout_text(ui, &label, small_font.clone(), text_color, w);
-                painter.galley(Pos2::new(rx + 6.5, ry + 3.0), g, text_color);
-                rx += w + 5.0;
+                let g = layout_text(ui, label, small_font.clone(), text_color, *w);
+                painter.galley(Pos2::new(pill.left() + 6.5, pill.top() + 3.0), g, text_color);
             }
+            reaction_rows = strip.last().map_or(1, |last| last.0 + 1);
         }
 
         // Hover chevron: the glyph fades in at the bubble's
@@ -4002,6 +4053,13 @@ pub(crate) fn message_bubble(
             }
         }
     });
+    // Wrapped reaction rows hang below the bubble past the
+    // first row's overhang: reserve their height so what
+    // follows clears the strip. The stream's reacted spacing
+    // covers the first row, exactly as before.
+    if reaction_rows > 1 {
+        ui.add_space((reaction_rows - 1) as f32 * REACTION_ROW_PITCH);
+    }
     action
 }
 
@@ -4173,10 +4231,10 @@ mod tests {
     use super::{
         carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, doc_card_h, doc_dl_rect,
         human_size, is_placeholder_time, list_row_h_for, meta_display_text, meta_glyph_reserve,
-        poll_option_row_h, preview_site, tail_points, tick_span, voice_dl_rect, voice_pill_rect,
-        voice_wave_rect, BUBBLE_RADIUS, CHEVRON_FADE_H, CHEVRON_FADE_W, CHEVRON_LANE,
-        DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, META_GLYPH_SIZE,
-        TAIL_HALF_DIAGONAL, VOICE_DL, VOICE_PILL_W,
+        poll_option_row_h, preview_site, reaction_strip_layout, tail_points, tick_span,
+        voice_dl_rect, voice_pill_rect, voice_wave_rect, BUBBLE_RADIUS, CHEVRON_FADE_H,
+        CHEVRON_FADE_W, CHEVRON_LANE, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H,
+        META_GLYPH_SIZE, TAIL_HALF_DIAGONAL, VOICE_DL, VOICE_PILL_W,
     };
     use eframe::egui::{Pos2, Rect, Vec2};
 
@@ -4410,5 +4468,53 @@ mod tests {
         assert_eq!(human_size(470 * 1024), "470 KB");
         assert_eq!(human_size(1024 * 1024), "1.0 MB");
         assert_eq!(human_size(1_258_291), "1.2 MB");
+    }
+
+    #[test]
+    fn reaction_strip_wraps_at_the_row_limit() {
+        // The owner's case: several distinct reactions with
+        // two-digit counts under a narrow bubble. The widths
+        // are what the strip's 10 px font produces for an
+        // emoji plus a two-digit count.
+        let widths = [44.0, 44.0, 44.0];
+        let layout = reaction_strip_layout(&widths, 100.0);
+        assert_eq!(layout.len(), 3);
+        // Every pill's painted extent stays inside the limit,
+        // and rows only ever move down, never back up.
+        for (i, &(row, x)) in layout.iter().enumerate() {
+            assert!(x + widths[i] <= 100.0, "pill {i} overflows its row");
+            if i > 0 {
+                assert!(row >= layout[i - 1].0, "pill {i} moved back up");
+            }
+        }
+        // The third pill cannot share the first row.
+        assert!(layout[2].0 > layout[0].0);
+    }
+
+    #[test]
+    fn reaction_strip_single_row_is_the_old_march() {
+        // When everything fits, positions are exactly the old
+        // marching offsets: no visual change.
+        let layout = reaction_strip_layout(&[40.0, 40.0, 30.0], 400.0);
+        assert_eq!(layout, vec![(0, 0.0), (0, 45.0), (0, 90.0)]);
+    }
+
+    #[test]
+    fn reaction_strip_many_reactions_stack_rows() {
+        let widths = [44.0; 6];
+        let layout = reaction_strip_layout(&widths, 132.0);
+        let rows = layout.iter().map(|(r, _)| *r).max().unwrap() + 1;
+        assert_eq!(rows, 3);
+        for (i, &(_, x)) in layout.iter().enumerate() {
+            assert!(x + widths[i] <= 132.0, "pill {i} overflows its row");
+        }
+    }
+
+    #[test]
+    fn reaction_strip_wide_pill_keeps_its_own_row() {
+        // A pill wider than the limit is never split; the next
+        // pill starts a fresh row under it.
+        let layout = reaction_strip_layout(&[150.0, 40.0], 100.0);
+        assert_eq!(layout, vec![(0, 0.0), (1, 0.0)]);
     }
 }

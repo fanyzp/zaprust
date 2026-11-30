@@ -16770,6 +16770,46 @@ mod chat_state_routing_tests {
         assert_eq!(row.body, "hello body", "the edit waits for the dispatch");
     }
 
+    /// An edit on an echo whose send never settled
+    /// has nothing to edit on the server, and the composer's
+    /// local apply is view-only, so the next conversation
+    /// rebuild would silently restore the original body. The
+    /// composer path therefore never arms the edit: no
+    /// EditMessage leaves and the original body stands.
+    #[test]
+    pub(super) fn editing_an_unsettled_echo_is_refused() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let mid = seed_open_message(&mut app, true);
+        let chat_id = jid_id(CHAT_JID);
+        // The echo's send failed: it never landed.
+        {
+            let session = app.live.as_mut().unwrap();
+            let row = session
+                .messages
+                .get_mut(&chat_id)
+                .unwrap()
+                .iter_mut()
+                .find(|(_, m)| m.id == mid)
+                .unwrap();
+            row.1.delivery = Some(Delivery::Failed);
+        }
+        app.sync_conversation();
+        app.start_edit(mid);
+        assert_eq!(app.composer.editing_id, None, "an unsettled echo cannot be armed for editing");
+        // The composer send path applies an edit only for an
+        // armed target; unarmed, nothing is dispatched.
+        if let Some(edit_id) = app.composer.editing_id {
+            app.apply_edit(edit_id, "edited body");
+        }
+        let dispatched_edit = std::iter::from_fn(|| cmd_rx.try_recv().ok())
+            .any(|command| matches!(command, BackendCommand::EditMessage { .. }));
+        assert!(!dispatched_edit, "no edit leaves for a message that never landed");
+        app.sync_conversation();
+        let row = app.conversation.iter().find(|m| m.id == mid).expect("the row stays");
+        assert_eq!(row.body, "hello body", "the original body stands");
+    }
+
     /// The text-message edit
     /// rollback snapshot is session-scoped, so an edit
     /// dispatched in a session that ends before its outcome

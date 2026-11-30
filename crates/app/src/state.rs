@@ -5474,6 +5474,32 @@ mod tests {
     /// Single-pane pane selection: a fresh app shows the list
     /// (nothing is open over it); selecting a chat is what opens
     /// the conversation pane, which is also how the --select-chat
+    /// Edit arms only on a settled message: an echo
+    /// still Sending, or one whose send Failed, has no server
+    /// copy to edit, so start_edit leaves the composer
+    /// untouched; once the same message is Delivered the edit
+    /// arms normally.
+    #[test]
+    fn start_edit_refuses_an_unsettled_echo() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        for delivery in [core::model::Delivery::Sending, core::model::Delivery::Failed] {
+            app.conversation
+                .iter_mut()
+                .find(|m| m.id == 2001)
+                .unwrap()
+                .delivery = Some(delivery);
+            app.start_edit(2001);
+            assert_eq!(app.composer.editing_id, None, "no edit arms on an unsettled echo");
+            assert!(app.composer.draft.is_empty(), "the draft is untouched");
+        }
+        app.conversation.iter_mut().find(|m| m.id == 2001).unwrap().delivery =
+            Some(core::model::Delivery::Delivered);
+        app.start_edit(2001);
+        assert_eq!(app.composer.editing_id, Some(2001), "a settled message edits normally");
+    }
+
+
     /// QA flag lands on the conversation at narrow widths.
     #[test]
     fn selecting_a_chat_opens_the_conversation_pane() {

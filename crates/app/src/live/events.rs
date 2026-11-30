@@ -3881,6 +3881,29 @@ impl crate::state::App {
                         Some(if failed { Notice::error(text) } else { Notice::info(text) });
                 }
             }
+            BackendEvent::ParticipantsRefused { op, refused, .. } => {
+                // A participant change the server answered per
+                // participant: the refused half is spoken by
+                // name and reason, one line per participant,
+                // like the add-with-history refusals. The half
+                // that landed shows in the refreshed member
+                // list, which is already on its way.
+                let key = match op {
+                    backend::ParticipantOp::Add => "group.participant_refused_add",
+                    backend::ParticipantOp::Remove => "group.participant_refused_remove",
+                    backend::ParticipantOp::Promote => "group.participant_refused_promote",
+                    backend::ParticipantOp::Demote => "group.participant_refused_demote",
+                };
+                let lines: Vec<String> = refused
+                    .iter()
+                    .map(|(address, reason)| {
+                        crate::i18n::tf(key, "address", address).replace("{reason}", reason)
+                    })
+                    .collect();
+                if !lines.is_empty() {
+                    self.notice = Some(Notice::error(lines.join(" ")));
+                }
+            }
             BackendEvent::MemberLabelSet { chat_jid, label } => {
                 let chat_id = jid_id(&chat_jid);
                 if self.groups.member_label_pending == Some(chat_id) {
@@ -12741,6 +12764,35 @@ mod chat_state_routing_tests {
             app.groups.live_members.contains_key(&chat_id)
                 || !app.groups.members_requested.contains(&chat_id),
             "the member list is kept, or the dock is free to re-ask for it"
+        );
+    }
+
+    /// A per-participant refusal is spoken: the notice names
+    /// the participant, the operation and the refusal words,
+    /// as an error (the change did not fully land). Before the
+    /// backend reported refusals at all, this event did not
+    /// exist and a refused add settled exactly like a landed
+    /// one.
+    #[test]
+    pub(super) fn a_participant_refusal_is_named_in_the_notice() {
+        let (mut app, _tx, ctx, _cmd_rx) = live_app();
+        app.apply_event(
+            &ctx,
+            BackendEvent::ParticipantsRefused {
+                chat_jid: "120363000000000002@g.us".to_owned(),
+                op: backend::ParticipantOp::Add,
+                refused: vec![(
+                    "628000111222@s.whatsapp.net".to_owned(),
+                    "their privacy settings do not allow adding them directly".to_owned(),
+                )],
+            },
+        );
+        let notice = app.notice.as_ref().expect("the refusal is spoken");
+        assert_eq!(notice.kind, crate::state::NoticeKind::Error);
+        assert_eq!(
+            notice.text,
+            "628000111222@s.whatsapp.net could not be added: \
+             their privacy settings do not allow adding them directly."
         );
     }
 

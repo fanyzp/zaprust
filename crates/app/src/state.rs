@@ -3908,6 +3908,26 @@ impl App {
         self.conversation.iter().any(|m| m.id == msg_id)
     }
 
+    /// The excerpt a quote of `msg_id` must carry if it is
+    /// used now: the target's CURRENT body in the open
+    /// conversation, not the snapshot parked in
+    /// `composer.reply_to` when the reply was armed. A message
+    /// edited since the reply was armed quotes its edited
+    /// text, and a message deleted for everyone since then
+    /// quotes the placeholder its tombstone carries, never
+    /// the wiped text itself: the parked snapshot would
+    /// smuggle a deleted body onto the wire inside the quote
+    /// (and into the local echo), defeating the deletion for
+    /// every recipient. A target outside the open
+    /// conversation keeps the parked snapshot; the send paths
+    /// apply their own boundary checks to it.
+    pub(crate) fn quote_excerpt_now(&self, msg_id: u64, snapshot: &str) -> String {
+        match self.conversation.iter().find(|m| m.id == msg_id) {
+            Some(m) => m.body.chars().take(80).collect(),
+            None => snapshot.to_owned(),
+        }
+    }
+
     /// Moves the composer state between chats: everything the
     /// composer holds for the chat being left (the draft text,
     /// staged files and their caption, the quote and edit
@@ -5121,6 +5141,54 @@ mod tests {
         // even though its protocol id is known globally.
         app.composer.reply_to = Some((3001, "Alex".to_owned(), "hi".to_owned()));
         assert!(app.live_quote_for_reply().is_none(), "a foreign quote must not resolve");
+    }
+
+    /// The wire quote is resolved at send time: a target
+    /// edited after the reply was armed quotes its edited
+    /// text, not the snapshot the composer parked at arm time.
+    #[test]
+    fn live_quote_for_reply_uses_the_current_body_after_an_edit() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.protocol_ids.insert(2001, "proto-2001".to_owned());
+        // The reply was armed against the pre-edit text.
+        app.composer.reply_to =
+            Some((2001, "Sarah Miller".to_owned(), "original wording".to_owned()));
+        // The author edits the message while the reply sits
+        // armed in the composer.
+        if let Some(msg) = app.conversation.iter_mut().find(|m| m.id == 2001) {
+            msg.body = "edited wording".to_owned();
+            msg.edited = true;
+        }
+        let quoted = app.live_quote_for_reply().expect("an in-chat target must resolve");
+        assert_eq!(quoted.excerpt, "edited wording", "the quote carries the current body");
+    }
+
+    /// A target deleted for everyone after the reply was
+    /// armed quotes its tombstone placeholder, never the
+    /// wiped text: the parked snapshot must not smuggle a
+    /// deleted body onto the wire inside the quote.
+    #[test]
+    fn live_quote_for_reply_never_quotes_deleted_text() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.protocol_ids.insert(2001, "proto-2001".to_owned());
+        app.composer.reply_to =
+            Some((2001, "Sarah Miller".to_owned(), "the secret wording".to_owned()));
+        // The revoke lands while the reply sits armed: the
+        // mirror replaces the body with the placeholder,
+        // exactly as `apply_revoke` does.
+        if let Some(msg) = app.conversation.iter_mut().find(|m| m.id == 2001) {
+            msg.deleted = true;
+            msg.body = "This message was deleted".to_owned();
+        }
+        let quoted = app.live_quote_for_reply().expect("an in-chat target must resolve");
+        assert_eq!(quoted.excerpt, "This message was deleted");
+        assert!(
+            !quoted.excerpt.contains("secret"),
+            "deleted text must never ride inside a quote: {}",
+            quoted.excerpt
+        );
     }
 
     /// The staged-send backstop: a stage whose owning chat is

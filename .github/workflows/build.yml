@@ -158,10 +158,14 @@ jobs:
     # reads the current Latest marker and then creates a
     # release, and two overlapping runs must not interleave
     # those steps. cancel-in-progress stays false, so a
-    # queued release job is never cancelled by a newer run.
+    # running release is never cancelled mid-publish, and
+    # queue: max lets up to 100 waiting release jobs keep
+    # their place instead of the default single pending
+    # slot, where a newer job would replace an older one.
     concurrency:
       group: release
       cancel-in-progress: false
+      queue: max
     # The release environment gates this job: its deployment
     # policy only allows runs from main and from version
     # tags, so a run from any other ref cannot reach the

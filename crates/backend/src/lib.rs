@@ -2135,6 +2135,30 @@ pub enum BackendCommand {
         /// The phone number as typed.
         phone: String,
     },
+    /// Save a contact under a name (the new-contact form's
+    /// Save action): writes the contact app-state mutation
+    /// the official clients write, so the name syncs to the
+    /// user's other linked devices and, when
+    /// `save_on_primary` is set, lands in the phone's own
+    /// address book. `full_name` and `first_name` are sent
+    /// verbatim, exactly as the form collected them (the
+    /// display name is derived from the first name by the
+    /// receiving side). The number is taken as typed, like
+    /// [`BackendCommand::LookupContact`]. Answered with
+    /// exactly one of [`BackendEvent::ContactSaved`] or
+    /// [`BackendEvent::ContactSaveFailed`].
+    SaveContact {
+        /// The phone number as typed.
+        phone: String,
+        /// The contact's full name (first name and surname
+        /// as the form joined them).
+        full_name: String,
+        /// The contact's first name.
+        first_name: String,
+        /// Also save the contact to the phone's address
+        /// book, not only to the WhatsApp contact list.
+        save_on_primary: bool,
+    },
     /// Clear a chat's messages (the chat itself stays in the
     /// list). Destructive: the app confirms first, then applies
     /// the clearing locally at once, the same adoption the
@@ -5417,6 +5441,25 @@ pub enum BackendEvent {
         /// The number that was looked up, as typed.
         phone: String,
         /// Why the lookup failed, in user words.
+        message: String,
+    },
+    /// A contact save landed (answering
+    /// [`BackendCommand::SaveContact`]): the contact stands
+    /// under the saved name from here on; the identity book's
+    /// next saved-contacts report carries it like any other
+    /// saved contact.
+    ContactSaved {
+        /// The number that was saved, as typed.
+        phone: String,
+    },
+    /// A contact save failed (answering
+    /// [`BackendCommand::SaveContact`]): the number could
+    /// not be one, the server refused the mutation, or the
+    /// connection failed. Nothing was saved.
+    ContactSaveFailed {
+        /// The number that was to be saved, as typed.
+        phone: String,
+        /// Why the save failed, in user words.
         message: String,
     },
     /// A media fetch recovered through the media-retry flow: the

@@ -5380,6 +5380,38 @@ pub(super) async fn run_async(
                         }
                     });
                 }
+                BackendCommand::SaveContact { phone, full_name, first_name, save_on_primary } => {
+                    // Contact save (see the command's docs).
+                    // Runs as its own task: the app-state round
+                    // trip takes network time.
+                    let client = client.clone();
+                    let events = events.clone();
+                    tokio::spawn(async move {
+                        match crate::phone_digits(&phone) {
+                            None => events.emit(BackendEvent::ContactSaveFailed {
+                                phone,
+                                message: "That does not look like a phone number: \
+                                          use the full international format, digits only."
+                                    .to_owned(),
+                            }),
+                            Some(digits) => {
+                                match super::profile::save_contact(
+                                    &client,
+                                    &digits,
+                                    &full_name,
+                                    &first_name,
+                                    save_on_primary,
+                                )
+                                .await
+                                {
+                                    Ok(()) => events.emit(BackendEvent::ContactSaved { phone }),
+                                    Err(message) => events
+                                        .emit(BackendEvent::ContactSaveFailed { phone, message }),
+                                }
+                            }
+                        }
+                    });
+                }
                 BackendCommand::SetPrivacy { category, value } => {
                     use whatsapp_rust::privacy_settings::{PrivacyCategory, PrivacyValue};
                     let (category_name, value_name) = (category.clone(), value.clone());

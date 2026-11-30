@@ -1283,9 +1283,17 @@ impl Store {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
              ON CONFLICT(jid) DO UPDATE SET
                 title = CASE WHEN ((length(excluded.title) >= 9 AND excluded.title NOT GLOB '*[^0-9]*')
-                                    OR excluded.title LIKE '% ••• %')
+                                    OR excluded.title LIKE '% ••• %'
+                                    OR (excluded.title LIKE '+%' AND (excluded.title LIKE '%•%'
+                                        OR excluded.title LIKE '%∙%' OR excluded.title LIKE '%․%'
+                                        OR excluded.title LIKE '%█%' OR excluded.title LIKE '%·%'
+                                        OR excluded.title LIKE '%●%' OR excluded.title LIKE '%∗%')))
                                   AND NOT ((length(chats.title) >= 9 AND chats.title NOT GLOB '*[^0-9]*')
-                                           OR chats.title LIKE '% ••• %')
+                                           OR chats.title LIKE '% ••• %'
+                                           OR (chats.title LIKE '+%' AND (chats.title LIKE '%•%'
+                                               OR chats.title LIKE '%∙%' OR chats.title LIKE '%․%'
+                                               OR chats.title LIKE '%█%' OR chats.title LIKE '%·%'
+                                               OR chats.title LIKE '%●%' OR chats.title LIKE '%∗%')))
                              THEN chats.title ELSE excluded.title END,
                 kind = excluded.kind,
                 preview = CASE WHEN excluded.timestamp >= chats.timestamp
@@ -1343,6 +1351,9 @@ impl Store {
              AND (title = ''
                   OR (length(title) >= 9 AND title NOT GLOB '*[^0-9]*')
                   OR title LIKE '% ••• %'
+                  OR (title LIKE '+%' AND (title LIKE '%•%' OR title LIKE '%∙%'
+                      OR title LIKE '%․%' OR title LIKE '%█%' OR title LIKE '%·%'
+                      OR title LIKE '%●%' OR title LIKE '%∗%'))
                   OR (length(title) >= 10 AND title LIKE '+%'
                       AND substr(title, 2) NOT GLOB '*[^0-9]*'))",
             params![chat_jid, title],
@@ -1438,24 +1449,49 @@ impl Store {
         // The sender_jid column is generated from the payload
         // and indexed (schema v15): this match is an index
         // lookup, where the json_extract form it replaces
-        // scanned the whole messages table per naming.
+        // scanned the whole messages table per naming. The
+        // formatted number is in the match set as an exact
+        // value: a label already healed to the number (the
+        // mapping-learned broadcast writes it) must still give
+        // way to a real name, and an exact full number can only
+        // ever be this sender.
+        let bare_user = sender_jid.split('@').next().unwrap_or(sender_jid);
+        let bare_user = bare_user.split(':').next().unwrap_or(bare_user);
+        let formatted = format!("+{bare_user}");
         let changed = conn.execute(
             "UPDATE messages SET sender = ?2
              WHERE sender_jid = ?1
              AND sender IS NOT NULL
              AND ((length(sender) >= 9 AND sender NOT GLOB '*[^0-9]*')
-                  OR sender LIKE '% ••• %')",
-            params![sender_jid, name],
+                  OR sender LIKE '% ••• %'
+                  OR sender = ?3
+                  OR (sender LIKE '+%' AND (sender LIKE '%•%' OR sender LIKE '%∙%'
+                      OR sender LIKE '%․%' OR sender LIKE '%█%' OR sender LIKE '%·%'
+                      OR sender LIKE '%●%' OR sender LIKE '%∗%')))",
+            params![sender_jid, name, formatted],
         )?;
         // The preview may carry the sender's raw user part
-        // (archives written before the masked fallback) or the
-        // masked form; both are the same unresolved placeholder.
+        // (archives written before the masked fallback), the
+        // masked form, the formatted number, or the
+        // server-masked form of the number; all are the same
+        // unresolved placeholder. The server form is matched
+        // by its exact candidates for this sender, never by
+        // shape alone, so one person's mask cannot be confused
+        // with another's.
         let raw = sender_jid.split('@').next().unwrap_or(sender_jid);
         let masked = masked_identifier(sender_jid);
-        conn.execute(
-            "UPDATE chats SET preview_sender = ?2 WHERE preview_sender = ?1 OR preview_sender = ?3",
-            params![raw, name, masked],
-        )?;
+        let mut preview_sql = String::from(
+            "UPDATE chats SET preview_sender = ?2 WHERE preview_sender = ?1 OR preview_sender = ?3 OR preview_sender = ?4",
+        );
+        let mut preview_params: Vec<&str> = vec![raw, name, &masked, &formatted];
+        let user = sender_jid.split('@').next().unwrap_or(sender_jid);
+        let user = user.split(':').next().unwrap_or(user);
+        let candidates = server_masked_candidates(user);
+        for (i, candidate) in candidates.iter().enumerate() {
+            preview_sql.push_str(&format!(" OR preview_sender = ?{}", i + 5));
+            preview_params.push(candidate.as_str());
+        }
+        conn.execute(&preview_sql, rusqlite::params_from_iter(preview_params.iter()))?;
         Ok(Some(changed))
     }
 
@@ -3826,13 +3862,67 @@ fn is_raw_identifier(text: &str) -> bool {
 /// The SQL guards express this as `LIKE '% ••• %'`.
 fn is_masked_identifier(text: &str) -> bool {
     let digits = text.strip_prefix('+').unwrap_or(text);
-    let Some((head, tail)) = digits.split_once(" ••• ") else {
+    if let Some((head, tail)) = digits.split_once(" ••• ") {
+        if head.len() == 3
+            && head.bytes().all(|b| b.is_ascii_digit())
+            && tail.len() == 4
+            && tail.bytes().all(|b| b.is_ascii_digit())
+        {
+            return true;
+        }
+    }
+    is_server_masked_phone(text)
+}
+
+/// Whether a display string is a server-masked phone number:
+/// a `+`, then only digits and mask glyphs, with at least four
+/// digits and at least three mask glyphs. This is the shape
+/// the WhatsApp server itself gives an unsaved contact in
+/// history and participant payloads (country code and the
+/// last two digits visible, every middle digit replaced by
+/// one mask glyph whose codepoint varies by payload). It is
+/// an unresolved placeholder exactly like the local masked
+/// form. The SQL guards express it as a `+` prefix plus a
+/// mask-glyph LIKE clause (see `rename_chat`).
+fn is_server_masked_phone(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('+') else {
         return false;
     };
-    head.len() == 3
-        && head.bytes().all(|b| b.is_ascii_digit())
-        && tail.len() == 4
-        && tail.bytes().all(|b| b.is_ascii_digit())
+    let mut digits = 0usize;
+    let mut masks = 0usize;
+    for c in rest.chars() {
+        if c.is_ascii_digit() {
+            digits += 1;
+        } else if matches!(c, '•' | '∙' | '․' | '·' | '●' | '∗' | '█') {
+            masks += 1;
+        } else {
+            return false;
+        }
+    }
+    digits >= 4 && masks >= 3
+}
+
+/// The exact server-masked forms a JID's user part can wear:
+/// the first two and last two digits with every middle digit
+/// replaced by one mask glyph, for each glyph spelling the
+/// payloads use. Value-matched rewrites (a chat's preview
+/// sender) compare against these so one person's mask can
+/// never be confused with another's.
+fn server_masked_candidates(user: &str) -> Vec<String> {
+    if user.len() < 7 || !user.bytes().all(|b| b.is_ascii_digit()) {
+        return Vec::new();
+    }
+    ['•', '∙', '․', '█', '·', '●', '∗']
+        .into_iter()
+        .map(|glyph| {
+            format!(
+                "+{}{}{}",
+                &user[..2],
+                glyph.to_string().repeat(user.len() - 4),
+                &user[user.len() - 2..]
+            )
+        })
+        .collect()
 }
 
 /// Whether a display string is an unresolved placeholder: a raw
@@ -6033,6 +6123,64 @@ mod tests {
         assert_eq!(changed, 1, "a masked sender label rewrites like a raw one");
         let rows = store.messages(group).unwrap();
         assert_eq!(rows[0].0.sender.as_deref(), Some("Bima Prasetyo"));
+    }
+
+    /// The server-masked phone form (country code and last two
+    /// digits visible, every middle digit one mask glyph) is
+    /// the same unresolved placeholder as the local mask: a
+    /// chat titled with it heals to a name, it is refused as a
+    /// rename input, a server-masked upsert never stamps over
+    /// a resolved name, and a stored sender label in that form
+    /// rewrites on a naming.
+    #[test]
+    fn renames_heal_server_masked_labels_too() {
+        let store = Store::open_in_memory().unwrap();
+        let dm = "6281234567849@s.whatsapp.net";
+        let server_masked =
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
+        store.upsert_chat(&titled_chat(dm, server_masked)).unwrap();
+        assert!(store.rename_chat(dm, "Maulana").unwrap(), "a server-masked title heals");
+        assert!(
+            !store.rename_chat(dm, server_masked).unwrap(),
+            "a server mask is refused as a rename input"
+        );
+        store.upsert_chat(&titled_chat(dm, server_masked)).unwrap();
+        let chats = store.chats().unwrap();
+        let row = chats.iter().find(|c| c.jid == dm).unwrap();
+        assert_eq!(row.title, "Maulana", "a server-masked upsert never stamps over a name");
+
+        let group = "120363430176830546@g.us";
+        let mut msg = LiveMessage::text(
+            "m1",
+            group,
+            Some(server_masked.to_owned()),
+            "halo",
+            1_700_000_100,
+            false,
+        );
+        msg.sender_jid = Some(dm.to_owned());
+        store.upsert_message(&msg, 0).unwrap();
+        // A label already healed to the formatted number (the
+        // mapping-learned broadcast writes exactly that) is the
+        // same placeholder one step further along: a real name
+        // must still replace it.
+        let mut msg2 = LiveMessage::text(
+            "m2",
+            group,
+            Some("+6281234567849".to_owned()),
+            "halo lagi",
+            1_700_000_200,
+            false,
+        );
+        msg2.sender_jid = Some(dm.to_owned());
+        store.upsert_message(&msg2, 0).unwrap();
+        let changed = store.rename_sender(dm, "Maulana").unwrap();
+        assert_eq!(changed, 2, "masked and formatted sender labels both rewrite");
+        let rows = store.messages(group).unwrap();
+        assert!(
+            rows.iter().all(|(m, _)| m.sender.as_deref() == Some("Maulana")),
+            "every label for the sender healed: {rows:?}"
+        );
     }
 
     /// The rename fixture, built identically for the batch and

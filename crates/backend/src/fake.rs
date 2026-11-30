@@ -2911,6 +2911,16 @@ impl Backend for FakeBackend {
             )]);
         let mut chat_state: std::collections::HashMap<String, LiveChat> =
             scripted_chats().into_iter().map(|c| (c.jid.clone(), c)).collect();
+        // Contacts saved through SaveContact this session, by
+        // number digits: (JID, saved name). Number lookups
+        // consult this before the scripted directory, so a
+        // save (or a rename of a scripted person) is what a
+        // later lookup resolves, and the saved-contacts
+        // reports carry the saved people alongside the
+        // scripted ones, the convergence the real backend's
+        // app-state echo produces.
+        let mut saved_directory: std::collections::HashMap<String, (String, String)> =
+            std::collections::HashMap::new();
         // Group pictures changed through SetGroupPicture, keyed
         // by group JID: Some(bytes) after a set, None after a
         // remove. FetchAvatar consults this before its default
@@ -6400,32 +6410,84 @@ impl Backend for FakeBackend {
                                       use the full international format, digits only."
                             .to_owned(),
                     }),
-                    Some(digits) => match directory_person(&digits) {
-                        Some((jid, name)) => {
-                            let chat = chat_state.get(jid).cloned().unwrap_or_else(|| LiveChat {
-                                jid: jid.to_owned(),
-                                title: name.to_owned(),
-                                kind: LiveChatKind::Dm,
-                                preview: String::new(),
-                                preview_sender: None,
-                                timestamp: 0,
-                                unread: 0,
-                                unread_reported: false,
-                                archived: false,
-                                locked: false,
-                                pinned: false,
-                                ephemeral_secs: 0,
-                                muted: false,
-                                mute_until: 0,
-                                parent_jid: None,
-                                is_parent: false,
-                                from_history: false,
-                            });
+                    Some(digits) => match saved_directory
+                        .get(&digits)
+                        .map(|(jid, name)| (jid.clone(), name.clone(), true))
+                        .or_else(|| {
+                            directory_person(&digits)
+                                .map(|(jid, name)| (jid.to_owned(), name.to_owned(), false))
+                        }) {
+                        Some((jid, name, from_save)) => {
+                            let mut chat =
+                                chat_state.get(&jid).cloned().unwrap_or_else(|| LiveChat {
+                                    jid: jid.clone(),
+                                    title: name.clone(),
+                                    kind: LiveChatKind::Dm,
+                                    preview: String::new(),
+                                    preview_sender: None,
+                                    timestamp: 0,
+                                    unread: 0,
+                                    unread_reported: false,
+                                    archived: false,
+                                    locked: false,
+                                    pinned: false,
+                                    ephemeral_secs: 0,
+                                    muted: false,
+                                    mute_until: 0,
+                                    parent_jid: None,
+                                    is_parent: false,
+                                    from_history: false,
+                                });
+                            // A contact saved this session
+                            // resolves under its saved name even
+                            // when the chat already exists in the
+                            // scripted roster (a rename), the
+                            // convergence the real backend's
+                            // identity book produces.
+                            if from_save {
+                                chat.title = name;
+                            }
                             events.emit(BackendEvent::ContactResolved { chat, alt_jid: None });
                         }
                         None => events.emit(BackendEvent::ContactNotFound { phone }),
                     },
                 },
+                BackendCommand::SaveContact { phone, full_name, request_id, .. } => {
+                    match crate::phone_digits(&phone) {
+                        None => events.emit(BackendEvent::ContactSaveFailed {
+                            phone,
+                            message: "That does not look like a phone number: \
+                                      use the full international format, digits only."
+                                .to_owned(),
+                            request_id,
+                        }),
+                        Some(digits) => {
+                            let jid = format!("{digits}@s.whatsapp.net");
+                            saved_directory.insert(digits, (jid, full_name));
+                            events.emit(BackendEvent::ContactSaved { phone, request_id });
+                            // The saved-contacts report the
+                            // app-state echo produces on the real
+                            // backend: the scripted set with the
+                            // session's saves merged over it (a
+                            // save under a scripted number renames
+                            // that person).
+                            let mut contacts = scripted_saved_contacts();
+                            for (saved_jid, saved_name) in saved_directory.values() {
+                                if let Some(row) = contacts.iter_mut().find(|c| &c.jid == saved_jid)
+                                {
+                                    row.name = saved_name.clone();
+                                } else {
+                                    contacts.push(SavedContact {
+                                        jid: saved_jid.clone(),
+                                        name: saved_name.clone(),
+                                        alt_jids: Vec::new(),
+                                    });
+                                }
+                            }
+                            events.emit(BackendEvent::SavedContacts { contacts });
+                        }
+                    }
+                }
                 BackendCommand::ResolveTitles { jids } => {
                     if let Some(log) = &command_log {
                         log.lock()
@@ -8696,6 +8758,106 @@ mod tests {
             matches!(next(&ch), BackendEvent::ContactLookupFailed { .. }),
             "a malformed number fails the lookup"
         );
+        ch.commands.send(BackendCommand::Shutdown).unwrap();
+    }
+
+    #[test]
+    fn save_contact_lands_in_the_directory_and_the_saved_reports() {
+        let ch = start(FakeBackend::auto());
+        linked(&ch);
+        // A number nobody owns yet: not on WhatsApp.
+        ch.commands
+            .send(BackendCommand::LookupContact { phone: "10000000099".to_owned() })
+            .unwrap();
+        assert!(
+            matches!(next(&ch), BackendEvent::ContactNotFound { .. }),
+            "before the save the number is unknown"
+        );
+        // Save it under a name, as the new-contact form does.
+        ch.commands
+            .send(BackendCommand::SaveContact {
+                phone: "+1 (000) 000-0099".to_owned(),
+                full_name: "Nadia Rahman".to_owned(),
+                first_name: "Nadia".to_owned(),
+                save_on_primary: true,
+                request_id: 7,
+            })
+            .unwrap();
+        assert!(
+            matches!(next(&ch), BackendEvent::ContactSaved { request_id: 7, .. }),
+            "the save confirms and echoes the request id"
+        );
+        // The saved-contacts report the app-state echo
+        // produces carries the new contact under its name.
+        match next(&ch) {
+            BackendEvent::SavedContacts { contacts } => {
+                assert!(
+                    contacts.iter().any(|c| {
+                        c.jid == "10000000099@s.whatsapp.net" && c.name == "Nadia Rahman"
+                    }),
+                    "the saved contact stands in the report: {contacts:?}"
+                );
+            }
+            other => panic!("expected a saved-contacts report, got {other:?}"),
+        }
+        // And a later lookup resolves the number to the
+        // saved person, under the saved name.
+        ch.commands
+            .send(BackendCommand::LookupContact { phone: "10000000099".to_owned() })
+            .unwrap();
+        match next(&ch) {
+            BackendEvent::ContactResolved { chat, .. } => {
+                assert_eq!(chat.jid, "10000000099@s.whatsapp.net");
+                assert_eq!(chat.title, "Nadia Rahman");
+            }
+            other => panic!("expected a resolution, got {other:?}"),
+        }
+        // A malformed number fails the save, never a
+        // silent success.
+        ch.commands
+            .send(BackendCommand::SaveContact {
+                phone: "123".to_owned(),
+                full_name: "Nobody".to_owned(),
+                first_name: "Nobody".to_owned(),
+                save_on_primary: false,
+                request_id: 8,
+            })
+            .unwrap();
+        assert!(
+            matches!(next(&ch), BackendEvent::ContactSaveFailed { request_id: 8, .. }),
+            "a malformed number fails the save"
+        );
+        // Saving over a number whose chat already exists
+        // renames that chat on the next lookup: the saved
+        // name wins over the scripted title.
+        ch.commands
+            .send(BackendCommand::SaveContact {
+                phone: "10000000001".to_owned(),
+                full_name: "Sarah Renamed".to_owned(),
+                first_name: "Sarah".to_owned(),
+                save_on_primary: false,
+                request_id: 9,
+            })
+            .unwrap();
+        assert!(
+            matches!(next(&ch), BackendEvent::ContactSaved { request_id: 9, .. }),
+            "the rename save confirms"
+        );
+        // (The saved-contacts report follows; drain it.)
+        assert!(
+            matches!(next(&ch), BackendEvent::SavedContacts { .. }),
+            "the rename lands in the saved reports"
+        );
+        ch.commands
+            .send(BackendCommand::LookupContact { phone: "10000000001".to_owned() })
+            .unwrap();
+        match next(&ch) {
+            BackendEvent::ContactResolved { chat, .. } => {
+                assert_eq!(chat.jid, FAKE_DM_JID);
+                assert_eq!(chat.title, "Sarah Renamed");
+            }
+            other => panic!("expected a resolution under the saved name, got {other:?}"),
+        }
         ch.commands.send(BackendCommand::Shutdown).unwrap();
     }
 

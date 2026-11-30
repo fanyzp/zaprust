@@ -3681,6 +3681,20 @@ impl crate::state::App {
                     self.new_chat.error = Some(message);
                 }
             }
+            BackendEvent::ContactSaved { phone, request_id } => {
+                // Only the form's own outstanding save moves:
+                // a landed save continues into the lookup that
+                // opens the chat (see apply_contact_saved).
+                self.apply_contact_saved(&phone, request_id);
+            }
+            BackendEvent::ContactSaveFailed { phone, message, request_id } => {
+                if self.new_chat.saving.as_ref().map(|(p, id)| (p.as_str(), *id))
+                    == Some((phone.as_str(), request_id))
+                {
+                    self.new_chat.saving = None;
+                    self.new_chat.save_error = Some(message);
+                }
+            }
             BackendEvent::MediaRefreshed { chat_jid, message_id: pid, direct_path } => {
                 // The media-retry flow re-uploaded this message's
                 // media under a fresh CDN path: update the
@@ -12056,6 +12070,130 @@ mod burst_drain_tests {
         assert_eq!(app.new_chat.checking.as_deref(), Some("10000000007"));
     }
 
+    /// The new-contact form's Save action dispatches exactly
+    /// one SaveContact with the names as collected, and the
+    /// landed save continues into the lookup that opens the
+    /// chat: the two backend steps read as the one action the
+    /// button promises.
+    #[test]
+    pub(super) fn new_contact_save_dispatches_then_saved_opens_the_chat() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        app.new_chat.open = true;
+        app.new_chat.step = crate::state::NewChatStep::ContactForm;
+        app.new_chat.phone = "+1 (000) 000-0099".to_owned();
+        app.new_chat.first_name = "Nadia".to_owned();
+        app.new_chat.surname = "Rahman".to_owned();
+        app.new_chat.also_save = true;
+        app.do_new_contact_save();
+        match cmd_rx.try_recv() {
+            Ok(BackendCommand::SaveContact {
+                phone,
+                full_name,
+                first_name,
+                save_on_primary,
+                request_id,
+            }) => {
+                assert_eq!(phone, "+1 (000) 000-0099");
+                assert_eq!(full_name, "Nadia Rahman");
+                assert_eq!(first_name, "Nadia");
+                assert!(save_on_primary);
+                assert_eq!(request_id, 1, "the session's first save carries id 1");
+            }
+            other => panic!("expected a SaveContact, got {other:?}"),
+        }
+        assert_eq!(app.new_chat.saving, Some(("+1 (000) 000-0099".to_owned(), 1)));
+        assert!(cmd_rx.try_recv().is_err(), "nothing else leaves before the save answers");
+        tx.send(BackendEvent::ContactSaved {
+            phone: "+1 (000) 000-0099".to_owned(),
+            request_id: 1,
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(app.new_chat.saving.is_none(), "the save flag clears");
+        match cmd_rx.try_recv() {
+            Ok(BackendCommand::LookupContact { phone }) => {
+                assert_eq!(phone, "+1 (000) 000-0099");
+            }
+            other => panic!("expected the follow-up LookupContact, got {other:?}"),
+        }
+        assert_eq!(app.new_chat.checking.as_deref(), Some("+1 (000) 000-0099"));
+    }
+
+    /// The form's Message action starts the chat through the
+    /// lookup alone: no save leaves, even with the name
+    /// fields filled.
+    #[test]
+    pub(super) fn new_contact_message_looks_up_without_saving() {
+        let (mut app, _tx, _ctx, cmd_rx) = live_app();
+        app.new_chat.open = true;
+        app.new_chat.step = crate::state::NewChatStep::ContactForm;
+        app.new_chat.phone = "10000000099".to_owned();
+        app.new_chat.first_name = "Nadia".to_owned();
+        app.do_new_contact_message();
+        match cmd_rx.try_recv() {
+            Ok(BackendCommand::LookupContact { phone }) => {
+                assert_eq!(phone, "10000000099");
+            }
+            other => panic!("expected a LookupContact, got {other:?}"),
+        }
+        assert!(cmd_rx.try_recv().is_err(), "no save follows a Message");
+        assert!(app.new_chat.saving.is_none());
+    }
+
+    /// A failed save stays in the form with its reason, and
+    /// only the form's own outstanding save can fail it: a
+    /// stale failure for a replaced input changes nothing. A
+    /// save with no first name never leaves at all.
+    #[test]
+    pub(super) fn new_contact_save_failure_stays_in_the_form() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        app.new_chat.open = true;
+        app.new_chat.step = crate::state::NewChatStep::ContactForm;
+        app.new_chat.phone = "10000000099".to_owned();
+        // No first name yet: the save refuses locally.
+        app.do_new_contact_save();
+        assert!(cmd_rx.try_recv().is_err(), "a nameless save never leaves");
+        assert!(app.new_chat.save_error.is_some(), "the refusal says why");
+        app.new_chat.first_name = "Nadia".to_owned();
+        app.do_new_contact_save();
+        assert!(matches!(cmd_rx.try_recv(), Ok(BackendCommand::SaveContact { .. })));
+        assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
+        // A failure for another number is not this form's.
+        tx.send(BackendEvent::ContactSaveFailed {
+            phone: "10000000007".to_owned(),
+            message: "stale".to_owned(),
+            request_id: 1,
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
+        assert!(app.new_chat.save_error.is_none(), "a stale failure changes nothing");
+        // Neither is a failure for the same number under a
+        // different request id (a late answer to an earlier,
+        // abandoned save of the same number).
+        tx.send(BackendEvent::ContactSaveFailed {
+            phone: "10000000099".to_owned(),
+            message: "stale".to_owned(),
+            request_id: 99,
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
+        assert!(app.new_chat.save_error.is_none(), "a stale failure changes nothing");
+        tx.send(BackendEvent::ContactSaveFailed {
+            phone: "10000000099".to_owned(),
+            message: "the server refused".to_owned(),
+            request_id: 1,
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(app.new_chat.saving.is_none());
+        assert_eq!(app.new_chat.save_error.as_deref(), Some("the server refused"));
+        assert!(app.new_chat.open, "the form stays open on a failed save");
+        assert_eq!(app.new_chat.step, crate::state::NewChatStep::ContactForm);
+        assert!(app.new_chat.checking.is_none(), "no lookup follows a failed save");
+    }
+
     /// v1.6.8: our own group picture write reconciles through
     /// the avatar pipeline (section 23): the change event
     /// drops every cached form of the picture, and a failure
@@ -12570,9 +12708,11 @@ mod burst_drain_tests {
         // others have none.
         assert_eq!(rows[2].member_label.as_deref(), Some("Design"));
         assert_eq!(rows[0].member_label, None);
-        // Unknown: a masked identifier, and no number line
-        // beneath it (that would undo the masking).
-        assert_eq!(rows[3].label, "+628 ••• 4444");
+        // Unknown but number-addressed: the full formatted
+        // number, the label the official client gives an
+        // unsaved contact, and no second number line beneath
+        // it.
+        assert_eq!(rows[3].label, "+6284444444444");
         assert_eq!(rows[3].detail, None);
         // LID-addressed and unknown: masked without a plus, and
         // no number line at all.
@@ -12600,10 +12740,9 @@ mod burst_drain_tests {
         let (_, rows) = app.groups.join_requests.as_ref().expect("the requests are stored");
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].1, "Bob Carter", "a requester who has spoken resolves to his name");
-        assert_eq!(rows[1].1, "+628 ••• 4444", "an unknown requester is masked");
+        assert_eq!(rows[1].1, "+6284444444444", "an unknown requester shows the full number");
         for (_, label) in rows {
             assert!(!label.contains('@'), "no request label is a JID: {label}");
-            assert!(!label.contains("6284444444444"), "no request label is a full number");
         }
         // The JID survives as the review command's target.
         assert_eq!(rows[1].0, STRANGER_JID);
@@ -12643,14 +12782,42 @@ mod burst_drain_tests {
         );
         assert_eq!(
             resolve_person_label("  ", STRANGER_JID, &known),
-            ("+628 ••• 4444".to_owned(), false),
-            "nothing known means the masked identifier"
+            ("+6284444444444".to_owned(), false),
+            "nothing known means the full number for a number-addressed person"
+        );
+        assert_eq!(
+            resolve_person_label("  ", LID_JID, &known),
+            ("555 ••• 5555".to_owned(), false),
+            "a LID with nothing known keeps the masked identifier"
         );
         // The detail line follows the label kind and the
         // address form.
         assert_eq!(member_detail(BOB_JID, true).as_deref(), Some("+6282222222222"));
-        assert_eq!(member_detail(BOB_JID, false), None, "no number under a masked label");
+        assert_eq!(member_detail(BOB_JID, false), None, "no detail line under a number label");
         assert_eq!(member_detail(LID_JID, true), None, "no number for a LID row");
+    }
+
+    #[test]
+    pub(super) fn server_masked_phone_is_an_unresolved_placeholder() {
+        // The shape the owner saw as a chat title: country code
+        // and last two digits visible, every middle digit one
+        // mask glyph. Both glyph spellings count, and the shape
+        // is a healable placeholder, never a name.
+        for masked in [
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49",
+            "+62\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}49",
+        ] {
+            assert!(is_server_masked_phone(masked), "recognised: {masked}");
+            assert!(is_unresolved_identifier(masked), "healable: {masked}");
+            assert_eq!(
+                resolve_person_label(masked, STRANGER_JID, &HashMap::new()),
+                ("+6284444444444".to_owned(), false),
+                "a server-masked carried name is not a name: {masked}"
+            );
+        }
+        assert!(!is_server_masked_phone("Maulana - IF'26"));
+        assert!(!is_server_masked_phone("+6284444444444"), "a full number is not a mask");
+        assert!(!is_unresolved_identifier("Deja Astana T_11261069"));
     }
 }
 

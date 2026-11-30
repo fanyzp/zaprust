@@ -528,12 +528,13 @@ pub(super) fn translate_event(
             // labels and a raw chat title wherever they are still
             // stored, and its guards keep resolved names safe.
             let action = &update.action;
+            let usable = |n: &String| !n.trim().is_empty() && !is_masked_phone_title(n);
             let name = action
                 .full_name
                 .clone()
-                .filter(|n| !n.trim().is_empty())
-                .or_else(|| action.first_name.clone().filter(|n| !n.trim().is_empty()))
-                .or_else(|| action.username.clone().filter(|n| !n.trim().is_empty()));
+                .filter(|n| usable(n))
+                .or_else(|| action.first_name.clone().filter(|n| usable(n)))
+                .or_else(|| action.username.clone().filter(|n| usable(n)));
             // The action's JID windows (its own JID plus the
             // lid/pn fields) name the contact's two forms, and
             // the pairing is an identity fact the book resolves
@@ -973,12 +974,13 @@ impl IdentityBook {
             if let (Some(pn), Some(lid)) = (&contact.pn_jid, &contact.lid_jid) {
                 book.learn_pair(&bare_jid(lid), &bare_jid(pn));
             }
+            let usable = |n: &String| !n.trim().is_empty() && !is_masked_phone_title(n);
             let name = contact
                 .full_name
                 .clone()
-                .filter(|n| !n.trim().is_empty())
-                .or_else(|| contact.first_name.clone().filter(|n| !n.trim().is_empty()))
-                .or_else(|| contact.username.clone().filter(|n| !n.trim().is_empty()));
+                .filter(|n| usable(n))
+                .or_else(|| contact.first_name.clone().filter(|n| usable(n)))
+                .or_else(|| contact.username.clone().filter(|n| usable(n)));
             if let Some(name) = name {
                 if let Some(pn) = &contact.pn_jid {
                     book.saved.insert(bare_jid(pn), name.clone());
@@ -992,7 +994,7 @@ impl IdentityBook {
             .pushnames
             .iter()
             .filter_map(|p| Some((bare_jid(p.id.as_deref()?), p.pushname.clone()?)))
-            .filter(|(_, name)| !name.trim().is_empty())
+            .filter(|(_, name)| !name.trim().is_empty() && !is_masked_phone_title(name))
             .collect();
         for mapping in &sync.phone_number_to_lid_mappings {
             if let (Some(pn), Some(lid)) = (&mapping.pn_jid, &mapping.lid_jid) {
@@ -1048,7 +1050,7 @@ impl IdentityBook {
         if saved_changed || mapping_touches_saved {
             self.saved_revision += 1;
         }
-        self.push.extend(other.push);
+        self.push.extend(other.push.into_iter().filter(|(_, name)| !is_masked_phone_title(name)));
         // The payload's pairings join through the one learning
         // path, so a pair this payload re-points retires the
         // stale edges it replaces here too, and a saved entry
@@ -1062,7 +1064,10 @@ impl IdentityBook {
     /// or a history payload's inline contact).
     pub(super) fn note_saved(&mut self, jid: &str, name: &str) {
         let jid = &bare_jid(jid);
-        if !name.trim().is_empty() && self.saved.get(jid).map(String::as_str) != Some(name) {
+        if !name.trim().is_empty()
+            && !is_masked_phone_title(name)
+            && self.saved.get(jid).map(String::as_str) != Some(name)
+        {
             self.saved.insert(jid.to_owned(), name.to_owned());
             self.saved_revision += 1;
         }
@@ -1153,7 +1158,7 @@ impl IdentityBook {
     /// Records a push name for a JID (a live message carries its
     /// sender's current push name).
     pub(super) fn note_push(&mut self, jid: &str, name: &str) {
-        if !name.trim().is_empty() {
+        if !name.trim().is_empty() && !is_masked_phone_title(name) {
             self.push.insert(bare_jid(jid), name.to_owned());
         }
     }
@@ -1281,22 +1286,26 @@ impl IdentityBook {
 
     /// The best display name the payload knows for a JID: a saved
     /// contact name first, then a push name, each tried under the
-    /// JID itself and under its counterpart form.
+    /// JID itself and under its counterpart form. A candidate in
+    /// the server-masked phone shape is not a name (see
+    /// [`is_masked_phone_title`]): it is skipped, so resolution
+    /// falls through to the next source instead of settling on
+    /// the mask.
     pub(super) fn name_for(&self, jid: &str) -> Option<String> {
         let jid = &bare_jid(jid);
-        if let Some(name) = self.saved.get(jid) {
+        if let Some(name) = self.saved.get(jid).filter(|n| !is_masked_phone_title(n)) {
             return Some(name.clone());
         }
         if let Some(other) = self.counterpart(jid) {
-            if let Some(name) = self.saved.get(other) {
+            if let Some(name) = self.saved.get(other).filter(|n| !is_masked_phone_title(n)) {
                 return Some(name.clone());
             }
         }
-        if let Some(name) = self.push.get(jid) {
+        if let Some(name) = self.push.get(jid).filter(|n| !is_masked_phone_title(n)) {
             return Some(name.clone());
         }
         if let Some(other) = self.counterpart(jid) {
-            if let Some(name) = self.push.get(other) {
+            if let Some(name) = self.push.get(other).filter(|n| !is_masked_phone_title(n)) {
                 return Some(name.clone());
             }
         }
@@ -1313,7 +1322,7 @@ impl IdentityBook {
         if let Some(name) = self.name_for(sender_jid) {
             return name;
         }
-        if !own_push.trim().is_empty() {
+        if !own_push.trim().is_empty() && !is_masked_phone_title(own_push) {
             return own_push.to_owned();
         }
         if let Some(phone) = self.phone_for(sender_jid) {
@@ -1339,7 +1348,7 @@ impl IdentityBook {
     /// identifier.
     pub(super) fn dm_title(&self, chat_jid: &str, sender_label: Option<&str>) -> String {
         self.name_for(chat_jid)
-            .or_else(|| sender_label.map(ToOwned::to_owned))
+            .or_else(|| sender_label.filter(|n| !is_masked_phone_title(n)).map(ToOwned::to_owned))
             .or_else(|| self.phone_for(chat_jid))
             .unwrap_or_else(|| masked_user_part(chat_jid))
     }
@@ -1436,16 +1445,25 @@ fn translate_history_conversation(
     // unresolved, so the heal pass can still bring the saved
     // contact name the payload did not carry. The raw identifier
     // is the last resort.
+    // For a direct chat, a payload name in the server-masked
+    // phone shape is not a name at all: it is the placeholder
+    // the server gives an unsaved contact, and settling on it
+    // would freeze the mask as the title (the heal pass only
+    // replaces unresolved titles). It is filtered out here so
+    // resolution falls through to the book, then the number.
+    let payload_name = |n: &String| {
+        !n.trim().is_empty() && !(kind == LiveChatKind::Dm && is_masked_phone_title(n))
+    };
     let named_title = conv
         .name
         .clone()
-        .filter(|n| !n.trim().is_empty())
-        .or_else(|| conv.display_name.clone().filter(|n| !n.trim().is_empty()))
+        .filter(|n| payload_name(n))
+        .or_else(|| conv.display_name.clone().filter(|n| payload_name(n)))
         .or_else(|| book.name_for(&chat_jid))
         .or_else(|| match kind {
-            LiveChatKind::Dm => {
-                last.and_then(|m| m.sender.clone()).filter(|name| !is_raw_identifier(name))
-            }
+            LiveChatKind::Dm => last
+                .and_then(|m| m.sender.clone())
+                .filter(|name| !is_raw_identifier(name) && !is_masked_phone_title(name)),
             _ => None,
         });
     let title_unresolved = named_title.is_none();
@@ -1551,13 +1569,18 @@ fn history_message(
         // then the formatted phone number: a saved name must
         // never be downgraded by a push name the same payload
         // happens to carry.
-        let own_push_name = info.push_name.clone().filter(|n| !n.trim().is_empty());
-        let resolved = sender_jid
-            .as_deref()
-            .and_then(|jid| book.name_for(jid))
-            .or(own_push_name)
+        let own_push_name =
+            info.push_name.clone().filter(|n| !n.trim().is_empty() && !is_masked_phone_title(n));
+        // Only a name-grade resolution is recorded as a
+        // resolved sender: the formatted-number fallback is a
+        // label, not a name, and recording it would crowd out
+        // a real name a later message in the same sync carries
+        // (the caller deduplicates by JID, first entry wins).
+        let name_grade = sender_jid.as_deref().and_then(|jid| book.name_for(jid)).or(own_push_name);
+        let resolved = name_grade
+            .clone()
             .or_else(|| sender_jid.as_deref().and_then(|jid| book.phone_for(jid)));
-        if let (Some(jid), Some(name)) = (&sender_jid, &resolved) {
+        if let (Some(jid), Some(name)) = (&sender_jid, &name_grade) {
             if !is_raw_identifier(name) {
                 resolved_senders.push((jid.clone(), name.clone()));
             }
@@ -2584,7 +2607,8 @@ fn history_status(
     let author_name = if from_me {
         None
     } else {
-        let own_push_name = info.push_name.clone().filter(|n| !n.trim().is_empty());
+        let own_push_name =
+            info.push_name.clone().filter(|n| !n.trim().is_empty() && !is_masked_phone_title(n));
         Some(
             book.name_for(&author_jid)
                 .or(own_push_name)
@@ -3531,12 +3555,46 @@ pub(super) fn masked_user_part(jid: &str) -> String {
     }
 }
 
+/// Whether a display string is a server-masked phone number:
+/// a `+`, then only digits and mask glyphs, with at least four
+/// digits and at least three mask glyphs (the WhatsApp server
+/// names an unsaved LID-era contact this way in history and
+/// participant payloads: country code and the last two digits
+/// visible, every middle digit replaced by one mask glyph).
+/// The mask glyph varies by payload (bullet, bullet operator,
+/// one dot leader, full block), so the shape is what is
+/// recognised, never one codepoint. A string with a letter, a
+/// space or any other character is not this shape: real names
+/// are never eaten by the predicate.
+pub(super) fn is_masked_phone_title(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('+') else {
+        return false;
+    };
+    let mut digits = 0usize;
+    let mut masks = 0usize;
+    for c in rest.chars() {
+        if c.is_ascii_digit() {
+            digits += 1;
+        } else if matches!(c, '•' | '∙' | '․' | '·' | '●' | '∗' | '█') {
+            masks += 1;
+        } else {
+            return false;
+        }
+    }
+    digits >= 4 && masks >= 3
+}
+
 /// Whether a chat title is still an unresolved placeholder for
-/// the chat: the raw user part, or its masked form. The session
-/// reports titles in either state for healing; a title that
-/// advanced past both (a formatted phone, a name) is settled.
+/// the chat: the raw user part, its masked form, or (for a
+/// direct chat) the server-masked phone form. The session
+/// reports titles in any of those states for healing; a title
+/// that advanced past them (a formatted phone, a name) is
+/// settled.
 pub(super) fn title_is_unresolved(title: &str, chat_jid: &str) -> bool {
-    title == user_part(chat_jid) || title == masked_user_part(chat_jid)
+    title == user_part(chat_jid)
+        || title == masked_user_part(chat_jid)
+        || ((chat_jid.ends_with("@s.whatsapp.net") || chat_jid.ends_with("@lid"))
+            && is_masked_phone_title(title))
 }
 
 /// The last-resort title for a chat nothing could name. A
@@ -3563,7 +3621,7 @@ pub(super) fn participant_name(p: &whatsapp_rust::GroupParticipant) -> String {
     if let Some(details) = &p.details {
         if let Some(name) = &details.display_name {
             let name = name.trim();
-            if !name.is_empty() {
+            if !name.is_empty() && !is_masked_phone_title(name) {
                 return name.to_owned();
             }
         }
@@ -4110,6 +4168,44 @@ mod saved_contacts_translate_tests {
                 alt_jids: vec!["21750217740322@lid".to_owned()],
             }]],
             "the new contact is reported once, under the phone-number JID"
+        );
+    }
+
+    /// A contact update whose full name is the server-masked
+    /// phone form has not provided that name: candidate
+    /// selection falls through to the first name, and the mask
+    /// is neither reported as a saved contact nor broadcast as
+    /// a rename.
+    #[test]
+    fn contact_update_skips_a_server_masked_full_name() {
+        let mut action = wa::sync_action_value::ContactAction::default();
+        action.full_name = Some(
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}33"
+                .to_owned(),
+        );
+        action.first_name = Some("Sari".to_owned());
+        action.pn_jid = Some("628111222333@s.whatsapp.net".to_owned());
+        let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
+            .expect("valid timestamp");
+        let event = Event::ContactUpdate(
+            ContactUpdate::builder()
+                .jid("628111222333@s.whatsapp.net".parse::<Jid>().expect("valid jid"))
+                .timestamp(at)
+                .action(Box::new(action))
+                .from_full_sync(false)
+                .build(),
+        );
+        let (sink, rx) = sink();
+        translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
+        let events: Vec<BackendEvent> = rx.try_iter().collect();
+        assert_eq!(
+            saved_reports(&events),
+            vec![vec![SavedContact {
+                jid: "628111222333@s.whatsapp.net".to_owned(),
+                name: "Sari".to_owned(),
+                alt_jids: Vec::new(),
+            }]],
+            "the first name is reported, never the mask"
         );
     }
 
@@ -5526,6 +5622,56 @@ mod live_pairing_fix_tests {
         assert!(!unresolved.contains(&("62899999@s.whatsapp.net".to_owned(), LiveChatKind::Dm)));
     }
 
+    /// The server-masked phone form the owner saw as a chat
+    /// title: `+62`, every middle digit replaced by one mask
+    /// glyph, the last two digits visible. In both mask-glyph
+    /// spellings (bullet operator and bullet) the payload name
+    /// is a placeholder, not a name: the history title falls
+    /// back to the full formatted number and the chat is
+    /// reported unresolved, so the heal pass can still bring
+    /// the saved contact name.
+    #[test]
+    fn history_server_masked_dm_title_is_not_a_name() {
+        for masked in [
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49",
+            "+62\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}49",
+        ] {
+            assert!(super::is_masked_phone_title(masked), "the shape is recognised: {masked}");
+            let mut conv = wa::Conversation::default();
+            conv.id = "6281234567849@s.whatsapp.net".to_owned();
+            conv.name = Some(masked.to_owned());
+            let mut sync = wa::HistorySync::default();
+            sync.conversations = vec![conv];
+            let (tx, rx) = std::sync::mpsc::sync_channel(16);
+            let sink = EventSink { tx, wake: std::sync::Arc::new(|| {}) };
+            let (unresolved, _marks) =
+                translate_history_sync(&sync, &sink, &mut super::IdentityBook::default());
+            let events: Vec<BackendEvent> = rx.try_iter().collect();
+            let title = events.iter().find_map(|e| match e {
+                BackendEvent::ChatUpsert(c) => Some(c.title.clone()),
+                _ => None,
+            });
+            assert_eq!(
+                title.as_deref(),
+                Some("+6281234567849"),
+                "the masked payload name never becomes the title: {masked}"
+            );
+            assert!(
+                unresolved.contains(&("6281234567849@s.whatsapp.net".to_owned(), LiveChatKind::Dm)),
+                "a server-masked title stays healable"
+            );
+            assert!(
+                super::title_is_unresolved(masked, "6281234567849@s.whatsapp.net"),
+                "the heal check recognises the server mask"
+            );
+        }
+        // A real name that merely contains digits and a plus is
+        // not the masked shape and is never eaten.
+        assert!(!super::is_masked_phone_title("Maulana - IF'26"));
+        assert!(!super::is_masked_phone_title("+6281234567849"));
+        assert!(!super::title_is_unresolved("Named Friend", "62899999@s.whatsapp.net"));
+    }
+
     fn call_log_record() -> whatsapp_rust::prelude::wa::CallLogRecord {
         use whatsapp_rust::prelude::wa::call_log_record::CallResult;
         let mut record = whatsapp_rust::prelude::wa::CallLogRecord::default();
@@ -6633,6 +6779,43 @@ mod live_pairing_fix_tests {
         assert_eq!(msg.sender.as_deref(), Some("Saved Sarah"));
     }
 
+    /// A history payload whose push name is the server-masked
+    /// phone form carries no name at all: the sender label
+    /// falls back like an empty push name, and the mask is
+    /// never recorded as a resolved sender name (which would
+    /// rename the sender to the mask across the archive).
+    #[test]
+    fn history_sender_skips_a_server_masked_push_name() {
+        let book = super::IdentityBook::default();
+        let mut info = wa::WebMessageInfo::default();
+        let mut key = wa::MessageKey::default();
+        key.id = Some("h2".to_owned());
+        key.from_me = Some(false);
+        key.participant = Some("6281234567890@s.whatsapp.net".to_owned());
+        info.key = MessageField::some(key);
+        info.push_name = Some(
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}90"
+                .to_owned(),
+        );
+        info.message_timestamp = Some(1_700_000_000);
+        let mut inner = wa::Message::default();
+        inner.conversation = Some("hello".to_owned());
+        info.message = MessageField::some(inner);
+        let mut resolved = Vec::new();
+        let msg =
+            super::history_message("6281234567890@s.whatsapp.net", &info, &book, &mut resolved)
+                .expect("the message translates");
+        assert_eq!(
+            msg.sender.as_deref(),
+            Some("+6281234567890"),
+            "the label is the formatted number, never the server mask"
+        );
+        assert!(
+            resolved.is_empty(),
+            "the number fallback is a label, not a resolved sender name: {resolved:?}"
+        );
+    }
+
     /// A payload no classifier arm claims and no text
     /// recovery reads files as an unsupported message carrying
     /// its truthful label, on the history path: the kind is
@@ -6662,6 +6845,48 @@ mod live_pairing_fix_tests {
             msg.kind
         );
         assert_eq!(msg.body, "Template message");
+    }
+
+    /// A push name in the server-masked phone shape is not a
+    /// name: the sender label falls through to the formatted
+    /// phone number, exactly like an empty push name.
+    #[test]
+    fn live_labels_skip_a_server_masked_push_name() {
+        let book = super::IdentityBook::default();
+        let pn = "6281234567849@s.whatsapp.net";
+        let masked =
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
+        assert_eq!(book.sender_label(pn, masked), "+6281234567849");
+        assert_eq!(book.dm_title(pn, Some(masked)), "+6281234567849");
+    }
+
+    /// A server-masked value never enters the identity book,
+    /// so it can never replace a name the book already holds:
+    /// not as a noted push name, not as a noted saved name, and
+    /// not through an absorbed payload book.
+    #[test]
+    fn masked_names_never_enter_or_replace_in_the_book() {
+        let pn = "6281234567849@s.whatsapp.net";
+        let masked =
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
+        let mut book = super::IdentityBook::default();
+        book.note_push(pn, "Alice");
+        book.note_push(pn, masked);
+        assert_eq!(
+            book.name_for(pn).as_deref(),
+            Some("Alice"),
+            "a mask does not replace a push name"
+        );
+        book.note_saved(pn, masked);
+        assert!(book.saved_contacts().is_empty(), "a mask is not a saved name");
+        let mut payload = super::IdentityBook::default();
+        payload.push.insert(pn.to_owned(), masked.to_owned());
+        book.absorb(payload);
+        assert_eq!(
+            book.name_for(pn).as_deref(),
+            Some("Alice"),
+            "an absorbed mask does not replace either"
+        );
     }
 
     /// The live path resolves through the session book in the
@@ -6757,6 +6982,42 @@ mod live_pairing_fix_tests {
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].jid, "6281234567890@s.whatsapp.net");
         assert_eq!(saved[0].name, "Saved Sarah");
+    }
+
+    /// A contact record whose full name is the server-masked
+    /// phone form has not provided that name: candidate
+    /// selection falls through to the next real candidate, and
+    /// a record with no real candidate seeds no saved name at
+    /// all (so the mask never reaches the saved report).
+    #[test]
+    fn masked_full_name_falls_through_to_the_next_candidate() {
+        let masked =
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
+        let mut sync = wa::HistorySync::default();
+        sync.inline_contacts = vec![
+            {
+                let mut c = wa::InlineContact::default();
+                c.pn_jid = Some("6281234567849@s.whatsapp.net".to_owned());
+                c.full_name = Some(masked.to_owned());
+                c.first_name = Some("Maulana".to_owned());
+                c
+            },
+            {
+                let mut c = wa::InlineContact::default();
+                c.pn_jid = Some("6285550001112@s.whatsapp.net".to_owned());
+                c.full_name = Some(
+                    "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}12"
+                        .to_owned(),
+                );
+                c
+            },
+        ];
+        let book = super::IdentityBook::from_sync(&sync);
+        assert_eq!(book.author_label("6281234567849@s.whatsapp.net"), "Maulana");
+        assert_eq!(book.author_label("6285550001112@s.whatsapp.net"), "+6285550001112");
+        let saved = book.saved_contacts();
+        assert_eq!(saved.len(), 1, "only the real name is reported: {saved:?}");
+        assert_eq!(saved[0].name, "Maulana");
     }
 
     /// Absorbing a payload book keeps the resolution order: a

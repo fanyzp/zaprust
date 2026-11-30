@@ -85,7 +85,7 @@ impl crate::state::App {
             return;
         };
         // The Loading state arms only when the command
-        // actually left (item 141): a dispatch failure
+        // actually left: a dispatch failure
         // records Failed instead, which the retry gestures
         // know how to re-run.
         let sent = self.send_backend_outcome(BackendCommand::FetchPhoto {
@@ -147,7 +147,7 @@ impl crate::state::App {
         }
         session.verified_checked.insert(jid.to_owned());
         // The fetch-once mark stands only when the command
-        // actually left (item 187), mirroring the avatar
+        // actually left, mirroring the avatar
         // fetch below: a dead channel would otherwise
         // strand the mark for the whole session.
         if session
@@ -175,11 +175,11 @@ impl crate::state::App {
     /// of the chat ids already badged: a chat in the set is not
     /// written again, every id this call badges joins it, and
     /// an id whose latest assertion fell below the top tier
-    /// leaves it again as its badge is retracted (qc1655 L-1).
+    /// leaves it again as its badge is retracted.
     /// The chat list keeps the set in its roster-generation memo
     /// (see chat_list.rs) so the rebuild and the roster scan run
-    /// once per roster generation instead of on every frame
-    /// (qc1644); the set is only meaningful alongside the
+    /// once per roster generation instead of on every frame;
+    /// the set is only meaningful alongside the
     /// generation it was built under, and the caller drops it
     /// when the generation moves.
     pub(crate) fn apply_verified_badges_into(
@@ -190,8 +190,8 @@ impl crate::state::App {
         for chat in &mut self.chats {
             let Some(jid) = session.jids.get(&chat.id) else { continue };
             // The book's latest assertion for the identity,
-            // under whichever JID form it arrived in (qc1655
-            // L-2). No assertion at all: no opinion, and the
+            // under whichever JID form it arrived in. No
+            // assertion at all: no opinion, and the
             // flag stands as it is; assertions about an
             // identity live only in this book, while a
             // channel's own server flag and the demo seed's
@@ -203,8 +203,8 @@ impl crate::state::App {
                 }
             } else {
                 // A later assertion below the top tier
-                // retracts the badge within the session
-                // (qc1655 L-1): the book holds the latest
+                // retracts the badge within the session:
+                // the book holds the latest
                 // word, not a ratchet, and the id leaves the
                 // applied set so a still later top-tier
                 // assertion badges it again.
@@ -255,8 +255,8 @@ impl crate::state::App {
         // The community determination reads App state, so it
         // is computed before the mutable session borrow.
         // A community parent is looked up under the Community
-        // target (P2-05). The self-parent entry in the map is
-        // one witness, not the only one (qc1654 Claim F): a
+        // target. The self-parent entry in the map is
+        // one witness, not the only one: a
         // chat recorded as some community's parent, and a
         // community's announcement chat, are community
         // identities too, and asking the Group target for them
@@ -269,7 +269,7 @@ impl crate::state::App {
         let Some(session) = &mut self.live else { return };
         session.avatar_requested.insert(jid.to_owned());
         // The fetch-once mark stands only when the command
-        // actually left (item 142): a dead channel would
+        // actually left: a dead channel would
         // otherwise strand the mark for the whole session.
         if session
             .channels
@@ -899,7 +899,7 @@ impl crate::state::App {
             return;
         };
         // The Loading state arms only when the command
-        // actually left (item 175), like the sibling photo,
+        // actually left, like the sibling photo,
         // sticker, voice and video legs: a dispatch failure
         // records Failed instead, which the retry gestures
         // know how to re-run.

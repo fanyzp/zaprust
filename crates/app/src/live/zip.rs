@@ -55,8 +55,8 @@ pub(crate) struct ZipItem {
     pub state: ZipItemState,
 }
 
-/// A ZIP export's attachment collection in flight
-/// (section 25): the plan is captured whole at start (chat,
+/// A ZIP export's attachment collection in flight:
+/// the plan is captured whole at start (chat,
 /// transcript, items), then fetches are issued one at a time
 /// and the answering events settle their item, so an export
 /// belongs to the chat it started from even if the user moves
@@ -139,7 +139,7 @@ impl crate::state::App {
         gather.waiting = None;
     }
 
-    /// Drives the collection (section 25): issues the next
+    /// Drives the collection: issues the next
     /// pending item's fetch, settles items whose fetch cannot
     /// be issued, applies the wait watchdog, and finishes the
     /// export when every item has settled. Called every frame

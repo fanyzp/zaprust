@@ -135,7 +135,7 @@ const EVENT_FRAME_BUDGET: std::time::Duration = std::time::Duration::from_millis
 const MAX_EVENTS_PER_FRAME: usize = 256;
 
 /// During an active sync episode the deferred chat-list sort
-/// runs at most once per this many batch flushes (qc1644): a
+/// runs at most once per this many batch flushes: a
 /// first link files thousands of upserts, and sorting the whole
 /// list after every 256-event batch made the flush itself the
 /// frame cost. The order between sorts may lag, never the final
@@ -167,11 +167,11 @@ pub(crate) fn chat_sort_cadence(
 }
 
 /// One step of the batch flush, in the order the flush runs
-/// them (qc1644). The flush is resumable: it advances this
+/// them. The flush is resumable: it advances this
 /// cursor as it works and stops between work units when the
 /// frame budget is spent, so a flush that does not finish in
 /// one frame continues at the cursor on the next, in the same
-/// order the old single-pass flush ran every step.
+/// order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum FlushStep {
     /// Sort each touched chat's messages and rebuild its
@@ -232,7 +232,7 @@ pub(crate) struct EventBatch {
     /// drains before the write step runs: the trim removes its
     /// flag-map entry, so its word is snapshotted into
     /// [`Self::trimmed_flags`] at drain time and the write step
-    /// prefers the snapshot for it (qc1655 H-1).
+    /// prefers the snapshot for it.
     pub(crate) store_writes: Vec<LiveMessage>,
     /// Flag words of the messages this batch's trim has drained
     /// so far, recorded by `trim_chat_window` at the moment each
@@ -247,7 +247,7 @@ pub(crate) struct EventBatch {
     /// is not final in the snapshot, because a keep can land
     /// after the drain in the live flag map; the write step
     /// and the expiry purge both take a missing keep bit from
-    /// the live word (item 131).
+    /// the live word.
     pub(crate) trimmed_flags: std::collections::HashMap<u64, i64>,
     /// Poll tally states produced by vote events in this batch.
     /// They are full snapshots (counts, my votes, ballots) taken
@@ -268,15 +268,15 @@ pub(crate) struct EventBatch {
     /// per batch instead of once per message.
     pub(crate) chat_rows_dirty: std::collections::HashSet<u64>,
     /// Chat rows a batch chat upsert merged, queued instead of
-    /// written one commit per event (qc1634 H2: a first link
+    /// written one commit per event (a first link
     /// delivers around a thousand). The flush writes them first,
     /// deduplicated per chat with the last queued row winning,
     /// so the archive sees the same final row the old immediate
     /// writes produced, in one transaction.
     pub(crate) chat_upserts: Vec<LiveChat>,
     /// Delivery advances a batch's receipts proved, queued
-    /// instead of written one commit per protocol ID (qc1634
-    /// H1). The flush writes them after the batch's message
+    /// instead of written one commit per protocol ID.
+    /// The flush writes them after the batch's message
     /// upserts, deduplicated per message with the strongest
     /// state winning, in one transaction.
     pub(crate) delivery_writes: Vec<(String, String, backend::DeliveryState)>,
@@ -285,7 +285,7 @@ pub(crate) struct EventBatch {
     /// upsert's merged state, a receipt). The flush overlays it
     /// on the batch's recorded upsert copies, replacing the old
     /// full-mirror rescan that rebuilt this map from every
-    /// message on every flush (qc1634 H3).
+    /// message on every flush.
     pub(crate) delivery_overlay: HashMap<u64, backend::DeliveryState>,
     /// Favorite flags a batch's FavoritesSync set, queued
     /// instead of written during the batch: `set_chat_favorite`
@@ -306,7 +306,7 @@ pub(crate) struct EventBatch {
     /// write, in event order.
     pub(crate) deferred_writes: Vec<DeferredStoreWrite>,
     /// The flush step the next `finish_event_batch` call resumes
-    /// at (qc1644). While a flush is unfinished this cursor and
+    /// at. While a flush is unfinished this cursor and
     /// the queues above hold its remaining work; event
     /// application never starts a newer batch until the cursor
     /// reaches `Done`, so a later batch can never overtake an
@@ -381,7 +381,7 @@ pub(crate) enum DeferredStoreWrite {
     /// StoreWrites step queues once per chat whose message
     /// upserts it landed, so the DeferredWrites step can
     /// check whether the archive's newest row for the chat
-    /// is one the mirror cannot name (item 277).
+    /// is one the mirror cannot name.
     PreviewRecheck {
         /// Chat whose upserts landed in this flush.
         chat_jid: String,
@@ -410,15 +410,15 @@ pub(crate) enum DeferredStoreWrite {
 
 impl EventBatch {
     /// Records one delivery advance into the batch overlay,
-    /// keeping the strongest state per message (qc1634 H3).
+    /// keeping the strongest state per message.
     pub(crate) fn record_delivery(&mut self, msg_id: u64, state: backend::DeliveryState) {
         let slot = self.delivery_overlay.entry(msg_id).or_insert(state);
         *slot = backend::DeliveryState::max_opt(Some(*slot), Some(state)).unwrap_or(state);
     }
 
     /// Whether any deferred side effect is still queued. The
-    /// flush consults this before it may call itself done
-    /// (qc1644): while a flush sits pending between frames the
+    /// flush consults this before it may call itself done:
+    /// while a flush sits pending between frames the
     /// batch stays active, so a side path can queue fresh work
     /// into a step the cursor already passed, and that work must
     /// send the flush around again instead of being dropped
@@ -488,7 +488,7 @@ pub(crate) enum HistoryFetch {
 }
 
 /// How many of a chat's newest messages the in-RAM mirror
-/// retains per chat (qc1644, tiered by qc1654 Item M). The
+/// retains per chat. The
 /// archive store is the source of truth and stays complete;
 /// the mirror is a working set. The background tier below is
 /// the standing retention: a chat the user has not opened is
@@ -627,7 +627,7 @@ pub(crate) struct LiveSession {
     pub(crate) pair_code: Option<String>,
     /// When the current pairing code arrived. Pair codes die after
     /// roughly three minutes; the UI must never present a dead code
-    /// as live (v0.25 logic review F13).
+    /// as live.
     pub(crate) pair_code_at: Option<std::time::Instant>,
     /// Account label reported on connect.
     pub(crate) account: String,
@@ -687,11 +687,11 @@ pub(crate) struct LiveSession {
     /// Chats whose unread badge a history upsert seeded from the
     /// payload's own count. Their history messages carry the
     /// already-counted marker and must not increment the badge a
-    /// second time (the first-link double count, qc1634 claim 2).
+    /// second time (the first-link double count).
     pub(crate) seeded_unread: std::collections::HashSet<u64>,
     /// Per-chat message ID to position index over `messages`,
     /// sparing message upserts the linear position scan that
-    /// made history filing quadratic per chat (qc1634 H5). A
+    /// made history filing quadratic per chat. A
     /// validated cache only: every lookup confirms the cached
     /// position still holds the ID and falls back to a scan when
     /// it does not, so a stale entry costs time, never
@@ -716,7 +716,7 @@ pub(crate) struct LiveSession {
     /// chat counterpart of [`Self::msg_index`]: the batch flush
     /// resolves a queued row's mirror title and builds unread
     /// rows through it instead of scanning the whole list per
-    /// row (qc1644). A validated cache with the same discipline
+    /// row. A validated cache with the same discipline
     /// as the message index: a lookup counts only when the row
     /// at the cached position still carries the ID, and any
     /// doubt falls back to a scan, so a stale entry (a sort or
@@ -726,7 +726,7 @@ pub(crate) struct LiveSession {
     /// the list.
     pub(crate) chat_positions: HashMap<u64, usize>,
     /// Bumped whenever event application changes anything
-    /// the chat-list filter reads (qc1644): a chat inserted or
+    /// the chat-list filter reads: a chat inserted or
     /// removed, or any filter-relevant field of a chat row
     /// changed (title, preview, preview sender, unread count,
     /// archived, locked, pinned, favorite, kind), or a chat's
@@ -740,8 +740,8 @@ pub(crate) struct LiveSession {
     pub(crate) roster_generation: u64,
     /// Bumped whenever a write changes what the archive's
     /// starred query returns, or the rendered bits of a row it
-    /// returns, in a way the session flag map cannot witness
-    /// (qc1657): the Starred panel's memo folds the flag words
+    /// returns, in a way the session flag map cannot witness:
+    /// the Starred panel's memo folds the flag words
     /// of the entries the map holds, but a starred message the
     /// mirror no longer retains (outside the seed window, or
     /// drained by the trim) has no entry, so an unstar from
@@ -755,7 +755,7 @@ pub(crate) struct LiveSession {
     /// when the archive it caches may have moved. Starts at 0
     /// and only ever moves forward.
     pub(crate) archive_starred_generation: u64,
-    /// The ephemeral index (qc1644): expiry second to the
+    /// The ephemeral index: expiry second to the
     /// (chat ID, message ID) pairs whose disappearing timer
     /// ends then. Only messages that carry an expiry are
     /// indexed, so the per-second expiry sweep consumes due
@@ -1039,7 +1039,7 @@ pub(crate) struct LiveSession {
     pub(crate) channels_list_requested: bool,
     /// Channel JIDs whose per-channel metadata fetch
     /// (FetchChannelInfo) has been sent on this session's
-    /// channel opens (qc1654 Claim I): the fetch upgrades the
+    /// channel opens: the fetch upgrades the
     /// list-grade metadata (its follower count above all) to
     /// the per-channel answer, and it goes out once per
     /// session per channel, not on every open.
@@ -1060,7 +1060,7 @@ pub(crate) struct LiveSession {
     /// from the retained window again.
     pub(crate) paged_chats: std::collections::HashSet<u64>,
     /// Chats whose mirrored window already reaches the
-    /// archive's oldest row for that chat (qc1644): a store
+    /// archive's oldest row for that chat: a store
     /// page came back short or empty, so scrolling to the top
     /// goes straight to the phone fetch (the section 22 path)
     /// instead of re-reading a page that cannot exist. Set
@@ -1089,7 +1089,7 @@ pub(crate) struct LiveSession {
     pub(crate) engaged_chats: std::collections::HashSet<u64>,
 }
 
-/// One in-flight deferred archive load (qc1636 Step 7, H7):
+/// One in-flight deferred archive load:
 /// the worker thread reads the whole archive into a snapshot
 /// (see `session::load_archive_snapshot`) and sends it back
 /// with the store it read from; the poll on the UI thread
@@ -1227,7 +1227,7 @@ impl LiveSession {
     }
 
     /// The position of one message in its chat's vec, through
-    /// the validated position index (qc1634 H5): a cached
+    /// the validated position index: a cached
     /// position counts only when the row there still carries
     /// the ID; on any doubt the vec is scanned, so the answer
     /// is always the scan's answer, just usually faster. A scan
@@ -1284,7 +1284,7 @@ impl LiveSession {
     /// truthfully complete; leaving the entry on the old ID
     /// would make the completeness mark lie about both IDs,
     /// and `message_position` would then prove a false absence
-    /// for the protocol ID (qc1642 fix 1).
+    /// for the protocol ID.
     pub(crate) fn reindex_message_id(
         &mut self,
         chat_id: u64,
@@ -1303,7 +1303,7 @@ impl LiveSession {
     /// discipline of `apply_message_upsert` as one operation
     /// for the append sites outside it (local echoes, system
     /// notices). Appending moves no other row, so a complete
-    /// index stays truthfully complete (qc1642 fix 2). The
+    /// index stays truthfully complete. The
     /// caller must push an ID that is unique in the chat: the
     /// index maps one position per ID, and the echo bands the
     /// callers draw from are monotonic counters, so no two
@@ -1323,13 +1323,13 @@ impl LiveSession {
         self.msg_index.entry(chat_id).or_default().insert(msg_id, pos);
         self.note_ephemeral(chat_id, msg_id, 0, expires_at);
         // The push grew the vec: the retention window applies
-        // here like at every mirror growth point (qc1644).
+        // here like at every mirror growth point.
         // The snapshot follows the trim contract: a caller
         // whose archive writes for drained rows are still
         // queued (a deferred batch flush) passes the batch's
         // snapshot map, or the drained rows' flag words are
         // lost to the flush and to the expiry purge's keep
-        // check (item 69).
+        // check.
         self.trim_chat_window(chat_id, snapshot);
     }
 
@@ -1430,7 +1430,7 @@ impl LiveSession {
     ///
     /// The position index is rebuilt over the retained vec, so
     /// its completeness mark stays truthful (it covers exactly
-    /// the current vec, qc1642 semantics). The drained rows'
+    /// the current vec, semantics). The drained rows'
     /// per-message session state goes with them: ephemeral
     /// index entries (the sweep verifies against the mirror,
     /// but a dead entry would still fire a lookup per due
@@ -1450,8 +1450,8 @@ impl LiveSession {
     /// before its write step runs) passes a snapshot map: each
     /// drained message's flag word is recorded there before its
     /// flag-map entry goes, so the queued write can still
-    /// resolve the flags the trim is about to forget (qc1655
-    /// H-1). Callers whose writes already landed pass None.
+    /// resolve the flags the trim is about to forget.
+    /// Callers whose writes already landed pass None.
     pub(crate) fn trim_chat_window(
         &mut self,
         chat_id: u64,
@@ -1480,7 +1480,7 @@ impl LiveSession {
             // The flag word goes to the caller's snapshot (if
             // any) before its map entry goes: the snapshot is
             // the only copy a still-queued archive write for
-            // this row can resolve from (qc1655 H-1).
+            // this row can resolve from.
             if let Some(snapshot) = drained_flags.as_deref_mut() {
                 snapshot.insert(m.id, self.flags.get(&m.id).copied().unwrap_or(0));
             }
@@ -1570,7 +1570,7 @@ impl LiveSession {
     }
 
     /// Every other JID form this session knows for the person
-    /// `jid` names (qc1654 Claim C): the saved-contacts form
+    /// `jid` names: the saved-contacts form
     /// map pairs each alternate form with the person's
     /// canonical JID, so the counterparts of a form are the
     /// canonical key itself plus every form mapped to it. A
@@ -1593,8 +1593,8 @@ impl LiveSession {
 
     /// Feeds one display name into the name directory under
     /// the JID it arrived with and under every counterpart
-    /// form the session knows for that person (qc1654
-    /// Claim C): a mention of the person can carry either
+    /// form the session knows for that person: a mention
+    /// of the person can carry either
     /// form, and the directory is keyed by exact JID, so a
     /// single-form insert leaves the other form's mentions
     /// unresolved even though the session knows the name.
@@ -1607,7 +1607,7 @@ impl LiveSession {
 
     /// Resolves a display name for a JID through the name
     /// directory, following the person's counterpart forms
-    /// when the exact form carries no entry (qc1654 Claim C):
+    /// when the exact form carries no entry:
     /// the read-side half of the both-forms rule, for names
     /// that entered the directory before the form pairing was
     /// learned.
@@ -1620,7 +1620,7 @@ impl LiveSession {
 
     /// Resolves the asserted verification tier for a JID
     /// through the level book, across every form the session
-    /// knows for the person (qc1655 L-2, qc1656 LOW-1): an
+    /// knows for the person: an
     /// assertion is recorded under the form the message
     /// envelope carried, which need not be the form the chat
     /// is keyed by, so an exact-form-only read under-badges a
@@ -1647,8 +1647,8 @@ impl LiveSession {
         found
     }
 
-    /// An order-independent fold of the asserted-tier book
-    /// (qc1655 L-1): any assertion landing or changing moves
+    /// An order-independent fold of the asserted-tier book:
+    /// any assertion landing or changing moves
     /// the fold, so the chat list's badge memo rebuilds on a
     /// downgrade even when the roster and the name book stand
     /// still. A wrapping sum of per-entry hashes: HashMap
@@ -1931,7 +1931,7 @@ pub(crate) fn is_raw_identifier(text: &str) -> bool {
 /// Whether a display string is the masked form of an identifier
 /// (see [`masked_identifier`]): an optional `+`, three digits,
 /// the bullet separator and the last four digits. Since the
-/// backend started masking its unresolved fallbacks (qc1635), a
+/// backend started masking its unresolved fallbacks, a
 /// masked string is a placeholder exactly like the raw form:
 /// [`is_unresolved_identifier`] is the predicate the healing
 /// guards actually mean, and it accepts both.
@@ -2133,7 +2133,7 @@ fn kind_of(kind: LiveChatKind) -> ChatKind {
         LiveChatKind::Group => ChatKind::Group,
         LiveChatKind::Channel => ChatKind::Channel,
         // Broadcast lists render with the direct-chat row
-        // shape; the core model has no broadcast kind (P2-06).
+        // shape; the core model has no broadcast kind.
         LiveChatKind::Broadcast => ChatKind::Dm,
     }
 }
@@ -2566,7 +2566,7 @@ enum KeyDecision {
 
 /// Decides a live start's database key from the key load.
 ///
-/// A real start fails closed on a load error (audit finding 6):
+/// A real start fails closed on a load error:
 /// a substitute key would open or create the session store under
 /// the wrong key, stranding the linked account behind a publicly
 /// known key and hiding the real failure (a locked keyring, an
@@ -2664,18 +2664,16 @@ pub(crate) fn count_reactions(
     out
 }
 
-// NOTE: the old `message_to_live` / `kind_to_live` rebuilders were
-// removed in v0.25. They existed only so flag changes could be
-// re-upserted, and rebuilding a store row from the UI model is what
-// corrupted archived rows (logic review F1). Flag changes now go
-// through `Store::set_message_flags`; nothing may rebuild a stored
-// message from a UI `Message` again.
+// Flag changes go through `Store::set_message_flags`; nothing
+// may rebuild a stored message from a UI `Message`, because
+// rebuilding a store row from the UI model corrupts archived
+// rows.
 
 /// The user part of a JID (before the `@`).
 fn jid_user_part(jid: &str) -> &str {
     // A device suffix (user:device@server) is addressing,
     // not identity: displays and masks use the bare user
-    // part (item 63).
+    // part.
     let user = jid.split('@').next().unwrap_or(jid);
     user.split(':').next().unwrap_or(user)
 }
@@ -2705,8 +2703,7 @@ pub(crate) fn masked_identifier(jid: &str) -> String {
 /// carried wins (for members, the name the server rendered);
 /// next, a name this session already knows for the JID (see
 /// `known_person_names`); last, a masked identifier, so
-/// a raw phone number or LID is never the label (privacy
-/// finding D5).
+/// a raw phone number or LID is never the label.
 #[must_use]
 pub(crate) fn resolve_person_label(
     backend_name: &str,
@@ -2837,8 +2834,8 @@ pub(crate) fn should_send_typing(typing_indicators: bool, live_mode: bool) -> bo
 
 impl crate::state::App {
     /// Builds the archive row for a core chat, carrying the
-    /// community parentage the session knows for it
-    /// (qc1654 Claim F): the plain conversion has no session
+    /// community parentage the session knows for it:
+    /// the plain conversion has no session
     /// access and hardcoded no parentage, so every
     /// mirror-driven write-through stripped the parent and
     /// is-parent facts the backend had reported, and the
@@ -2855,16 +2852,14 @@ impl crate::state::App {
         row
     }
 
-    /// Surfaces a failed archive write (qc1654 Item R): the
-    /// write-through upserts used to discard their results,
-    /// so a message could be on screen, look saved, and be
+    /// Surfaces a failed archive write: without this,
+    /// a message could be on screen, look saved, and be
     /// gone after a restart with no word about it. The
     /// failure goes through the same notice the archive load
     /// uses for its problems, and only when no notice is
     /// already up: a failing store fails in bursts, and the
     /// user hears about the loss once, not once per row.
-    /// Retry semantics are unchanged; the next sync or edit
-    /// writes the row again on its own.
+    /// The next sync or edit writes the row again on its own.
     pub(crate) fn surface_archive_write_failure(&mut self, error: &store::StoreError) {
         if self.notice.is_none() {
             self.notice = Some(Notice::error(format!(
@@ -2901,8 +2896,8 @@ pub(crate) fn chat_to_live(chat: &Chat, jid: &str, timestamp: i64) -> LiveChat {
     }
 }
 
-/// Which fetch rail one ZIP export attachment rides
-/// (section 25): the same fetch the message's own display or
+/// Which fetch rail one ZIP export attachment rides:
+/// the same fetch the message's own display or
 /// download uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ZipKind {
@@ -3024,7 +3019,7 @@ mod key_decision_tests {
         ))
     }
 
-    /// Audit finding 6: a real start whose key cannot be loaded
+    /// a real start whose key cannot be loaded
     /// must abort with the reason surfaced, never run under a
     /// substitute key.
     #[test]
@@ -3063,7 +3058,7 @@ mod key_decision_tests {
 mod chat_sort_cadence_tests {
     use super::{chat_sort_cadence, SYNC_SORT_FLUSH_INTERVAL};
 
-    /// qc1644: outside a sync episode every flush sorts, exactly
+    /// Outside a sync episode every flush sorts, exactly
     /// as the flush always did, and the counter stays reset.
     #[test]
     fn no_sync_sorts_every_flush() {
@@ -3071,7 +3066,7 @@ mod chat_sort_cadence_tests {
         assert_eq!(chat_sort_cadence(false, false, 7), (true, 0));
     }
 
-    /// qc1644: a forced sort (a sync completion) sorts at any
+    /// A forced sort (a sync completion) sorts at any
     /// counter value and resets the cadence.
     #[test]
     fn forced_sort_always_runs_and_resets() {
@@ -3079,7 +3074,7 @@ mod chat_sort_cadence_tests {
         assert_eq!(chat_sort_cadence(true, true, 3), (true, 0));
     }
 
-    /// qc1644: inside an episode the sort runs once per
+    /// Inside an episode the sort runs once per
     /// interval of flushes, never more often, and the counter
     /// cycles back to zero when it runs.
     #[test]

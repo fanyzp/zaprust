@@ -21,7 +21,7 @@ impl crate::state::App {
     pub(crate) fn apply_favorite(&mut self, chat_id: u64, favorite: bool) {
         // The favorite flag is the Favorites filter's input,
         // so a toggle that flips the list row is a roster
-        // change (qc1644).
+        // change.
         let mut flipped = false;
         if let Some(c) = self.chats.iter_mut().find(|c| c.id == chat_id) {
             flipped = c.favorite != favorite;
@@ -67,7 +67,7 @@ impl crate::state::App {
             .map(|jids| jids.iter().map(|j| jid_id(j)).collect())
             .unwrap_or_default();
         // Any row whose flag actually flips is a roster
-        // change (qc1644): the Favorites filter reads it.
+        // change: the Favorites filter reads it.
         let mut flipped = false;
         for chat in &mut self.chats {
             let favorite = favorites.contains(&chat.id);
@@ -93,7 +93,7 @@ impl crate::state::App {
         let favorites: std::collections::HashSet<u64> =
             chat_jids.iter().map(|j| jid_id(j)).collect();
         // Any row whose flag actually flips is a roster
-        // change (qc1644): the Favorites filter reads it.
+        // change: the Favorites filter reads it.
         let mut flipped = false;
         for chat in &mut self.chats {
             let favorite = favorites.contains(&chat.id);
@@ -120,8 +120,7 @@ impl crate::state::App {
                 // delivers the roster and the favorites together):
                 // set_chat_favorite UPDATEs the row, so writing
                 // now would land nowhere. The batch flush applies
-                // the flags after the chat upserts (qc1634 H2
-                // ordering).
+                // the flags after the chat upserts.
                 self.event_batch.favorite_writes.extend(writes);
             } else if let Some(store) = &session.store {
                 for (jid, favorite) in &writes {
@@ -196,7 +195,7 @@ impl crate::state::App {
         if locked == was_locked {
             return;
         }
-        // Dispatch first (item 148): the flip below and its
+        // Dispatch first: the flip below and its
         // archive write-through are durable, while the
         // failure event that would roll them back can only
         // answer a command that left.
@@ -221,7 +220,7 @@ impl crate::state::App {
         }
         // The locked flag is a filter input: the optimistic
         // flip (the early return above guarantees it is one)
-        // is a roster change (qc1644).
+        // is a roster change.
         if in_chats {
             if let Some(session) = &mut self.live {
                 session.note_roster_change();
@@ -345,7 +344,7 @@ impl crate::state::App {
             .map_or((archived, pinned, muted, 0), |c| {
                 (c.archived, c.pinned, c.muted, c.mute_until)
             });
-        // Dispatch first (item 148): the flips below and
+        // Dispatch first: the flips below and
         // their archive write-through are durable, while the
         // failure events that would roll them back can only
         // answer commands that left. Every changed action
@@ -416,8 +415,8 @@ impl crate::state::App {
             c.mute_until = 0;
         }
         // The archive and pin flags are filter inputs: an
-        // optimistic flip of either is a roster change
-        // (qc1644), or the filtered views would keep serving
+        // optimistic flip of either is a roster change,
+        // or the filtered views would keep serving
         // the pre-action membership until some unrelated event
         // invalidated them.
         if in_chats && (archived != was_archived || pinned != was_pinned) {
@@ -454,7 +453,7 @@ impl crate::state::App {
     /// applies the same local change with no command behind it.
     pub(crate) fn mark_chat_unread(&mut self, chat_id: u64) {
         let current = self.chats.iter().find(|c| c.id == chat_id).map_or(0, |c| c.unread);
-        // Dispatch first (item 148): the badge below
+        // Dispatch first: the badge below
         // persists through the archive, while the failure
         // event that would roll it back can only answer a
         // command that left.
@@ -483,7 +482,7 @@ impl crate::state::App {
     /// modal's checkbox choice, honored on both sides.
     pub(crate) fn clear_chat(&mut self, chat_id: u64, keep_starred: bool) {
         if let Some(jid) = self.live_jid(chat_id) {
-            // Dispatch first (item 182): the pending clear and
+            // Dispatch first: the pending clear and
             // the Busy notice arm only on success.
             if !self.send_backend_outcome(BackendCommand::ClearChat { chat_jid: jid, keep_starred })
             {
@@ -511,7 +510,7 @@ impl crate::state::App {
     /// leaves the chat fully in place.
     pub(crate) fn delete_chat(&mut self, chat_id: u64) {
         if let Some(jid) = self.live_jid(chat_id) {
-            // Dispatch first (item 183): the pending delete and
+            // Dispatch first: the pending delete and
             // the Busy notice arm only on success.
             if !self.send_backend_outcome(BackendCommand::DeleteChat { chat_jid: jid }) {
                 return;
@@ -555,7 +554,7 @@ impl crate::state::App {
             }
             MuteChoice::Always => (0, ChatAction::Mute),
         };
-        // Dispatch first (item 148): the mirror move below
+        // Dispatch first: the mirror move below
         // persists through the archive, while the failure
         // event that would roll it back can only answer a
         // command that left.
@@ -620,11 +619,11 @@ impl crate::state::App {
                     self.fail_chat_sending_echo(&jid, &proto_id);
                 }
                 if dispatched {
-                    // Busy while the send is in flight (P2-32);
+                    // Busy while the send is in flight;
                     // on a dispatch failure the error notice
                     // send_backend_outcome set must stand: no
                     // event can arrive to clear a Busy for a
-                    // command that never left (item 106).
+                    // command that never left.
                     self.notice = Some(Notice::busy(crate::i18n::t("notice.sending_contact")));
                 }
             }
@@ -710,7 +709,7 @@ impl crate::state::App {
             }
         }
         // The list-grade metadata is not the per-channel
-        // answer (qc1654 Claim I): its follower count can land
+        // answer: its follower count can land
         // as zero and would be displayed as fact forever,
         // because nothing ever refreshed it. Opening a channel
         // therefore also asks for the per-channel metadata,
@@ -825,7 +824,7 @@ impl crate::state::App {
     }
 
     /// Pages one older slice of a chat's history from the
-    /// archive store into the mirror (qc1644): the retained
+    /// archive store into the mirror: the retained
     /// window grows at the front by up to [`MIRROR_PAGE`] rows
     /// strictly older than the oldest row currently mirrored.
     /// Returns how many rows were prepended. The chat joins
@@ -931,7 +930,7 @@ impl crate::state::App {
     /// the full-history consumers that read the conversation
     /// (export, the profile dock's counts and gallery, in-chat
     /// search) call this first, so what they present is the
-    /// archive's history, not the retained window (qc1644).
+    /// archive's history, not the retained window.
     /// Bounded by the store itself: the loop ends when a page
     /// comes back short, which `load_older_from_store`
     /// latches, and each iteration either prepends a full
@@ -961,7 +960,7 @@ impl crate::state::App {
             return;
         };
         // The Fetching latch arms only when the command
-        // actually left (item 139): it clears only in the
+        // actually left: it clears only in the
         // fetch's event arms, which a dead channel can never
         // produce, and the stream refuses to re-ask while it
         // stands.
@@ -1291,7 +1290,7 @@ mod channel_tests {
         );
     }
 
-    /// qc1654 Claim I: opening a channel asks for the
+    /// Opening a channel asks for the
     /// per-channel metadata once per session, even when the
     /// list-grade metadata is already cached, and the fetched
     /// answer replaces the cached entry, so a list-grade
@@ -1577,7 +1576,7 @@ mod channel_tests {
         );
     }
 
-    /// Mirror paging (qc1644): with the archive holding 450
+    /// Mirror paging: with the archive holding 450
     /// rows and the mirror only the newest 50 (the retained
     /// window after a trim), each load_older call prepends one
     /// bounded page in ascending order, the boundary row never

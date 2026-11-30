@@ -35,7 +35,6 @@ fn recent_removal_cutoff(
 /// its newest archived occurrence at `newest_ts`: the
 /// removal covers occurrences at or before its cutoff,
 /// and a use after the cutoff is recent again
-/// (qc1656 MEDIUM-3).
 pub(crate) fn recent_sticker_suppressed(
     removals: &std::collections::HashMap<String, i64>,
     filehash: &str,
@@ -126,7 +125,7 @@ impl crate::state::App {
             // unresolved: resolve it against the archive
             // scan the way a fresh removal resolves, and
             // write the resolved map back so the migration
-            // happens once (qc1656 MEDIUM-3).
+            // happens once.
             let scan = store.sticker_refs_by_filehash().unwrap_or_default();
             let now = i64::try_from(unix_now_secs()).unwrap_or(0);
             let mut migrated = false;
@@ -163,9 +162,7 @@ impl crate::state::App {
         self.live.as_ref().and_then(|s| s.store.as_ref())
     }
 
-    // -----------------------------------------------------
     // Stickers: sync adoption
-    // -----------------------------------------------------
 
     /// Adopts one synced sticker-favorite change: the set is
     /// the picker's Favorites section membership, and every
@@ -185,8 +182,7 @@ impl crate::state::App {
 
     /// Adopts one synced recent-sticker removal: the
     /// filehash joins the persisted removal map with the
-    /// cutoff its occurrences are judged against
-    /// (qc1656 MEDIUM-3; see [`recent_removal_cutoff`]), so
+    /// cutoff its occurrences are judged against, so
     /// the removal suppresses the uses that predate it and
     /// a later use revives the sticker in Recents. A repeat
     /// removal keeps the later cutoff: it covers at least
@@ -204,9 +200,7 @@ impl crate::state::App {
         }
     }
 
-    // -----------------------------------------------------
     // Labels: sync adoption
-    // -----------------------------------------------------
 
     /// Adopts one label definition report: a save, a rename
     /// or recolor from any device, a deletion, or one line of
@@ -398,9 +392,7 @@ impl crate::state::App {
         self.notice = Some(crate::state::Notice::error(message));
     }
 
-    // -----------------------------------------------------
     // Labels: user actions
-    // -----------------------------------------------------
 
     /// Generates an id for a new label or quick reply:
     /// session-unique without a clock read at the call site.
@@ -430,7 +422,7 @@ impl crate::state::App {
             Some(id) => (id, false),
             None => (self.next_business_id("label"), true),
         };
-        // Dispatch first (item 150): the apply below is
+        // Dispatch first: the apply below is
         // local state the failure event would roll back,
         // and that event can only answer a command that
         // left.
@@ -452,8 +444,8 @@ impl crate::state::App {
         } else {
             self.business.labels.push(label);
         }
-        // The first in-flight save's snapshot stands (item
-        // 94): a second submit from the still-open editor
+        // The first in-flight save's snapshot stands: a
+        // second submit from the still-open editor
         // must not overwrite it with the optimistic value,
         // or a double failure restores the rejected edit.
         self.business.pending_label_saves.entry(id.clone()).or_insert(previous);
@@ -491,7 +483,7 @@ impl crate::state::App {
         if was == labeled {
             return;
         }
-        // Dispatch first (item 150), the label editor's
+        // Dispatch first, the label editor's
         // discipline.
         if !self.send_backend_outcome(backend::BackendCommand::SetChatLabel {
             label_id: label_id.to_owned(),
@@ -527,7 +519,7 @@ impl crate::state::App {
         if was == labeled {
             return;
         }
-        // Dispatch first (item 150), the label editor's
+        // Dispatch first, the label editor's
         // discipline.
         if !self.send_backend_outcome(backend::BackendCommand::SetMessageLabel {
             label_id: label_id.to_owned(),
@@ -544,9 +536,7 @@ impl crate::state::App {
         set_association(&mut self.business.message_labels, key, label_id, labeled);
     }
 
-    // -----------------------------------------------------
     // Quick replies: sync adoption and actions
-    // -----------------------------------------------------
 
     /// Adopts one quick reply report (a save from any device,
     /// a deletion, or one line of the full sync) and settles
@@ -650,7 +640,7 @@ impl crate::state::App {
             ),
             None => (self.next_business_id("qr"), 0),
         };
-        // Dispatch first (item 150), the label editor's
+        // Dispatch first, the label editor's
         // discipline.
         if !self.send_backend_outcome(backend::BackendCommand::SaveQuickReply {
             id: id.clone(),
@@ -673,8 +663,8 @@ impl crate::state::App {
             Some(slot) => *slot = reply,
             None => self.business.quick_replies.push(reply),
         }
-        // The first in-flight save's snapshot stands (item
-        // 94), as on the label path.
+        // The first in-flight save's snapshot stands, as
+        // on the label path.
         self.business.pending_quick_saves.entry(id.clone()).or_insert(previous);
         self.business.quick_editor_error = None;
         if let Some(form) = &mut self.business.quick_editor {
@@ -700,20 +690,18 @@ impl crate::state::App {
         self.send_backend(backend::BackendCommand::DeleteQuickReply { id: id.to_owned() });
     }
 
-    // -----------------------------------------------------
     // Business profiles, catalogs, orders: fetches
-    // -----------------------------------------------------
 
     /// Asks for one chat's business profile unless it is
     /// already here or on its way. Called when a DM's profile
     /// dock opens.
     pub(crate) fn ensure_business_profile(&mut self, chat_jid: &str) {
-        // A recorded failure latches (item 157): the caller
+        // A recorded failure latches: the caller
         // runs every frame while the dock paints, so an
         // unlatched failure re-dispatched at frame rate.
         // The latch clears when the dock closes, so a
         // reopened dock asks again. The fetching mark arms
-        // only on a dispatched outcome (item 142).
+        // only on a dispatched outcome.
         if self.live.is_none()
             || self.business.profiles.contains_key(chat_jid)
             || self.business.profile_fetching.contains(chat_jid)
@@ -776,8 +764,8 @@ impl crate::state::App {
         state.loading = false;
         state.failed = None;
         for product in products {
-            // A page that answers twice lands once (item
-            // 159): the same product id never appends again.
+            // A page that answers twice lands once: the same
+            // product id never appends again.
             if !product.hidden && !state.products.iter().any(|p| p.id == product.id) {
                 state.products.push(product);
             }
@@ -787,7 +775,7 @@ impl crate::state::App {
 
     /// Records one catalog page failure.
     pub(super) fn apply_catalog_fetch_failed(&mut self, chat_jid: String, message: String) {
-        // The entry is created here too (item 93): the
+        // The entry is created here too: the
         // openers insert no state, so a first-page failure
         // had nowhere to land and the panel loaded forever.
         let state =
@@ -824,7 +812,7 @@ impl crate::state::App {
 
     /// Records one collections failure.
     pub(super) fn apply_collections_fetch_failed(&mut self, chat_jid: String, _message: String) {
-        // Same rule as the catalog failure (item 93): the
+        // Same rule as the catalog failure: the
         // entry is created here too, or a collections failure
         // landing before any success is dropped.
         let state =
@@ -883,7 +871,7 @@ impl crate::state::App {
         let (item_count, total_amount_1000, currency, status) =
             (*item_count, *total_amount_1000, currency.clone(), status.clone());
         let Some(chat_jid) = self.live_jid(chat_id) else { return };
-        // Dispatch first (item 166): the Loading state arms
+        // Dispatch first: the Loading state arms
         // only when the fetch actually left, since only its
         // answer events can move the dialog out of Loading.
         // A failed dispatch settles the dialog to Failed.
@@ -938,15 +926,13 @@ impl crate::state::App {
         }
     }
 
-    // -----------------------------------------------------
     // Own business profile
-    // -----------------------------------------------------
 
     /// Asks for the account's own business profile unless it
     /// is already here. Called when Settings > Business opens.
     pub(crate) fn ensure_own_business_profile(&mut self) {
         // The in-flight flag and the failure latch gate
-        // the ask (item 157): the caller runs every frame
+        // the ask: the caller runs every frame
         // while the settings page paints, so an ungated
         // failure re-dispatched at frame rate.
         if self.live.is_none()
@@ -1297,7 +1283,7 @@ mod tests {
         assert!(app.synced_recent_sticker_removals.contains_key("hash-c"));
     }
 
-    /// qc1656 MEDIUM-3: a removal suppresses the
+    /// A removal suppresses the
     /// occurrences at or before its own point, not the
     /// sticker forever: used again after the removal, the
     /// sticker is recent again; never used again, it stays
@@ -1326,7 +1312,7 @@ mod tests {
         );
     }
 
-    /// qc1656 MEDIUM-3: the cutoff a removal is recorded
+    /// The cutoff a removal is recorded
     /// with is the newest archived occurrence when the
     /// archive scan holds the sticker (the removal covers
     /// what the archive knows, whenever those rows
@@ -1596,7 +1582,7 @@ mod tests {
             .is_some_and(|set| set.contains("l1")));
     }
 
-    /// Item 93: a first-page catalog or collections failure
+    /// a first-page catalog or collections failure
     /// lands on a fresh entry: the openers insert no state,
     /// so a failure arm that only acts on an existing entry
     /// drops the failure and the panel loads forever.
@@ -1614,7 +1600,7 @@ mod tests {
         assert!(state.fetch_plan().1, "the unlanded collections are asked for again on reopen");
     }
 
-    /// Item 94: two saves submitted from the still-open
+    /// two saves submitted from the still-open
     /// label editor, both failing, restore the value from
     /// before the first save: the second submit must not
     /// overwrite the rollback snapshot with its own
@@ -1635,7 +1621,7 @@ mod tests {
         assert_eq!(app.business.labels[0].name, "One");
     }
 
-    /// Item 94: the same double-save rule for a new label:
+    /// the same double-save rule for a new label:
     /// both failures remove it entirely instead of leaving
     /// the second submit's optimistic copy behind as a
     /// phantom.
@@ -1658,12 +1644,11 @@ mod tests {
         assert!(app.business.labels.is_empty(), "no phantom label survives");
     }
 
-    /// Item 105: a failed first catalog page is retried
-    /// when the catalog is reopened. Item 93 made the
-    /// failure create the state entry, and the openers
-    /// fetched only for a missing entry, so one transient
-    /// failure trapped the catalog for the session. The
-    /// openers now follow the state's fetch plan.
+    /// a failed first catalog page is retried
+    /// when the catalog is reopened. The failure creates
+    /// the state entry, and the openers follow the state's
+    /// fetch plan, so one transient failure does not trap
+    /// the catalog for the session.
     #[test]
     fn a_failed_catalog_fetch_is_retried_when_the_catalog_is_reopened() {
         let mut app = bare_app();
@@ -1687,7 +1672,7 @@ mod tests {
         assert_eq!(state.fetch_plan(), (false, false), "landed collections end that retry too");
     }
 
-    /// Item 105: the collections leg of the plan: a
+    /// the collections leg of the plan: a
     /// collections failure that never landed is retried
     /// on reopen too.
     #[test]
@@ -1698,7 +1683,7 @@ mod tests {
         assert_eq!(state.fetch_plan(), (false, true), "the unlanded collections refetch");
     }
 
-    /// Item 132: a first page of only hidden products
+    /// a first page of only hidden products
     /// lands empty with a surviving cursor; the state must
     /// still offer the next page, whose only route is the
     /// load-more row the catalog body paints from this
@@ -1726,7 +1711,7 @@ mod tests {
         assert_eq!(state.fetch_plan(), (false, false), "and a reopen refetches nothing");
     }
 
-    /// Item 94: the quick-reply editor follows the same
+    /// the quick-reply editor follows the same
     /// double-save rule.
     #[test]
     fn a_double_quick_save_failure_restores_the_original() {

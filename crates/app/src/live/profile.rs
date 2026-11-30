@@ -89,7 +89,7 @@ impl crate::state::App {
                 }
             } else if !self.updates.status_privacy_synced {
                 // The fetch-once mark stands only when the ask
-                // actually left (item 190).
+                // actually left.
                 if self.send_backend_outcome(BackendCommand::FetchStatusPrivacy) {
                     self.updates.status_privacy_synced = true;
                 }
@@ -110,7 +110,7 @@ impl crate::state::App {
     /// sends nothing, so the category keeps its current value
     /// until the user picks someone.
     pub(crate) fn set_privacy_exceptions(&mut self, category: &str, jids: Vec<String>) {
-        // Dispatch first (item 208): the mirror records the
+        // Dispatch first: the mirror records the
         // list only once the command has left, so a dead
         // channel leaves the known list alone.
         if self.live_mode
@@ -238,7 +238,7 @@ impl crate::state::App {
             Some(session) => jids.into_iter().map(|jid| session.resolve_stored_jid(&jid)).collect(),
             None => jids,
         };
-        // Dispatch first (item 207): the mirror records the
+        // Dispatch first: the mirror records the
         // mode and the list only once the command has left,
         // so a dead channel leaves the known audience alone.
         if self.live_mode
@@ -433,10 +433,10 @@ impl crate::state::App {
     }
 
     /// Persists the blocked-chat set to its home, the encrypted
-    /// archive store (privacy audit A6: the set used to ride in
-    /// the plaintext settings file as FNV-1a hashes of
-    /// phone-number JIDs, reversible by dictionary over the
-    /// phone-number space). No live session (demo mode, or the
+    /// archive store. (In the plaintext settings file it would
+    /// sit as FNV-1a hashes of phone-number JIDs, reversible by
+    /// dictionary over the phone-number space.) No live session
+    /// (demo mode, or the
     /// archive failed to open) means no persisted copy: the set
     /// then lives in memory for the session, and in live mode
     /// the server's connect-time blocklist re-seeds it anyway.
@@ -542,7 +542,7 @@ impl crate::state::App {
     /// claiming a state the server rejected.
     pub(crate) fn set_read_receipts(&mut self, on: bool) {
         if self.live_mode {
-            // Dispatch first (item 185): the local flip and
+            // Dispatch first: the local flip and
             // its persist happen only on success. Demo mode
             // has no dispatch and keeps the local flip below.
             if !self.send_backend_outcome(BackendCommand::SetPrivacy {
@@ -608,7 +608,7 @@ impl crate::state::App {
     /// MarkChatRead patch and the local badge zero) is reported
     /// separately by [`App::mark_selected_chat_read`], which
     /// performs both whenever the chat stands unread, whether
-    /// or not any receipt is queued (qc1654 Claim H).
+    /// or not any receipt is queued.
     pub(crate) fn note_read_engagement(&mut self) -> usize {
         let chat_id = self.selected_chat;
         if let Some(session) = &mut self.live {
@@ -653,7 +653,7 @@ impl crate::state::App {
         let Some(jid) = session.jids.get(&chat_id).cloned() else {
             return 0;
         };
-        // The queue is only peeked here (item 205): the
+        // The queue is only peeked here: the
         // drain, the engagement spend and the badge zero
         // below are local changes that land only once every
         // dispatch has left, because on a dead channel the
@@ -661,7 +661,7 @@ impl crate::state::App {
         // and the archive permanently said read.
         let protocol_ids: Vec<String> = self.unread_live.get(&chat_id).cloned().unwrap_or_default();
         // The read-state sync is decoupled from the receipt
-        // queue (qc1654 Claim H): the badge is a stored,
+        // queue: the badge is a stored,
         // protocol-seeded counter that survives restarts,
         // while the queue holds only this session's new-push
         // protocol ids, so after a restart the badge can stand

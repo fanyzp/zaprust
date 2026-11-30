@@ -5,7 +5,7 @@
 use super::*;
 
 /// Whether the window is currently visible, as last
-/// reported by the shell's per-frame check (qc1644): the
+/// reported by the shell's per-frame check: the
 /// backend wake hook reads it from the backend's threads,
 /// where asking egui for the viewport state directly would
 /// contend with the UI thread's own input lock. Starts
@@ -49,8 +49,8 @@ impl crate::state::App {
     /// Starts live mode: opens the archive, spawns the supervised
     /// backend, and kicks off the link flow. The archive itself
     /// is NOT loaded here: its read (every message of every
-    /// chat) is the one proven structural startup cost (qc1634
-    /// H7), so it runs on a worker behind the first paint and
+    /// chat) is the one proven structural startup cost, so it
+    /// runs on a worker behind the first paint and
     /// lands through [`App::poll_archive_load`]; the first paint
     /// and the link flow never wait for it. Called from
     /// `App::new` for `--live`, and from the account modal's
@@ -64,7 +64,7 @@ impl crate::state::App {
         // the app key file (SEC-F01; see store::dbkey). Without the key neither can
         // open, and a real start does not try: it fails closed
         // before anything is spawned or opened, leaving the app
-        // untouched so the user can retry (audit finding 6).
+        // untouched so the user can retry.
         let key_result = store::load_or_create_key(&data_dir);
         let db_key = match key_decision(&key_result, fake) {
             KeyDecision::Run(key) => key,
@@ -73,8 +73,8 @@ impl crate::state::App {
                 // connect screen must present this failure instead
                 // of a pairing surface for as long as no session
                 // exists (the notice banner alone can be dismissed,
-                // and the screen behind it used to fall through to
-                // a demo QR with a waiting-for-scan status).
+                // and the screen behind it must not fall through
+                // to a demo QR with a waiting-for-scan status).
                 self.live_start_error = Some(message.clone());
                 self.notice = Some(Notice::error(message));
                 return;
@@ -85,7 +85,7 @@ impl crate::state::App {
             Err(e) => Err(store::StoreError::Io(std::io::Error::other(e.to_string()))),
         };
         // The archive holds the user's chat history; keep it
-        // owner-only (security audit SEC-06).
+        // owner-only.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -103,7 +103,6 @@ impl crate::state::App {
             // worker; keep its reopen coordinates so a load
             // failure can open a fresh store on the same file
             // instead of leaving the session without one
-            // (qc1642 fix 3, see `fail_archive_load`).
             if let Ok(key) = &key_result {
                 self.archive_reopen = Some((data_dir.join("archive.db"), *key));
             }
@@ -112,13 +111,13 @@ impl crate::state::App {
             // The archive in the current data directory opened and
             // unlocked, which proves the app runs from the
             // post-rename directory: the legacy copy the one-time
-            // adoption left behind can be removed (privacy audit
-            // A1). Best-effort; a later start retries.
+            // adoption left behind can be removed.
+            // Best-effort; a later start retries.
             backend::remove_legacy_data_dir();
         }
         if let Some(store) = &store_opt {
             // The blocked set's persisted home is this encrypted
-            // archive (privacy audit A6). A set already stored
+            // archive. A set already stored
             // here is the last known truth and replaces whatever
             // the settings file's legacy copy said. With nothing
             // stored yet, a non-empty legacy copy (loaded from
@@ -143,7 +142,7 @@ impl crate::state::App {
             self.load_business_archive(store);
         }
         let repaint_ctx = ctx.clone();
-        // The wake is visibility-aware (qc1644): while the
+        // The wake is visibility-aware: while the
         // window is hidden, a backend event does not need a
         // frame now, it needs the state applied by the next
         // one, so routine events ask for a delayed repaint
@@ -161,16 +160,16 @@ impl crate::state::App {
             }
         });
         let config = BackendConfig { data_dir, account_id: "default".to_owned(), db_key };
-        // The stored-session probe for the first paint (qc1636
-        // Step 4b): read before the backend spawns, while the
+        // The stored-session probe for the first paint: read
+        // before the backend spawns, while the
         // answer still describes what the previous run left
         // behind. It only chooses the startup gate; the
         // backend's outcome events arbitrate the restore.
         self.stored_session = backend::stored_session_exists(&config);
         // Convert a plaintext session store left by an older
         // build before the backend opens it with the key. A
-        // failure is no longer swallowed (P2-42): it is kept and
-        // posted as an error once the session exists, because a
+        // failure is kept and posted as an error once the
+        // session exists, because a
         // store that could not be converted will fail the
         // backend's open too, and the user should see why.
         let conversion_error = if fake {
@@ -277,7 +276,7 @@ impl crate::state::App {
         self.chats = Vec::new();
         self.live = Some(session);
         // The pair-code shown latch is app level, so it is
-        // reset here at session birth (item 194): every new
+        // reset here at session birth: every new
         // session starts on the number form, never on the
         // empty waiting tiles a previous session left behind.
         self.pair_code_shown = false;
@@ -311,7 +310,7 @@ impl crate::state::App {
         if fake {
             self.trace_fake_script();
         }
-        // The archive load itself (qc1636 Step 7, H7): the
+        // The archive load itself: the
         // store goes to a worker thread, which reads the whole
         // archive into a snapshot and sends it back with the
         // store (see load_archive_snapshot). The session's
@@ -355,11 +354,11 @@ impl crate::state::App {
     /// at the top of `poll_backend`, before any event is
     /// applied: while a load is in flight event application
     /// holds (see `poll_backend`), so the snapshot always lands
-    /// on the untouched mirror the synchronous load used to
-    /// fill, and no event can observe a half-loaded archive.
+    /// on the untouched mirror, and no event can observe a
+    /// half-loaded archive.
     pub(crate) fn poll_archive_load(&mut self) {
-        // A staged apply in flight drives its next slice here
-        // (qc1644): the formal pending load the begin installed
+        // A staged apply in flight drives its next slice here:
+        // the formal pending load the begin installed
         // stays open for the staging's whole lifetime, and this
         // branch runs before the channel checks below so the
         // watchdog and the disconnect path, which belong to the
@@ -423,8 +422,8 @@ impl crate::state::App {
     /// worker, and on the worker-death path the worker's
     /// connection is already gone. With a store installed,
     /// every archive write from here on lands again instead of
-    /// being silently skipped for the rest of the session
-    /// (qc1642 fix 3). Only when the reopen itself fails does
+    /// being silently skipped for the rest of the session.
+    /// Only when the reopen itself fails does
     /// the session stay in the presented archive-unavailable
     /// state, exactly like an archive that failed to open.
     fn fail_archive_load(&mut self, reason: &str) {
@@ -443,7 +442,7 @@ impl crate::state::App {
     }
 
     /// Begins installing one archive snapshot into the mirror:
-    /// stage 0 of the staged apply (qc1644). The chat list and
+    /// stage 0 of the staged apply. The chat list and
     /// the per-chat metadata (JIDs, activity times, DM names)
     /// land here, in the frame the snapshot arrives, so the
     /// list is usable immediately; the store is installed too,
@@ -451,10 +450,8 @@ impl crate::state::App {
     /// themselves are NOT seeded here: they move into
     /// [`PendingArchiveApply`] on the session and are seeded
     /// slice by slice by [`App::advance_archive_apply`] on the
-    /// following frames. The old synchronous load installed
-    /// everything in this one call, which for a large archive
-    /// was one frame of O(total messages) on the UI thread
-    /// (qc1643 audit claim 3).
+    /// following frames, so a large archive never costs one
+    /// frame of O(total messages) on the UI thread.
     ///
     /// The event-ordering invariant survives the staging
     /// because `poll_backend` holds event application while
@@ -495,8 +492,8 @@ impl crate::state::App {
             // contact's display name: it seeds the name
             // directory under the chat's JID and, once the
             // session learns the person's other form, under
-            // that form too (qc1654 Claim C; the saved-contacts
-            // handler backfills pairings learned later).
+            // that form too (the saved-contacts handler
+            // backfills pairings learned later).
             if chat.kind == backend::LiveChatKind::Dm
                 && !chat.title.is_empty()
                 && !is_unresolved_identifier(&chat.title)
@@ -594,11 +591,11 @@ impl crate::state::App {
             // chat whose index disagrees with its vec. The
             // loaded vec is final for now, so its index starts
             // complete and the first sync's lookups are O(1)
-            // from the first message (qc1634 H5).
+            // from the first message.
             let rows = std::mem::take(&mut staging.current_rows);
             let index = std::mem::take(&mut staging.current_index);
             // The seeded rows join the ephemeral index as they
-            // land (qc1644): an archived disappearing message
+            // land: an archived disappearing message
             // must expire on schedule after a restart, not
             // wait for the reconciliation scan to find it.
             for (_, m) in &rows {
@@ -635,8 +632,8 @@ impl crate::state::App {
     }
 
     /// Finishes a staged archive apply whose last chat has
-    /// been seeded: everything the old wholesale install did
-    /// after its seeding loop, in the same order. The formal
+    /// been seeded: the post-seeding steps run here, in
+    /// order. The formal
     /// pending load closes last of all, so the events that
     /// queued behind the staging apply only from the next
     /// application block on, in their original order.
@@ -650,8 +647,8 @@ impl crate::state::App {
         self.apply_stored_favorites();
         // The snapshot is installed; before anything reads the
         // archive, rows whose disappearing timer ran out while
-        // the app was away are deleted from the archive itself
-        // (qc1658 M-1). The mirror-bound expiry mechanisms can
+        // the app was away are deleted from the archive itself.
+        // The mirror-bound expiry mechanisms can
         // never reach a row outside the seed window, so without
         // this pass every restart would re-strand the same
         // already-expired rows and the archive-fed panels and
@@ -666,7 +663,7 @@ impl crate::state::App {
                         session.note_archive_starred_change();
                         // The rows are gone; each row's saved
                         // download and cached playback file
-                        // goes with it (privacy audit A3).
+                        // goes with it.
                         let data_dir = backend::data_dir();
                         for (chat_jid, id) in &removed {
                             backend::remove_download_for_message(&data_dir, chat_jid, id);
@@ -733,8 +730,8 @@ impl crate::state::App {
     }
 
     /// Seeds one archived message's per-message state into the
-    /// session and app mirrors: the body of the old wholesale
-    /// install's inner loop, unchanged in what it fills. The
+    /// session and app mirrors: the per-message fill of the
+    /// seeding loop. The
     /// message's row itself is converted and filed by the
     /// caller ([`App::advance_archive_apply`]); this fills
     /// everything around the row. Poll and event creation
@@ -755,16 +752,15 @@ impl crate::state::App {
         // An opened view-once message stays
         // opened across restarts: seed the
         // session's opened set from the stored
-        // flag (privacy audit D13).
+        // flag.
         if flags & store::FLAG_VIEW_ONCE_OPENED != 0 {
             self.media.opened_view_once.insert(message_id(&m.chat_jid, &m.id));
         }
         // Archived messages must stay actionable
         // after a restart: per-message live actions
-        // look the protocol id up here, and before
-        // v0.25 only fresh upserts ever filled it,
-        // so every action on history silently
-        // no-oped (logic review F2).
+        // look the protocol id up here, so this map is
+        // filled for archived messages too, or every
+        // action on history would silently no-op.
         self.protocol_ids.insert(message_id(&m.chat_jid, &m.id), m.id.clone());
         // The author's JID is seeded the same
         // way: a group reaction must name the
@@ -887,7 +883,7 @@ impl crate::state::App {
     /// reached the backend worker. Send paths that file a
     /// local echo read the outcome: an echo filed for a
     /// command that never left the app must not sit at
-    /// Sending forever (item 68).
+    /// Sending forever.
     pub(crate) fn send_backend_outcome(&mut self, cmd: BackendCommand) -> bool {
         if self.debug.mode {
             let name = format!("{cmd:?}");
@@ -895,7 +891,7 @@ impl crate::state::App {
             self.trace_push("command", &format!("Command {name} sent to backend"), None);
         }
         if let Some(session) = &self.live {
-            // A failed dispatch is never silent (P2-70): the
+            // A failed dispatch is never silent: the
             // channel only fails when the backend worker is
             // gone, and a user action vanishing without a word
             // reads as the app ignoring the click. The failure
@@ -947,8 +943,8 @@ impl crate::state::App {
         if !ready {
             return;
         }
-        // The disconnect is dispatched before any state moves
-        // (item 210): on a dead channel the dispatch fails (and
+        // The disconnect is dispatched before any state moves:
+        // on a dead channel the dispatch fails (and
         // send_backend_outcome surfaces it), the latch stays
         // unspent and the session stays linked, so the logout
         // can be re-issued instead of being stranded.
@@ -985,7 +981,7 @@ impl crate::state::App {
         // archive (items 191/221), and the pending flag goes
         // with it, or it would disable that group's
         // member-label Save for good, Save being the only
-        // dispatch that could ever clear it (item 151).
+        // dispatch that could ever clear it.
         self.pending_group_info.clear();
         self.groups.member_label_pending = None;
         // The mark-unread and edit rollback snapshots are
@@ -1053,7 +1049,7 @@ impl crate::state::App {
         for state in self.business.catalogs.values_mut() {
             state.loading = false;
             // A collections fetch in flight belonged to the
-            // ended session too (item 259): releasing its flag
+            // ended session too: releasing its flag
             // is what puts the missing collections back in the
             // reopen plan, since a landed answer is `Some`.
             state.collections_loading = false;
@@ -1087,7 +1083,7 @@ impl crate::state::App {
             return;
         }
         // The ended session takes the pair-code shown latch
-        // with it (item 194).
+        // with it.
         self.pair_code_shown = false;
         self.release_in_flight_state();
         // A load still in flight belonged to the ended session:
@@ -1115,7 +1111,7 @@ impl crate::state::App {
         // can never arrive now, and a surviving card would stand
         // into the next session refusing every later call, its
         // action latch armed against a call that no longer
-        // exists (item 262, cycle 22).
+        // exists.
         self.calls.active = None;
         self.calls.media = crate::call_ui::CallMediaState::default();
         self.calls.invite_open = false;
@@ -1171,8 +1167,8 @@ impl crate::state::App {
             }
             if let Some((id, jid)) = desired {
                 // The watch is armed only when the subscription
-                // actually left (item 204), like the group
-                // members fetch below (item 188): on a dead
+                // actually left, like the group
+                // members fetch below: on a dead
                 // channel nothing was subscribed, so the watch
                 // stays unarmed and a later frame can re-earn it.
                 if self.send_backend_outcome(BackendCommand::SetPresenceSubscription {
@@ -1196,7 +1192,7 @@ impl crate::state::App {
         });
         if let Some(jid) = group_jid {
             // The fetch-once mark stands only when the fetch
-            // actually left (item 188).
+            // actually left.
             if self.send_backend_outcome(BackendCommand::FetchGroupMembers { chat_jid: jid }) {
                 self.groups.members_requested.insert(self.selected_chat);
             }
@@ -1238,7 +1234,6 @@ impl crate::state::App {
     /// Asks the backend for a pairing code. Reports whether
     /// the command actually left, so the caller can arm the
     /// code-shown latch only for a code that is coming
-    /// (item 152).
     pub(crate) fn request_pair_code(&mut self) -> bool {
         let digits: String = self.pair_phone.chars().filter(char::is_ascii_digit).collect();
         if digits.is_empty() {
@@ -1278,7 +1273,7 @@ impl crate::state::App {
     /// is pending, the retention trim the push may run
     /// gets the batch's flag snapshot, so a drained row's
     /// flag word survives for its queued archive write
-    /// and for the expiry purge's keep check (item 69).
+    /// and for the expiry purge's keep check.
     pub(crate) fn push_local_message(&mut self, chat_id: u64, ts: i64, msg: Message) {
         let mut snapshot = if self.event_batch.active {
             Some(std::mem::take(&mut self.event_batch.trimmed_flags))
@@ -1294,9 +1289,8 @@ impl crate::state::App {
         // The trim the push may run drains from the front of
         // the vec, which during a deferred flush is arrival
         // order, not stamp order: the drained rows can
-        // include the preview memo's source (item 137).
-        // Retarget the memo to the surviving selection, the
-        // item 61 discipline at this removal path.
+        // include the preview memo's source.
+        // Retarget the memo to the surviving selection.
         if let Some(&(_, source_id)) = self.preview_sources.get(&chat_id) {
             let rows = self.live.as_ref().and_then(|s| s.messages.get(&chat_id));
             if rows.is_some_and(|rows| rows.iter().all(|(_, m)| m.id != source_id)) {
@@ -1352,7 +1346,7 @@ impl crate::state::App {
         let echo = Message {
             // A command that never reached the worker settles
             // as Failed at once: nothing will ever confirm it,
-            // and Failed is the state resend acts on (item 68).
+            // and Failed is the state resend acts on.
             delivery: Some(if dispatched { Delivery::Sending } else { Delivery::Failed }),
             expires_at: if ephemeral_secs > 0 {
                 u64::try_from(now + i64::from(ephemeral_secs)).unwrap_or(0)
@@ -1364,7 +1358,7 @@ impl crate::state::App {
         self.protocol_ids.insert(echo_app_id, proto_id.clone());
         // push_local_message records the append in the position
         // index and the ephemeral index, the same discipline
-        // every other push follows (qc1642 fix 2, qc1644).
+        // every other push follows.
         self.push_local_message(self.selected_chat, now, echo);
         if let Some(session) = &mut self.live {
             // The pending echo is persisted BEFORE the send can
@@ -1416,7 +1410,7 @@ impl crate::state::App {
             // The search enumerates positions so the index entry
             // can follow the bind when the echo still carries a
             // synthetic ID: the echo's row keeps its slot, only
-            // its ID changes (qc1642 fix 1).
+            // its ID changes.
             let bind = session.messages.get_mut(&chat_id).and_then(|entry| {
                 let exact = entry.iter().position(|row| {
                     row.1.id == mid
@@ -1443,7 +1437,7 @@ impl crate::state::App {
                 if old_id != mid {
                     session.reindex_message_id(chat_id, pos, old_id, mid);
                     // The preview memo follows the rename,
-                    // or it names a dead ID (item 77).
+                    // or it names a dead ID.
                     if let Some((ts, id)) = self.preview_sources.get(&chat_id).copied() {
                         if id == old_id {
                             self.preview_sources.insert(chat_id, (ts, mid));
@@ -1479,8 +1473,8 @@ impl crate::state::App {
 
     /// Marks every pending send echo as failed after a backend
     /// crash. Without this, a failed send sat in "Sending"
-    /// forever and silently vanished on restart (logic review
-    /// F6). A crash takes every in-flight send with it, across
+    /// forever and silently vanished on restart. A crash
+    /// takes every in-flight send with it, across
     /// all chats; a single send's failure is not this path's to
     /// mark, it arrives typed as
     /// [`BackendEvent::MessageSendFailed`] and binds per chat
@@ -1719,11 +1713,11 @@ impl crate::state::App {
             },
             _ => return false,
         };
-        // Dispatch first (item 85): flipping the echo to
+        // Dispatch first: flipping the echo to
         // Sending before the dispatch, through the wrapper
         // that discards the outcome, stranded the echo at
-        // Sending forever when the dispatch failed, the item
-        // 68 defect at the resend site. On failure the echo
+        // Sending forever when the dispatch failed. On
+        // failure the echo
         // stays Failed in both layers and can be resent again.
         if !self.send_backend_outcome(command) {
             return true;
@@ -1747,7 +1741,7 @@ impl crate::state::App {
 
 #[cfg(test)]
 mod qr_gate_tests {
-    //! The pairing gate (item 107): the connect screen may paint
+    //! The pairing gate: the connect screen may paint
     //! a QR only from `ConnectQr::Live`, and that state must be
     //! unreachable without a pairable session holding a current
     //! server-issued payload. These tests pin the gate and the
@@ -2133,7 +2127,7 @@ mod logout_tests {
         panic!("the event queue did not drain");
     }
 
-    /// qc1642 fix 2: a push through the recording append keeps
+    /// A push through the recording append keeps
     /// a completed index truthful: the pushed row resolves at
     /// its position, an absent ID is still proven absent by
     /// the (still complete) index, and the rows before the
@@ -2167,7 +2161,7 @@ mod logout_tests {
         assert_eq!(session.messages[&chat_id].len(), 3);
     }
 
-    /// The ephemeral index (qc1644): a push registers its
+    /// The ephemeral index: a push registers its
     /// expiry, a re-note with a new expiry moves the entry, a
     /// drop removes it, and `take_due_ephemeral` hands out
     /// exactly the pairs whose time has come, earliest buckets
@@ -2202,7 +2196,7 @@ mod logout_tests {
         assert_eq!(session.take_due_ephemeral(1_200), vec![(chat_id, 9_000_003)]);
     }
 
-    /// Mirror paging (qc1644): trimming a chat past the
+    /// Mirror paging: trimming a chat past the
     /// retention window keeps exactly the newest rows, the
     /// rebuilt index resolves every retained row at its real
     /// position and still proves a trimmed row absent, and
@@ -2275,7 +2269,7 @@ mod logout_tests {
         );
     }
 
-    /// qc1642 fix 3 harness: an app whose session has no store
+    /// Harness: an app whose session has no store
     /// (it is away with a load worker that will never report),
     /// reopen coordinates pointing at a real archive file in a
     /// temp dir, and a pending load stamped as the caller asks.
@@ -2315,11 +2309,11 @@ mod logout_tests {
         (app, dir, load_tx)
     }
 
-    /// qc1642 fix 3, watchdog path: a load that outlives the
+    /// Watchdog path: a load that outlives the
     /// timeout settles as a failure, the failure stays visible
     /// as start state, and the store is reopened, so a write
-    /// that the old code silently skipped for the rest of the
-    /// session now lands in the archive.
+    /// that would otherwise be silently skipped for the rest
+    /// of the session now lands in the archive.
     #[test]
     pub(super) fn archive_load_watchdog_failure_reopens_the_store_for_writes() {
         let (mut app, dir, _load_tx) = app_with_doomed_load(true);
@@ -2333,7 +2327,7 @@ mod logout_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// qc1642 fix 3, worker-death path: the channel disconnects
+    /// Worker-death path: the channel disconnects
     /// without a snapshot, and the same reopen restores the
     /// session's writes.
     #[test]
@@ -2597,14 +2591,14 @@ fn archive_slice_len(remaining_in_chat: usize, seeded_this_slice: usize) -> usiz
 }
 
 /// One archive snapshot's staged apply, in flight on the
-/// session (qc1644): stage 0 (see [`App::begin_archive_apply`])
+/// session: stage 0 (see [`App::begin_archive_apply`])
 /// has installed the store, the chat list and the per-chat
 /// metadata; what remains here is the snapshot's messages,
 /// seeded chat by chat across frames by
 /// [`App::advance_archive_apply`]. The end state of the
-/// mirrors is the old wholesale install's, spread over frames
-/// so the UI paints between slices, with one deliberate
-/// difference (qc1644): a chat larger than the mirror
+/// mirrors matches a wholesale install's, spread over
+/// frames so the UI paints between slices, with one deliberate
+/// difference: a chat larger than the mirror
 /// retention window seeds only its newest rows, and the rest
 /// page back from the archive on demand.
 pub(crate) struct PendingArchiveApply {
@@ -2649,8 +2643,8 @@ pub(crate) struct PendingArchiveApply {
 }
 
 /// Reads the whole archive into an [`ArchiveLoad`] snapshot:
-/// the worker half of the deferred startup load (qc1636
-/// Step 7, H7). It performs exactly the reads the synchronous
+/// the worker half of the deferred startup load. It
+/// performs exactly the reads the synchronous
 /// load performed, in the same order, collecting failures in
 /// the same words; turning the rows into mirror state is the
 /// staged apply's job ([`App::begin_archive_apply`] and
@@ -2698,7 +2692,7 @@ pub(super) fn load_archive_snapshot(store: store::Store) -> ArchiveLoad {
 
 #[cfg(test)]
 mod archive_slice_tests {
-    //! The staged apply's slice boundary arithmetic (qc1644):
+    //! The staged apply's slice boundary arithmetic:
     //! a slice seeds the rest of a small chat, never more than
     //! the cap in total, and nothing once the cap is spent.
 
@@ -2736,12 +2730,12 @@ mod archive_slice_tests {
 
 #[cfg(test)]
 mod archive_apply_tests {
-    //! The staged archive apply (qc1644): stage 0 installs the
+    //! The staged archive apply: stage 0 installs the
     //! chat list while the messages are still staged, slices
     //! seed the messages across polls, queued backend events
     //! stay held until the snapshot is fully installed, and
     //! the finished mirror matches the retention window end
-    //! state (qc1654 Item M): a chat larger than the window
+    //! state: a chat larger than the window
     //! seeds only its newest rows.
 
     use super::logout_tests::live_app;
@@ -2869,8 +2863,8 @@ mod archive_apply_tests {
         let small_id = jid_id(CHAT_JID);
         let big_id = jid_id(BIG_CHAT_JID);
         assert_eq!(session.messages[&small_id].len(), SMALL_COUNT);
-        // The seed applies the background retention tier
-        // (qc1654 Item M): an over-window chat seeds only its
+        // The seed applies the background retention tier:
+        // an over-window chat seeds only its
         // newest rows; the rest stay in the archive and page
         // back on demand.
         let big_rows = &session.messages[&big_id];
@@ -2896,7 +2890,7 @@ mod archive_apply_tests {
         assert_eq!(app.conversation.len(), SMALL_COUNT, "the open conversation is synced");
     }
 
-    /// qc1658 M-1: the archive-side expiry pass runs when the
+    /// M-1: the archive-side expiry pass runs when the
     /// staged apply finishes, so a restart purges a row whose
     /// timer ran out while the app was away, with no sync
     /// event involved. The construction strands three starred
@@ -3028,10 +3022,10 @@ mod archive_apply_tests {
         (download, cache)
     }
 
-    /// qc1660 MEDIUM-1 at the seed-completion site: the
+    /// At the seed-completion site, the
     /// finish pass purges a stranded expired row from the
     /// archive, and the row's saved download and cached
-    /// playback file go with it (privacy audit A3). The
+    /// playback file go with it. The
     /// kept and unexpired stranded rows keep their files.
     #[test]
     fn finish_removes_stranded_expired_rows_media_files() {

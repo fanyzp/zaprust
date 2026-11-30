@@ -5,12 +5,12 @@
 use super::*;
 
 /// One archived message row for the reported-messages list
-/// (row 65): protocol id, sender address, sender display
+/// protocol id, sender address, sender display
 /// name, own-message flag, and body.
 type ReportedArchiveRow = (String, Option<String>, Option<String>, bool, String);
 
 /// Splits one receipt's protocol IDs into the chunk this frame
-/// applies and the remainder (qc1644): a single receipt can name
+/// applies and the remainder: a single receipt can name
 /// thousands of messages, and applying them all inside one event
 /// call ignored the frame budget entirely. The caller re-queues
 /// the remainder at the front of the event queue as a
@@ -352,7 +352,7 @@ impl crate::state::App {
     /// following frames without waiting for user input.
     pub(crate) fn poll_backend(&mut self, ctx: &egui::Context) {
         // The deferred startup archive load settles first
-        // (qc1636 Step 7, H7): while it is in flight, the top-up
+        // while it is in flight, the top-up
         // below still drains the backend channel into the queue
         // (so the backend never blocks on a full channel), but
         // the application block holds. The snapshot must land
@@ -369,12 +369,12 @@ impl crate::state::App {
         let mut retire_sync_row = false;
         if let Some(session) = &mut self.live {
             if session.syncing {
-                // Sync honesty (QC1614-A0-5): the quiet fallback
+                // Sync honesty: the quiet fallback
                 // may only retire the visual row after a long
                 // quiet (real inter-chunk gaps run minutes on a
                 // populated roster). It never latches
                 // synced_once: only a real completion event may
-                // do that. The bound is unconditional (qc1654):
+                // do that. The bound is unconditional:
                 // activity is stamped only by sync-bearing
                 // events, so 180 s past the last one the episode
                 // is over by definition, and letting an unrelated
@@ -400,7 +400,7 @@ impl crate::state::App {
         }
         if retire_sync_row {
             // The sync sort cadence may have skipped the chat
-            // list's sort during the episode (qc1644): with the
+            // list's sort during the episode: with the
             // episode over, the list settles into the same final
             // order an every-flush sort would have produced.
             self.sort_live_chats_now();
@@ -434,7 +434,7 @@ impl crate::state::App {
             && (!self.event_queue.is_empty() || self.event_batch.flush_pending)
         {
             // An unfinished flush from an earlier frame resumes
-            // before any newer event is applied (qc1644): its
+            // before any newer event is applied: its
             // side effects belong to the older batch, and letting
             // a newer batch's writes land first would reorder
             // them. While the flush is still pending the queue
@@ -516,7 +516,7 @@ impl crate::state::App {
         self.sync_presence_watch();
         // Pairing codes die after about three minutes. Clear an
         // expired code and return the panel to the request form so a
-        // dead code is never presented as live (logic review F13).
+        // dead code is never presented as live.
         if let Some(session) = &mut self.live {
             let expired = session.pair_code.is_some()
                 && session.pair_code_at.is_some_and(|at| at.elapsed() > PAIR_CODE_TTL);
@@ -549,7 +549,7 @@ impl crate::state::App {
             // fallback: an earlier version treated a small id as
             // a 1-based index into the chat list, which silently
             // opened an unrelated chat when the requested one
-            // never arrived (audit finding 15). An id that never
+            // never arrived. An id that never
             // resolves simply stays pending.
             if self.chats.iter().any(|c| c.id == id) {
                 self.pending_select_chat = None;
@@ -577,7 +577,7 @@ impl crate::state::App {
     /// sees after a burst is exactly the state the old per-event
     /// application produced.
     ///
-    /// The flush itself is budgeted (qc1644): it used to run
+    /// The flush itself is budgeted: it used to run
     /// unconditionally after the budgeted drain, so one frame
     /// could still pay every sort and transaction a burst had
     /// queued. The steps now run as a resumable sequence (see
@@ -629,7 +629,7 @@ impl crate::state::App {
                         // for this flush's write step, which
                         // resolves a drained row's flags from the
                         // snapshot, not from the flag map the
-                        // trim empties (qc1655 H-1). The map is
+                        // trim empties. The map is
                         // taken out for the length of the session
                         // borrow and put back after.
                         let mut trimmed_flags = std::mem::take(&mut self.event_batch.trimmed_flags);
@@ -640,10 +640,10 @@ impl crate::state::App {
                             // The vec is sorted and final for this
                             // batch: (re)build its position index
                             // so the next upserts find their rows
-                            // in O(1) (qc1634 H5).
+                            // in O(1).
                             session.rebuild_msg_index(chat_id);
                             // The batch may have grown the vec
-                            // past the retention window (qc1644):
+                            // past the retention window:
                             // trim here, after this step's store
                             // writes are already queued from the
                             // untrimmed rows, so the archive keeps
@@ -715,7 +715,7 @@ impl crate::state::App {
                                 // away.
                                 // The mirror lookup goes through the
                                 // session's chat position map
-                                // instead of a scan per row (qc1644).
+                                // instead of a scan per row.
                                 // It runs before the store borrow
                                 // below: the lookup repairs the map
                                 // and needs the session mutably.
@@ -785,7 +785,7 @@ impl crate::state::App {
                         // the archive directly: the queued value
                         // is a snapshot, so the write resolves
                         // from the mirror like the ChatUpserts
-                        // step above (item 75).
+                        // step above.
                         let favorite = self
                             .chats
                             .iter()
@@ -824,7 +824,7 @@ impl crate::state::App {
                                 // comes from the trim's snapshot,
                                 // taken at drain time when the map
                                 // still held every in-batch change
-                                // (qc1655 H-1). The word is resolved
+                                // The word is resolved
                                 // once per message id and shared by
                                 // every queued copy of it: the
                                 // snapshot is consumed by the
@@ -832,7 +832,7 @@ impl crate::state::App {
                                 // resolving on its own would fall
                                 // through to the emptied map and
                                 // store 0 over the first copy's
-                                // word (qc1656 MEDIUM-1). Delivery advances
+                                // word. Delivery advances
                                 // the batch applied after an upsert
                                 // (a receipt in the same burst) live
                                 // in the mirror, not in the upsert
@@ -843,7 +843,7 @@ impl crate::state::App {
                                 // recorded incrementally where each
                                 // advance happens, so the flush no
                                 // longer rescans the whole mirror to
-                                // rebuild it (qc1634 H3).
+                                // rebuild it.
                                 let mut latest: HashMap<u64, (LiveMessage, i64)> = HashMap::new();
                                 let mut order: Vec<u64> = Vec::new();
                                 let mut resolved_flags: HashMap<u64, i64> = HashMap::new();
@@ -864,13 +864,13 @@ impl crate::state::App {
                                                     Some(word) => {
                                                         // A keep can land
                                                         // after the drain
-                                                        // (item 131): the
+                                                        // the
                                                         // snapshot predates
                                                         // it, so a snapshot
                                                         // word without the
                                                         // keep bit takes the
                                                         // bit from the live
-                                                        // word, as item 103's
+                                                        // word, as the
                                                         // fold does.
                                                         if word & store::FLAG_KEPT == 0 {
                                                             match session.flags.get(&mid) {
@@ -915,7 +915,7 @@ impl crate::state::App {
                                 // takes the preview at apply time,
                                 // and only the archive, read after
                                 // these writes land, can give it
-                                // back (item 277).
+                                // back.
                                 for jid in recheck_jids {
                                     self.event_batch.deferred_writes.push(
                                         DeferredStoreWrite::PreviewRecheck {
@@ -1054,10 +1054,10 @@ impl crate::state::App {
                                 // delete is no longer in the list and
                                 // is skipped: its rows are already
                                 // gone. One transaction for the whole
-                                // set (qc1634 H2). The mirror lookup
+                                // set. The mirror lookup
                                 // goes through the session's chat
                                 // position map instead of a scan per
-                                // row (qc1644); it runs before the
+                                // row; it runs before the
                                 // store borrow below because the
                                 // lookup repairs the map and needs
                                 // the session mutably.
@@ -1075,8 +1075,8 @@ impl crate::state::App {
                                     // write-through like any other:
                                     // the row carries the
                                     // community parentage the
-                                    // session knows (qc1654
-                                    // Claim F), resolved here
+                                    // session knows
+                                    // resolved here
                                     // because the flush holds the
                                     // session mutably.
                                     let mut row = chat_to_live(&self.chats[pos], jid, ts);
@@ -1105,7 +1105,7 @@ impl crate::state::App {
                     // call per write, budgeted per write.
                     //
                     // The sender renames among them land as ONE
-                    // batched call first (qc1644): the old flush
+                    // batched call first: the old flush
                     // paid one store transaction per naming, and a
                     // sync burst resolves hundreds. A rename touches
                     // only sender labels and chat preview senders,
@@ -1151,7 +1151,6 @@ impl crate::state::App {
                     // recheck, deduplicated: their chat-row
                     // previews are recomputed below, once the
                     // writes they depend on are in the archive
-                    // (item 228's archive leg).
                     let mut preview_recompute_chats: Vec<u64> = Vec::new();
                     while !rest.as_slice().is_empty() {
                         if budget_spent!() {
@@ -1217,7 +1216,7 @@ impl crate::state::App {
                                         // edit, and presence
                                         // alone would cancel the
                                         // recompute the preview
-                                        // is owed (item 276).
+                                        // is owed.
                                         let mirror_stale = session
                                             .messages
                                             .get(&edited_chat)
@@ -1274,7 +1273,7 @@ impl crate::state::App {
                                         // edited message, or the
                                         // row it holds still
                                         // carries the pre-edit
-                                        // body (item 277).
+                                        // body.
                                         let mirror_stale = session
                                             .messages
                                             .get(&edited_chat)
@@ -1407,7 +1406,7 @@ impl crate::state::App {
                         }
                         // During a sync episode the full sort runs
                         // on a cadence instead of every flush
-                        // (qc1644, see `chat_sort_cadence`); a
+                        // a
                         // completion in this batch forces it, and
                         // outside an episode every flush sorts as
                         // before.
@@ -1422,7 +1421,7 @@ impl crate::state::App {
                             self.sort_live_chats_now();
                             // The sort just rewrote every position
                             // in the list: rebuild the position map
-                            // from the final order (qc1644).
+                            // from the final order.
                             if let Some(session) = &mut self.live {
                                 session.rebuild_chat_positions(&self.chats);
                             }
@@ -1477,7 +1476,7 @@ impl crate::state::App {
                 // code flow on the same connection: a rotation
                 // updates the QR payload but must not regress
                 // a session holding a pair code out of
-                // CodeReady, or item 192's QrExpired guard
+                // CodeReady, or the QrExpired guard
                 // stops applying to the live code. The hold is
                 // the held code itself, not the shown latch:
                 // the latch is armed at click time, before any
@@ -1515,7 +1514,7 @@ impl crate::state::App {
                         && !pair_code_outstanding
                     {
                         // The shown latch ends with the expiry too
-                        // (item 162): no held code remains for the
+                        // no held code remains for the
                         // per-frame sweep to fire on, so without
                         // this the panel strands on the empty tiles.
                         // The reset follows the guard above (item
@@ -1552,7 +1551,7 @@ impl crate::state::App {
                 // it in an earlier session is otherwise never
                 // re-asked, so a contact name the identity book
                 // has since learned could never replace the
-                // number on any later launch (qc1644).
+                // number on any later launch.
                 let healable_titles: Vec<String> = match &self.live {
                     Some(session) => self
                         .chats
@@ -1588,11 +1587,11 @@ impl crate::state::App {
                     session.sync_finishing = false;
                     session.clear_qr();
                     // A used code must never resurface on the
-                    // connect screen (logic review F13).
+                    // connect screen.
                     session.pair_code = None;
                     session.pair_code_at = None;
                     // The shown latch ends with the link too
-                    // (item 152): its only other reset is the
+                    // its only other reset is the
                     // expiry sweep, which needs a held code, so
                     // a completed link stranded every later
                     // session's code mode on the empty tiles.
@@ -1620,7 +1619,7 @@ impl crate::state::App {
                     session.status = LinkStatus::LoggedOut;
                     session.clear_qr();
                     // The shown latch ends with the logout
-                    // (item 194): a code was on screen for the
+                    // a code was on screen for the
                     // session that just ended, and the next one
                     // must start on the number form.
                     self.pair_code_shown = false;
@@ -1650,7 +1649,7 @@ impl crate::state::App {
                     session.status = LinkStatus::Banned(code);
                     session.clear_qr();
                     // The ban ends any pairing code on screen
-                    // (item 193): clear_qr keeps the held code by
+                    // clear_qr keeps the held code by
                     // design, so clear it explicitly like the
                     // connect path does, and reset the shown latch
                     // so the dead code stops painting as live.
@@ -1729,7 +1728,7 @@ impl crate::state::App {
             }
             BackendEvent::Receipt { chat_jid, message_ids, kind, at, actor } => {
                 // An oversized receipt applies in chunks of the
-                // per-frame event cap (qc1644, see
+                // per-frame event cap
                 // `split_receipt_ids`): the remainder re-queues at
                 // the front of the queue as the same receipt
                 // continued, so it lands before any newer event
@@ -1776,7 +1775,7 @@ impl crate::state::App {
                     let log = self.receipt_log.entry(mid).or_default();
                     log.push((kind, fmt_time(at)));
                     // The receipt log only feeds the message-info
-                    // popover; keep it bounded (logic review F21).
+                    // popover; keep it bounded.
                     if log.len() > 32 {
                         log.drain(..log.len() - 32);
                     }
@@ -1785,13 +1784,12 @@ impl crate::state::App {
                     // The fallback bind below, when it fires:
                     // (position, old local ID) of the echo it
                     // bound, so the position index can follow the
-                    // bind once the vec borrow ends (qc1642 fix 1).
+                    // bind once the vec borrow ends.
                     let mut bound_echo: Option<(usize, u64)> = None;
                     if let Some(session) = &mut self.live {
                         // The receipt names one message: find it
                         // through the position index instead of
                         // scanning the chat's whole vec per ID
-                        // (qc1634 H5).
                         let pos = session.message_position(chat_id, mid);
                         if let Some(entry) = session.messages.get_mut(&chat_id) {
                             if let Some(pos) = pos {
@@ -1823,7 +1821,7 @@ impl crate::state::App {
                             // the mirror (retention trim, delete,
                             // expiry), and binding a fresh pending
                             // echo to its receipt would move the
-                            // echo onto the wrong message (qc1644).
+                            // echo onto the wrong message.
                             if !applied && !self.protocol_ids.contains_key(&mid) {
                                 // The library does not always upsert our
                                 // own sends back, so the local echo (a
@@ -1840,7 +1838,7 @@ impl crate::state::App {
                                 // Enumerate positions, not just
                                 // rows: the index entry has to
                                 // follow this bind to the protocol
-                                // ID (qc1642 fix 1).
+                                // ID.
                                 let echo_pos = entry
                                     .iter()
                                     .enumerate()
@@ -1892,7 +1890,6 @@ impl crate::state::App {
                 // receipts already proved. Inside a batch the
                 // writes queue and land in one transaction at
                 // the flush instead of one commit per ID
-                // (qc1634 H1).
                 if let Some(session) = &self.live {
                     if session.store.is_some() {
                         let state = match kind {
@@ -1932,9 +1929,9 @@ impl crate::state::App {
                 // preview_delivery alone, and no paired
                 // upsert follows a receipt: when the receipt
                 // advanced the preview's source message, the
-                // row's ticks follow the mirror (item 111).
+                // row's ticks follow the mirror.
                 // Cold fill the memo the way the upsert's
-                // preview judgment does (item 181): an archive
+                // preview judgment does: an archive
                 // refresh removed it and a paging refill
                 // restored the mirror row without restoring
                 // the memo, so without this the leg never runs.
@@ -2407,7 +2404,7 @@ impl crate::state::App {
                         // body write lands at the flush, which
                         // then recomputes the preview from the
                         // archive under the same content rule
-                        // as the event path (item 277).
+                        // as the event path.
                         self.event_batch.deferred_writes.push(DeferredStoreWrite::SetMessageBody {
                             chat_jid: chat_jid.clone(),
                             message_id: pid.clone(),
@@ -2819,13 +2816,13 @@ impl crate::state::App {
                     self.clear_busy_notice();
                 }
                 // A deletion of a chat the roster actually holds
-                // is a roster change (qc1644); deleting one it
+                // is a roster change; deleting one it
                 // never held changes nothing.
                 let was_present = self.chats.iter().any(|c| c.id == chat_id);
                 self.apply_chat_deleted(chat_id, &chat_jid);
                 // The removal shifted every row after the deleted
                 // chat: rebuild the position map from the list as
-                // it now stands (qc1644).
+                // it now stands.
                 if let Some(session) = &mut self.live {
                     session.rebuild_chat_positions(&self.chats);
                     if was_present {
@@ -2936,7 +2933,7 @@ impl crate::state::App {
             BackendEvent::GroupInfoSaved { chat_jid } => {
                 let chat_id = jid_id(&chat_jid);
                 // Outcomes answer saves in dispatch order
-                // (item 191), so this confirmation settles the
+                // so this confirmation settles the
                 // OLDEST queued save and applies only that
                 // save's subject; saves filed after it stay
                 // queued for their own outcomes, and a later
@@ -2971,7 +2968,7 @@ impl crate::state::App {
                         let mut renamed = false;
                         if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
                             // A confirmed rename that lands is a
-                            // roster change (qc1644).
+                            // roster change.
                             renamed = chat.title != subject;
                             chat.title = subject.clone();
                         }
@@ -2992,7 +2989,7 @@ impl crate::state::App {
                 // a failure has nothing to restore; a field that
                 // did land on the server reconciles through the
                 // next group metadata fetch. The failure answers
-                // the oldest unsettled save (item 191): only
+                // the oldest unsettled save: only
                 // its queued subject is spent, and any save
                 // filed after it stays armed for its own
                 // outcome.
@@ -3017,7 +3014,6 @@ impl crate::state::App {
                     // flag goes back, mirror and archive alike.
                     // The flag is a filter input, so a rollback
                     // that actually flips it is a roster change
-                    // (qc1644).
                     let mut restored = false;
                     if let Some(c) = self.chats.iter_mut().find(|c| c.id == chat_id) {
                         restored = c.archived != previous;
@@ -3112,7 +3108,7 @@ impl crate::state::App {
                     session.saved_contacts = saved_contacts;
                     session.saved_contact_forms = saved_contact_forms;
                     // The name directory learns the pairings
-                    // this report carries (qc1654 Claim C):
+                    // this report carries:
                     // names seeded under one form before the
                     // pairing was known are copied under the
                     // person's other form, so mentions resolve
@@ -3235,7 +3231,7 @@ impl crate::state::App {
             BackendEvent::ContactAbout { chat_jid, about } => {
                 // The profile panel reads About only from this
                 // cache in live mode, never from the presence
-                // subtitle (qc1644 E5).
+                // subtitle.
                 self.contact_about.insert(chat_jid, about);
             }
             BackendEvent::BusinessProfileFetchFailed { chat_jid, message } => {
@@ -3406,7 +3402,7 @@ impl crate::state::App {
                     session.verified_checked.insert(jid.clone());
                     if let Some(name) = name {
                         // A verified name landing or changing is
-                        // a roster change (qc1644); the same name
+                        // a roster change; the same name
                         // reported again is not.
                         if session.verified_names.get(&jid) != Some(&name) {
                             session.verified_names.insert(jid, name);
@@ -3802,7 +3798,7 @@ impl crate::state::App {
                     self.clear_busy_notice();
                 }
                 self.groups.own_admin.insert(jid_id(&chat_jid), own_admin);
-                // The account's own member label (row 65)
+                // The account's own member label
                 // rides the same answer; an unset label clears
                 // any stale local copy.
                 match own_label {
@@ -3838,7 +3834,7 @@ impl crate::state::App {
             BackendEvent::GroupHistoryReported { chat_jid, added, refused, report } => {
                 let chat_id = jid_id(&chat_jid);
                 // The outcome speaks in parts, each one only
-                // what the backend actually reported (row 64):
+                // what the backend actually reported:
                 // who was added, who was refused and why, and
                 // what became of the history share itself.
                 let mut parts: Vec<String> = Vec::new();
@@ -3927,7 +3923,7 @@ impl crate::state::App {
                 // directory when the reporter arrived as an
                 // address; a name stays a name. The snippet
                 // comes from this device's archive when it
-                // holds the message (row 65).
+                // holds the message.
                 let names: std::collections::HashMap<String, String> =
                     self.live.as_ref().map(|session| session.names.clone()).unwrap_or_default();
                 let archived: Vec<ReportedArchiveRow> = self
@@ -4058,7 +4054,6 @@ impl crate::state::App {
                 // The drain did not finish: the client is not
                 // caught up. The sync row stays up and
                 // synced_once is never latched by an interruption
-                // (QC1614-A0-5 W1).
                 if let Some(session) = &mut self.live {
                     // An interruption after a completed episode
                     // starts a new one: the completed 100 must
@@ -4071,7 +4066,7 @@ impl crate::state::App {
                     session.sync_last_activity = Some(std::time::Instant::now());
                     session.sync_completed_at = None;
                     // An interruption ends the finishing phase
-                    // with the episode it belonged to (qc1644).
+                    // with the episode it belonged to.
                     session.sync_finishing = false;
                 }
             }
@@ -4144,7 +4139,6 @@ impl crate::state::App {
                     session.sync_percent = Some(100);
                     session.sync_completed_at = Some(std::time::Instant::now());
                     // Completion ends the finishing phase too
-                    // (qc1644).
                     session.sync_finishing = false;
                     if !healable_titles.is_empty() {
                         let _ = session
@@ -4155,7 +4149,7 @@ impl crate::state::App {
                 }
                 // The episode is over: this batch's flush owes
                 // the chat list its final sort regardless of the
-                // sync cadence (qc1644), so the order the list
+                // sync cadence, so the order the list
                 // settles into is the fully sorted one.
                 if self.event_batch.active {
                     self.event_batch.force_chat_sort = true;
@@ -4189,31 +4183,30 @@ impl crate::state::App {
                     session.status = LinkStatus::Crashed(summary);
                     session.clear_qr();
                     // The crash ends any pairing code on screen
-                    // too, like the TemporaryBan arm (item 193):
+                    // too, like the TemporaryBan arm:
                     // clear_qr keeps the held code by design, so
                     // clear it explicitly, or the dead code blocks
                     // the recovery rotation this arm re-issues
                     // below. The shown latch ends with the crash
-                    // as well (item 162), for the same reason as
+                    // as well, for the same reason as
                     // in the QrExpired arm.
                     session.pair_code = None;
                     session.pair_code_at = None;
                     self.pair_code_shown = false;
                 }
                 // Sends caught by the crash can never complete; do
-                // not leave their echoes spinning (logic review F5).
+                // not leave their echoes spinning.
                 self.fail_pending_echoes();
                 // The crash restart never traverses
                 // end_live_session, so the dead run's whole
                 // in-flight state is released here through the
                 // same helper that teardown uses: its outcome
-                // events can never arrive for any of it
-                // (items 239/240, 271-274).
+                // events can never arrive for any of it.
                 self.release_in_flight_state();
                 // The crash killed the call with its worker: the
                 // call's handle is gone, so no event can ever
                 // settle or end it, and a surviving card would
-                // block every later call (item 262, cycle 22).
+                // block every later call.
                 self.calls.active = None;
                 self.calls.media = crate::call_ui::CallMediaState::default();
                 self.calls.invite_open = false;
@@ -4273,7 +4266,7 @@ impl crate::state::App {
                 // echo is marked from it.
                 if let Some(session) = &mut self.live {
                     // A refused pair-code request lands here
-                    // (item 162): the shown latch resets with
+                    // the shown latch resets with
                     // the failure, so the panel returns to the
                     // phone-number form.
                     session.pair_code = None;
@@ -4362,7 +4355,7 @@ impl crate::state::App {
                 // The revert hangs on this typed event, never on
                 // the generic error: an unrelated failure used
                 // to trip it and flap a toggle that had actually
-                // landed (VRF-04). Same display treatment as the
+                // landed. Same display treatment as the
                 // generic error path: scrubbed, then user words.
                 let message = core::crash::scrub_for_display(&message);
                 tracing::warn!("call audio toggle failed: {message}");
@@ -4432,7 +4425,7 @@ impl crate::state::App {
             BackendEvent::CallControlFailed { control, message } => {
                 // Same discipline as CallAudioFailed: the
                 // optimistic flips revert on this typed event,
-                // never on the generic error path (VRF-04).
+                // never on the generic error path.
                 let message = core::crash::scrub_for_display(&message);
                 tracing::warn!("call control failed: {message}");
                 self.on_call_control_failed(control);
@@ -4506,7 +4499,7 @@ impl crate::state::App {
                 || is_formatted_phone(&chat.title);
             if authoritative || healable {
                 // A rename that lands is a roster change
-                // (qc1644); re-stating the current title is not.
+                // re-stating the current title is not.
                 renamed = chat.title != title;
                 chat.title = title.to_owned();
             }
@@ -4519,7 +4512,7 @@ impl crate::state::App {
     }
 
     /// Records one message's author JID in both directions of
-    /// the sender index (qc1634 H4): the forward map answers
+    /// the sender index: the forward map answers
     /// "who wrote this message", the inverse map answers "which
     /// messages did this sender write" without a scan.
     pub(crate) fn note_sender_jid(&mut self, msg_id: u64, jid: &str) {
@@ -4578,14 +4571,14 @@ impl crate::state::App {
             return;
         }
         // The masked form of the same identifier is the same
-        // unresolved placeholder (qc1635): a label still showing
+        // unresolved placeholder: a label still showing
         // either form is this sender's to rewrite.
         let masked = masked_identifier(sender_jid);
         // The rename UPDATEs message rows; rows this same batch
         // filed are not in the archive yet, so the write always
         // defers to the batch flush, after their upserts, where
         // every rename queued in the batch lands as one
-        // rename_senders call (qc1644).
+        // rename_senders call.
         self.event_batch.deferred_writes.push(DeferredStoreWrite::RenameSender {
             sender_jid: sender_jid.to_owned(),
             name: name.to_owned(),
@@ -4604,7 +4597,7 @@ impl crate::state::App {
             // the per-chat position index locates each one, so
             // the rewrite touches exactly the sender's rows
             // instead of scanning every mirrored message
-            // (qc1634 H4). Entries seeded into the forward map
+            // Entries seeded into the forward map
             // without the inverse (test fixtures) fall back to
             // the scan, so no label can be missed.
             let mut targets: std::collections::HashSet<u64> =
@@ -4667,7 +4660,7 @@ impl crate::state::App {
         }
         // The preview sender is a search input, so a chat row
         // whose sender label this rename rewrites is a roster
-        // change (qc1644): a search over the old label must
+        // change: a search over the old label must
         // stop matching, and over the new one start.
         let mut sender_rewritten = false;
         for chat in self.chats.iter_mut() {
@@ -4703,7 +4696,7 @@ impl crate::state::App {
         // A history upsert's unread count is the payload's own
         // seed: record the chat as seeded so its history
         // messages do not increment the badge a second time
-        // when they file (qc1634 claim 2).
+        // when they file.
         if live.from_history {
             if let Some(session) = &mut self.live {
                 session.seeded_unread.insert(id);
@@ -4806,7 +4799,7 @@ impl crate::state::App {
         // history 0 is a real zero (the chat was read on
         // another device while this client was closed) and
         // clears a mirrored count the protection would
-        // otherwise keep forever (qc1664 finding 3). A
+        // otherwise keep forever. A
         // carried count that fails the freshness guard is
         // no adoption at all, nonzero included: the known
         // count stands, because a later archive write
@@ -4839,7 +4832,7 @@ impl crate::state::App {
                     // the known activity, not older: at an
                     // equal stamp the stale shape is a
                     // regression, a carried count below the
-                    // known one (item 65). An equal-stamp
+                    // known one. An equal-stamp
                     // increase is a live adoption the roster
                     // suites rely on, and a fresh carry
                     // stamps strictly newer; both adopt.
@@ -4929,7 +4922,7 @@ impl crate::state::App {
                 if self.event_batch.active {
                     // Queued, not written: the batch flush writes
                     // the merged rows in one transaction instead
-                    // of one commit per upsert (qc1634 H2).
+                    // of one commit per upsert.
                     self.event_batch.chat_upserts.push(merged.clone());
                 } else if let Some(store) = &session.store {
                     let _ = store.upsert_chat(&merged);
@@ -4947,7 +4940,7 @@ impl crate::state::App {
             session.times.insert(id, stamp);
         }
         // An insert, or a merge that moves any field the chat
-        // filter reads, is a roster change (qc1644): the title
+        // filter reads, is a roster change: the title
         // (search), the preview and its sender (search), the
         // unread count (the Unread filter), the archived,
         // locked and pinned flags (their filters and the
@@ -4990,7 +4983,7 @@ impl crate::state::App {
             // reaches the mirror too, while an informed upsert
             // still lands. Dropping them here once made
             // phone-side archive/pin (and the fake's LeaveGroup)
-            // invisible until restart (logic review F14).
+            // invisible until restart.
             chat.archived = fresh.archived;
             chat.pinned = fresh.pinned;
             chat.locked = fresh.locked;
@@ -4999,7 +4992,7 @@ impl crate::state::App {
             changed
         } else {
             // An append moves no other row, so the position map
-            // learns the new chat's position directly (qc1644).
+            // learns the new chat's position directly.
             let pos = self.chats.len();
             self.chats.push(to_chat(&merged));
             if let Some(session) = &mut self.live {
@@ -5189,7 +5182,7 @@ mod burst_drain_tests {
             // flush is still pending: a flush that deferred on
             // its frame budget holds unapplied work (including
             // the deferred conversation rebuild) even when every
-            // event has left the queue (qc1644).
+            // event has left the queue.
             if app.event_queue.is_empty() && !app.event_batch.flush_pending {
                 return;
             }
@@ -5224,7 +5217,7 @@ mod burst_drain_tests {
         }
     }
 
-    /// H-1 (qc1644 review 2): with read receipts off, viewing
+    /// With read receipts off, viewing
     /// a status must not tell the author. The local viewed
     /// mark still lands, so the UI shows the status as seen,
     /// but no MarkAsRead command leaves the app.
@@ -5244,7 +5237,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// H-1 (qc1644 review 2): with read receipts on, the
+    /// With read receipts on, the
     /// first view sends exactly one MarkAsRead addressed to
     /// the broadcast with the author as participant, and the
     /// once-guard keeps a second view silent.
@@ -5266,7 +5259,7 @@ mod burst_drain_tests {
         assert!(cmd_rx.try_recv().is_err(), "the second view sends nothing more");
     }
 
-    /// Cycle 22 claim (sends lens): `mark_status_viewed`
+    /// `Mark_status_viewed`
     /// spends its once-guard before the dispatch, inserting
     /// the status id into `updates.viewed` first and only
     /// then sending the MarkAsRead receipt through the
@@ -5351,7 +5344,7 @@ mod burst_drain_tests {
         }
     }
 
-    /// H-2 (qc1644 review 2): a SavedContacts report replaces
+    /// A SavedContacts report replaces
     /// the session's saved-contacts copy whole: a later report
     /// that omits a contact removes them, it does not merge
     /// over the earlier set.
@@ -5390,7 +5383,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// H-2 (qc1644 review 2): the status audience is the
+    /// The status audience is the
     /// saved contacts, never the DM partners. Both chats below
     /// are DM partners; only the saved one may receive a
     /// contacts-mode post, and in except mode the stranger is
@@ -5424,7 +5417,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// Cycle 22, connect claim: a status post in flight is
+    /// A status post in flight is
     /// session-scoped, so a post dispatched in a session
     /// that ends before its outcome arrives must release
     /// the posting flag at the boundary. On this tree
@@ -5457,7 +5450,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// Cycle 23, connect claim 2 (crash boundary): a status
+    /// A status
     /// post in flight at a backend crash is run-scoped, so
     /// the restarted run must release the posting flag at
     /// the crash boundary. On this tree updates.posting
@@ -5492,7 +5485,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// H-1 (qc1645 review 3): an exception recorded under a
+    /// An exception recorded under a
     /// person's LID form excepts that person exactly as the
     /// same exception recorded under their canonical PN form
     /// does: the privacy list is canonicalized through the
@@ -5530,7 +5523,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// M-1 (qc1646 review 4): the end-to-end close of the
+    /// The end-to-end close of the
     /// stale form map. The privacy mirror was fetched before
     /// the backend book learned person A's form mapping, so
     /// the exception stands under A's LID form while the
@@ -5581,7 +5574,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// M-1 (qc1647 review 6): the report the backend now
+    /// The report the backend now
     /// produces for a contact whose history record carried
     /// both JID forms with no mappings-table pair: ONE entry,
     /// the LID as its alternate (proven from the raw payload
@@ -5635,7 +5628,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// M-1 (qc1648 review 7): a saved contact changes
+    /// A saved contact changes
     /// numbers. The backend's re-report moves the person to
     /// the new number as ONE entry (the old number's entry is
     /// gone, not merely unlinked: the book's pairings stay
@@ -5699,7 +5692,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// H-1 (qc1649 review 8): the placement the qc1649 test
+    /// The placement the test
     /// missed. The picker row for a both-forms contact carries
     /// the canonical JID (the number), so excepting the
     /// contact in the status editor stores the exception under
@@ -5709,10 +5702,7 @@ mod burst_drain_tests {
     /// must follow the person to the new canonical key, the
     /// healed list must go back to the account, and an
     /// except-mode post must still leave the excepted person
-    /// with nothing. Before this fix the retired number had
-    /// no form edge, the stored entry dangled, and the
-    /// excepted person received the status at their new
-    /// number.
+    /// with nothing.
     #[test]
     fn status_except_mode_follows_an_exception_recorded_under_the_old_number() {
         const PERSON_A_OLD: &str = "6281111111111@s.whatsapp.net";
@@ -5772,7 +5762,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// H-1 mirror (qc1649 review 8): the share_with direction
+    /// The share_with direction
     /// of the same dangling entry. A person chosen under their
     /// number keeps receiving after their number change: the
     /// stored allowlist follows them, the heal goes back to
@@ -5843,7 +5833,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// H-1 adoption order (qc1649 review 8): the cross-device
+    /// The cross-device
     /// path. The re-point reports land BEFORE the account's
     /// status record is fetched (the phone wrote the exception
     /// under the old number; the backend's canonical rewrite
@@ -5898,7 +5888,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// H-1 discipline pin (qc1649 review 8): a report landing
+    /// A report landing
     /// with no re-point in it rewrites nothing and dispatches
     /// nothing. The stored list keeps the exact forms it was
     /// recorded in (here the editor's number placement), and
@@ -5949,7 +5939,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// H-1 (qc1650 review 9): the atomic step. Person A
+    /// The atomic step. Person A
     /// changes number and the old number is re-saved under a
     /// new contact B inside ONE report, so the old number
     /// never appears absent: the flattened form maps show it
@@ -5962,10 +5952,6 @@ mod burst_drain_tests {
     /// number through the real set_status_privacy, follows A
     /// to the new number, the heal goes back to the account,
     /// and an except-mode post reaches B and C but not A.
-    /// Before this fix no follow was learned, the stored
-    /// entry stayed byte-identical, and at post time it
-    /// resolved to B: A received the status at the new
-    /// number and B was the one excepted.
     #[test]
     fn status_except_mode_follows_an_exception_when_the_number_is_resaved_in_the_same_report() {
         const PERSON_A_OLD: &str = "6281111111111@s.whatsapp.net";
@@ -6019,13 +6005,11 @@ mod burst_drain_tests {
         );
     }
 
-    /// H-1 share_with mirror (qc1650 review 9): the same
+    /// The same
     /// atomic step against an allowlist recorded under the
     /// old number. The choice follows A to the new number,
     /// and the post reaches A there and NOT B at the old
-    /// number: before this fix the entry resolved through
-    /// the current form map to B, a person the user never
-    /// chose, and A received nothing.
+    /// number.
     #[test]
     fn status_share_with_mode_follows_a_choice_when_the_number_is_resaved_in_the_same_report() {
         const PERSON_A_OLD: &str = "6281111111111@s.whatsapp.net";
@@ -6076,7 +6060,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// H-1 vanished owner, share_with (qc1650 review 9):
+    /// H-1 vanished owner, share_with:
     /// person X is removed from the saved set entirely and
     /// their number is re-saved under B in the same report.
     /// No follow can be learned (X stands nowhere in the new
@@ -6134,7 +6118,7 @@ mod burst_drain_tests {
         assert!(app.updates.error.is_some(), "the post refuses with the no-recipients error");
     }
 
-    /// H-1 vanished owner, except (qc1650 review 9): the
+    /// The
     /// same removal and re-save against an exception list.
     /// The entry was X's exception; with X gone it excludes
     /// nobody new, so it drops out and B, a saved contact
@@ -6186,7 +6170,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// L-1 (qc1650 review 9): the category exception
+    /// The category exception
     /// editor's checked state follows the person. The mirror
     /// entry names person A under their old number; after a
     /// mid-session re-point their editor row carries the new
@@ -6244,7 +6228,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// M-1 (qc1651 review 10): a number handoff inside ONE
+    /// A number handoff inside ONE
     /// report step. B changes number (pnB to pnC) and A
     /// changes into the number B just vacated (pnA to pnB),
     /// so the step learns two follows in a chain: pnA -> pnB
@@ -6252,11 +6236,7 @@ mod burst_drain_tests {
     /// now stands under). The stored exception names pnA.
     /// The heal must stop at pnB, the canonical key the
     /// first follow lands on: that key's own outgoing edge
-    /// is the other person's move. Before this fix the
-    /// follow-first walk followed both edges, healed the
-    /// entry to pnC, and re-dispatched it, so the account
-    /// record itself excepted B in A's place and A received
-    /// the status at pnB.
+    /// is the other person's move.
     #[test]
     fn status_except_mode_follows_the_first_move_of_a_same_step_number_handoff() {
         const PERSON_A_OLD: &str = "6281111111111@s.whatsapp.net";
@@ -6312,7 +6292,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// M-1 second manifestation (qc1651 review 10): a
+    /// A
     /// same-step swap. A and B exchange numbers in one
     /// report step, so the two follows form a cycle
     /// (pnA -> pnB, pnB -> pnA). The stored share_with
@@ -6320,10 +6300,6 @@ mod burst_drain_tests {
     /// key of the new report, so the heal stops at the
     /// first key it reaches, which is the entry's own
     /// person's new key, and the post delivers to A at pnB.
-    /// Before this fix the walk cycled, the cycle guard
-    /// returned the starting form, the heal silently
-    /// no-oped, and at post time the unhealed entry
-    /// resolved through the current form map to B.
     #[test]
     fn status_share_with_mode_follows_each_person_across_a_same_step_number_swap() {
         const PERSON_A_NUMBER: &str = "6281111111111@s.whatsapp.net";
@@ -6375,7 +6351,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// M-1 regression pin (qc1651 review 10): the stop rule
+    /// The stop rule
     /// must not shorten the legitimate transitive walk.
     /// Person A changes number across TWO successive steps
     /// (pn1 to pn2, then pn2 to pn3) while the stored list
@@ -6384,7 +6360,7 @@ mod burst_drain_tests {
     /// absent from the current form map (it retired in the
     /// second step and nobody holds it), so the heal walk
     /// passes through it and lands on pn3: the adoption
-    /// case qc1650 pinned, re-pinned against the walk that
+    /// case pinned, re-pinned against the walk that
     /// now stops at canonical keys.
     #[test]
     fn status_list_adopted_after_two_repoints_still_walks_the_whole_chain() {
@@ -6432,8 +6408,8 @@ mod burst_drain_tests {
         );
     }
 
-    /// M-1 (qc1652 review 11): the late-adoption two-step
-    /// case the qc1652 stop rule misanswered. Person P moves
+    /// The late-adoption two-step
+    /// case the stop rule misanswered. Person P moves
     /// pn1 to pn2 in one report step and pn2 to pn3 in the
     /// next, and pn2 is recycled to saved contact R in the
     /// very step of the second move. A status record the
@@ -6513,7 +6489,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// M-1 mirror (qc1652 review 11): the same two moves
+    /// The same two moves
     /// and the same late adoption, with the record naming
     /// pn1 as the only share_with choice. The heal follows
     /// both edges to pn3, so the post delivers to P at pn3;
@@ -6584,7 +6560,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// M-1 companion (qc1645 review 3): a SavedContacts report
+    /// A SavedContacts report
     /// that omits a contact (the removal case) shrinks the
     /// status audience with it: the removed contact receives
     /// nothing from the next post.
@@ -6622,7 +6598,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// H-1 (qc1645 review 3): the people picker offers one
+    /// The people picker offers one
     /// row per person: a DM chat addressed under person A's
     /// LID form and A's saved-contact entry (canonical PN,
     /// LID as alternate) collapse into a single option keyed
@@ -6667,7 +6643,7 @@ mod burst_drain_tests {
         app.live.as_ref().unwrap().store.as_ref().unwrap().call_history().unwrap()
     }
 
-    /// v1.6.7: a call record synced from the phone's history
+    /// A call record synced from the phone's history
     /// lands in the archive and in the Calls panel data, filed
     /// under its chat, without any live call taking place.
     #[test]
@@ -6696,7 +6672,7 @@ mod burst_drain_tests {
         assert!(app.calls.live_entries[0].missed);
     }
 
-    /// v1.6.7: the phone's favorites list is adopted as the
+    /// The phone's favorites list is adopted as the
     /// complete set: listed chats become favorites in the mirror
     /// and the archive, and a later sync that omits a chat
     /// un-favorites it.
@@ -6718,7 +6694,7 @@ mod burst_drain_tests {
         assert!(chat_of(&app, jid_id(OTHER)).favorite);
     }
 
-    /// v1.6.7: avatar events drive the cache lifecycle: bytes
+    /// Avatar events drive the cache lifecycle: bytes
     /// are staged and archived, a change event drops both, and a
     /// missing answer records the negative in both places.
     #[test]
@@ -6828,7 +6804,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// qc1644: a MessageSendFailed binds per chat. Two chats
+    /// A MessageSendFailed binds per chat. Two chats
     /// hold pending echoes, the other chat's echo OLDER than
     /// the named chat's; the failure for one chat fails only
     /// its own echo (the old global-oldest binding would have
@@ -6886,7 +6862,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// qc1644: Resend re-dispatches a failed text echo's send
+    /// Resend re-dispatches a failed text echo's send
     /// under the echo's OWN protocol ID (the ID its failure
     /// bound, so a retry after a post-write timeout is a
     /// duplicate the recipient dedupes, not a second copy) and
@@ -6939,7 +6915,7 @@ mod burst_drain_tests {
         assert!(cmd_rx.try_recv().is_err(), "the refused resends sent nothing");
     }
 
-    /// qc1644 outbox: a Failed echo is unconfirmed, not dead.
+    /// A Failed echo is unconfirmed, not dead.
     /// When the backend's own upsert for the same protocol ID
     /// lands later (the send had in fact reached the server),
     /// the upsert takes the Failed echo's slot: one row, under
@@ -6981,7 +6957,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// qc1644 outbox: a delivery receipt carrying the protocol
+    /// A delivery receipt carrying the protocol
     /// ID of a Failed echo filed under that ID (the compose-time
     /// text path) advances the echo itself to the receipt's
     /// state: the failure was a post-write timeout and the
@@ -7015,7 +6991,7 @@ mod burst_drain_tests {
         assert_eq!(rows[0].1.delivery, Some(Delivery::Delivered));
     }
 
-    /// qc1644 outbox: when the confirmed row was already filed
+    /// When the confirmed row was already filed
     /// under the protocol ID (an upsert that arrived while the
     /// echo could not be matched), a later receipt collapses
     /// the leftover Failed echo into it: one row remains, in
@@ -7064,7 +7040,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// qc1644: a failed text send restores its body into the
+    /// A failed text send restores its body into the
     /// chat's composer draft when that draft is empty, and
     /// never overwrites text typed since. The failed chat here
     /// is not the open one, so the restore lands in the parked
@@ -7151,7 +7127,7 @@ mod burst_drain_tests {
         assert!(store.avatar(lid).unwrap().is_none(), "and its archive row");
     }
 
-    /// v1.6.7: the defect behind the owner's largest group
+    /// The defect behind the owner's largest group
     /// showing its raw JID: a live upsert titled with the raw
     /// identifier must not re-stamp a healed group title, in the
     /// mirror or the archive, while a resolved rename still
@@ -7193,7 +7169,7 @@ mod burst_drain_tests {
         assert_eq!(chat_of(&app, jid_id(GROUP)).title, "Grup Kebesaran Baru");
     }
 
-    /// QC1626: a session that starts on an empty archive
+    /// A session that starts on an empty archive
     /// leaves the selection at the sentinel (0); the first
     /// chat to land must become the open conversation, or the
     /// shell's fallback header sits over a stream that never
@@ -7383,7 +7359,7 @@ mod burst_drain_tests {
         assert_eq!(chat_of(&app, jid_id(CHAT_JID)).title, "Saved Sarah");
     }
 
-    /// qc1644: a direct chat whose title already advanced to
+    /// A direct chat whose title already advanced to
     /// the formatted phone (the LID-to-phone heal landed, no
     /// name was known then) is still reported for resolution
     /// on connect, like a raw-titled chat: the formatted phone
@@ -7455,7 +7431,7 @@ mod burst_drain_tests {
         assert_eq!(chat_of(&app, jid_id(CHAT_JID)).title, "Saved Sarah");
     }
 
-    /// v1.6.7: an undecryptable message the wire says to show
+    /// An undecryptable message the wire says to show
     /// becomes a placeholder in the conversation, exactly once:
     /// a copy the archive already holds is never duplicated.
     #[test]
@@ -7477,7 +7453,7 @@ mod burst_drain_tests {
         assert!(messages[0].1.body.contains("could not be decrypted"));
     }
 
-    /// Item 95: an undecryptable group message arrives with no
+    /// An undecryptable group message arrives with no
     /// paired ChatUpsert, so the upsert preview leg itself must
     /// move the group sender prefix: the placeholder must not
     /// paint under the previous sender's name.
@@ -7529,7 +7505,7 @@ mod burst_drain_tests {
         assert_eq!(row.preview_sender, None);
     }
 
-    /// Item 113: an outgoing call that connects and ends is
+    /// An outgoing call that connects and ends is
     /// recorded in the live history (and in the archive behind
     /// it) with the duration the backend reported.
     #[test]
@@ -7557,7 +7533,7 @@ mod burst_drain_tests {
         assert_eq!(history[0].duration_secs, 65);
     }
 
-    /// Item 113: an outgoing call the peer never answers is
+    /// An outgoing call the peer never answers is
     /// recorded as an outgoing entry with no duration, not as a
     /// missed call (missed is an incoming outcome).
     #[test]
@@ -7573,7 +7549,7 @@ mod burst_drain_tests {
         assert_eq!(entry.duration_secs, 0);
     }
 
-    /// Item 113: an incoming call that rings out unanswered is
+    /// An incoming call that rings out unanswered is
     /// recorded as missed, in the live list and the archive.
     #[test]
     pub(super) fn unanswered_incoming_call_is_recorded_as_missed() {
@@ -7597,7 +7573,7 @@ mod burst_drain_tests {
         assert!(history[0].missed);
     }
 
-    /// Item 113: a call the user declines is recorded as a
+    /// A call the user declines is recorded as a
     /// normal incoming entry, not a missed one: declining is an
     /// answer. The decline goes through the same action the
     /// overlay's button uses, and a missed-call report for the
@@ -7633,7 +7609,7 @@ mod burst_drain_tests {
         assert_eq!(archived_calls(&app).len(), 1);
     }
 
-    /// Item 113: a missed call the app never showed ringing (the
+    /// A missed call the app never showed ringing (the
     /// CallMissed path: another call was in progress, or the call
     /// rang while this device was offline) is still recorded,
     /// stamped when it rang rather than when it was reported,
@@ -7716,7 +7692,7 @@ mod burst_drain_tests {
         assert_eq!(app.notice_str(), Some("Saved to /tmp/doc.pdf"));
     }
 
-    /// Item 130: the call ringing here is answered on the
+    /// The call ringing here is answered on the
     /// phone. The elsewhere event ends the overlay with that
     /// reason, and the history entry is an incoming call that
     /// is not missed: the call was answered, just not here.
@@ -7754,7 +7730,7 @@ mod burst_drain_tests {
         assert!(!history[0].missed && !history[0].outgoing);
     }
 
-    /// Item 130: the call ringing here is declined on the
+    /// The call ringing here is declined on the
     /// phone. Same shape as the answered case: the overlay
     /// ends with the elsewhere reason and the entry is a
     /// normal incoming call, not a missed one.
@@ -7787,7 +7763,7 @@ mod burst_drain_tests {
         assert_eq!(archived_calls(&app).len(), 1);
     }
 
-    /// Item 130: a call that ended elsewhere without ever
+    /// A call that ended elsewhere without ever
     /// ringing here (another call held the line, or it rang
     /// while this device was away) is still recorded, as an
     /// incoming call that is not missed, stamped with the
@@ -7815,7 +7791,7 @@ mod burst_drain_tests {
         assert_eq!(archived_calls(&app).len(), 1);
     }
 
-    /// Item 130: an elsewhere report for a second call while
+    /// An elsewhere report for a second call while
     /// one is ringing here records the second call and leaves
     /// the ringing one untouched: it still ends through its
     /// own end event afterwards, as a missed call.
@@ -7852,7 +7828,7 @@ mod burst_drain_tests {
         assert_eq!(archived_calls(&app).len(), 2);
     }
 
-    /// Item 113: the recorded history is durable across app
+    /// The recorded history is durable across app
     /// sessions: a new session loading the same archive (the
     /// load start_live performs) renders the same entries, and
     /// the loaded call IDs keep a replayed report of an already
@@ -8121,7 +8097,7 @@ mod burst_drain_tests {
         app.live.as_mut().unwrap().fake = false;
     }
 
-    /// Item 109: a real live session never paints the demo
+    /// A real live session never paints the demo
     /// fixture for a received photo. Before any fetch the tile is
     /// Idle, the fetch command carries the archived reference,
     /// and a second request while one is running sends nothing.
@@ -8151,7 +8127,7 @@ mod burst_drain_tests {
         assert!(cmd_rx.try_recv().is_err(), "a running fetch is not duplicated");
     }
 
-    /// Item 109: fetched bytes become the message's own texture,
+    /// Fetched bytes become the message's own texture,
     /// and the tile flips to Real. In the fake session the same
     /// message would have painted the fixture instead (the mode
     /// split the honesty rule draws).
@@ -8178,7 +8154,7 @@ mod burst_drain_tests {
         assert_eq!(app.photo_tile(mid), crate::media::PhotoTile::Real);
     }
 
-    /// Item 109: a failed fetch marks the tile Failed (the
+    /// A failed fetch marks the tile Failed (the
     /// placeholder state), and bytes that do not decode fail the
     /// same way. Neither path ever falls back to the demo photo
     /// in a real session.
@@ -8218,7 +8194,7 @@ mod burst_drain_tests {
         assert!(!app.media.textures.contains_key(&mid));
     }
 
-    /// Item 110: pressing play on a live voice note fetches its
+    /// Pressing play on a live voice note fetches its
     /// bytes with the archived reference riding along, and a
     /// second press while the fetch runs sends nothing new.
     #[test]
@@ -8247,7 +8223,7 @@ mod burst_drain_tests {
         assert!(app.media.voice_player.is_none(), "nothing plays before the bytes land");
     }
 
-    /// Item 110: fetched voice bytes decode and start the real
+    /// Fetched voice bytes decode and start the real
     /// playback engine (against the null sink on this machine);
     /// the play gesture then pauses the engine itself.
     #[test]
@@ -8278,7 +8254,7 @@ mod burst_drain_tests {
         assert!(!player.is_playing(), "the pause reaches the engine");
     }
 
-    /// Item 110: a failed fetch and bytes that do not decode both
+    /// A failed fetch and bytes that do not decode both
     /// fail the note honestly: a Failed state and a spoken reason,
     /// never a player animating over silence.
     #[test]
@@ -8323,7 +8299,7 @@ mod burst_drain_tests {
         assert!(app.notice.is_some(), "the decode failure is said out loud");
     }
 
-    /// Item 110: in demo (test) mode a voice note has no audio
+    /// In demo (test) mode a voice note has no audio
     /// behind it, so pressing play states that plainly and starts
     /// nothing: no fetch, no player, no simulated playhead.
     #[test]
@@ -8338,7 +8314,7 @@ mod burst_drain_tests {
         assert!(cmd_rx.try_recv().is_err(), "no fetch leaves a sessionless app");
     }
 
-    /// Item 109, the view-once half: closing the viewer on a
+    /// Closing the viewer on a
     /// view-once photo whose real pixels were never shown does
     /// NOT spend the view. The opened set stays empty, the user
     /// is told, and the archived re-download reference survives
@@ -8363,7 +8339,7 @@ mod burst_drain_tests {
         assert!(row.photo_ref.is_some(), "the archived reference survives too");
     }
 
-    /// Item 109, the other half: once the real pixels were
+    /// Once the real pixels were
     /// actually painted, closing spends the view, and the spend
     /// is complete: the opened state persists, the decoded pixels
     /// are dropped, and the re-download reference is removed from
@@ -8457,7 +8433,7 @@ mod burst_drain_tests {
         live
     }
 
-    /// Item 111: a video's tile is its own wire thumbnail when
+    /// A video's tile is its own wire thumbnail when
     /// those bytes arrived with the message, and the neutral
     /// tile when they did not. There is no third option: no mode
     /// ever paints a generated picture for a video.
@@ -8487,7 +8463,7 @@ mod burst_drain_tests {
         assert!(row.video_ref.is_some());
     }
 
-    /// Item 111: pressing play on a live video fetches its bytes
+    /// Pressing play on a live video fetches its bytes
     /// with the archived reference riding along (and the
     /// view-once discipline for a view-once video); the route
     /// tracks the fetch state, and a second request while one
@@ -8533,7 +8509,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// Item 111: a failed video fetch marks the route Failed and
+    /// A failed video fetch marks the route Failed and
     /// a retry runs the fetch again.
     #[test]
     pub(super) fn video_fetch_failure_marks_the_route_failed() {
@@ -8934,7 +8910,7 @@ mod burst_drain_tests {
         let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
         assert!(chat.verified, "the top asserted tier badges the chat");
         // A later assertion below the top tier retracts the
-        // badge within the same session (qc1655 L-1): the
+        // badge within the same session: the
         // book holds the latest word, not a ratchet.
         let mut downgraded = LiveMessage::text(
             "biz-4",
@@ -8953,7 +8929,7 @@ mod burst_drain_tests {
         assert!(!chat.verified, "a later low assertion retracts the badge");
     }
 
-    /// qc1655 L-2: the level book is keyed by the form the
+    /// The level book is keyed by the form the
     /// envelope carried, and the chat is keyed by the person's
     /// other form once the session knows the pairing: the
     /// badge read follows the counterpart forms instead of
@@ -9004,7 +8980,7 @@ mod burst_drain_tests {
         assert!(!chat.verified, "the exact-form downgrade retracts the badge");
     }
 
-    /// qc1656 LOW-1: the tier fold covers the exact form
+    /// The tier fold covers the exact form
     /// too. A downgrade asserted under the counterpart form
     /// withholds the badge while the exact form's older
     /// top-tier entry stands: the tier is one account-level
@@ -9056,7 +9032,7 @@ mod burst_drain_tests {
         assert!(chat.verified, "agreement at the top tier badges the chat");
     }
 
-    /// qc1656 LOW-4: the info dock's header resolves its
+    /// The info dock's header resolves its
     /// title through the shared display_chat_title, the
     /// resolution the panel hands the header before painting
     /// it, so the self chat reads "<own name> (You)" in the
@@ -9094,7 +9070,7 @@ mod burst_drain_tests {
         assert_eq!(app.display_chat_title(&other), "Sender", "another chat keeps its stored title");
     }
 
-    /// Item 111: view-once video bytes land in memory (never a
+    /// View-once video bytes land in memory (never a
     /// file), the player starts from them and presents a real
     /// decoded frame of the actual video.
     #[test]
@@ -9148,7 +9124,7 @@ mod burst_drain_tests {
         assert_eq!(frame.pts, 0.0);
     }
 
-    /// Item 111, the view-once gate for video: closing the
+    /// Closing the
     /// viewer on a view-once video whose real content was never
     /// presented does NOT spend the view. The reference and the
     /// thumbnail survive, in the session and in the archive.
@@ -9179,7 +9155,7 @@ mod burst_drain_tests {
         assert!(row.video_thumbnail.is_some(), "the archived thumbnail survives");
     }
 
-    /// Item 111, the other half: once the video's real content
+    /// Once the video's real content
     /// was presented in the viewer, closing spends the view
     /// completely: the opened state persists, the in-memory
     /// bytes are dropped, and the reference and thumbnail are
@@ -9213,7 +9189,7 @@ mod burst_drain_tests {
         assert!(row.video_thumbnail.is_none(), "the archived thumbnail is dropped");
     }
 
-    /// Item 111: without a live session there is nothing to
+    /// Without a live session there is nothing to
     /// play: the route is the honest test-mode answer and no
     /// fetch is ever sent.
     #[test]
@@ -9306,7 +9282,7 @@ mod burst_drain_tests {
     /// lives in the archive: the batch flush writes every row
     /// through before the retention trim runs, so the mirror and
     /// the rendered conversation hold the retained window (the
-    /// newest rows, qc1654 Item M) while the archive holds all.
+    /// newest rows, ) while the archive holds all.
     #[test]
     pub(super) fn burst_drains_over_multiple_frames_in_order() {
         const TOTAL: i64 = 600;
@@ -9362,7 +9338,7 @@ mod burst_drain_tests {
             .1
     }
 
-    /// qc1655 H-1: a message filed in a batch burst and drained
+    /// A message filed in a batch burst and drained
     /// by the same flush's retention trim must keep its star
     /// and pin in the archive. The trim removes the drained
     /// rows' flag-map entries before the flush's write step
@@ -9459,7 +9435,7 @@ mod burst_drain_tests {
         assert_eq!(archived_flags(&app, "m4"), 0, "an unflagged drained row stays unflagged");
     }
 
-    /// qc1656 MEDIUM-1: the same message queued twice in one
+    /// The same message queued twice in one
     /// batch (an overlapping history page, a receipt-driven
     /// re-upsert) must keep its flags even when the flush's
     /// trim drained it. The trim snapshot is consumed by the
@@ -9528,7 +9504,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// qc1655 H-1 sibling audit: a server flag report for a
+    /// A server flag report for a
     /// message the session no longer mirrors (its flag-map
     /// entry went with the retention trim; the archive row is
     /// the only record of its word) must change the one bit in
@@ -9586,7 +9562,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// qc1655 M-1: a delete-for-everyone on a starred message
+    /// A delete-for-everyone on a starred message
     /// in a chat that is not open must rebuild the Starred
     /// panel's memoized view. The revoke moves no input the
     /// old key folded (the starred set, the roster generation,
@@ -9646,7 +9622,7 @@ mod burst_drain_tests {
     }
 
     /// Files one starred message into a background chat, then
-    /// puts it in the seed-window state (qc1657): the archive
+    /// puts it in the seed-window state: the archive
     /// holds the row with its star, but the mirror no longer
     /// retains it and the session flag map holds no entry for
     /// it, exactly what the staged seed leaves for a starred
@@ -9692,7 +9668,7 @@ mod burst_drain_tests {
         mid
     }
 
-    /// qc1657 M-1, construction 1: an unstar from another
+    /// An unstar from another
     /// device for a starred message outside the seed window.
     /// The flag write-through clears the star in the archive,
     /// but the session flag map ends byte-identical (the entry
@@ -9730,7 +9706,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// qc1657 M-1, construction 2: a delete-for-me on another
+    /// A delete-for-me on another
     /// device for a starred message outside the seed window.
     /// The adoption deletes the archive row, and the forgotten
     /// message's only flag-map contact is a no-op remove, so
@@ -9768,7 +9744,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// qc1658 M-1: a starred disappearing message outside the
+    /// A starred disappearing message outside the
     /// seed window, past its timer. Neither expiry mechanism
     /// can reach it (the index path verifies against the
     /// mirror and drops the pair; the reconciliation scan reads
@@ -9839,7 +9815,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// Item 101: a kept disappearing message the backend
+    /// A kept disappearing message the backend
     /// redelivers while the session flag map holds no entry
     /// for it (beyond the seed window, or trimmed) keeps its
     /// archive row through the expiry pass: the placement
@@ -9866,7 +9842,7 @@ mod burst_drain_tests {
         assert!(rows.iter().any(|(m, _)| m.id == "k1"), "the kept row survives the expiry pass");
     }
 
-    /// Item 111: a receipt advances the mirror row and
+    /// A receipt advances the mirror row and
     /// the archive, and the chat row's preview ticks must
     /// follow: the row paints preview_delivery alone and
     /// no paired upsert ever resyncs it.
@@ -9898,7 +9874,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// Cycle 18 preview claim 1: the item 111 receipt leg
+    /// The receipt leg
     /// dies when the preview was recomputed from the
     /// archive (which removes the preview-source memo) and
     /// the mirror is later refilled by paging (which does
@@ -9906,7 +9882,7 @@ mod burst_drain_tests {
     /// mirror row but the chat row's ticks stay at Sent.
     /// Fixtures as in
     /// a_receipt_advances_the_chat_rows_preview_ticks, with
-    /// the archive seeded directly in the item 101 shape.
+    /// the archive seeded directly in the shape.
     #[test]
     fn a_receipt_after_an_archive_refresh_and_a_paging_refill_advances_the_preview_ticks() {
         // A JID of this test's own: the harness archive file
@@ -10010,7 +9986,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// Item 112: the mirror removal refresh writes the
+    /// The mirror removal refresh writes the
     /// preview in the one-line form every other writer
     /// keeps: a multi-line survivor is flattened, in the
     /// row and in its archived copy.
@@ -10053,9 +10029,9 @@ mod burst_drain_tests {
         assert_eq!(row.preview, "line one line two", "the archived preview is flattened");
     }
 
-    /// Item 103: a server pin report for the unmirrored
+    /// A server pin report for the unmirrored
     /// kept message creates a PARTIAL session flag entry
-    /// (the pin bit only, no keep bit), and item 101's
+    /// (the pin bit only, no keep bit), and the
     /// entry-absence gate then skipped the keep fold on
     /// the message's re-upsert. The fold now keys on the
     /// resolved word lacking the keep bit, so the row
@@ -10114,7 +10090,7 @@ mod burst_drain_tests {
         (download, cache)
     }
 
-    /// qc1660 MEDIUM-1: the archive expiry pass deletes the
+    /// The archive expiry pass deletes the
     /// row of an expired message outside the mirror window;
     /// the row's saved download and cached playback file go
     /// with it (privacy audit A3), as they do on the mirror
@@ -10185,7 +10161,7 @@ mod burst_drain_tests {
         backend::remove_download_for_message(&backend::data_dir(), CHAT_JID, "dl3");
     }
 
-    /// qc1661 MEDIUM-1: a settled revoke takes the message's
+    /// A settled revoke takes the message's
     /// saved download and cached playback file with it
     /// (privacy audit A3), as every other deletion verb does.
     /// Before the fix apply_revoke tombstoned the mirror entry
@@ -10225,7 +10201,7 @@ mod burst_drain_tests {
         assert!(!cache.exists(), "the revoked message's cached playback file is removed");
     }
 
-    /// qc1661 MEDIUM-1, the unmirrored construction: the same
+    /// The same
     /// settle for a message the mirror no longer retains. The
     /// removal resolves the chat JID and protocol ID through
     /// the session's own maps, so the row's files go even
@@ -10278,7 +10254,7 @@ mod burst_drain_tests {
         assert!(!cache.exists(), "the revoked message's cached playback file is removed");
     }
 
-    /// qc1661 MEDIUM-1, my own delete-for-everyone: the same
+    /// The same
     /// removal runs when the backend confirms my revoke. A
     /// revoke the server rejects restores the message and
     /// keeps its files, because the removal lives at the
@@ -10340,7 +10316,7 @@ mod burst_drain_tests {
         backend::remove_download_for_message(&backend::data_dir(), CHAT_JID, "rv4");
     }
 
-    /// Builds the post-restart state the qc1662 tests need:
+    /// Builds the post-restart state the tests need:
     /// an archive holding 300 rows for this module's chat, the
     /// oldest of them ("old1") carrying a saved download and a
     /// cached playback file, installed into a FRESH app through
@@ -10441,8 +10417,8 @@ mod burst_drain_tests {
         (app, tx, ctx, cmd_rx, download, cache)
     }
 
-    /// qc1662 MEDIUM-1: the post-restart construction the
-    /// qc1661 tests could not see. Their unmirrored case was
+    /// The post-restart construction the
+    /// tests could not see. Their unmirrored case was
     /// the trim state (filing had created the protocol ID
     /// entry, and only the mirror row went away); the seed
     /// boundary is a never-create, so a settled revoke for a
@@ -10472,7 +10448,7 @@ mod burst_drain_tests {
         assert!(!cache.exists(), "the stranded message's cached playback file is removed");
     }
 
-    /// qc1662 sibling audit: apply_server_pin_changed had the
+    /// Apply_server_pin_changed had the
     /// same never-create shape. It resolved the message
     /// through the mirror rows and their bindings and returned
     /// early when no row matched, so a pin reported for a
@@ -10502,7 +10478,7 @@ mod burst_drain_tests {
         backend::remove_download_for_message(&backend::data_dir(), CHAT_JID, "old1");
     }
 
-    /// qc1658 L-1, the entry-less counterpart of
+    /// the entry-less counterpart of
     /// arrival_upsert_keeps_the_known_star: the same uninformed
     /// arrival upsert (it reports starred: false without
     /// knowing better) aimed at a starred message whose
@@ -10629,7 +10605,7 @@ mod burst_drain_tests {
         assert_eq!(archived.len(), 2, "both burst messages reached the archive");
     }
 
-    /// QC1614-A0-1: a Read receipt survives a re-upsert of the
+    /// A Read receipt survives a re-upsert of the
     /// same message (a reaction, an edit, a history re-delivery)
     /// in the mirror and in the archive.
     #[test]
@@ -10670,7 +10646,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// QC1614-A0-1: one group member's Read receipt advances a
+    /// One group member's Read receipt advances a
     /// group message to Delivered at most, never to Read.
     #[test]
     pub(super) fn group_receipt_from_one_member_caps_at_delivered() {
@@ -10719,7 +10695,7 @@ mod burst_drain_tests {
         assert_eq!(mine.1.delivery, Some(Delivery::Delivered));
     }
 
-    /// QC1614-A0-5 W1: an interrupted drain is not a completion:
+    /// An interrupted drain is not a completion:
     /// the sync row stays up and synced_once stays unlatched
     /// until a real completion arrives.
     #[test]
@@ -10738,7 +10714,7 @@ mod burst_drain_tests {
         assert!(session.synced_once);
     }
 
-    /// qc1654 Claim B: an episode whose completion never
+    /// An episode whose completion never
     /// arrives still ends at the quiet bound, even while
     /// unrelated work sits in the event queue and a batch flush
     /// is pending: the bound is measured from the last
@@ -10770,7 +10746,7 @@ mod burst_drain_tests {
         assert!(!session.sync_finishing, "the finishing phase ends with the episode");
     }
 
-    /// qc1654 Claim C: a name learned under one of a person's
+    /// A name learned under one of a person's
     /// JID forms resolves under the other form too. The sender
     /// name arrives under the LID form; the directory must
     /// answer a phone-form query, and a name seeded under the
@@ -10823,7 +10799,7 @@ mod burst_drain_tests {
         assert_eq!(session.names.get(PERSON_LID).map(String::as_str), Some("Sarah"));
     }
 
-    /// qc1635 sync percentage: only library-reported numbers are
+    /// Only library-reported numbers are
     /// kept, max-clamped within the episode, and a mid-sync stamp
     /// never reads as 100: that value belongs to completion.
     #[test]
@@ -10845,7 +10821,7 @@ mod burst_drain_tests {
         assert!(session.syncing && !session.synced_once);
     }
 
-    /// qc1635 sync percentage: completion is the only source of
+    /// Completion is the only source of
     /// 100 and starts the brief hold; fresh progress cancels the
     /// hold and starts a clean episode.
     #[test]
@@ -10865,7 +10841,7 @@ mod burst_drain_tests {
         assert!(session.syncing);
     }
 
-    /// qc1635 sync percentage: an interruption that arrives
+    /// An interruption that arrives
     /// after a completed episode starts a new episode, so the
     /// completed 100 never displays as mid-sync progress.
     #[test]
@@ -10886,7 +10862,7 @@ mod burst_drain_tests {
         assert!(session.sync_completed_at.is_none());
     }
 
-    /// qc1644 sync finishing: the flag needs both halves, the
+    /// The flag needs both halves, the
     /// episode stamp at its 99 ceiling AND sync work still
     /// being applied after it (an app-state patch, or any
     /// other event: the tail is receipts, messages and history
@@ -10945,7 +10921,7 @@ mod burst_drain_tests {
         assert!(session.syncing, "the interrupted drain keeps the row up");
     }
 
-    /// qc1644 roster generation: inserts, renames, verified
+    /// Inserts, renames, verified
     /// changes and removals bump it, and so does a re-upsert
     /// that moves only a filter field (the preview the search
     /// reads, the unread count the Unread filter reads); a
@@ -11022,7 +10998,7 @@ mod burst_drain_tests {
         assert_eq!(generation(&app), 6, "the removal bumps it");
     }
 
-    /// qc1644 review regression: the visible-chats memo keys
+    /// The visible-chats memo keys
     /// on the roster generation, so a re-upsert that moves
     /// only a filter input must still move the visible set: a
     /// preview-only change under a search query (the chat
@@ -11055,7 +11031,7 @@ mod burst_drain_tests {
         assert_eq!(app.visible_chats().len(), 1, "an unread-only upsert enters the Unread view");
     }
 
-    /// qc1645 regression: the label-filter memo keys on a
+    /// The label-filter memo keys on a
     /// fold of the label's member set, not the member count,
     /// so a tag/untag swap that preserves the count still
     /// re-runs the filter and the visible set follows the
@@ -11085,7 +11061,7 @@ mod burst_drain_tests {
         assert_eq!(visible_ids(&app), vec![other_id], "the swap moves the visible set");
     }
 
-    /// qc1644 receipt chunking, the split itself: at or under
+    /// At or under
     /// the cap nothing is held back; over the cap the first
     /// chunk is exactly the cap and the remainder keeps every
     /// remaining ID in order, so chunked application covers the
@@ -11104,12 +11080,12 @@ mod burst_drain_tests {
         assert!(rest.is_empty(), "an in-cap receipt has no continuation");
     }
 
-    /// qc1644 receipt chunking, end to end: one receipt naming
+    /// One receipt naming
     /// more messages than the per-frame cap still advances
     /// every named message: the continuation chunks lose no ID
     /// and duplicate none. The advance is durable at the levels
     /// the design keeps whole: the archive's rows (the mirror
-    /// holds only its retained window, qc1654 Item M) and the
+    /// holds only its retained window, ) and the
     /// receipt log, and the mirrored rows advance in place.
     #[test]
     pub(super) fn oversized_receipt_advances_every_message_across_chunks() {
@@ -11160,7 +11136,7 @@ mod burst_drain_tests {
         assert_eq!(app.receipt_log.len(), total, "the receipt log recorded each ID exactly once");
     }
 
-    /// qc1635 H5 completeness: once a batch flush has rebuilt a
+    /// Once a batch flush has rebuilt a
     /// chat's position index, the index is complete, so a lookup
     /// for a genuinely new message proves absence from the index
     /// alone, and a second burst of new messages files each one
@@ -11236,7 +11212,7 @@ mod burst_drain_tests {
         chat_id
     }
 
-    /// qc1642 fix 1: binding an echo to its protocol ID must
+    /// Binding an echo to its protocol ID must
     /// move the index entry with it. While the index claims
     /// completeness, a stale entry for the dead local ID and no
     /// entry for the protocol ID make `message_position` prove
@@ -11283,7 +11259,7 @@ mod burst_drain_tests {
         assert_eq!(rows.iter().filter(|(_, m)| m.id == mid).count(), 1);
     }
 
-    /// qc1642 fix 1, receipt path: the receipt fallback binds
+    /// The receipt fallback binds
     /// the oldest pending echo when the backend never upserted
     /// the send; that bind must move the index entry too, for
     /// the same completeness reason as the MessageSent bind.
@@ -11327,7 +11303,7 @@ mod burst_drain_tests {
         assert_eq!(rows.iter().filter(|(_, m)| m.id == mid).count(), 1);
     }
 
-    /// qc1635 deferred writes: a sender naming that lands in the
+    /// A sender naming that lands in the
     /// same batch as the message's own upsert still rewrites the
     /// ARCHIVE row: the rename defers to the batch flush instead
     /// of UPDATEing a row that does not exist yet and being
@@ -11380,7 +11356,7 @@ mod burst_drain_tests {
         );
     }
 
-    /// QC1614-A0-3: a fake roster with a parent group and a
+    /// A fake roster with a parent group and a
     /// linked child yields one community containing the child.
     #[test]
     pub(super) fn community_structure_derives_from_parent_links() {
@@ -11519,7 +11495,7 @@ mod burst_drain_tests {
         assert_eq!(mine.1.delivery, Some(Delivery::Read), "the log and the ticks agree");
     }
 
-    /// The log is bounded per message (logic review F21): a
+    /// The log is bounded per message: a
     /// long receipt history keeps only the newest entries.
     #[test]
     pub(super) fn receipt_log_keeps_only_the_newest_entries() {
@@ -11550,10 +11526,8 @@ mod burst_drain_tests {
         assert_eq!(log.last(), Some(&(ReceiptKind::Delivered, fmt_time(BASE_TS + 39 * 60))));
     }
 
-    /// VRF-05: the log's size cap drops the oldest histories
-    /// and keeps the recent ones. It used to clear the whole
-    /// map past 4,096 entries, silently emptying the Message
-    /// info history of every message at once.
+    /// The log's size cap drops the oldest histories
+    /// and keeps the recent ones.
     #[test]
     pub(super) fn receipt_log_cap_drops_oldest_and_keeps_recent() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
@@ -11842,7 +11816,7 @@ mod burst_drain_tests {
         app.chats.iter().find(|c| c.id == id).expect("the chat exists").clone()
     }
 
-    /// Item 111: the live conversion must not invent a header
+    /// The live conversion must not invent a header
     /// line. Every live kind converts with an empty subtitle;
     /// the header derives its line from live state instead.
     #[test]
@@ -11871,7 +11845,7 @@ mod burst_drain_tests {
         }
     }
 
-    /// Item 111: opening a DM subscribes to the contact's
+    /// Opening a DM subscribes to the contact's
     /// presence, and the backend's reports drive the header
     /// line: online, then a last seen carrying the real
     /// instant, then nothing when last seen is hidden.
@@ -11932,7 +11906,7 @@ mod burst_drain_tests {
         assert_eq!(app.header_subtitle(&chat), "");
     }
 
-    /// Item 111: the watch follows the open chat. Leaving a
+    /// The watch follows the open chat. Leaving a
     /// chat unsubscribes it and drops its reported presence, so
     /// an "online" nobody is receiving updates for can never
     /// linger.
@@ -11997,7 +11971,7 @@ mod burst_drain_tests {
         assert!(!app.live_presence.contains_key(&first), "unwatched reports are not stored");
     }
 
-    /// Item 111: losing the connection drops reported presence.
+    /// Losing the connection drops reported presence.
     /// An "online" the feed can no longer back must not survive
     /// the outage on screen.
     #[test]
@@ -12023,7 +11997,7 @@ mod burst_drain_tests {
         assert!(app.live_presence.is_empty());
     }
 
-    /// Item 111: a live group's header line is the real member
+    /// A live group's header line is the real member
     /// count from the fetched member list. Opening the group
     /// asks for the list once; before it arrives the line is
     /// empty.
@@ -12082,7 +12056,7 @@ mod burst_drain_tests {
         assert_eq!(app.header_subtitle(&chat), "3 members");
     }
 
-    /// Item 111: the last-seen label names today and yesterday
+    /// The last-seen label names today and yesterday
     /// with their word and older reports with the full date,
     /// always with the report's own clock time.
     #[test]
@@ -12228,7 +12202,7 @@ mod burst_drain_tests {
         // The name the server rendered is carried through.
         assert_eq!(rows[2].label, "Carol Danvers");
         assert_eq!(rows[2].detail.as_deref(), Some("+6283333333333"));
-        // Carol's member label (row 65) rides her row; the
+        // Carol's member label rides her row; the
         // others have none.
         assert_eq!(rows[2].member_label.as_deref(), Some("Design"));
         assert_eq!(rows[0].member_label, None);
@@ -12430,7 +12404,7 @@ mod chat_state_routing_tests {
             // flush is still pending: a flush that deferred on
             // its frame budget holds unapplied work (including
             // the deferred conversation rebuild) even when every
-            // event has left the queue (qc1644).
+            // event has left the queue.
             if app.event_queue.is_empty() && !app.event_batch.flush_pending {
                 return;
             }
@@ -12564,15 +12538,9 @@ mod chat_state_routing_tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Cycle 21 claim A (sends lens): a ZIP fetch whose
+    /// A ZIP fetch whose
     /// dispatch fails on a dead command channel must settle
-    /// its item Missing at once. Pre-fix, `zip_issue_fetch`
-    /// ends with the discarding `send_backend` and returns
-    /// true unconditionally, contradicting its own doc, so
-    /// the gather arms its waiting slot on a fetch that never
-    /// left and the item settles only through the 20-second
-    /// watchdog, with the false reason "the phone did not
-    /// answer" for a local dispatch failure.
+    /// its item Missing at once.
     #[test]
     pub(super) fn zip_fetch_on_a_dead_channel_settles_missing_at_once() {
         let gather = |chat_id: u64, mid: u64| ZipGather {
@@ -12636,10 +12604,10 @@ mod chat_state_routing_tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Cycle 21 claim B (sends lens): a participant add whose
+    /// A participant add whose
     /// follow-up member refresh fails to dispatch must not
     /// strand the state armed around that refresh. The op's
-    /// main command is outcome-gated (item 128), but the
+    /// main command is outcome-gated, but the
     /// refresh goes through the discarding `send_backend` and
     /// the Busy notice is set after it, so when the backend
     /// dies between the two sends, the dispatch error is
@@ -12827,7 +12795,7 @@ mod chat_state_routing_tests {
 
     /// A history-sync chat upsert: it carries the server's
     /// own per-conversation unread count, authoritative in
-    /// both directions (qc1664 finding 3).
+    /// both directions.
     pub(super) fn history_upsert(unread: u32) -> BackendEvent {
         history_upsert_varied(unread, BASE_TS, true)
     }
@@ -13077,7 +13045,7 @@ mod chat_state_routing_tests {
         assert!(chat_locked(&app), "an uninformed upsert keeps the known lock");
     }
 
-    /// Item 116: the row menu's favorite toggle (apply_favorite,
+    /// The row menu's favorite toggle (apply_favorite,
     /// the handler the menu pick lands in) flips the mirror at
     /// once and writes the flag through to the archive, and it
     /// never sends a backend command: a favorite is a local
@@ -13105,7 +13073,7 @@ mod chat_state_routing_tests {
         assert!(cmd_rx.try_recv().is_err());
     }
 
-    /// Item 116: a chat-list re-sync must not wipe a favorite.
+    /// A chat-list re-sync must not wipe a favorite.
     /// The arrival upsert knows nothing about favorites (the
     /// wire has no such field) and the merge leaves the mirror
     /// flag alone; the archive flag sits in a column the sync
@@ -13124,7 +13092,7 @@ mod chat_state_routing_tests {
         assert_eq!(archived_favorites(&app), vec![CHAT_JID.to_owned()]);
     }
 
-    /// Item 116: the Favorites filter chip reads the live
+    /// The Favorites filter chip reads the live
     /// flags: over two live chats it lists exactly the flagged
     /// one.
     #[test]
@@ -13143,7 +13111,7 @@ mod chat_state_routing_tests {
         assert_eq!(all.len(), 2, "the unfiltered list still shows both chats");
     }
 
-    /// Item 116: the flags are durable across sessions: a new
+    /// The flags are durable across sessions: a new
     /// session loading the same archive (the conversion plus
     /// overlay start_live performs) renders the favorite the
     /// previous session recorded.
@@ -13174,7 +13142,7 @@ mod chat_state_routing_tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Item 116: mode gating. A live session's archive starts
+    /// Mode gating. A live session's archive starts
     /// with no favorites, whatever the demo fixtures carry
     /// (some demo chats are favorited); and in demo mode, with
     /// no session and no archive behind it, the toggle is the
@@ -13257,7 +13225,6 @@ mod chat_state_routing_tests {
     /// server's set replaces the locally persisted copy, so a
     /// block made on another device (or before a restart)
     /// shows correctly, and an unblock elsewhere clears it
-    /// (audit finding 12).
     #[test]
     pub(super) fn server_blocklist_replaces_the_local_set() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
@@ -13360,7 +13327,7 @@ mod chat_state_routing_tests {
         assert_eq!(app.notice_str(), Some(crate::i18n::t("profile.my_saved").as_str()));
     }
 
-    /// Item 126: a profile save whose dispatch fails must
+    /// A profile save whose dispatch fails must
     /// not strand the Saving phase: it clears only in the
     /// read-back and save-failed event arms, which a
     /// command that never left cannot produce.
@@ -13379,7 +13346,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Item 130: at the 320x480 minimum window the profile
+    /// At the 320x480 minimum window the profile
     /// panel fits: the title and the close button stay on
     /// screen, and the form's Save row is reachable by
     /// scrolling the form.
@@ -13566,7 +13533,7 @@ mod chat_state_routing_tests {
     /// that gates receipt sending and into the settings document
     /// persist_settings writes, in both directions. Adopting
     /// sends nothing back beyond the one-time status-audience
-    /// ask (qc1644): a state that lands without the audience
+    /// ask: a state that lands without the audience
     /// keys asks for them once per session.
     #[test]
     pub(super) fn server_read_receipts_setting_is_adopted() {
@@ -13662,7 +13629,7 @@ mod chat_state_routing_tests {
     }
 
     /// The categories the Privacy page has no row for still
-    /// survive into app state (audit finding D6): the fetched
+    /// survive into app state: the fetched
     /// map is stored whole, so the account's call-add, messages
     /// and defense-mode settings are there for anything that
     /// needs the account's actual state.
@@ -13681,7 +13648,7 @@ mod chat_state_routing_tests {
     }
 
     /// The server-pushed account default timer is adopted into
-    /// the local control and persisted (audit finding D8), the
+    /// the local control and persisted, the
     /// same server-wins rule as read receipts, and adopting it
     /// sends nothing back.
     #[test]
@@ -13700,7 +13667,7 @@ mod chat_state_routing_tests {
     }
 
     /// Turning typing indicators off retracts a composing state
-    /// already sent (audit finding D10): the peer must not keep
+    /// already sent: the peer must not keep
     /// seeing "typing..." until the server-side timeout from a
     /// client whose user just turned indicators off.
     #[test]
@@ -13759,8 +13726,8 @@ mod chat_state_routing_tests {
 
     /// The Online row's cycle is exactly the set the category
     /// accepts: `all` and `match_last_seen`, wrapping. The values
-    /// the shared cycle used to offer it (`contacts`, `none`) are
-    /// not in the set, and the sibling rows keep their own set.
+    /// `contacts` and `none` are not in the set, and the sibling
+    /// rows keep their own set.
     #[test]
     pub(super) fn online_cycle_visits_exactly_its_valid_set_and_wraps() {
         assert_eq!(privacy_audiences("online"), ["all", "match_last_seen"]);
@@ -13801,7 +13768,7 @@ mod chat_state_routing_tests {
         assert_eq!(privacy_value_label("match_last_seen"), "Same as last seen");
         assert_eq!(privacy_value_label("contact_blacklist"), "My contacts except…");
         // "known" is a real audience for the Call adds row
-        // (qc1644) and labels as such; genuinely unknown
+        // and labels as such; genuinely unknown
         // spellings display verbatim: the page does not pretend
         // they are an audience it knows.
         assert_eq!(privacy_value_label("known"), "Known contacts");
@@ -13814,8 +13781,7 @@ mod chat_state_routing_tests {
     }
 
     /// The Privacy page's Online row: cycling sends SetPrivacy
-    /// with the server's exact spelling for "same as last seen",
-    /// the value the old shared cycle could never produce.
+    /// with the server's exact spelling for "same as last seen".
     #[test]
     pub(super) fn cycling_online_sends_match_last_seen_with_exact_spelling() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
@@ -13847,8 +13813,7 @@ mod chat_state_routing_tests {
     }
 
     /// The Settings cache-clear must empty every in-memory
-    /// cache, including the media and avatar texture caches it
-    /// used to miss (audit finding 10).
+    /// cache, including the media and avatar texture caches.
     #[test]
     pub(super) fn cache_clear_covers_all_caches() {
         let (mut app, _tx, ctx, _cmd_rx) = live_app();
@@ -14271,7 +14236,7 @@ mod chat_state_routing_tests {
         assert_eq!(store_row(&app).unread, 3);
     }
 
-    /// The first-link double count (qc1634 claim 2): a history
+    /// The first-link double count: a history
     /// payload seeds the badge from its own unread count and
     /// then delivers the very messages that count describes.
     /// The badge must end at the seed, not the seed plus the
@@ -14342,7 +14307,7 @@ mod chat_state_routing_tests {
         assert_eq!(store_row(&app).unread, 3);
     }
 
-    /// qc1664 finding 3: the unread merge is two-way for
+    /// The unread merge is two-way for
     /// history upserts only. A chat read on the phone while
     /// this client was closed arrives at the next link as a
     /// history upsert carrying an authoritative 0, and that 0
@@ -14384,7 +14349,7 @@ mod chat_state_routing_tests {
         assert_eq!(store_row(&app).unread, 1);
     }
 
-    /// qc1664 finding 3, the guarded exception: a history 0
+    /// A history 0
     /// clears a mirrored count only when the payload actually
     /// carried a count and the upsert is not older than the
     /// chat's known activity stamp. A conversation that
@@ -14462,7 +14427,7 @@ mod chat_state_routing_tests {
         assert_eq!(store_row(&app).unread, 0);
     }
 
-    /// qc1664 finding 3, the nonzero leg of the freshness
+    /// the nonzero leg of the freshness
     /// rule: a stale history upsert carrying a nonzero
     /// count must not replace the known count in the
     /// mirror. The archive's gate rejects the stale row,
@@ -15181,12 +15146,7 @@ mod chat_state_routing_tests {
     /// archive row must move with it, or a restart reloads
     /// the pre-edit preview for an idle chat. The message
     /// files in an earlier burst, so the edit is the second
-    /// burst's only event. Even so this test pins the end
-    /// behavior rather than the persist gate itself:
-    /// executed against the pre-fix gate it still passes
-    /// (the batched path writes the row by another route),
-    /// so the gate's discriminating proof is the
-    /// direct-path test below, which fails pre-fix.
+    /// burst's only event.
     #[test]
     pub(super) fn an_incoming_reupsert_moves_the_archive_preview() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
@@ -15441,7 +15401,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// The archive recompute (items 33/34) reads its
+    /// The archive recompute reads its
     /// survivor through the store: a revoked survivor's
     /// archived body is its original text under the
     /// deleted flag, so the recompute must render the
@@ -15701,8 +15661,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Adjudication (cycle 11 unread lens, item 59
-    /// candidate): a non-history upsert carrying a stale
+    /// A non-history upsert carrying a stale
     /// UNREPORTED nonzero count must not adopt it: an
     /// unreported count is one the source does not know,
     /// exactly like an arrival upsert's 0. The fake backend's
@@ -15774,7 +15733,7 @@ mod chat_state_routing_tests {
         assert_eq!(store_row(&app).unread, 5, "and the archive never saw the stale count");
     }
 
-    /// Item 65 (cycle 12/13): the item 59 echo at an
+    /// The echo at an
     /// EQUAL stamp: same-second arrivals do not advance
     /// the known stamp past the echo's snapshot stamp,
     /// so the stale unreported carry must still restore.
@@ -15838,7 +15797,7 @@ mod chat_state_routing_tests {
         assert_eq!(store_row(&app).unread, 5, "and the archive never saw the stale count");
     }
 
-    /// Item 66 (cycle 12/13): a re-upsert of a revoked
+    /// A re-upsert of a revoked
     /// newest message keeps the deleted placeholder in
     /// the preview, in mirror and archive.
     #[test]
@@ -15872,7 +15831,7 @@ mod chat_state_routing_tests {
         assert_eq!(store_row(&app).preview, "This message was deleted", "nor in the archive");
     }
 
-    /// Item 75 (cycle 13): a favorite toggle made during
+    /// A favorite toggle made during
     /// a deferred flush must not be reverted by the
     /// flush's queued FavoritesSync write.
     #[test]
@@ -15896,16 +15855,15 @@ mod chat_state_routing_tests {
         assert!(chat_favorite(&app), "and the mirror agrees");
     }
 
-    /// Cycle 18 batch claim 1: the item 75 shape on the one
-    /// path item 75 did not fix: a LOCAL favorite toggle on
+    /// The shape on the one
+    /// path did not fix: a LOCAL favorite toggle on
     /// a chat whose archive row is still only queued in a
-    /// deferred flush. Unlike item 75's test the chat is
+    /// deferred flush. Unlike the test the chat is
     /// NOT seeded, so the toggle's direct UPDATE lands on
     /// zero archive rows and nothing queues a re-write; the
     /// resumed flush then archives the chat with the
     /// column default (not favorite) and the toggle is
-    /// lost. Construction per the cycle 18 batch verdict:
-    /// the queued row is the same LiveChat literal
+    /// lost. The queued row is the same LiveChat literal
     /// a_flag_change_during_a_deferred_flush_survives_it
     /// queues, applied through apply_chat_upsert so it also
     /// lands in the roster and session.jids.
@@ -15953,7 +15911,7 @@ mod chat_state_routing_tests {
         assert!(chat_favorite(&app), "and the mirror agrees");
     }
 
-    /// Item 76 (cycle 13): when a confirming upsert
+    /// When a confirming upsert
     /// retires the echo that sourced the preview at a
     /// LOWER stamp, the memo follows the confirmed row.
     #[test]
@@ -16016,7 +15974,7 @@ mod chat_state_routing_tests {
         assert_eq!(store_row(&app).preview, "v2", "and the archive agrees");
     }
 
-    /// Item 77 (cycle 13): a MessageSent fallback bind
+    /// A MessageSent fallback bind
     /// that renames the memo's source echo retargets the
     /// memo to the new id.
     #[test]
@@ -16075,7 +16033,7 @@ mod chat_state_routing_tests {
         assert_eq!(store_row(&app).preview, "v2", "and the archive agrees");
     }
 
-    /// Item 69 (cycle 12/13): a kept message drained by
+    /// A kept message drained by
     /// a local echo push during a deferred flush keeps
     /// its queued write through the expiry purge.
     #[test]
@@ -16138,7 +16096,7 @@ mod chat_state_routing_tests {
         assert!(kept.unwrap().1 & store::FLAG_KEPT != 0, "and it is archived as kept");
     }
 
-    /// Item 131: a keep landing AFTER the echo push drained
+    /// A keep landing AFTER the echo push drained
     /// the queued row must still protect its queued write in
     /// the expiry pass: the drain snapshot predates the
     /// keep, so the purge takes the bit from the live word.
@@ -16195,7 +16153,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Item 131: the same late keep must land on the
+    /// The same late keep must land on the
     /// archived row at the deferred flush.
     #[test]
     pub(super) fn a_keep_after_the_drain_keeps_the_archived_flag() {
@@ -16242,7 +16200,7 @@ mod chat_state_routing_tests {
         assert!(kept.unwrap().1 & store::FLAG_KEPT != 0, "and it is archived as kept");
     }
 
-    /// Item 136: a star landing AFTER the trim drained a
+    /// A star landing AFTER the trim drained a
     /// queued row reaches the archive at the flush: the
     /// change writes through to the drain snapshot the
     /// flush resolves from.
@@ -16300,7 +16258,7 @@ mod chat_state_routing_tests {
         assert!(row.unwrap().1 & store::FLAG_STARRED != 0, "and it is archived as starred");
     }
 
-    /// Item 136: a star CLEARED after the drain is not
+    /// A star CLEARED after the drain is not
     /// resurrected from the frozen snapshot at the flush.
     #[test]
     pub(super) fn an_unstar_after_the_drain_does_not_resurrect_the_star() {
@@ -16357,7 +16315,7 @@ mod chat_state_routing_tests {
         assert!(row.unwrap().1 & store::FLAG_STARRED == 0, "and the cleared star stays cleared");
     }
 
-    /// Item 136: an unkeep landing after the drain is
+    /// An unkeep landing after the drain is
     /// honored at the flush instead of archiving the keep
     /// bit from the frozen snapshot.
     #[test]
@@ -16416,7 +16374,7 @@ mod chat_state_routing_tests {
         assert!(row.unwrap().1 & store::FLAG_KEPT == 0, "and the unkeep is honored");
     }
 
-    /// Item 138: a re-upsert of a message revoked in a
+    /// A re-upsert of a message revoked in a
     /// previous session keeps the deleted placeholder: the
     /// placement folds the archive's FLAG_DELETED into the
     /// resolved word, so the mirror and the preview never
@@ -16460,7 +16418,7 @@ mod chat_state_routing_tests {
         assert_ne!(preview, "revoked secret", "the preview never quotes the revoked body");
     }
 
-    /// Item 137: a retention trim during a deferred flush
+    /// A retention trim during a deferred flush
     /// that drains the preview memo's source retargets the
     /// memo, so the surviving newest message's later edits
     /// keep moving the preview in the mirror and the
@@ -16532,7 +16490,7 @@ mod chat_state_routing_tests {
         assert_eq!(preview, "survivor edited", "the surviving newest edit moves the preview");
     }
 
-    /// Item 139: a history fetch whose dispatch fails arms
+    /// A history fetch whose dispatch fails arms
     /// no Fetching latch, in the chat path and the channel
     /// path alike: the latch clears only in the fetch's
     /// event arms, which a dead channel can never produce.
@@ -16572,7 +16530,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Item 140: opening a channel on a dead channel strands
+    /// Opening a channel on a dead channel strands
     /// neither the list mark nor the per-channel info mark.
     #[test]
     pub(super) fn channel_requests_release_when_the_dispatch_fails() {
@@ -16589,7 +16547,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Item 141: a media fetch whose dispatch fails records
+    /// A media fetch whose dispatch fails records
     /// Failed, never a stranded Loading (photo leg; the
     /// sticker, voice and video legs share the shape and
     /// are covered by media_fetches_release below).
@@ -16611,7 +16569,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Item 141: the sticker, voice and video fetch states
+    /// The sticker, voice and video fetch states
     /// settle the same way on a failed dispatch.
     #[test]
     pub(super) fn media_fetches_release_when_the_dispatch_fails() {
@@ -16652,7 +16610,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Item 142: a fetch-once avatar mark armed for a
+    /// A fetch-once avatar mark armed for a
     /// dispatch that never leaves is released, so a later
     /// frame can ask again.
     #[test]
@@ -16683,7 +16641,7 @@ mod chat_state_routing_tests {
         message_id(CHAT_JID, "m1")
     }
 
-    /// Item 143: a media download whose dispatch fails
+    /// A media download whose dispatch fails
     /// strands neither the in-flight entry nor the Busy
     /// notice.
     #[test]
@@ -16707,7 +16665,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Item 145: delete-for-me on a dead channel does not
+    /// Delete-for-me on a dead channel does not
     /// destroy the archive row: the local apply waits for
     /// the dispatch (the clear_chat discipline).
     #[test]
@@ -16731,7 +16689,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Item 146: a revoke whose dispatch fails does not
+    /// A revoke whose dispatch fails does not
     /// tombstone the local row.
     #[test]
     pub(super) fn delete_for_everyone_waits_for_the_dispatch() {
@@ -16744,7 +16702,7 @@ mod chat_state_routing_tests {
         assert!(!row.deleted, "no tombstone lands when the revoke never left");
     }
 
-    /// Item 147: a star toggle whose dispatch fails
+    /// A star toggle whose dispatch fails
     /// persists no flag to the archive and flips no mirror.
     #[test]
     pub(super) fn star_toggle_waits_for_the_dispatch() {
@@ -16762,7 +16720,7 @@ mod chat_state_routing_tests {
         assert!(flags & store::FLAG_STARRED == 0, "the archive star waits for the dispatch");
     }
 
-    /// Item 147: the pin and keep toggles wait the same
+    /// The pin and keep toggles wait the same
     /// way.
     #[test]
     pub(super) fn pin_and_keep_toggles_wait_for_the_dispatch() {
@@ -16795,7 +16753,7 @@ mod chat_state_routing_tests {
         assert!(!row.kept, "the mirror keep waits for the dispatch");
     }
 
-    /// Item 149: a reaction and an edit whose dispatches
+    /// A reaction and an edit whose dispatches
     /// fail do not apply locally.
     #[test]
     pub(super) fn reaction_and_edit_wait_for_the_dispatch() {
@@ -16812,7 +16770,7 @@ mod chat_state_routing_tests {
         assert_eq!(row.body, "hello body", "the edit waits for the dispatch");
     }
 
-    /// Cycle 22, connect claim: the text-message edit
+    /// The text-message edit
     /// rollback snapshot is session-scoped, so an edit
     /// dispatched in a session that ends before its outcome
     /// arrives must not leave its pending_edits entry behind
@@ -16853,7 +16811,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 23, free-a claim 1 (crash boundary): the
+    /// The
     /// text-message edit rollback snapshot is run-scoped,
     /// so an edit dispatched in a run that crashes before
     /// its outcome arrives must not leave its pending_edits
@@ -16896,7 +16854,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Item 148: the archive flip and the mark-unread badge
+    /// The archive flip and the mark-unread badge
     /// wait for their dispatches.
     #[test]
     pub(super) fn chat_actions_wait_for_the_dispatch() {
@@ -16917,7 +16875,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Item 148: mute, lock, the disappearing timer, leave
+    /// Mute, lock, the disappearing timer, leave
     /// and block wait the same way.
     #[test]
     pub(super) fn more_chat_actions_wait_for_the_dispatch() {
@@ -16950,7 +16908,7 @@ mod chat_state_routing_tests {
         assert!(!app.blocked_chats.contains(&chat_id), "the block waits for the dispatch");
     }
 
-    /// Item 151: the member-label pending flag armed for a
+    /// The member-label pending flag armed for a
     /// dispatch that never leaves is released, so the
     /// editor's Save is not disabled for the session.
     #[test]
@@ -16964,7 +16922,7 @@ mod chat_state_routing_tests {
         assert!(app.groups.member_label_pending.is_none(), "the pending flag releases");
     }
 
-    /// Item 134: a group-picture dispatch failure keeps the
+    /// A group-picture dispatch failure keeps the
     /// dispatch error standing; no Busy notice overwrites
     /// it, because only the outcome events can replace a
     /// Busy and a failed dispatch produces none.
@@ -16983,7 +16941,7 @@ mod chat_state_routing_tests {
         assert_ne!(notice.kind, crate::state::NoticeKind::Busy);
     }
 
-    /// Item 144: call Accept and Decline whose dispatches
+    /// Call Accept and Decline whose dispatches
     /// fail arm no pending latch and mark nothing declined.
     #[test]
     pub(super) fn call_actions_release_when_the_dispatch_fails() {
@@ -17024,7 +16982,7 @@ mod chat_state_routing_tests {
         });
     }
 
-    /// Cycle 18, calls claim 1: a waiting-room admit or deny
+    /// A waiting-room admit or deny
     /// releases the waiting latch on failure. The latch clears
     /// only on a fresh waiting-room snapshot, and neither
     /// failure leg produces one: a dispatch that never left
@@ -17087,7 +17045,7 @@ mod chat_state_routing_tests {
         assert!(call.waiting_queue.is_empty(), "a backend-rejected Deny releases the latch");
     }
 
-    /// Cycle 18, calls claim 2: an in-call reaction the
+    /// An in-call reaction the
     /// backend never saw does not stick. my_reaction is set
     /// optimistically around a discarded dispatch and no
     /// event arm settles it: a dispatch failure produces no
@@ -17125,8 +17083,7 @@ mod chat_state_routing_tests {
         assert!(call.my_reaction.is_none(), "a backend-rejected reaction does not stick");
     }
 
-    /// Cycle 19, calls claim 1, as settled by cycle 21:
-    /// the backend answers reaction sends in send order,
+    /// The backend answers reaction sends in send order,
     /// so with two sends unsettled the first failure is
     /// the first send's. It restores nothing while the
     /// second send is still unanswered (its backup
@@ -17172,10 +17129,10 @@ mod chat_state_routing_tests {
             "both reaction sends were rejected, so the original empty reaction restores"
         );
     }
-    /// Cycle 19, calls claim 2, leg B: one control's failure
+    /// One control's failure
     /// does not release a waiting latch that is still in
     /// flight. The failure event is tagged with the control
-    /// that failed (item 216), and the handler spends it on
+    /// that failed, and the handler spends it on
     /// that kind only, so a rejected reaction leaves the
     /// unanswered admit's latch standing instead of
     /// repainting its Admit and Deny buttons.
@@ -17207,7 +17164,7 @@ mod chat_state_routing_tests {
             "the reaction failure leaves the unanswered admit latched"
         );
     }
-    /// Cycle 19, calls claim 2, leg A: an unrelated control's
+    /// An unrelated control's
     /// failure does not roll back a reaction the backend
     /// already accepted. The approval toggle's rejection
     /// reaches the same handler, which takes the reaction backup
@@ -17237,7 +17194,7 @@ mod chat_state_routing_tests {
             "an unrelated control failure keeps the accepted reaction"
         );
     }
-    /// Cycle 19, calls claim 3: a roster snapshot does not
+    /// A roster snapshot does not
     /// settle an unconfirmed hand flip. on_call_participants
     /// rewrites the backup's hand half from the current
     /// optimistic value on every snapshot, so after any
@@ -17348,7 +17305,7 @@ mod chat_state_routing_tests {
         out.textures_delta.clear();
     }
 
-    /// Cycle 19, calls claim 4: a mute failure after a
+    /// A mute failure after a
     /// speaker toggle restores mute off. Each audio toggle
     /// overwrites the pair backup with the current pair, so the
     /// speaker click replaces the mute backup with one
@@ -17396,7 +17353,7 @@ mod chat_state_routing_tests {
         assert!(call.speaker, "the confirmed speaker stays on");
     }
 
-    /// Cycle 20, item 216: failure attribution pops the
+    /// Failure attribution pops the
     /// newest pending kind, but the backend answers
     /// failures in send order. The hand toggle sent first
     /// and the reaction second; the one failure event is
@@ -17435,8 +17392,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 20, item 217, snapshot leg (calls claim 2 and
-    /// free sweep B claim 2, one construction): video and
+    /// Snapshot leg: video and
     /// hand share the VideoHand pending entry, and a roster
     /// snapshot settles it from the hand half alone. With
     /// only a video toggle in flight the hand never moved,
@@ -17479,8 +17435,7 @@ mod chat_state_routing_tests {
         assert!(!call.video_local, "the rejected camera flip reverts");
     }
 
-    /// Cycle 20, item 217, video-state leg (calls claim 3):
-    /// a CallVideoState settles the shared VideoHand entry
+    /// Video-state leg: a CallVideoState settles the shared VideoHand entry
     /// from the video half alone. With only a hand toggle
     /// in flight the local video value never moved, so any
     /// video-state event matches it and drops the backup;
@@ -17518,8 +17473,7 @@ mod chat_state_routing_tests {
         assert!(!call.hand_raised, "the rejected hand flip reverts");
     }
 
-    /// Cycle 20, item 217, failure leg (free sweep A
-    /// claim 2): one CallControlFailed for the shared
+    /// Failure leg: one CallControlFailed for the shared
     /// VideoHand entry restores both halves from the pair
     /// backup, rolling back a hand raise whose send
     /// succeeded. No later event re-assigns hand_raised
@@ -17566,7 +17520,7 @@ mod chat_state_routing_tests {
         assert!(call.hand_raised, "a roster snapshot does not restore a rolled-back hand either");
     }
 
-    /// Cycle 20, item 218: any waiting-room snapshot
+    /// Any waiting-room snapshot
     /// settles WaitingAdmit regardless of its content. A
     /// snapshot still listing the guest as waiting answers
     /// nothing, yet it spends the admit's settlement, so
@@ -17608,8 +17562,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 20, item 219, speaker-rejected ordering
-    /// (calls claim 5): an audio failure restores the
+    /// Speaker-rejected ordering: an audio failure restores the
     /// whole (muted, speaker) pair from a backup that
     /// still covers the mute half after a CallAudioState
     /// already confirmed it, so the speaker's rejection
@@ -17656,8 +17609,7 @@ mod chat_state_routing_tests {
         assert!(!call.speaker, "the rejected speaker reverts");
     }
 
-    /// Cycle 20, item 219, mute-rejected ordering (free
-    /// sweep B claim 1): the same pair restore, one
+    /// Mute-rejected ordering: the same pair restore, one
     /// ordering over. A CallAudioState confirms the
     /// speaker half first; the mute's later failure then
     /// restores the stale speaker value from the pair
@@ -17704,7 +17656,7 @@ mod chat_state_routing_tests {
         assert!(!call.muted, "the rejected mute reverts");
     }
 
-    /// Cycle 20, item 220: InviteCallParticipant registers
+    /// InviteCallParticipant registers
     /// no pending kind, yet its backend rejection emits
     /// the shared CallControlFailed, which the handler
     /// attributes to the newest unrelated pending kind:
@@ -17740,7 +17692,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 20, item 220, dispatch leg: the invite closes
+    /// The invite closes
     /// the picker before its outcome-discarding dispatch,
     /// so on a dead channel the picker closes on a command
     /// that never left.
@@ -17757,7 +17709,7 @@ mod chat_state_routing_tests {
         assert!(app.calls.invite_open, "the picker stays open when the invite never left");
     }
 
-    /// Cycle 18, calls claim 3: a mute or speaker toggle
+    /// A mute or speaker toggle
     /// clicked on a dead channel does not flip. The overlay's
     /// action match flips muted / speaker and arms a
     /// backup before a discarded dispatch; only
@@ -17798,7 +17750,7 @@ mod chat_state_routing_tests {
         assert!(call.speaker_queue.is_empty(), "no speaker backup arms when nothing left");
     }
 
-    /// Cycle 18, calls claim 4: the camera and hand-raise
+    /// The camera and hand-raise
     /// toggles wait for the dispatch. toggle_call_video and
     /// toggle_call_hand take a backup and flip before
     /// a discarded dispatch; the flips settle only on
@@ -17823,7 +17775,7 @@ mod chat_state_routing_tests {
         assert!(call.hand_queue.is_empty(), "no hand backup arms when nothing left");
     }
 
-    /// Cycle 18, calls claim 5: a member fetch for the call
+    /// A member fetch for the call
     /// invite picker whose dispatch fails leaves no
     /// fetch-once mark behind. ensure_call_members inserts
     /// the chat into members_requested before a discarded
@@ -17873,7 +17825,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 21, calls claim 1 / free-B claim 1: a mute
+    /// A mute
     /// double toggle whose two sends both fail ends
     /// unmuted. note_control_send keeps one AudioMute entry
     /// for both sends and the second click overwrites
@@ -17956,8 +17908,7 @@ mod chat_state_routing_tests {
         assert!(!call.muted, "both mute sends were rejected, so the call stays unmuted");
     }
 
-    /// Cycle 21, calls claim 1 / idiomatic claim 1 / free-B
-    /// claim 2, video leg: a video double toggle whose two
+    /// A video double toggle whose two
     /// sends both fail ends with the camera off. The second
     /// toggle overwrites the video backup with the intermediate
     /// optimistic value over the shared VideoHand entry, so
@@ -18030,8 +17981,7 @@ mod chat_state_routing_tests {
         assert!(!call.video_local, "both video sends were rejected, so the camera stays off");
     }
 
-    /// Cycle 21, calls claim 1 / idiomatic claim 1 / free-B
-    /// claim 2, hand leg: a hand double toggle whose two
+    /// A hand double toggle whose two
     /// sends both fail ends with the hand down. The second
     /// toggle overwrites the hand backup with the intermediate
     /// optimistic value over the shared VideoHand entry, so
@@ -18105,8 +18055,7 @@ mod chat_state_routing_tests {
         assert!(!call.hand_raised, "both hand sends were rejected, so the hand stays down");
     }
 
-    /// Cycle 21, calls claim 3 / idiomatic claim 1 / free-B
-    /// claim 3: a failed first reaction send does not roll
+    /// A failed first reaction send does not roll
     /// back the reaction that replaced it. The second send
     /// overwrites the reaction backup with the first reaction
     /// over the single Reaction entry, so the first send's
@@ -18167,7 +18116,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 21, calls claim 2: the backend confirmations
+    /// The backend confirmations
     /// for two video toggles settle the video half. Each
     /// CallVideoState is equality-gated against the current
     /// optimistic value but applied unconditionally, so the
@@ -18248,7 +18197,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 21, calls claim 4: a failed admit for one user
+    /// A failed admit for one user
     /// keeps another user's in-flight admit latched. Two
     /// admits share the single waiting latch and the
     /// single WaitingAdmit entry, so the first user's
@@ -18315,7 +18264,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 22, calls claim: a live call with unsettled
+    /// A live call with unsettled
     /// per-send control queues is never torn down when its
     /// session ends. end_live_session clears only the call
     /// history mirrors, never calls.active, and start_live
@@ -18361,7 +18310,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 22, calls claim: a live call with unsettled
+    /// A live call with unsettled
     /// per-send control queues is never torn down when its
     /// backend crashes. The Crashed arm fails the pending
     /// echoes but never touches calls.active, so the dead
@@ -18416,7 +18365,7 @@ mod chat_state_routing_tests {
         assert!(!app.calls.link_busy);
     }
 
-    /// Item 150: label toggles whose dispatches fail apply
+    /// Label toggles whose dispatches fail apply
     /// no association, on a chat or on a message.
     #[test]
     pub(super) fn label_toggles_wait_for_the_dispatch() {
@@ -18437,7 +18386,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Item 157: a failed business-profile fetch is not
+    /// A failed business-profile fetch is not
     /// re-dispatched by the next ensure call, for a contact
     /// profile or the account's own profile: the ensure
     /// callers run every frame while their surfaces paint.
@@ -18456,7 +18405,7 @@ mod chat_state_routing_tests {
         assert!(cmd_rx.try_recv().is_err(), "a failed own fetch is not re-dispatched per frame");
     }
 
-    /// Item 159: a first catalog page answered twice does
+    /// A first catalog page answered twice does
     /// not duplicate its products.
     #[test]
     pub(super) fn a_duplicate_first_catalog_page_does_not_duplicate_products() {
@@ -18478,7 +18427,7 @@ mod chat_state_routing_tests {
         assert_eq!(state.products.len(), 1, "one first page lands once");
     }
 
-    /// Item 158: a later page's failure on a visibly empty
+    /// A later page's failure on a visibly empty
     /// catalog (a hidden-only first page) keeps the
     /// load-more row painted: it is that page's retry.
     #[test]
@@ -18527,7 +18476,7 @@ mod chat_state_routing_tests {
         assert!(load_more, "the load-more retry paints for the stranded cursor");
     }
 
-    /// Item 160: a catalog fetch whose dispatch fails
+    /// A catalog fetch whose dispatch fails
     /// releases the loading flag the click armed, and the
     /// failure lands as the catalog's failure text.
     #[test]
@@ -18558,7 +18507,7 @@ mod chat_state_routing_tests {
         assert!(state.failed.is_some(), "the failure lands as the catalog's failure text");
     }
 
-    /// Cycle 21, session family (media leg): photo, sticker,
+    /// Photo, sticker,
     /// voice, video and poster fetches are armed Loading only
     /// on dispatch and settled only by the session's outcome
     /// events, so a fetch in flight when the session ends can
@@ -18692,7 +18641,7 @@ mod chat_state_routing_tests {
         assert!(refetched, "the next session re-dispatches the photo fetch");
     }
 
-    /// Cycle 23, crash-fetch family: crash twin of the
+    /// Crash twin of the
     /// session-end test above. A crash restart never
     /// traverses end_live_session, so the five Loading
     /// entries must be released at the crash boundary too;
@@ -18807,13 +18756,13 @@ mod chat_state_routing_tests {
         assert!(refetched, "the restarted run re-dispatches the photo fetch");
     }
 
-    /// Cycle 22, free-a claim 3: a synced sticker's
+    /// A synced sticker's
     /// by-reference fetch is armed in the picker's in-flight
     /// set on dispatch and removed only by the ended
     /// session's StickerRefBytes / StickerRefFetchFailed
     /// arms, and the picker's row queues a fetch only for a
     /// hash outside that set. Unlike the five media fetch
-    /// maps item 253 released, end_live_session never clears
+    /// maps released, end_live_session never clears
     /// this set, so a hash in flight at logout is never
     /// re-asked in the next session.
     #[test]
@@ -18856,7 +18805,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 23, crash-fetch family: crash twin of the
+    /// Crash twin of the
     /// session-end test above.
     #[test]
     pub(super) fn a_synced_sticker_fetch_in_flight_at_a_crash_is_reasked_in_the_restarted_run() {
@@ -18883,14 +18832,13 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 21, session family (business profile leg): the
+    /// The
     /// profile fetching marks are armed only on a dispatched
     /// FetchBusinessProfile / FetchOwnBusinessProfile and
     /// removed only in the fetched and failed arms, and both
     /// ensure fns gate on them every frame. A mark stranded
     /// by a session that ends mid-fetch must release at the
-    /// boundary; the failure latches are not this fix's to
-    /// touch (items 157/225 govern those).
+    /// boundary; the failure latches are not touched here.
     #[test]
     pub(super) fn business_profile_fetches_in_flight_at_session_end_are_released_and_refetchable() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
@@ -18950,7 +18898,7 @@ mod chat_state_routing_tests {
         assert!(saw_own, "the next session re-dispatches the own profile fetch");
     }
 
-    /// Cycle 23, crash-fetch family: crash twin of the
+    /// Crash twin of the
     /// session-end test above.
     #[test]
     pub(super) fn business_profile_fetches_in_flight_at_a_crash_are_released_and_refetchable() {
@@ -19002,7 +18950,7 @@ mod chat_state_routing_tests {
         assert!(saw_own, "the restarted run re-dispatches the own profile fetch");
     }
 
-    /// Cycle 21, session family (catalog leg): a catalog page
+    /// A catalog page
     /// fetch in flight when the session ends can never land
     /// its fetched or failed arm, so the loading flag must
     /// release at the boundary, leaving the loaded pages, the
@@ -19151,7 +19099,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 22, labels claim: a collections fetch in flight
+    /// A collections fetch in flight
     /// at session end strands collections forever when the
     /// catalog page itself landed. fetch_plan gates the
     /// collections leg on a recorded failure and there is no
@@ -19229,7 +19177,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 23, crash-fetch family: crash twin of the
+    /// Crash twin of the
     /// session-end test above.
     #[test]
     pub(super) fn a_collections_fetch_in_flight_at_a_crash_is_reasked_in_the_restarted_run() {
@@ -19292,7 +19240,7 @@ mod chat_state_routing_tests {
         assert!(reasked, "the restarted run re-dispatches the collections fetch");
     }
 
-    /// Item 152: a completed link resets pair_code_shown,
+    /// A completed link resets pair_code_shown,
     /// so a later session's code mode can reach the number
     /// form again.
     #[test]
@@ -19305,15 +19253,10 @@ mod chat_state_routing_tests {
         assert!(!app.pair_code_shown, "the shown latch resets when the link completes");
     }
 
-    /// Cycle 18, connect claim 1: a pair-code request the
+    /// A pair-code request the
     /// backend refuses returns the panel to the number form:
     /// the failure settles the status, and pair_code_shown
-    /// resets with it, on the Error leg. (The QrExpired leg
-    /// this test once carried is superseded by cycle 21,
-    /// connect claim 4: an expiry while a pair-code request
-    /// is still outstanding leaves the waiting panel alone,
-    /// pinned by
-    /// a_qr_expiry_while_a_pair_code_is_still_coming_keeps_the_waiting_panel.)
+    /// resets with it, on the Error leg.
     #[test]
     pub(super) fn a_failed_pair_code_request_returns_the_panel_to_the_number_form() {
         // Error leg: the backend refused the dispatched request.
@@ -19341,7 +19284,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Item 153: at the 320x480 minimum window the connect
+    /// At the 320x480 minimum window the connect
     /// column's pairing-mode switch stays reachable: the
     /// column scrolls, and after scrolling it paints inside
     /// the window.
@@ -19399,7 +19342,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Item 69, flag leg: a starred message drained by
+    /// A starred message drained by
     /// a local echo push during a deferred flush keeps
     /// its star at the flush.
     #[test]
@@ -19446,8 +19389,7 @@ mod chat_state_routing_tests {
         assert!(row.unwrap().1 & store::FLAG_STARRED != 0, "and it keeps its star");
     }
 
-    /// Adjudication (cycle 11 panic lens, item 60
-    /// candidate): a fresh history upsert adopts a wire count
+    /// A fresh history upsert adopts a wire count
     /// verbatim, u32::MAX included; one live arrival must not
     /// overflow the badge increment (a debug panic, a silent
     /// wrap to 0 in release).
@@ -19471,8 +19413,7 @@ mod chat_state_routing_tests {
         assert_eq!(chat_unread(&app), u32::MAX, "the badge saturates instead of wrapping");
     }
 
-    /// Adjudication (cycle 11 preview lens, item 61
-    /// candidate): the duplicate collapse removes the Failed
+    /// The duplicate collapse removes the Failed
     /// echo the preview memo names when the echo's send-time
     /// stamp is strictly greater than the confirmed row's
     /// server stamp, leaving a dead memo entry; the confirmed
@@ -19558,7 +19499,7 @@ mod chat_state_routing_tests {
         assert_eq!(chat.preview, "v3", "a later re-upsert still moves the preview");
     }
 
-    /// Adjudication discriminator for item 61: with the echo
+    /// With the echo
     /// stamped at the confirmed row's own stamp (a tie), item
     /// 52's tie leg adopts the confirmed row and the preview
     /// moves correctly even on the unmodified tree.
@@ -19605,7 +19546,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Adjudication (item 61, receipt leg): the same dead
+    /// The same dead
     /// memo via collapse_failed_echo on the receipt path,
     /// which runs no freshness judgment at all; the confirmed
     /// row's next upsert must still move the preview.
@@ -19983,7 +19924,7 @@ mod chat_state_routing_tests {
             sent.contains(&BackendCommand::MarkChatRead { chat_jid: CHAT_JID.to_owned() }),
             "the read patch goes out even with receipts off: {sent:?}"
         );
-        // Since qc1644 the receipts go out too: the library
+        // Since the receipts go out too: the library
         // downgrades them to read-self for the user's own
         // devices when the toggle is off, exactly like
         // WhatsApp, so the app no longer suppresses them.
@@ -20024,7 +19965,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// qc1654 Claim H, the restart shape: the badge stands at
+    /// The badge stands at
     /// a seeded count whose messages are not in this session's
     /// receipt queue (the queue starts empty on every start).
     /// A genuine read action must still clear the badge in the
@@ -20061,7 +20002,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// qc1654 Claim H, the group shape of the same
+    /// the group shape of the same
     /// manifestation (the owner's report was group-heavy): a
     /// group chat's seeded badge with an empty receipt queue
     /// clears on engagement exactly like a direct chat's, in
@@ -20307,7 +20248,7 @@ mod chat_state_routing_tests {
         (download, cache)
     }
 
-    /// qc1660 LOW-1: a chat clear removes archive rows the
+    /// A chat clear removes archive rows the
     /// mirror never held (the deletion is keyed by the
     /// event's JID); those rows' saved downloads and cached
     /// playback files go with them (privacy audit A3), as
@@ -20473,8 +20414,7 @@ mod chat_state_routing_tests {
     /// The other half of the merge rule: an upsert that does
     /// carry the state (the fake's chat-action and LeaveGroup
     /// echoes) still lands, so demo-mode flows that report
-    /// archive/pin through upserts keep working (logic review
-    /// F14).
+    /// archive/pin through upserts keep working.
     #[test]
     pub(super) fn informed_upsert_still_lands() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
@@ -20488,7 +20428,7 @@ mod chat_state_routing_tests {
         assert!(archived_pinned(&app));
     }
 
-    /// Cycle 18, sends claim 7: a call-link join whose
+    /// A call-link join whose
     /// dispatch fails arms no outgoing-link flag, and a later
     /// Connecting phase for a real chat is not adopted as a
     /// link call.
@@ -20514,7 +20454,7 @@ mod chat_state_routing_tests {
             app.calls.active.as_ref().map(|c| (c.chat_id, c.link))
         );
     }
-    /// Cycle 18, labels claim 2: a collections fetch whose
+    /// A collections fetch whose
     /// dispatch fails releases its collections loading flag,
     /// and the released flag puts the collections leg back
     /// in the reopen fetch plan.
@@ -20549,10 +20489,10 @@ mod chat_state_routing_tests {
         assert!(state.fetch_plan().1, "the released flag puts collections back in the reopen plan");
     }
 
-    /// Cycle 18, labels claim 3 (idiomatic claim 2): a
+    /// A
     /// product image fetch queued by a catalog paint whose
     /// dispatch fails releases the Loading state the paint
-    /// armed, the way item 160's catalog leg does.
+    /// armed, the way the catalog leg does.
     #[test]
     pub(super) fn a_product_image_dispatch_failure_releases_the_loading_state() {
         let (mut app, _tx, ctx, cmd_rx) = live_app();
@@ -20613,7 +20553,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 18, labels claim 4: an order details fetch whose
+    /// An order details fetch whose
     /// dispatch fails does not strand the open dialog on
     /// Loading: the dialog settles to Failed.
     #[test]
@@ -20645,10 +20585,10 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 18, idiomatic claim 1 (sends claim 5): a video
+    /// A video
     /// poster fetch whose dispatch fails records Failed, the
     /// state the retry gestures re-run, never a stranded
-    /// Loading (the poster leg of item 141's shape).
+    /// Loading.
     #[test]
     pub(super) fn poster_fetch_releases_when_the_dispatch_fails() {
         let (mut app, tx, ctx, cmd_rx) = live_app();
@@ -20673,7 +20613,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 18, sends claim 11: a verified-name fetch whose
+    /// A verified-name fetch whose
     /// direct channel send fails keeps the identity
     /// unchecked, so a later frame can ask again. The session
     /// is made real first: a fake session never fetches.
@@ -20689,11 +20629,11 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 18, sends claim 13: the profile dock's reported
+    /// The profile dock's reported
     /// messages fetch must not spend its fetch-once mark on
     /// a dispatch that never left. The fetch block lives
     /// only in the dock paint path, so the dock is painted
-    /// the way the item 153 / 158 run_pass tests paint their
+    /// the way the / 158 run_pass tests paint their
     /// surfaces, with the chat staged as an own-admin group.
     #[test]
     pub(super) fn a_reported_messages_fetch_on_a_dead_channel_keeps_the_chat_unrequested() {
@@ -20720,7 +20660,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 18, free-b claim 1 (sends claim 1): a group
+    /// A group
     /// info save whose dispatch fails files no pending
     /// snapshot, and cannot poison the next save: after a
     /// live channel is re-seeded, a "Beta" save confirmed by
@@ -20764,7 +20704,7 @@ mod chat_state_routing_tests {
         assert_eq!(archive_title, "Beta", "the archive takes the confirmed save's subject");
     }
 
-    /// Cycle 18 adjudication helper: seeds a live group chat
+    /// Seeds a live group chat
     /// titled "Group" through a chat upsert and returns its
     /// chat id.
     pub(super) fn seed_group_chat_c18(
@@ -20799,7 +20739,7 @@ mod chat_state_routing_tests {
         chat_id
     }
 
-    /// Cycle 18, labels claim 1 (item 163): a failed
+    /// A failed
     /// own-business fetch is retried when the business
     /// settings reopen. The failure latch releases when
     /// another settings page shows (the settings page's
@@ -20849,7 +20789,7 @@ mod chat_state_routing_tests {
             other => panic!("expected a retried FetchOwnBusinessProfile, got {other:?}"),
         }
     }
-    /// Cycle 18, sends claim 2: a clear whose dispatch fails
+    /// A clear whose dispatch fails
     /// arms no pending clear. The entry is removed only by
     /// the ChatCleared / ClearChatFailed arms, which a
     /// command that never left can never produce.
@@ -20868,7 +20808,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 18, sends claim 3: a delete whose dispatch fails
+    /// A delete whose dispatch fails
     /// arms no pending chat delete, for the same reason as
     /// the clear above.
     #[test]
@@ -20884,7 +20824,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 18, sends claim 9: a read-receipts toggle whose
+    /// A read-receipts toggle whose
     /// dispatch fails keeps the known value; no PrivacyState
     /// or failure answer can reconcile a command that never
     /// left.
@@ -20897,7 +20837,7 @@ mod chat_state_routing_tests {
         assert!(app.read_receipts, "a toggle that never left keeps the known value");
     }
 
-    /// Cycle 18, sends claim 10: the link-previews handover
+    /// The link-previews handover
     /// in poll_workers must not mark the preference synced
     /// when its dispatch fails, or no later frame re-issues
     /// it. poll_workers takes the egui context the harness
@@ -20915,7 +20855,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 18, sends claim 12: the frame loop's group
+    /// The frame loop's group
     /// member sync (sync_presence_watch) must not spend its
     /// fetch-once mark on a dispatch that never left, on
     /// either of two calls.
@@ -20934,7 +20874,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 22, connect claim: the fetched group member
+    /// The fetched group member
     /// state is session-scoped, so a member list fetched in
     /// a session that ends must not ride into the next
     /// session. On this tree live_members and the
@@ -20991,7 +20931,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 23, crash-fetch family: crash twin of the
+    /// Crash twin of the
     /// session-end test above.
     #[test]
     pub(super) fn a_member_fetch_from_a_crashed_run_does_not_suppress_the_restarted_runs_fetch() {
@@ -21047,7 +20987,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 18, sends claim 14: a PrivacyState without the
+    /// A PrivacyState without the
     /// statusprivacy keys must not spend the session's one
     /// status-privacy ask on a dispatch that never left.
     #[test]
@@ -21152,7 +21092,7 @@ mod chat_state_routing_tests {
         assert!(app.presence_watch.is_none(), "no subscription left, so the watch stays unarmed");
     }
 
-    /// Cycle 19, free-b claim 1: a second group info save
+    /// A second group info save
     /// filed while the first is unsettled replaces the
     /// pending subject, so the two confirmations land the
     /// second save's subject, the one the server holds.
@@ -21183,7 +21123,7 @@ mod chat_state_routing_tests {
         assert_eq!(archive_title, "Beta", "the archive takes the second save's subject");
     }
 
-    /// Cycle 19, free-b claim 1, failure leg: when the first
+    /// When the first
     /// of two in-flight saves fails and the second succeeds,
     /// the success still applies the second subject instead
     /// of being stranded by the failure's pending removal.
@@ -21218,8 +21158,7 @@ mod chat_state_routing_tests {
         assert_eq!(archive_title, "Beta", "the archive takes the surviving save's subject");
     }
 
-    /// Cycle 21, labels claim 1 (items 191/221, session
-    /// boundary): the group-info FIFO queue is session-scoped
+    /// The group-info FIFO queue is session-scoped
     /// state, so a save dispatched in a session that ends
     /// before its outcome arrives must not ride into the next
     /// session. On this tree the queue survives
@@ -21294,8 +21233,7 @@ mod chat_state_routing_tests {
         assert_eq!(archive_title, "Beta", "the archive takes the session 2 save's subject");
     }
 
-    /// Cycle 21, labels claim 2 (item 151, session boundary):
-    /// the member-label pending flag clears only in the
+    /// The member-label pending flag clears only in the
     /// MemberLabelSet / MemberLabelFailed outcome events, so
     /// a label set in a session that ends before its outcome
     /// arrives must be released at the boundary. On this tree
@@ -21347,9 +21285,8 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 22, free-b claim 2 (items 239/240, crash
-    /// boundary): a backend crash is a second session boundary
-    /// the items 239/240 fix misses, because the Crashed arm
+    /// A backend crash is a second session boundary,
+    /// because the Crashed arm
     /// restarts by re-issuing ConnectQr on the same session
     /// object and never traverses end_live_session, so the
     /// group-info FIFO queue is never cleared there. The new
@@ -21418,8 +21355,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 22, free-b claim 2 (items 239/240, crash
-    /// boundary): the member-label pending flag is cleared
+    /// The member-label pending flag is cleared
     /// only by end_live_session and by the MemberLabelSet /
     /// MemberLabelFailed outcomes, and a crash restart on the
     /// same session object reaches neither, so the dead run's
@@ -21462,7 +21398,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 22, unread claim (session boundary): the
+    /// The
     /// mark-unread snapshot in `pending_unread` is
     /// session-scoped state, because it is consumed only by
     /// the ended session's ChatReadChanged / MarkUnreadFailed
@@ -21567,7 +21503,7 @@ mod chat_state_routing_tests {
         assert_eq!(archive_unread, 0, "the archive row rolls back to 0 too");
     }
 
-    /// Cycle 23, unread claim (crash boundary): the
+    /// The
     /// mark-unread snapshot in `pending_unread` is
     /// run-scoped state, because it is consumed only by the
     /// crashed run's ChatReadChanged / MarkUnreadFailed
@@ -21671,7 +21607,7 @@ mod chat_state_routing_tests {
         assert_eq!(archive_unread, 0, "the archive row rolls back to 0 too");
     }
 
-    /// Cycle 19, labels claim 1 (item 163 residue): closing
+    /// Closing
     /// Settings on the Business tab and reopening straight
     /// onto Business ends the visit too, so the failed own
     /// business fetch is asked again on the reopen.
@@ -21713,7 +21649,7 @@ mod chat_state_routing_tests {
         }
     }
 
-    /// Cycle 19, labels claim 2: the order dialog's line
+    /// The order dialog's line
     /// total must not overflow on wire-maximum price and
     /// quantity. On this tree the paint panics with
     /// "attempt to multiply with overflow" at
@@ -21747,7 +21683,7 @@ mod chat_state_routing_tests {
         out.textures_delta.clear();
     }
 
-    /// Cycle 19, idiomatic claim 2: a read mark whose
+    /// A read mark whose
     /// dispatches never leave keeps the receipt queue and
     /// the badge, so the mark can be earned again.
     #[test]
@@ -21779,7 +21715,7 @@ mod chat_state_routing_tests {
         assert_eq!(chat_unread(&app), 1, "a mark that never left keeps the badge");
     }
 
-    /// Cycle 19, sends claim 1 (idiomatic claim 3): picking
+    /// Picking
     /// the 24 hours default timer on a dead channel flips
     /// and persists nothing.
     #[test]
@@ -21861,7 +21797,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 19, sends claim 2: a status privacy change on
+    /// A status privacy change on
     /// a dead channel leaves the audience mirror alone.
     #[test]
     pub(super) fn a_status_privacy_change_on_a_dead_channel_leaves_the_mirror_alone() {
@@ -21880,7 +21816,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 19, sends claim 3: a privacy exception edit on
+    /// A privacy exception edit on
     /// a dead channel leaves the exception mirror alone.
     #[test]
     pub(super) fn a_privacy_exception_edit_on_a_dead_channel_leaves_the_mirror_alone() {
@@ -21894,7 +21830,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 19, idiomatic claim 6: a status mute on a dead
+    /// A status mute on a dead
     /// channel does not flip the session mirror.
     #[test]
     pub(super) fn a_status_mute_on_a_dead_channel_does_not_flip_the_mirror() {
@@ -21998,7 +21934,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 20, free-a claim 1 (item 221): two group info
+    /// Two group info
     /// saves are in flight, the first lands and the second is
     /// rejected. The first confirmation must apply only the
     /// first save's subject: the rejected second subject must
@@ -22044,7 +21980,7 @@ mod chat_state_routing_tests {
         assert_eq!(archive_title, "Alpha", "the archive keeps the subject of the save that landed");
     }
 
-    /// Cycle 20, connect claim 1 (item 222): a QR rotation
+    /// A QR rotation
     /// landing while a pair code is held must not regress the
     /// session out of CodeReady, and the later QrExpired must
     /// then leave the held code and its panel alone, per item
@@ -22103,9 +22039,9 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 23, connect claim 1: the Error arm never clears a
+    /// The Error arm never clears a
     /// held pair code, unlike TemporaryBan, Crashed and
-    /// Connected, so item 222's QrCode guard then leaves the
+    /// Connected, so the QrCode guard then leaves the
     /// session Failed with a fresh QR unpresentable until the
     /// TTL sweep.
     #[test]
@@ -22161,7 +22097,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 20, connect claim 2 (item 223): the per-frame
+    /// The per-frame
     /// pair-code TTL sweep is the expiry teardown, so after it
     /// runs the status must no longer name the dead code's
     /// state.
@@ -22188,10 +22124,10 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 21, connect claim 1 (adjudication A): a crash
+    /// A crash
     /// during a pair-code flow clears the QR and resets the
-    /// shown latch but, unlike the TemporaryBan arm (item 193),
-    /// never clears the held pair code, so item 222's QrCode
+    /// shown latch but, unlike the TemporaryBan arm,
+    /// never clears the held pair code, so the QrCode
     /// guard (which requires pair_code.is_none()) refuses to
     /// restore WaitingQr for the recovery rotation the Crashed
     /// arm itself re-issues, and the stored QR is never painted
@@ -22253,7 +22189,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 21, connect claim 2 (adjudication B): item 223's
+    /// The
     /// pair-code TTL sweep writes WaitingQr over any non-linked
     /// status (its only guard is !is_linked(), not
     /// status == CodeReady), so with a code held under
@@ -22305,7 +22241,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 21, free-a claim 1 (adjudication C): item 222's
+    /// The
     /// QrCode guard keys on the pair_code_shown latch, which is
     /// armed at click time before any code exists, so when a
     /// connection loss lands while a pair-code request is still
@@ -22357,10 +22293,10 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 21, free-b claim 4 (adjudication D): QrExpired
+    /// QrExpired
     /// kills an in-flight pair-code flow, because its arm
     /// exempts only a code that already landed (CodeReady),
-    /// not the waiting panel item 192's contract describes:
+    /// not the waiting panel the contract describes:
     /// with the latch armed and no code held yet, the expiry
     /// tears down the panel and fails the status, and the
     /// PairCode that then lands is held invisibly.
@@ -22401,7 +22337,7 @@ mod chat_state_routing_tests {
         assert!(app.pair_code_shown, "the landed code lands on a panel that is still shown");
     }
 
-    /// Cycle 20, preview verdict (item 228): an event edit of
+    /// An event edit of
     /// the newest message moves the chat preview, in the
     /// mirror and the archive, the way a text edit does (item
     /// 23). Rename leg first, then the cancel leg.
@@ -22524,14 +22460,13 @@ mod chat_state_routing_tests {
         assert_eq!(archived_body(&app), "Event canceled", "archived body after the cancel");
     }
 
-    /// Cycle 21, preview claim 1 (item 228's archive leg;
-    /// also batch claim 1 and free-b claim 5): a peer event
+    /// A peer event
     /// edit of a chat's newest message, in a chat the mirror
     /// holds no row for, delivered through the real event
     /// queue (so the batch is active when it applies and the
     /// archive write is deferred to the flush), moves the
     /// chat preview in the mirror and the archive, the way
-    /// an unmirrored text edit does (item 50). Rename leg
+    /// an unmirrored text edit does. Rename leg
     /// first, then the cancel leg.
     #[test]
     pub(super) fn an_event_edit_beyond_the_mirror_inside_a_batch_moves_the_preview() {
@@ -22668,7 +22603,7 @@ mod chat_state_routing_tests {
         assert_eq!(archive_preview(&app), "Event canceled", "archive preview after the cancel");
     }
 
-    /// Cycle 22, batch claim: the item 241 fix refreshes an
+    /// The fix refreshes an
     /// edited event's chat preview from the archive in
     /// finish_event_batch's DeferredWrites step only if the
     /// session mirror holds no row at all for the chat at
@@ -22800,7 +22735,7 @@ mod chat_state_routing_tests {
         assert_eq!(archive_preview(&app), "Monday hike", "archive preview after the rename");
     }
 
-    /// Cycle 23, batch claim (item 257): the flush gate is
+    /// The flush gate is
     /// defeated when the edited message itself enters the
     /// mirror between apply and flush, because a same-batch
     /// pre-edit upsert of that message makes it mirrored at
@@ -22934,7 +22869,7 @@ mod chat_state_routing_tests {
         assert_eq!(archive_preview(&app), "Monday hike", "archive preview after the rename");
     }
 
-    /// Cycle 23, claim 1: a text edit of an archive-only
+    /// A text edit of an archive-only
     /// newest message, followed in the same batch by an
     /// older upsert, must keep the edited text as the chat
     /// preview in the mirror and the archive.
@@ -23028,7 +22963,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 23, claim 2: a lone older upsert must not steal
+    /// A lone older upsert must not steal
     /// the preview from an archive-only newer message.
     #[test]
     pub(super) fn a_lone_older_upsert_keeps_the_archive_only_newer_preview() {
@@ -23096,7 +23031,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 21, free-a claim 2: two event edits in flight.
+    /// Two event edits in flight.
     /// Edit 1 renames my event Alpha -> Bravo and edit 2
     /// renames it Bravo -> Charlie before edit 1 confirms.
     /// The EventEdited that confirms edit 1 must leave edit
@@ -23244,14 +23179,13 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 22, free-a claim 2 (item 242, session
-    /// boundary): the event-edit rollback queue is
+    /// The event-edit rollback queue is
     /// session-scoped state, so an edit dispatched in a
     /// session that ends before its outcome arrives must
     /// not ride into the next session. On this tree
     /// pending_event_edits survives end_live_session, which
     /// clears the group-info queue and the member-label
-    /// pending flag (items 239/240) but not this queue, and
+    /// pending flag but not this queue, and
     /// message ids are deterministic hashes of the chat JID
     /// and the protocol id, so session 2's re-seeded event
     /// keys the same mid: its Bravo -> Charlie edit queues
@@ -23264,7 +23198,7 @@ mod chat_state_routing_tests {
         const GROUP_JID: &str = "120363001234567922@g.us";
         let (mut app, tx, ctx, cmd_rx) = live_app();
         let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
-        // The event seed, exactly as the item 242 test
+        // The event seed, exactly as the test
         // builds it; session 2 re-seeds the same event under
         // the same protocol id at its confirmed name.
         let seed_event = |tx: &std::sync::mpsc::Sender<BackendEvent>, name: &str| {
@@ -23426,7 +23360,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 23, free-a claim 1 (crash boundary): the
+    /// The
     /// event-edit rollback queue is run-scoped state, so an
     /// edit dispatched in a run that crashes before its
     /// outcome arrives must not ride into the restarted run.
@@ -23443,7 +23377,7 @@ mod chat_state_routing_tests {
         const GROUP_JID: &str = "120363001234567922@g.us";
         let (mut app, tx, ctx, cmd_rx) = live_app();
         let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
-        // The event seed, exactly as the item 242 test
+        // The event seed, exactly as the test
         // builds it.
         let seed_event = |tx: &std::sync::mpsc::Sender<BackendEvent>, name: &str| {
             let mut msg = LiveMessage::text(
@@ -23601,7 +23535,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 23, free-a claim 3 (session boundary): the
+    /// The
     /// poll vote rollback snapshot in `pending_poll_votes`
     /// is session-scoped state, because it is consumed only
     /// by the ended session's PollVoteFailed outcome, so a
@@ -23776,7 +23710,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 23, free-a claim 4 (session boundary): the
+    /// The
     /// event RSVP rollback snapshot in
     /// `pending_event_rsvps` is session-scoped state,
     /// because it is consumed only by the ended session's
@@ -23975,7 +23909,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 22, preview claim (Bug 2): two event edits in
+    /// Two event edits in
     /// flight both fail. Edit 1 renames my event Alpha ->
     /// Bravo and edit 2 renames it Bravo -> Charlie before
     /// either is answered, and the EventEditFailed arm pops
@@ -24122,10 +24056,10 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 20, idiomatic claim 1 (item 224): a call start
+    /// A call start
     /// whose dispatch fails arms no outgoing-video flag, and
     /// a later Ringing adoption is not painted as a video
-    /// call (the item 184 shape, on the sibling start path
+    /// call (the shape, on the sibling start path
     /// the join_call_link fix did not touch).
     #[test]
     pub(super) fn a_call_start_on_a_dead_channel_arms_no_outgoing_video() {
@@ -24157,7 +24091,7 @@ mod chat_state_routing_tests {
         assert!(!adopted.video, "a voice call adoption is not painted as a video call");
     }
 
-    /// Cycle 20, labels claim 1 (item 225): a failed
+    /// A failed
     /// business-profile fetch is retried when the profile
     /// dock browses away to another chat and back, the way
     /// it is retried when the dock closes and reopens. The
@@ -24231,10 +24165,10 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 20, sends claim 1 (item 226): a contact About
+    /// A contact About
     /// fetch whose deferred dock dispatch fails releases
     /// its fetch-once mark, so a later dock opening on a
-    /// live channel asks again (the item 189 shape, on the
+    /// live channel asks again (the shape, on the
     /// dock command queue leg).
     #[test]
     pub(super) fn a_contact_about_fetch_whose_dispatch_fails_releases_its_requested_mark() {
@@ -24291,7 +24225,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 20 helper: the painted rect of the text shape
+    /// The painted rect of the text shape
     /// whose galley carries exactly `text`.
     pub(super) fn painted_text_rect(out: &egui::FullOutput, text: &str) -> Option<egui::Rect> {
         out.shapes.iter().find_map(|clipped| match &clipped.shape {
@@ -24302,7 +24236,7 @@ mod chat_state_routing_tests {
         })
     }
 
-    /// Cycle 20 helper: the painted rect of the app button
+    /// The painted rect of the app button
     /// whose centred label is `label` (the button paints its
     /// fill as a 40 px tall rect around the label's centre).
     pub(super) fn painted_button_rect(out: &egui::FullOutput, label: &str) -> Option<egui::Rect> {
@@ -24317,14 +24251,14 @@ mod chat_state_routing_tests {
         })
     }
 
-    /// Cycle 20, item 229: item 196's reopen detection never
+    /// The reopen detection never
     /// fires for the single-pane leave-and-return gesture.
     /// Backing out of the Business page to the category list
     /// and re-entering Business runs only nav frames in
     /// between, each of which advances
     /// settings_painted_frame, so the re-entry frame is
     /// last + 1 and the failed own-business fetch is never
-    /// retried. Unlike the shipped item 196 test, this paints
+    /// retried. Unlike the shipped test, this paints
     /// Settings before the failure, so the frame arithmetic
     /// leg is the one exercised.
     #[test]
@@ -24368,7 +24302,7 @@ mod chat_state_routing_tests {
         }
     }
 
-    /// Cycle 20, item 230: the blocked-contacts picker paints
+    /// The blocked-contacts picker paints
     /// the candidate name as an unbounded label in a
     /// non-wrapping horizontal row, so an ordinary 32-char
     /// name ends past the card row's right edge (276) and
@@ -24427,7 +24361,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 20, item 232: group join-request rows put an
+    /// Group join-request rows put an
     /// unbounded requester name beside two fixed buttons in a
     /// 288 px dock row, so the Reject button paints off the
     /// 320 window for an ordinary-length requester name.
@@ -24469,14 +24403,11 @@ mod chat_state_routing_tests {
             out = Some(pass);
         }
         let out = out.expect("the dock pass paints");
-        // Coordinator correction (cycle 20 adjudication): the
-        // requester name's own Text shape never reaches the
-        // painted output in this harness (the row sits deep in
-        // the dock's scroll area; a diagnostic dump on the
-        // pre-fix tree shows the row's buttons painted at the
-        // expected depth with the name shape absent), so the
-        // name expect is dropped. The buttons are the claim's
-        // own evidence: their displacement is the overflow.
+        // The requester name's own Text shape never reaches
+        // the painted output in this harness (the row sits deep
+        // in the dock's scroll area), so the name expect is
+        // dropped. The buttons are the evidence: their
+        // displacement is the overflow.
         let approve = painted_button_rect(&out, "Approve").expect("the Approve button paints");
         let reject = painted_button_rect(&out, "Reject").expect("the Reject button paints");
         assert!(
@@ -24491,12 +24422,12 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 21, item 251: dock_member_row_labeled charges
+    /// Dock_member_row_labeled charges
     /// the member label's UNBOUNDED natural width against
     /// the name budget (name_max = col_max - label_w), so a
     /// 42-char peer-set member label drives the name's
     /// budget to zero and no name shape paints, at the
-    /// shipped item 231 test's 320x480 dock geometry (row
+    /// shipped test's 320x480 dock geometry (row
     /// x 16..304, col_max 206 with kebab only). Painted
     /// through the real profile dock: seed the group
     /// through a chat upsert (seed_group_chat_c18), seed
@@ -24604,7 +24535,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 21, item 249: the Channels panel's
+    /// The Channels panel's
     /// found-channel card paints the channel name as an
     /// unbounded label in a non-wrapping horizontal row,
     /// so a 40-char server channel name paints past the
@@ -24674,16 +24605,13 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 21, item 252: the channel info dialog paints
+    /// The channel info dialog paints
     /// the channel name as an unbounded horizontal label
     /// beside the verified badge and the close button, so
     /// a 40-char name sizes the dialog's Window to content
     /// and centres it partially off the 320-wide screen
     /// (the name's painted min x measured -4.0 on the
-    /// build box). Written from the adjudication
-    /// diagnostic construction (a21_diag_channel_info_dialog_shapes):
-    /// the same seeding and geometry, converted to
-    /// assertions on the name shape and the close glyph.
+    /// build box).
     #[test]
     pub(super) fn channel_info_dialog_keeps_a_long_name_fully_on_screen() {
         const CHANNEL_JID: &str = "120363000000000003@newsletter";
@@ -24764,7 +24692,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 22, settings claim: the channel info dialog
+    /// The channel info dialog
     /// paints the invite-link row as two plain labels in a
     /// horizontal row with no truncation or width budget,
     /// so the value built from the server-supplied
@@ -24874,7 +24802,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 21, item 250: the Updates feed row ellipsizes
+    /// The Updates feed row ellipsizes
     /// the status preview to the FULL row budget and then
     /// appends " · {count/age subtitle}" outside that
     /// budget, so the composed snippet paints past the
@@ -24958,7 +24886,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 23, settings claim 1: the channel info dialog
+    /// The channel info dialog
     /// paints one label per follower name in the follower
     /// sample with no ScrollArea and no height cap, so a
     /// normal 50-name sample totals about 1000 px of
@@ -25035,8 +24963,7 @@ mod chat_state_routing_tests {
         // controls: egui's Label paints no shape at all for
         // a rect outside the clip, so an offscreen follower
         // name is absent from the output, verified by a
-        // shape dump of this construction on the pre-fix
-        // tree: name at -270..-255, close at -264..-255,
+        // shape dump of this construction: name at -270..-255, close at -264..-255,
         // followers 01-08 culled, 09-35 painted.)
         assert!(
             close.top() >= 0.0 && close.bottom() <= 480.0,
@@ -25053,7 +24980,7 @@ mod chat_state_routing_tests {
             first.bottom()
         );
         // The tail of the sample is reachable by scrolling
-        // (the item 153 idiom): no bounded dialog can paint
+        // no bounded dialog can paint
         // the 50th name in the initial pass, since egui's
         // Label emits no shape outside the clip, so this leg
         // wheels the dialog to the bottom and then holds
@@ -25093,7 +25020,7 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// Cycle 23, settings claim 2: the channel poll
+    /// The channel poll
     /// composer paints the question field, one field row
     /// per option, the multiple-answers checkbox and the
     /// Cancel / Send row with no ScrollArea and no height

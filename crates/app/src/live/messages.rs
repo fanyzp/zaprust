@@ -64,7 +64,7 @@ impl crate::state::App {
         }
         // The preview is a search input: a recompute that
         // actually moves it (or the row's time) is a roster
-        // change (qc1644), or a search over the removed
+        // change, or a search over the removed
         // message's text would keep matching a ghost.
         let mut roster_changed = false;
         if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
@@ -76,7 +76,6 @@ impl crate::state::App {
                     // glanceable_text, the backend's chat
                     // upserts at emission), so this refresh
                     // flattens the survivor's text too
-                    // (item 112).
                     let new_preview = core::model::flatten_preview(&m.preview_text());
                     let new_time = fmt_time(*ts);
                     // The snippet anatomy follows the text:
@@ -590,7 +589,7 @@ impl crate::state::App {
         // the backend's body rule for events (the name, or the
         // cancellation label when canceled): the edit moves
         // the body with the kind fields, the way a text edit
-        // moves its body (item 23), or every preview derived
+        // moves its body, or every preview derived
         // from the body keeps the pre-edit name.
         let new_body = if canceled {
             "Event canceled".to_owned()
@@ -794,10 +793,10 @@ impl crate::state::App {
         // echo, so walk those rows (bounded by the retention
         // window) and check each one's binding, instead of
         // scanning the whole binding map per receipt ID: the
-        // map holds an entry per filed message, so the old
-        // scan made a receipt burst quadratic in the map's
-        // size. The first matching row in row order is the
-        // same row the map scan used to find.
+        // map holds an entry per filed message, so a map
+        // scan would make a receipt burst quadratic in the
+        // map's size. The first matching row in row order is
+        // the row a map scan would find.
         let found = session.messages.get(&chat_id).and_then(|entry| {
             entry.iter().position(|(_, m)| {
                 m.id != keep_id
@@ -845,7 +844,7 @@ impl crate::state::App {
         // the message's own: the chat list sorts on the stamp,
         // so an upsert that moves it can reorder the list even
         // when the row's display fields end up unchanged, which
-        // makes it a roster change (qc1644). Read now, before
+        // makes it a roster change. Read now, before
         // the session block below overwrites it.
         let prev_activity = self.live.as_ref().and_then(|s| s.times.get(&chat_id).copied());
         // Set inside the session block when this upsert pushes a
@@ -866,7 +865,6 @@ impl crate::state::App {
             && self.live.as_ref().is_some_and(|s| s.seeded_unread.contains(&chat_id));
         // Whether the placed row is a tombstone, carried out
         // of the placement block for the preview legs below
-        // (item 66).
         let mut placed_deleted = false;
         if let Some(session) = &mut self.live {
             let msg_id = message_id(&live.chat_jid, &live.id);
@@ -933,8 +931,8 @@ impl crate::state::App {
             }
             // The sender's resolved name joins the name
             // directory under the sender's JID and under every
-            // counterpart form the session knows for them
-            // (qc1654 Claim C), so a mention of this sender
+            // counterpart form the session knows for them,
+            // so a mention of this sender
             // resolves under whichever form it carries.
             if let (Some(jid), Some(name)) = (&live.sender_jid, &live.sender) {
                 if !name.is_empty() && !is_unresolved_identifier(name) {
@@ -967,7 +965,7 @@ impl crate::state::App {
                     }
                 }
             }
-            // The deleted bit folds the same way (item 138):
+            // The deleted bit folds the same way:
             // a message revoked in a previous session carries
             // its tombstone only in the archive's flag word,
             // so a re-upsert whose session entry is absent or
@@ -1010,7 +1008,7 @@ impl crate::state::App {
                     // flags are resolved there, not captured here.
                     // A message the flush's own trim drains before
                     // the write step resolves from the trim's
-                    // flag snapshot instead (qc1655 H-1).
+                    // flag snapshot instead.
                     self.event_batch.store_writes.push(live.clone());
                 } else if let Some(store) = &session.store {
                     if let Err(error) = store.upsert_message(live, flags) {
@@ -1025,10 +1023,10 @@ impl crate::state::App {
             let stamp = prev_activity.map_or(live.timestamp, |prev| prev.max(live.timestamp));
             session.times.insert(chat_id, stamp);
             // One position lookup serves the poll merge, the
-            // delivery merge and the placement below: all three
-            // used to scan the chat's vec separately, which made
-            // filing a history burst quadratic per chat (qc1634
-            // H5). Nothing mutates the vec between here and the
+            // delivery merge and the placement below: scanning
+            // the chat's vec separately for each would make
+            // filing a history burst quadratic per chat. Nothing
+            // mutates the vec between here and the
             // placement, so the position stays valid.
             let mut existing_pos = session.message_position(chat_id, msg_id);
             // The synthetic ID of a Failed echo bound to this
@@ -1041,7 +1039,7 @@ impl crate::state::App {
             // rows against the binding map: the map itself holds
             // an entry per filed message, so scanning IT per
             // outgoing upsert made filing a burst quadratic in
-            // the map's size (qc1644 gate finding).
+            // the map's size.
             let failed_bound_id: Option<u64> = if live.from_me {
                 session.messages.get(&chat_id).and_then(|rows| {
                     rows.iter()
@@ -1136,7 +1134,7 @@ impl crate::state::App {
             // because their display bodies legitimately differ
             // between the echo and the backend upsert (a sticker
             // echoes as "Sticker" but upserts as "[sticker]", so
-            // body matching could never retire it, logic review F7).
+            // body matching could never retire it).
             // Oldest-first, so quick repeats retire in send order.
             let echo_pos = if live.from_me {
                 entry.iter().position(|(_, m)| {
@@ -1159,12 +1157,12 @@ impl crate::state::App {
             // The delivery state the placement is about to put
             // in the mirror (after the merges above): the batch
             // overlay records it so the flush writes the merged
-            // state, not the upsert's rawer copy (qc1634 H3).
+            // state, not the upsert's rawer copy.
             let placed_delivery = converted.delivery;
             // The expiry the placement is about to put in the
             // mirror, and the one it replaces (the echo's or
             // the previous copy's): the ephemeral index entry
-            // follows the swap below (qc1644).
+            // follows the swap below.
             let placed_expires = converted.expires_at;
             // The replaced row's expiry (an echo's or a
             // previous copy's), and the echo's own ID when an
@@ -1226,7 +1224,7 @@ impl crate::state::App {
                 // row, so the new row's position can join the
                 // index at once: the next upsert for this chat
                 // (a receipt, a redelivery) finds it in O(1)
-                // instead of scanning (qc1634 H5).
+                // instead of scanning.
                 session.msg_index.entry(chat_id).or_default().insert(msg_id, entry.len() - 1);
             }
 
@@ -1248,13 +1246,13 @@ impl crate::state::App {
                 // rebuild takes the session again).
                 session.rebuild_msg_index(chat_id);
                 // The placement may have grown the vec past
-                // the retention window (qc1644): trim after
+                // the retention window: trim after
                 // the sort, so the rows that leave are the
                 // oldest by position, not by arrival.
                 session.trim_chat_window(chat_id, None);
             }
-            // The ephemeral index follows the placement
-            // (qc1644): a retired echo's entry goes, and the
+            // The ephemeral index follows the placement:
+            // a retired echo's entry goes, and the
             // placed message's entry names its new expiry.
             if let Some((echo_msg_id, echo_expires)) = retired_echo {
                 session.note_ephemeral(chat_id, echo_msg_id, echo_expires, 0);
@@ -1282,13 +1280,13 @@ impl crate::state::App {
                         // the confirmed row stamps lower: the
                         // memo must name a living row, so it
                         // follows the shared selection instead
-                        // of keeping the dead entry (item 76).
+                        // of keeping the dead entry.
                         // The selection is read here, from the
                         // post-placement mirror, only on this
                         // leg: computing it for every placement
                         // made each upsert scan the chat's whole
                         // retained vec, and a paged chat retains
-                        // without bound (item 84). The stable
+                        // without bound. The stable
                         // sort keeps tied rows in placement
                         // order and the trim drains the oldest,
                         // so the row named here is the row an
@@ -1433,8 +1431,8 @@ impl crate::state::App {
         // Whether this upsert moved a field the chat filter
         // reads (the preview for search, the unread count for
         // the Unread filter) or the activity stamp the list
-        // order reads: any of those is a roster change
-        // (qc1644), so the filtered views recompute instead of
+        // order reads: any of those is a roster change,
+        // so the filtered views recompute instead of
         // serving positions computed from the old row.
         let mut roster_changed = prev_activity.is_some_and(|prev| prev != live.timestamp);
         let mut preview_moved = false;
@@ -1488,7 +1486,7 @@ impl crate::state::App {
                 // A tombstone's preview is the placeholder
                 // alone, as in both refresh helpers (items
                 // 38/56): a re-upsert of a revoked message
-                // must not resurrect its body here (item 66).
+                // must not resurrect its body here.
                 let new_preview = if placed_deleted {
                     "This message was deleted".to_owned()
                 } else {
@@ -1520,7 +1518,7 @@ impl crate::state::App {
                     core::model::PreviewMedia::of(&to_kind(&live.kind))
                 };
                 // The group prefix follows the placed message
-                // like the rest of the anatomy (item 95): an
+                // like the rest of the anatomy: an
                 // upsert with no paired ChatUpsert (an
                 // undecryptable placeholder, an own poll, event
                 // or forward) otherwise keeps the previous
@@ -1534,7 +1532,7 @@ impl crate::state::App {
             }
             roster_changed = roster_changed || (new_incoming && !counted_in_seed);
             // Only a genuinely new message raises the unread badge;
-            // re-upserts (edits, votes, stars) must not (F8). The
+            // re-upserts (edits, votes, stars) must not. The
             // badge also rises in the currently open chat: under
             // read-by-action the message is not read yet just
             // because it arrived while the screen was open, and it
@@ -1543,7 +1541,6 @@ impl crate::state::App {
             // history payload seeded is already counted by that
             // seed: it files and queues for receipts like any
             // arrival, but the badge must not count it twice
-            // (qc1634 claim 2).
             if new_incoming && !counted_in_seed {
                 // Saturating: a history seed can carry the
                 // wire's own maximum count, and one more
@@ -1684,9 +1681,9 @@ impl crate::state::App {
     /// The receipt log's size cap: at most 4,096 message
     /// histories are kept. Past the cap the OLDEST histories
     /// drop, in first-insertion order, and the recent ones
-    /// stay: the log used to clear wholesale at the cap,
-    /// silently emptying the Message info history of every
-    /// message at once (VRF-05). Keys already forgotten leave
+    /// stay. Clearing wholesale at the cap would silently
+    /// empty the Message info history of every message at
+    /// once. Keys already forgotten leave
     /// a stale slot in the order queue; the prune skips them.
     pub(crate) fn prune_receipt_log(&mut self) {
         const RECEIPT_LOG_CAP: usize = 4096;
@@ -1715,7 +1712,7 @@ impl crate::state::App {
         self.protocol_ids.remove(&msg_id);
         if let Some(session) = &mut self.live {
             session.photo_refs.remove(&msg_id);
-            // Every per-message map goes (P2-40): media refs
+            // Every per-message map goes: media refs
             // and thumbnails of every kind, mentions, poll
             // ballots. A forgotten message that leaves refs
             // behind keeps dead bytes and stale state the next
@@ -1735,7 +1732,7 @@ impl crate::state::App {
             session.remove_photo_thumb(msg_id);
             session.message_mentions.remove(&msg_id);
             session.poll_ballots.remove(&msg_id);
-            // The ephemeral index entry goes too (qc1644):
+            // The ephemeral index entry goes too:
             // every removal path funnels through here, so this
             // one drop keeps the index scoped to the messages
             // the mirror holds.
@@ -1803,7 +1800,7 @@ impl crate::state::App {
             }
             // A flag change landing after the retention trim
             // drained this row writes through to the batch's
-            // drain snapshot as well (item 136): the deferred
+            // drain snapshot as well: the deferred
             // flush resolves a drained row's word from that
             // snapshot, so a change recorded only in the live
             // map (whose store write above matches no row
@@ -1816,17 +1813,16 @@ impl crate::state::App {
                     *snapshot &= !bit;
                 }
             }
-            // Persist through a targeted flags-only UPDATE. The old
-            // path rebuilt the whole row from the UI model, which
-            // zeroed the timestamp and erased quote, preview and
-            // view-once data on every star/pin/revoke (logic review
-            // F1, fixed in the store in v0.25). The write changes
+            // Persist through a targeted flags-only UPDATE.
+            // Rebuilding the whole row from the UI model would
+            // zero the timestamp and erase quote, preview and
+            // view-once data on every star/pin/revoke. The write changes
             // the one bit in the stored word rather than replacing
             // the word with the session map's: the map holds no
             // entry for a message the mirror no longer retains
             // (the trim removes it), so a word derived from the
             // map would start from zero and drop every other bit
-            // the archive row carries (qc1655 H-1 sibling audit).
+            // the archive row carries.
             if let (Some(store), Some(jid), Some(pid)) =
                 (&session.store, session.jids.get(&chat_id), protocol_id)
             {
@@ -1841,8 +1837,8 @@ impl crate::state::App {
             // creates the entry at zero, clears nothing, and
             // removes it again), while the store write still
             // cleared the bit in the archive, so the map cannot
-            // witness whether the panel's source moved
-            // (qc1657). The other bits (pin, keep, view-once)
+            // witness whether the panel's source moved.
+            // The other bits (pin, keep, view-once)
             // are not inputs of the panel's query or rows.
             if bit & (store::FLAG_STARRED | store::FLAG_DELETED) != 0 {
                 session.note_archive_starred_change();
@@ -1856,7 +1852,7 @@ impl crate::state::App {
     /// ([`store::FLAG_VIEW_ONCE_OPENED`]) is what start_live
     /// seeds that set from after a restart, so an opened
     /// view-once message never presents as unopened again:
-    /// once opened, it stays opened (privacy audit D13).
+    /// once opened, it stays opened.
     pub(crate) fn mark_view_once_opened(&mut self, msg_id: u64) {
         if !self.media.opened_view_once.insert(msg_id) {
             return;
@@ -1889,8 +1885,8 @@ impl crate::state::App {
         // so without this insert a message beyond the seed
         // window had no entry at all: the write-through and the
         // file removal both resolved through the map and
-        // silently did nothing for exactly that population
-        // (qc1662). The sibling settled verbs (star, pin, keep)
+        // silently did nothing for exactly that population.
+        // The sibling settled verbs (star, pin, keep)
         // record the ID the same way; delete-for-me keys its
         // work by it directly.
         self.protocol_ids.insert(msg_id, protocol_id.to_owned());
@@ -1907,7 +1903,7 @@ impl crate::state::App {
         }
         self.set_live_flag(chat_id, msg_id, store::FLAG_DELETED, true);
         // The message's saved download and cached playback file
-        // go with the revoke (privacy audit A3): every other
+        // go with the revoke: every other
         // deletion verb takes the plaintext file with the row,
         // and a revoked message in a chat without a timer never
         // becomes expiry-due, so no later pass could reach the
@@ -1950,7 +1946,7 @@ impl crate::state::App {
     /// chat, only when the typing-indicators toggle is ON and the
     /// state actually changed (no per-keystroke spam). Tracked per
     /// chat: switching chats mid-composing pauses the old chat
-    /// instead of orphaning its indicator (logic review F16).
+    /// instead of orphaning its indicator.
     pub(crate) fn set_typing(&mut self, typing: bool) {
         if !should_send_typing(self.typing_indicators, self.live_mode) {
             return;
@@ -2446,7 +2442,7 @@ mod mirror_pruning_tests {
         }
     }
 
-    /// Item 123: incoming votes aggregate onto the poll, in the
+    /// incoming votes aggregate onto the poll, in the
     /// mirror and in the archive. A voter changing their
     /// selection replaces their ballot (counts move, they do not
     /// stack), and an empty selection retracts it.
@@ -2482,7 +2478,7 @@ mod mirror_pruning_tests {
         );
     }
 
-    /// Item 123: my vote is applied optimistically when I cast it
+    /// my vote is applied optimistically when I cast it
     /// (what `vote_poll` does after sending the command); the
     /// server's echo of the same ballot must not count it twice.
     #[test]
@@ -2501,7 +2497,7 @@ mod mirror_pruning_tests {
         assert_eq!((counts, mine), (vec![0, 1, 0], vec![1]), "and the archive agrees");
     }
 
-    /// Item 123: a vote for a poll whose chat is not loaded in
+    /// a vote for a poll whose chat is not loaded in
     /// the mirror still lands, straight on the archived copy.
     #[test]
     pub(super) fn poll_vote_for_an_unloaded_chat_updates_the_archive() {
@@ -2517,7 +2513,7 @@ mod mirror_pruning_tests {
         assert_eq!(ballots, vec![("10000000007@s.whatsapp.net".to_owned(), vec![2])]);
     }
 
-    /// Item 123: the ballots seeded from the archive at session
+    /// the ballots seeded from the archive at session
     /// start (the load start_live performs) make the next vote
     /// from the same voter replace their pre-restart ballot
     /// instead of stacking on top of it.
@@ -2561,7 +2557,7 @@ mod mirror_pruning_tests {
         assert_eq!(archived_poll(&app).0, vec![0, 0, 1]);
     }
 
-    /// Item 123: an archived poll that kept its creation secret
+    /// an archived poll that kept its creation secret
     /// builds the registration command the next session sends to
     /// the backend; anything without a kept secret builds none.
     #[test]
@@ -3184,7 +3180,7 @@ mod reaction_tests {
 
     /// Control for the media pair: the text send path
     /// archives its pending echo at compose time.
-    /// Item 68 (cycle 12/13): a send whose backend
+    /// a send whose backend
     /// dispatch fails files no Sending echo: the echo is
     /// born Failed, in the mirror and in the archive, so
     /// it can be resent instead of spinning forever.
@@ -3208,7 +3204,7 @@ mod reaction_tests {
         );
     }
 
-    /// Item 85: a resend whose own dispatch fails leaves the
+    /// a resend whose own dispatch fails leaves the
     /// echo Failed in the mirror and in the archive, so it
     /// stays resendable instead of stranding at Sending.
     #[test]
@@ -3236,7 +3232,7 @@ mod reaction_tests {
         );
     }
 
-    /// Item 86: a poll creation whose dispatch fails keeps
+    /// a poll creation whose dispatch fails keeps
     /// the error notice the outcome path set (never the
     /// creating-poll Busy notice no event can clear) and
     /// gives the draft back.
@@ -3261,10 +3257,9 @@ mod reaction_tests {
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
 
-    /// Item 106: a contact send whose dispatch fails must
+    /// a contact send whose dispatch fails must
     /// leave the dispatch-failure error standing, not the
-    /// sending-contact Busy notice no event can clear (the
-    /// item 86 invariant at the arm item 86 missed).
+    /// sending-contact Busy notice no event can clear.
     #[test]
     fn a_contact_send_whose_dispatch_fails_keeps_the_error_notice() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
@@ -3278,7 +3273,7 @@ mod reaction_tests {
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
 
-    /// Item 107: a status post whose dispatch fails must
+    /// a status post whose dispatch fails must
     /// not strand the posting flag: it clears only in the
     /// backend's answer handlers, and no answer can arrive
     /// for a command that never left.
@@ -3293,7 +3288,7 @@ mod reaction_tests {
         assert!(!app.updates.posting, "the composer must not stay disabled");
     }
 
-    /// Item 109: a status reply whose dispatch fails must
+    /// a status reply whose dispatch fails must
     /// not be announced as sent: the dispatch error stands
     /// instead of the reply-sent success notice.
     #[test]
@@ -3326,7 +3321,7 @@ mod reaction_tests {
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
 
-    /// Item 110: a group creation whose dispatch fails
+    /// a group creation whose dispatch fails
     /// keeps its form, arms no pending flag and leaves the
     /// dispatch error standing, so no later unrelated
     /// group upsert can falsely claim the creation.
@@ -3344,7 +3339,7 @@ mod reaction_tests {
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
 
-    /// Item 119: a community creation whose dispatch fails
+    /// a community creation whose dispatch fails
     /// keeps its form and the error; the dialog stays open.
     #[test]
     fn a_community_creation_whose_dispatch_fails_keeps_its_form() {
@@ -3357,7 +3352,7 @@ mod reaction_tests {
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
 
-    /// Item 120: a subgroup creation whose dispatch fails
+    /// a subgroup creation whose dispatch fails
     /// keeps its name and the error.
     #[test]
     fn a_subgroup_creation_whose_dispatch_fails_keeps_its_name() {
@@ -3372,7 +3367,7 @@ mod reaction_tests {
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
 
-    /// Item 121: the community link, unlink, remove-member
+    /// the community link, unlink, remove-member
     /// and deactivate arms keep the dispatch error standing
     /// instead of overwriting it with their Busy notice.
     #[test]
@@ -3412,7 +3407,7 @@ mod reaction_tests {
         );
     }
 
-    /// Item 122: a call-link creation or preview whose
+    /// a call-link creation or preview whose
     /// dispatch fails arms no busy flag: the flag clears
     /// only in the CallLinkCreated, CallLinkPreview and
     /// CallLinkFailed event arms, which a command that
@@ -3427,7 +3422,7 @@ mod reaction_tests {
         assert!(!app.calls.link_busy, "the join dialog must not strand busy");
     }
 
-    /// Item 123: a new-chat lookup whose dispatch fails
+    /// a new-chat lookup whose dispatch fails
     /// releases its checking flag, so a later lookup can
     /// still run.
     #[test]
@@ -3439,7 +3434,7 @@ mod reaction_tests {
         assert_eq!(app.new_chat.checking, None, "the lookup must not strand");
     }
 
-    /// Item 124: a join-by-link whose dispatch fails keeps
+    /// a join-by-link whose dispatch fails keeps
     /// the link and the dialog.
     #[test]
     fn a_join_whose_dispatch_fails_keeps_the_link_and_dialog() {
@@ -3450,7 +3445,7 @@ mod reaction_tests {
         assert_eq!(app.groups.join_link_input, "https://chat.whatsapp.com/abc");
     }
 
-    /// Item 128: a participant add whose dispatch fails
+    /// a participant add whose dispatch fails
     /// arms no awaiting entry and keeps the dispatch error.
     #[test]
     fn a_participant_add_whose_dispatch_fails_arms_nothing() {
@@ -3465,7 +3460,7 @@ mod reaction_tests {
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
 
-    /// Item 125: a status delete whose dispatch fails
+    /// a status delete whose dispatch fails
     /// releases the viewer's deleting flag.
     #[test]
     fn a_status_delete_whose_dispatch_fails_releases_the_viewer() {
@@ -3499,7 +3494,7 @@ mod reaction_tests {
         );
     }
 
-    /// Item 127: an own business save whose dispatch fails
+    /// an own business save whose dispatch fails
     /// releases the saving flag, so the form stays savable.
     #[test]
     fn an_own_business_save_whose_dispatch_fails_releases_saving() {

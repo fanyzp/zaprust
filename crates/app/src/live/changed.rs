@@ -87,7 +87,7 @@ impl crate::state::App {
     /// applies through apply_chat_action at once.
     pub(crate) fn apply_pin_changed(&mut self, chat_id: u64, pinned: bool) {
         // The pin drives the pinned-first partition of every
-        // filtered view, so a flip is a roster change (qc1644);
+        // filtered view, so a flip is a roster change;
         // a report restating the current pin is not.
         let flipped =
             self.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.pinned != pinned);
@@ -115,7 +115,7 @@ impl crate::state::App {
     /// apply_chat_action at once.
     pub(crate) fn apply_archive_changed(&mut self, chat_id: u64, archived: bool) {
         // The archived flag decides which views the chat
-        // belongs to, so a flip is a roster change (qc1644);
+        // belongs to, so a flip is a roster change;
         // a report restating the current state is not.
         let flipped =
             self.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.archived != archived);
@@ -134,7 +134,7 @@ impl crate::state::App {
     /// the optimistic apply and its rollback.
     pub(crate) fn apply_lock_changed(&mut self, chat_id: u64, locked: bool) {
         // The locked flag decides which views the chat belongs
-        // to, so a flip is a roster change (qc1644); a report
+        // to, so a flip is a roster change; a report
         // restating the current state is not.
         let flipped =
             self.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.locked != locked);
@@ -150,10 +150,10 @@ impl crate::state::App {
     /// Puts the lock flag back after a lock action failed:
     /// the change never reached the server, so the snapshot
     /// value is the truth again, in the mirror and the
-    /// archive alike (section 27).
+    /// archive alike.
     pub(crate) fn restore_lock_action(&mut self, chat_id: u64, was_locked: bool) {
         // A rollback that flips the flag back is a roster
-        // change like the change it undoes (qc1644).
+        // change like the change it undoes.
         let mut flipped = false;
         if let Some(c) = self.chats.iter_mut().find(|c| c.id == chat_id) {
             flipped = c.locked != was_locked;
@@ -183,7 +183,7 @@ impl crate::state::App {
     /// retention trim has drained the entry, the store floors
     /// a rewrite's flag word at the stored word, so an upsert
     /// carrying no word for the row cannot clear its bits
-    /// either (qc1658 L-1). A star set from this client does
+    /// either. A star set from this client does
     /// not wait for this event; it applies through the
     /// composer's toggle at once.
     pub(crate) fn apply_star_changed(
@@ -273,7 +273,7 @@ impl crate::state::App {
         // canonical ID and record the binding, the bookkeeping
         // the other settled verbs do, so the flag write-through
         // below resolves instead of silently skipping the store
-        // write (qc1662). Without this the message paged in
+        // write. Without this the message paged in
         // later rendered unpinned while pinned everywhere else.
         let msg_id = mirrored.unwrap_or_else(|| message_id(chat_jid, protocol_id));
         self.protocol_ids.insert(msg_id, protocol_id.to_owned());
@@ -316,7 +316,7 @@ impl crate::state::App {
                 }
             }
         }
-        // The ephemeral index follows the keep (qc1644): a
+        // The ephemeral index follows the keep: a
         // kept message leaves it, an un-kept one rejoins it.
         // The sweep also verifies against the mirror, so this
         // is promptness, not the only line of defense.
@@ -340,7 +340,7 @@ impl crate::state::App {
     /// write-through would otherwise never happen. Inside an
     /// event batch the write defers to the flush, which writes
     /// the row from the mirror's final state in the batch's one
-    /// transaction instead of one commit per event (qc1634 H2).
+    /// transaction instead of one commit per event.
     pub(crate) fn persist_chat_row(&mut self, chat_id: u64) {
         if self.event_batch.active {
             self.event_batch.chat_rows_dirty.insert(chat_id);
@@ -383,8 +383,8 @@ impl crate::state::App {
     pub(crate) fn apply_chat_read_changed(&mut self, chat_id: u64, read: bool, unread_count: u32) {
         let unread = if read { 0 } else { unread_count.max(1) };
         // The unread count is the Unread filter's input, so a
-        // count that actually moves is a roster change
-        // (qc1644): a chat read elsewhere must leave the
+        // count that actually moves is a roster change:
+        // a chat read elsewhere must leave the
         // Unread view, and one marked unread must enter it.
         let moved = self.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.unread != unread);
         self.mutate_mirror_chat(chat_id, |c| c.unread = unread);
@@ -449,7 +449,7 @@ impl crate::state::App {
                     // existed only in the archive is in neither
                     // the roster nor the mirror, so nothing the
                     // Starred panel's memo folds witnessed the
-                    // removal (qc1657).
+                    // removal.
                     session.note_archive_starred_change();
                 }
             }
@@ -457,8 +457,8 @@ impl crate::state::App {
         // Media the user saved from this chat sits in the
         // downloads folder as plaintext files of their own: the
         // chat's deletion takes them too, or the messages would
-        // survive their own deletion indefinitely (privacy
-        // audit A3). Chat exports are not touched: an export is
+        // survive their own deletion indefinitely. Chat exports
+        // are not touched: an export is
         // a document the user deliberately created, and the
         // Storage page already discloses that exports are not
         // encrypted.
@@ -559,7 +559,7 @@ impl crate::state::App {
             if let Some(store) = &session.store {
                 if !delete_starred {
                     // One source of truth for "starred" at
-                    // clear time (P2-43): the store clear spares
+                    // clear time: the store clear spares
                     // rows by their ARCHIVE flags, so a star
                     // known only from a live upsert (held in the
                     // session flag map, not yet persisted) is
@@ -585,7 +585,6 @@ impl crate::state::App {
                     // row it did not hold yet (the star lived
                     // only in the session map), which is an
                     // archive starred-set change of its own
-                    // (qc1657).
                     archive_starred_moved = !starred.is_empty();
                     for (pid, flags) in starred {
                         let _ = store.set_message_flags(chat_jid, &pid, flags);
@@ -596,7 +595,6 @@ impl crate::state::App {
                 // with `delete_starred` those can be starred
                 // rows with no session flag entry, invisible to
                 // everything the Starred panel's memo folds
-                // (qc1657).
                 let cleared =
                     store.delete_chat_messages(chat_jid, !delete_starred, last_message_timestamp);
                 archive_starred_moved |= cleared.as_ref().is_ok_and(|ids| !ids.is_empty());
@@ -610,8 +608,8 @@ impl crate::state::App {
         }
         for (msg_id, protocol_id) in &doomed {
             self.forget_live_message(chat_id, *msg_id, protocol_id.as_deref());
-            // A cleared message's saved download goes with it
-            // (privacy audit A3); kept (starred) messages are
+            // A cleared message's saved download goes with it;
+            // kept (starred) messages are
             // not in `doomed`, so their downloads stay, exactly
             // like their archive rows.
             if let Some(protocol_id) = protocol_id {
@@ -620,8 +618,8 @@ impl crate::state::App {
         }
         // The store clear also removed rows the mirror never
         // held, which the loop above cannot name; their saved
-        // downloads and cached playback files go too (privacy
-        // audit A3). Rows the clear spared (kept starred rows,
+        // downloads and cached playback files go too. Rows
+        // the clear spared (kept starred rows,
         // rows past the bound) are not in the removed set, so
         // their files stay, like their rows.
         if !cleared_ids.is_empty() {
@@ -707,13 +705,12 @@ impl crate::state::App {
             // The deleted row may be a starred message the
             // mirror no longer retains: it has no session flag
             // entry, so nothing the Starred panel's memo folds
-            // witnessed its archive row leaving (qc1657).
+            // witnessed its archive row leaving.
             if let Some(session) = &mut self.live {
                 session.note_archive_starred_change();
             }
         }
         // The message's saved download, if any, goes with it
-        // (privacy audit A3).
         backend::remove_download_for_message(&backend::data_dir(), chat_jid, protocol_id);
         self.forget_live_message(chat_id, msg_id, Some(protocol_id));
         if removed_newest {
@@ -746,7 +743,7 @@ impl crate::state::App {
         let until = u64::try_from(mute_until).unwrap_or(0);
         // The archive and pin groups own filter inputs, so a
         // rollback that flips one back is a roster change like
-        // the change it undoes (qc1644); the mute group owns
+        // the change it undoes; the mute group owns
         // none.
         let mut flipped = false;
         if let Some(c) = self.chats.iter_mut().find(|c| c.id == chat_id) {
@@ -877,11 +874,11 @@ impl crate::state::App {
                 entry.push((row.timestamp, restored));
                 entry.sort_by_key(|(ts, _)| *ts);
                 // The vec changed shape and order: rebuild the
-                // position index from the final vec (qc1634 H5).
+                // position index from the final vec.
                 session.rebuild_msg_index(chat_id);
             }
             // The restored row's expiry rejoins the ephemeral
-            // index with it (qc1644).
+            // index with it.
             if let Some(expires_at) = restored_expires {
                 session.seed_ephemeral(chat_id, msg_id, expires_at);
             }
@@ -1298,7 +1295,7 @@ mod star_pin_tests {
         );
     }
 
-    /// qc1656 MEDIUM-2: the context menu's delete rows ask
+    /// The context menu's delete rows ask
     /// first. Requesting a delete for everyone parks the
     /// confirmation and performs nothing: the message stands
     /// undeleted and no command leaves until the modal's
@@ -1335,7 +1332,7 @@ mod star_pin_tests {
         );
     }
 
-    /// qc1656 MEDIUM-2: the same ask-first discipline on the
+    /// The same ask-first discipline on the
     /// for-me form, collapsed row and flyout alike: the
     /// request parks its confirmation, and only the confirm
     /// removes the message and sends the command.
@@ -1773,7 +1770,7 @@ mod star_pin_tests {
         assert!(notice_kind(&app) == Some(crate::state::NoticeKind::Error));
     }
 
-    /// qc1645 regression: the optimistic archive in
+    /// The optimistic archive in
     /// leave_group flips a filter input, so it must bump the
     /// roster generation: the left group leaves the All view
     /// and appears under Archived without waiting for an
@@ -1976,7 +1973,7 @@ mod star_pin_tests {
         assert!(app.pending_event_rsvps.is_empty(), "the wait is settled");
     }
 
-    /// Item 129 (poll leg): a poll vote whose dispatch
+    /// a poll vote whose dispatch
     /// fails applies nothing, locally or durably, and arms
     /// no rollback wait.
     #[test]
@@ -2001,7 +1998,7 @@ mod star_pin_tests {
         assert!(app.pending_poll_votes.is_empty(), "and no rollback wait is armed");
     }
 
-    /// Item 129 (RSVP leg): an event RSVP whose dispatch
+    /// an event RSVP whose dispatch
     /// fails applies nothing and arms no rollback wait.
     #[test]
     pub(super) fn an_event_rsvp_on_a_dead_channel_applies_nothing() {
@@ -2013,7 +2010,7 @@ mod star_pin_tests {
         assert!(app.pending_event_rsvps.is_empty(), "and no rollback wait is armed");
     }
 
-    /// Cycle 18, free-b claim 2 (sends claim 4): an event
+    /// an event
     /// edit whose dispatch fails applies nothing, in the
     /// conversation, the mirror or the archive, and arms no
     /// rollback wait; the cancel leg follows the same rule.
@@ -2159,7 +2156,7 @@ mod star_pin_tests {
 
     /// The status broadcast address never becomes a chat:
     /// neither a chat upsert nor a message filed under it
-    /// creates the fake "status" DM an earlier build showed.
+    /// creates a fake "status" DM.
     #[test]
     pub(super) fn status_broadcast_never_becomes_a_chat() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();

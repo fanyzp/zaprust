@@ -1,5 +1,5 @@
 //! Synthetic first-link sync replay: the measurement harness
-//! for the event pipeline's burst cost (qc1635). It feeds a
+//! for the event pipeline's burst cost. It feeds a
 //! realistic first-link event stream (chat upserts, history
 //! message upserts across DMs, groups and LID-addressed chats,
 //! then a receipt burst and a wave of sender namings) through
@@ -12,7 +12,7 @@
 //! benchmarks, not correctness checks.
 //!
 //! Two scales run from the same driver. `sync_replay` is the
-//! qc1635 baseline scale: 1,000 chats, 20,000 messages, 2,000
+//! baseline scale: 1,000 chats, 20,000 messages, 2,000
 //! receipt ids and 60 sender namings.
 //! `sync_replay_owner_scale` is the owner scale: 1,200 chats,
 //! 60,000 messages, 5,000 receipt ids and 500 sender namings
@@ -386,10 +386,10 @@ fn sync_replay_owner_scale() {
     run_sync_replay(&dir, chat_jids, 5_000, 500, |g, group_count| (g / 20) % group_count);
 }
 
-/// The archive-load counterpart of `sync_replay` (qc1644):
+/// The archive-load counterpart of `sync_replay`:
 /// the measurement harness for the startup snapshot apply,
-/// whose cost the qc1643 audit could only infer. It seeds a
-/// real on-disk SQLCipher archive in the qc1635 baseline
+/// whose cost is otherwise only inferred. It seeds a
+/// real on-disk SQLCipher archive in the baseline
 /// shape (1,000 chats / 20,000 messages, the same mix as
 /// `sync_replay`), runs the snapshot build (the store read,
 /// `session::load_archive_snapshot`) and then drives the
@@ -471,7 +471,7 @@ fn archive_load_replay() {
     app.live.as_mut().unwrap().store = None;
 
     // The snapshot build (the worker half of the load), timed
-    // on its own: this is the store read the audit priced.
+    // on its own: this is the store read being measured.
     let worker_store = store::Store::open(&archive_path, &[7u8; 32]).unwrap();
     let snapshot_started = Instant::now();
     let snapshot = super::session::load_archive_snapshot(worker_store);

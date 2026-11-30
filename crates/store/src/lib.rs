@@ -3287,6 +3287,12 @@ impl Store {
             }
         };
         data.edited = true;
+        if data.kind == Some(backend::LiveMessageKind::Unavailable) {
+            // A body write is an edit landing: the message's
+            // content is known now, so a placeholder row heals
+            // into the text message it turns out to be.
+            data.kind = Some(backend::LiveMessageKind::Text);
+        }
         let data_json = serde_json::to_string(&data).map_err(|e| {
             StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
         })?;

@@ -18162,6 +18162,9 @@ mod chat_state_routing_tests {
             dispatched: None,
             show_viewers: false,
         });
+        app.updates
+            .status_viewers
+            .insert("st1".to_owned(), vec![(CHAT_JID.to_owned(), BASE_TS)]);
         app.contact_about.insert(CHAT_JID.to_owned(), "busy".to_owned());
         app.privacy_state.insert("lastseen".to_owned(), "none".to_owned());
         app.privacy_exception_lists.insert("lastseen".to_owned(), vec![CHAT_JID.to_owned()]);
@@ -18183,6 +18186,7 @@ mod chat_state_routing_tests {
         assert!(app.updates.viewed.is_empty(), "viewed marks cleared");
         assert!(app.updates.status_muted.is_empty(), "status mutes cleared");
         assert!(app.updates.reaction_actors.is_empty(), "reaction viewers cleared");
+        assert!(app.updates.status_viewers.is_empty(), "status viewer lists cleared");
         assert!(app.updates.viewer.is_none(), "the open status viewer cleared");
         assert!(app.contact_about.is_empty(), "about mirrors cleared");
         assert!(app.privacy_state.is_empty(), "privacy values cleared");

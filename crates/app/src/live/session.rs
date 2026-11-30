@@ -1248,6 +1248,7 @@ impl crate::state::App {
         self.updates.viewed.clear();
         self.updates.status_muted.clear();
         self.updates.reaction_actors.clear();
+        self.updates.status_viewers.clear();
         self.updates.viewer = None;
         // The fetched About texts and the reported
         // privacy values are the ended account's mirrors

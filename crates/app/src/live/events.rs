@@ -4320,6 +4320,13 @@ impl crate::state::App {
                         sender: None,
                         body: String::new(),
                         locked: chat.map(|c| c.locked).unwrap_or(false),
+                        // The archived silence is a message rule
+                        // (it lives in the popup planner); a call
+                        // from an archived chat still rings, so
+                        // the flag is recorded but gates nothing
+                        // on this path.
+                        archived: chat.map(|c| c.archived).unwrap_or(false),
+                        mentions_me: false,
                     };
                     // For a call, a focused window IS looking at
                     // it: the overlay covers the window while it
@@ -12108,6 +12115,63 @@ mod burst_drain_tests {
         assert_eq!(chat.unread, 2, "the badge counts history too");
         assert_eq!(app.pending_notifications.len(), 1, "only the live message queues a popup");
         assert_eq!(app.pending_notifications[0].body, "message fresh-1");
+    }
+
+    /// WhatsApp's archived rule: a message landing in a chat
+    /// that stays archived (keep-archived on, the default)
+    /// still queues its request, but the popup plan fires
+    /// nothing for it. The one exception WhatsApp keeps, a
+    /// group message that mentions the account holder, still
+    /// plans a popup.
+    #[test]
+    pub(super) fn archived_chat_plans_no_popup_but_a_mention_does() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        let settings = crate::notify::NotifySettings {
+            messages: true,
+            groups: true,
+            sound: false,
+            preview: true,
+        };
+        // A direct chat, archived after its first message.
+        tx.send(incoming("a-1", BASE_TS)).unwrap();
+        drain_all(&mut app, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        assert_eq!(app.pending_notifications.len(), 1, "the unarchived arrival queues");
+        app.pending_notifications.clear();
+        app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().archived = true;
+        tx.send(incoming("a-2", BASE_TS + 60)).unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(app.pending_notifications.len(), 1, "the archived arrival still queues");
+        assert!(
+            crate::notify::plan_popups(settings, &app.pending_notifications, None).is_empty(),
+            "but a chat that stays archived plans no popup"
+        );
+
+        // A group, archived the same way: a plain message
+        // stays silent, a mention of the account holder does
+        // not.
+        let group_msg = |id: &str, body: &str, ts: i64| {
+            LiveMessage::text(
+                id,
+                GROUP_JID,
+                Some("Alice Johnson".to_owned()),
+                body.to_owned(),
+                ts,
+                false,
+            )
+        };
+        tx.send(BackendEvent::MessageUpsert(group_msg("g-1", "hello everyone", BASE_TS))).unwrap();
+        drain_all(&mut app, &ctx);
+        let group_id = jid_id(GROUP_JID);
+        app.pending_notifications.clear();
+        app.chats.iter_mut().find(|c| c.id == group_id).unwrap().archived = true;
+        tx.send(BackendEvent::MessageUpsert(group_msg("g-2", "any news?", BASE_TS + 60))).unwrap();
+        let mut mention = group_msg("g-3", "ping", BASE_TS + 120);
+        mention.mentions = vec![backend::fake::FAKE_OWN_JID.to_owned()];
+        tx.send(BackendEvent::MessageUpsert(mention)).unwrap();
+        drain_all(&mut app, &ctx);
+        let popups = crate::notify::plan_popups(settings, &app.pending_notifications, None);
+        assert_eq!(popups.len(), 1, "only the mention plans a popup: {popups:?}");
     }
 
     /// Privacy finding D5: member and join-request rows lead

@@ -7457,8 +7457,7 @@ mod tests {
                 op: crate::ParticipantOp::Add,
             })
             .unwrap();
-        let events =
-            collect_until(&ch, &|e| matches!(e, BackendEvent::ParticipantsRefused { .. }));
+        let events = collect_until(&ch, &|e| matches!(e, BackendEvent::ParticipantsRefused { .. }));
         let (op, refused) = events
             .iter()
             .find_map(|e| match e {
@@ -7471,10 +7470,7 @@ mod tests {
         assert_eq!(op, crate::ParticipantOp::Add);
         assert_eq!(
             refused,
-            vec![(
-                "refused-10000000031@s.whatsapp.net".to_owned(),
-                "not on WhatsApp".to_owned()
-            )]
+            vec![("refused-10000000031@s.whatsapp.net".to_owned(), "not on WhatsApp".to_owned())]
         );
         let members = events
             .iter()

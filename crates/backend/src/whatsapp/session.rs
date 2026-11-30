@@ -4173,8 +4173,7 @@ pub(super) async fn run_async(
                                     // The member refresh the app
                                     // already runs shows the half
                                     // that landed.
-                                    let refused =
-                                        super::groups::participant_refusals(op, &changes);
+                                    let refused = super::groups::participant_refusals(op, &changes);
                                     if !refused.is_empty() {
                                         events.emit(BackendEvent::ParticipantsRefused {
                                             chat_jid: chat_jid.clone(),

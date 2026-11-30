@@ -446,10 +446,7 @@ mod tests {
                     "628222@s.whatsapp.net".to_string(),
                     "their privacy settings do not allow adding them directly".to_string(),
                 ),
-                (
-                    "628333@s.whatsapp.net".to_string(),
-                    "not on WhatsApp".to_string(),
-                ),
+                ("628333@s.whatsapp.net".to_string(), "not on WhatsApp".to_string(),),
             ]
         );
         assert!(participant_refusals(Op::Add, &responses[..1]).is_empty());

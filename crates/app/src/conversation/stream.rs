@@ -474,6 +474,23 @@ impl App {
                             }
                         }
                         let run_items = &self.conversation[idx..idx + run];
+                        // The album card opens a sender run when a
+                        // separator precedes it or the previous
+                        // message belongs to another sender: the
+                        // same test the single-bubble path applies
+                        // for group_first, so the card carries the
+                        // tail exactly when a bubble would.
+                        let album_key = group_key(msg, key_of(msg));
+                        let album_group_first = sep_break
+                            || match (
+                                &album_key,
+                                idx.checked_sub(1).map(|i| &self.conversation[i]),
+                            ) {
+                                (Some(k), Some(prev)) => {
+                                    group_key(prev, key_of(prev)).as_ref() != Some(k)
+                                }
+                                _ => true,
+                            };
                         let (alpha, rise) = crate::anim::message_entrance(
                             ui,
                             chat.id,
@@ -530,6 +547,7 @@ impl App {
                                     &self.media.textures,
                                     &self.media.video_textures,
                                     album_demo,
+                                    album_group_first,
                                 )
                             })
                             .inner;

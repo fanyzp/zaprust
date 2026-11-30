@@ -18,6 +18,10 @@ default = []
 # Manager / Keychain). Off by default so core stays dependency-light
 # and testable anywhere; the app enables it.
 keyring-store = ["dep:keyring"]
+# Enables the allocation-counting allocator in the ignored
+# perf_search_bench harness. Off by default; the harness also
+# needs RUSTFLAGS="--cap-lints allow" for its unsafe code.
+perf-bench = []
 
 [dependencies]
 serde = { workspace = true }

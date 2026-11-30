@@ -1,18 +1,26 @@
 //! Measurement harness for the chat search hot paths.
 //! Run explicitly, with the counting allocator's unsafe code
 //! capped in for this harness only (the workspace forbids it):
-//! `RUSTFLAGS="--cap-lints allow" cargo test -p core --test perf_search_bench -- --ignored --nocapture`
+//! `RUSTFLAGS="--cap-lints allow" cargo test -p core --features perf-bench --test perf_search_bench -- --ignored --nocapture`
+//! Without the feature the harness still compiles and runs, but
+//! reports zero allocations (the counting allocator is unsafe
+//! code the workspace forbids in normal builds).
 //! Debug profile numbers are debug-profile numbers; the allocation
 //! counts are profile independent.
+
+#![cfg_attr(not(feature = "perf-bench"), allow(unused_imports, dead_code))]
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
+#[cfg(feature = "perf-bench")]
 static ALLOCS: AtomicUsize = AtomicUsize::new(0);
 
+#[cfg(feature = "perf-bench")]
 struct Counting;
 
+#[cfg(feature = "perf-bench")]
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         ALLOCS.fetch_add(1, Ordering::Relaxed);
@@ -23,11 +31,18 @@ unsafe impl GlobalAlloc for Counting {
     }
 }
 
+#[cfg(feature = "perf-bench")]
 #[global_allocator]
 static GLOBAL: Counting = Counting;
 
+#[cfg(feature = "perf-bench")]
 fn allocs_now() -> usize {
     ALLOCS.load(Ordering::Relaxed)
+}
+
+#[cfg(not(feature = "perf-bench"))]
+fn allocs_now() -> usize {
+    0
 }
 
 fn roster(n: usize) -> Vec<core::model::Chat> {

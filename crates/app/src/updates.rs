@@ -104,17 +104,16 @@ impl App {
     /// The Updates content, shared by the panel and the
     /// full-screen page: title, My Status row, then the feed
     /// grouped by author under Recent updates / Viewed
-    /// headers, or the feed's empty state. The title follows
-    /// the surface it sits on: a list panel's header is the
-    /// shared medium 15 every other panel uses, while the
-    /// full-screen page keeps the page-title semibold 19.
-    fn updates_content(&mut self, ui: &mut egui::Ui, panel: bool) {
+    /// headers, or the feed's empty state. The title is the
+    /// panel-header semibold 19 on both surfaces, the
+    /// reference client's panel header treatment.
+    fn updates_content(&mut self, ui: &mut egui::Ui, _panel: bool) {
         let t = self.tokens();
         let now = self.status_now();
         self.prune_statuses();
         ui.label(
             RichText::new(crate::i18n::t("nav.updates"))
-                .font(if panel { crate::theme::medium(15.0) } else { crate::theme::semibold(19.0) })
+                .font(crate::theme::semibold(19.0))
                 .color(rgb(t.text_primary)),
         );
         ui.add_space(SP_3);
@@ -169,20 +168,20 @@ impl App {
                 Pos2::new(text_left, rect.top() + crate::widgets::TITLE_DY),
                 Align2::LEFT_CENTER,
                 crate::i18n::t("updates.my_status"),
-                crate::theme::medium(15.0),
+                crate::theme::medium(17.0),
                 rgb(t.text_primary),
             );
             let subtitle = crate::widgets::ellipsize(
                 ui,
                 &self.my_status_subtitle(),
-                FontId::proportional(12.0),
+                FontId::proportional(14.0),
                 (rect.right() - 8.0 - text_left).max(0.0),
             );
             painter.text(
                 Pos2::new(text_left, rect.top() + crate::widgets::SNIPPET_DY),
                 Align2::LEFT_CENTER,
                 subtitle,
-                FontId::proportional(12.0),
+                FontId::proportional(14.0),
                 rgb(t.text_secondary),
             );
             let pointer_pos = resp.interact_pointer_pos();
@@ -214,7 +213,7 @@ impl App {
         if rows.is_empty() {
             ui.label(
                 RichText::new(crate::i18n::t("updates.recent"))
-                    .font(crate::theme::medium(12.0))
+                    .font(crate::theme::medium(14.0))
                     .color(rgb(t.text_secondary)),
             );
             crate::widgets::empty_state(ui, t, &crate::i18n::t("updates.empty"));
@@ -227,7 +226,7 @@ impl App {
             if !header_shown {
                 ui.label(
                     RichText::new(crate::i18n::t("updates.recent"))
-                        .font(crate::theme::medium(12.0))
+                        .font(crate::theme::medium(14.0))
                         .color(rgb(t.text_secondary)),
                 );
                 header_shown = true;
@@ -244,7 +243,7 @@ impl App {
                 ui.add_space(SP_3);
                 ui.label(
                     RichText::new(crate::i18n::t("updates.viewed"))
-                        .font(crate::theme::medium(12.0))
+                        .font(crate::theme::medium(14.0))
                         .color(rgb(t.text_secondary)),
                 );
                 viewed_header_shown = true;
@@ -265,7 +264,7 @@ impl App {
                 ui.add_space(SP_3);
                 ui.label(
                     RichText::new(crate::i18n::t("updates.muted"))
-                        .font(crate::theme::medium(12.0))
+                        .font(crate::theme::medium(14.0))
                         .color(rgb(t.text_secondary)),
                 );
                 muted_header_shown = true;
@@ -348,10 +347,10 @@ impl App {
             crate::widgets::ellipsize(
                 ui,
                 &row.name,
-                FontId::proportional(15.0),
+                crate::theme::medium(17.0),
                 (rect.right() - 8.0 - text_left).max(0.0),
             ),
-            crate::theme::medium(15.0),
+            crate::theme::medium(17.0),
             rgb(t.text_primary),
         );
         let age = status_age_label(now, row.latest);
@@ -370,20 +369,20 @@ impl App {
         } else {
             let suffix = format!(" · {subtitle}");
             ui.ctx().fonts_mut(|f| {
-                f.layout_no_wrap(suffix, FontId::proportional(12.0), rgb(t.text_secondary)).size().x
+                f.layout_no_wrap(suffix, FontId::proportional(14.0), rgb(t.text_secondary)).size().x
             })
         };
         let preview = crate::widgets::ellipsize(
             ui,
             &row.preview,
-            FontId::proportional(12.0),
+            FontId::proportional(14.0),
             (rect.right() - 8.0 - text_left - suffix_w).max(0.0),
         );
         painter.text(
             Pos2::new(text_left, rect.top() + crate::widgets::SNIPPET_DY),
             Align2::LEFT_CENTER,
             if preview.is_empty() { subtitle.clone() } else { format!("{preview} · {subtitle}") },
-            FontId::proportional(12.0),
+            FontId::proportional(14.0),
             rgb(t.text_secondary),
         );
         let mut action = FeedRowAction::None;
@@ -1715,14 +1714,14 @@ impl App {
                     Pos2::new(header_rect.left() + 48.0, header_rect.center().y - 4.0),
                     Align2::LEFT_CENTER,
                     name,
-                    crate::theme::medium(15.0),
+                    crate::theme::medium(16.0),
                     crate::shell::VIEWER_TEXT,
                 );
                 painter.text(
                     Pos2::new(header_rect.left() + 48.0, header_rect.center().y + 14.0),
                     Align2::LEFT_CENTER,
                     status_age_label(self.status_now(), status.timestamp),
-                    FontId::proportional(12.0),
+                    FontId::proportional(13.0),
                     crate::shell::VIEWER_TEXT_SECONDARY,
                 );
                 let close_rect = egui::Rect::from_center_size(

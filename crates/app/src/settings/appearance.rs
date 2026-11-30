@@ -344,7 +344,7 @@ fn slider_row(
             .max_rect(label_rect)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
         |ui| {
-            ui.label(RichText::new(label).size(15.0));
+            ui.label(RichText::new(label).size(16.0));
         },
     );
     let field_rect =

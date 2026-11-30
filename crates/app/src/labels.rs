@@ -549,27 +549,33 @@ pub(crate) fn paint_label_tag(
     tag: &ChatTag,
     t: Tokens,
 ) -> f32 {
-    // Chip geometry: the chip padding per side, the identity
-    // dot, a gap, and the name at the chip font.
+    // Tag geometry: an inline tag is not the interactive
+    // filter chip (32 px, 14 px text); it is a 20 px pill
+    // with 12 px text that sits on a snippet line, so it
+    // carries its own metrics: the padding per side, the
+    // identity dot, a gap, and the name.
     const DOT_D: f32 = 8.0;
     const DOT_GAP: f32 = 6.0;
+    const TAG_H: f32 = 20.0;
+    const TAG_FONT: f32 = 12.0;
+    const TAG_PAD_X: f32 = 8.0;
     let stepped = core::theme::label_tag_color(tag.color, t.bg_panel, t.text_primary);
-    let font = FontId::proportional(crate::widgets::CHIP_FONT);
+    let font = FontId::proportional(TAG_FONT);
     let text_w = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(tag.name.clone(), font.clone(), rgb(stepped)).size().x);
-    let w = crate::widgets::CHIP_PAD_X + DOT_D + DOT_GAP + text_w + crate::widgets::CHIP_PAD_X;
-    let h = crate::widgets::CHIP_HEIGHT;
+    let w = TAG_PAD_X + DOT_D + DOT_GAP + text_w + TAG_PAD_X;
+    let h = TAG_H;
     let rect = egui::Rect::from_min_size(Pos2::new(x, line_y - h / 2.0), Vec2::new(w, h));
     let fill = core::theme::mix(t.bg_panel, tag.color, 0.22);
     painter.rect_filled(rect, CornerRadius::same((rect.height() / 2.0).round() as u8), rgb(fill));
     painter.circle_filled(
-        Pos2::new(x + crate::widgets::CHIP_PAD_X + DOT_D / 2.0, line_y),
+        Pos2::new(x + TAG_PAD_X + DOT_D / 2.0, line_y),
         DOT_D / 2.0,
         rgb(stepped),
     );
     painter.text(
-        Pos2::new(x + crate::widgets::CHIP_PAD_X + DOT_D + DOT_GAP, line_y),
+        Pos2::new(x + TAG_PAD_X + DOT_D + DOT_GAP, line_y),
         egui::Align2::LEFT_CENTER,
         &tag.name,
         font,

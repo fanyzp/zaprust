@@ -706,11 +706,18 @@ pub(crate) enum CodeError {
 pub(crate) enum MenuChoice {
     /// Both delete forms apply to this message (mine, or a
     /// group admin on another member's message): the dialog
-    /// offers Delete for everyone and Delete for me.
-    DeleteForms { msg_id: u64 },
+    /// offers Delete for everyone and Delete for me. The
+    /// chat is bound at open time: a pick only dispatches
+    /// while that chat is still the selected one, so a
+    /// chat switch behind the dialog (the next/previous
+    /// chat shortcuts stay live) can never aim the delete
+    /// at another chat's JID with this message's id.
+    DeleteForms { msg_id: u64, chat_id: u64 },
     /// Pin this message: the dialog offers the three durations
-    /// the wire carries (24 hours, 7 days, 30 days).
-    PinDuration { msg_id: u64 },
+    /// the wire carries (24 hours, 7 days, 30 days). The
+    /// intent is fixed to pinning, and the chat is bound the
+    /// same way as the delete choice.
+    PinDuration { msg_id: u64, chat_id: u64 },
 }
 
 /// stores one of these in `App::ui_confirm`; the modal names

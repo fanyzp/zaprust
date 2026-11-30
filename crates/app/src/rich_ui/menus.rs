@@ -319,8 +319,10 @@ impl App {
                         )
                         .clicked()
                         {
-                            self.menu_choice =
-                                Some(crate::state::MenuChoice::DeleteForms { msg_id: msg.id });
+                            self.menu_choice = Some(crate::state::MenuChoice::DeleteForms {
+                                msg_id: msg.id,
+                                chat_id: self.selected_chat,
+                            });
                             close = true;
                         }
                     } else if can_delete_everyone
@@ -473,8 +475,10 @@ impl App {
                         )
                         .clicked()
                         {
-                            self.menu_choice =
-                                Some(crate::state::MenuChoice::PinDuration { msg_id: msg.id });
+                            self.menu_choice = Some(crate::state::MenuChoice::PinDuration {
+                                msg_id: msg.id,
+                                chat_id: self.selected_chat,
+                            });
                             close = true;
                         }
                     }
@@ -687,22 +691,37 @@ impl App {
                 });
             });
         match choice {
-            crate::state::MenuChoice::DeleteForms { msg_id } => {
+            crate::state::MenuChoice::DeleteForms { msg_id, chat_id } => {
                 if let Some(everyone) = delete_pick {
                     self.menu_choice = None;
-                    if everyone {
-                        self.delete_for_everyone(msg_id);
-                    } else {
-                        self.delete_for_me(msg_id);
+                    // Bound to the chat the dialog opened in:
+                    // a pick after a chat switch dispatches
+                    // nothing instead of aiming this message's
+                    // id at the new chat.
+                    if chat_id == self.selected_chat {
+                        if everyone {
+                            self.delete_for_everyone(msg_id);
+                        } else {
+                            self.delete_for_me(msg_id);
+                        }
                     }
                 } else if cancel {
                     self.menu_choice = None;
                 }
             }
-            crate::state::MenuChoice::PinDuration { msg_id } => {
+            crate::state::MenuChoice::PinDuration { msg_id, chat_id } => {
                 if let Some(duration) = pin_pick {
                     self.menu_choice = None;
-                    self.toggle_pin_message(msg_id, duration);
+                    // The intent is pinning, never a blind
+                    // toggle: if the message has been pinned
+                    // meanwhile (another device) or is gone,
+                    // the pick is stale and dispatches nothing
+                    // rather than unpinning it.
+                    if chat_id == self.selected_chat
+                        && self.conversation.iter().any(|m| m.id == msg_id && !m.pinned)
+                    {
+                        self.toggle_pin_message(msg_id, duration);
+                    }
                 } else if cancel {
                     self.menu_choice = None;
                 }
@@ -1692,12 +1711,13 @@ mod tests {
         assert!(label_centre(&painted, "Delete for me").is_none(), "the forms are not menu rows");
         assert!(label_centre(&painted, "Delete for everyone").is_none());
 
+        let chat_id = app.selected_chat;
         let at = label_centre(&painted, "Delete").expect("the Delete row painted");
         click(&mut app, &ctx, run_menu, at, 0.10);
         assert_eq!(app.bubble_menu, None, "the menu closed");
         assert_eq!(
             app.menu_choice,
-            Some(crate::state::MenuChoice::DeleteForms { msg_id: 4244 }),
+            Some(crate::state::MenuChoice::DeleteForms { msg_id: 4244, chat_id }),
             "the choice dialog is parked"
         );
 
@@ -1720,9 +1740,13 @@ mod tests {
 
         let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
         let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let chat_id = app.selected_chat;
         let at = label_centre(&painted, "Pin message").expect("the Pin row painted");
         click(&mut app, &ctx, run_menu, at, 0.10);
-        assert_eq!(app.menu_choice, Some(crate::state::MenuChoice::PinDuration { msg_id: 4245 }));
+        assert_eq!(
+            app.menu_choice,
+            Some(crate::state::MenuChoice::PinDuration { msg_id: 4245, chat_id })
+        );
 
         let _ = run_choice(&mut app, &ctx, Vec::new(), 0.20);
         let dialog = run_choice(&mut app, &ctx, Vec::new(), 0.25);
@@ -1730,6 +1754,61 @@ mod tests {
         click(&mut app, &ctx, run_choice, at, 0.30);
         assert_eq!(app.menu_choice, None);
         assert!(app.conversation[0].pinned, "the picked duration pinned the message");
+    }
+
+    /// The delete choice is bound to the chat it opened in:
+    /// if the selected chat changes behind the dialog (the
+    /// next/previous chat shortcuts stay live), picking a
+    /// form closes the dialog and deletes nothing.
+    #[test]
+    fn delete_choice_does_not_apply_after_the_chat_changes() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation = vec![Message::mine(4246, "do not lose me", "09:45")];
+        app.bubble_menu = Some(4246);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let at = label_centre(&painted, "Delete").expect("the Delete row painted");
+        click(&mut app, &ctx, run_menu, at, 0.10);
+        assert!(app.menu_choice.is_some(), "the choice dialog is parked");
+
+        app.selected_chat += 999;
+        let _ = run_choice(&mut app, &ctx, Vec::new(), 0.20);
+        let dialog = run_choice(&mut app, &ctx, Vec::new(), 0.25);
+        let at = label_centre(&dialog, "Delete for me").expect("the dialog names the form");
+        click(&mut app, &ctx, run_choice, at, 0.30);
+        assert_eq!(app.menu_choice, None, "the dialog closed");
+        assert!(
+            app.conversation.iter().any(|m| m.id == 4246),
+            "nothing was deleted in the wrong chat"
+        );
+    }
+
+    /// The pin choice means pin, never a blind toggle: if
+    /// the message has been pinned while the dialog was
+    /// open (another device), picking a duration leaves it
+    /// pinned instead of unpinning it.
+    #[test]
+    fn pin_choice_does_not_unpin_a_message_pinned_meanwhile() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation = vec![Message::theirs(4247, "Alice", "pin me later", "09:46")];
+        app.bubble_menu = Some(4247);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let at = label_centre(&painted, "Pin message").expect("the Pin row painted");
+        click(&mut app, &ctx, run_menu, at, 0.10);
+        assert!(app.menu_choice.is_some(), "the choice dialog is parked");
+
+        app.conversation[0].pinned = true;
+        let _ = run_choice(&mut app, &ctx, Vec::new(), 0.20);
+        let dialog = run_choice(&mut app, &ctx, Vec::new(), 0.25);
+        let at = label_centre(&dialog, "Pin for 7 days").expect("the dialog names the durations");
+        click(&mut app, &ctx, run_choice, at, 0.30);
+        assert_eq!(app.menu_choice, None, "the dialog closed");
+        assert!(app.conversation[0].pinned, "the message stayed pinned");
     }
 
     /// With an anchor bubble stored by the stream, the menu

@@ -196,24 +196,34 @@ struct InstanceLock {
     _file: std::fs::File,
 }
 
-/// Takes the instance lock inside `dir`, or returns
-/// `None` when another live instance already holds it.
-// `File::try_lock` is stable since Rust 1.89 while the
-// workspace declares a 1.85 floor; every toolchain that
-// builds the app today (1.99+) has it, and there is no
-// older standard API for a non-blocking file lock.
-#[allow(clippy::incompatible_msrv)]
-fn acquire_instance_lock_in(dir: &std::path::Path) -> Option<InstanceLock> {
+/// The outcome of taking the instance lock: held by
+/// this process, held by another live instance, or not
+/// decidable because the lock file itself is broken.
+/// The third case must never be reported as the second:
+/// a data directory that cannot be opened is a real
+/// error, not a second instance.
+enum LockOutcome {
+    Acquired(InstanceLock),
+    Held,
+    Failed(std::io::Error),
+}
+
+/// Takes the instance lock inside `dir`.
+fn acquire_instance_lock_in(dir: &std::path::Path) -> LockOutcome {
     let _ = std::fs::create_dir_all(dir);
-    let file = std::fs::OpenOptions::new()
+    let file = match std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(dir.join("instance.lock"))
-        .ok()?;
+    {
+        Ok(file) => file,
+        Err(error) => return LockOutcome::Failed(error),
+    };
     match file.try_lock() {
-        Ok(()) => Some(InstanceLock { _file: file }),
-        Err(_) => None,
+        Ok(()) => LockOutcome::Acquired(InstanceLock { _file: file }),
+        Err(std::fs::TryLockError::WouldBlock) => LockOutcome::Held,
+        Err(std::fs::TryLockError::Error(error)) => LockOutcome::Failed(error),
     }
 }
 
@@ -228,10 +238,14 @@ fn main() -> eframe::Result {
     // files concurrently. A second launch exits here
     // instead of opening another window.
     let _instance_lock = match acquire_instance_lock_in(&backend::data_dir()) {
-        Some(lock) => lock,
-        None => {
+        LockOutcome::Acquired(lock) => lock,
+        LockOutcome::Held => {
             eprintln!("ZapRust is already running; not starting a second instance.");
             return Ok(());
+        }
+        LockOutcome::Failed(error) => {
+            eprintln!("ZapRust could not take its instance lock: {error}");
+            std::process::exit(1);
         }
     };
     // Desktop integration (Wayland icon resolution) is
@@ -442,7 +456,7 @@ mod tests {
 
 #[cfg(test)]
 mod instance_lock_tests {
-    use super::acquire_instance_lock_in;
+    use super::{acquire_instance_lock_in, LockOutcome};
 
     /// The lock is exclusive while held and free again
     /// once the holder is gone: the second launch is
@@ -454,13 +468,36 @@ mod instance_lock_tests {
             std::env::temp_dir().join(format!("zaprust-instance-lock-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let first = acquire_instance_lock_in(&dir);
-        assert!(first.is_some(), "the first acquire takes the lock");
+        assert!(matches!(first, LockOutcome::Acquired(_)), "the first acquire takes the lock");
         let second = acquire_instance_lock_in(&dir);
-        assert!(second.is_none(), "a second acquire is refused while the first lives");
+        assert!(
+            matches!(second, LockOutcome::Held),
+            "a second acquire is refused while the first lives"
+        );
         drop(first);
         let third = acquire_instance_lock_in(&dir);
-        assert!(third.is_some(), "the lock is free again once the holder drops it");
+        assert!(
+            matches!(third, LockOutcome::Acquired(_)),
+            "the lock is free again once the holder drops it"
+        );
         drop(third);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A lock file that cannot be opened at all (here
+    /// it is a directory) is a failure with the real
+    /// error, never a phantom second instance.
+    #[test]
+    fn an_unopenable_lock_file_is_a_failure_not_a_second_instance() {
+        let dir = std::env::temp_dir()
+            .join(format!("zaprust-instance-lock-broken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("instance.lock")).unwrap();
+        let outcome = acquire_instance_lock_in(&dir);
+        assert!(
+            matches!(outcome, LockOutcome::Failed(_)),
+            "an unopenable lock file reports its own error"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

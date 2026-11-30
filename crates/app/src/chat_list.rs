@@ -2641,7 +2641,7 @@ mod hit_date_tests {
         // English words, so under Indonesian a hit from today
         // showed the day word instead of its clock. Resolve
         // under id, restore en, then assert.
-        let now = crate::state::now_unix();
+        let now = crate::state::now_unix() as i64;
         crate::i18n::set_locale("id");
         let today = hit_date(now);
         let yesterday = hit_date(now - 86_400);

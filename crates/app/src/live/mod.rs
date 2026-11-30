@@ -3067,7 +3067,7 @@ mod day_label_tests {
     /// so the global locale never leaks into other tests.
     #[test]
     fn canonical_labels_ignore_locale_and_display_matches_fmt_day() {
-        let now = crate::state::now_unix();
+        let now = crate::state::now_unix() as i64;
         let older = 20_771 * 86_400 + 3_600; // 14 November 2026, 01:00 UTC
         crate::i18n::set_locale("id");
         let canon_today = fmt_day_canonical(now);

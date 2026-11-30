@@ -1586,7 +1586,7 @@ mod tests {
         // matching the day formatter's English words, so under
         // Indonesian today's calls fell through to the weekday
         // branch. Resolve under id, restore en, then assert.
-        let now = crate::state::now_unix();
+        let now = crate::state::now_unix() as i64;
         crate::i18n::set_locale("id");
         let today = relative_day(now);
         let yesterday = relative_day(now - 86_400);

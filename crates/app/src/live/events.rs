@@ -19050,6 +19050,11 @@ mod chat_state_routing_tests {
         let other = app.business.catalogs.get(OTHER_JID).expect("the other catalog exists");
         assert!(!other.loading, "the other catalog's loading flag is released too");
         assert!(
+            other.fetch_plan().0,
+            "the other catalog's first page never landed, so a reopen asks for it again \
+             instead of reading the entry as a landed empty catalog"
+        );
+        assert!(
             !app.business.product_images.contains_key(IMAGE_URL),
             "the ended session's product image Loading entry is released"
         );

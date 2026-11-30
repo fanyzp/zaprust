@@ -311,7 +311,7 @@ mod tests {
     fn issue_url_round_trips_to_the_intended_title_and_body() {
         let report = sample();
         let url = report.issue_url();
-        assert!(url.starts_with("https://github.com/fanyzp/zaprust/issues/new?"), "{url}");
+        assert!(url.starts_with("https://github.com/t3z4/zaprust/issues/new?"), "{url}");
         assert!(!url.contains(' '), "no raw spaces in a URL: {url}");
         assert_eq!(percent_decode(query_param(&url, "title")), report.issue_title());
         assert_eq!(percent_decode(query_param(&url, "body")), report.to_text());

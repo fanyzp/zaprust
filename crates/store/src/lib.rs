@@ -4157,7 +4157,8 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let chat = &scripted_chats()[0];
         store.upsert_chat(chat).unwrap();
-        let mut forwarded = LiveMessage::text("f1", chat.jid.clone(), None, "passed along", 100, false);
+        let mut forwarded =
+            LiveMessage::text("f1", chat.jid.clone(), None, "passed along", 100, false);
         forwarded.forwarded = true;
         forwarded.forwarding_score = 7;
         store.upsert_message(&forwarded, 0).unwrap();

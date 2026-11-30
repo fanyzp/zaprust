@@ -5169,10 +5169,7 @@ mod live_pairing_fix_tests {
     fn history_broadcast_list_is_dropped() {
         let mut text = wa::Message::default();
         text.conversation = Some("one to many".to_owned());
-        let events = history_events(
-            "12345@broadcast",
-            vec![history_info("b1", false, 100, text)],
-        );
+        let events = history_events("12345@broadcast", vec![history_info("b1", false, 100, text)]);
         assert!(
             events.iter().all(|e| !matches!(e, BackendEvent::ChatUpsert(_))),
             "no chat upsert for a broadcast list: {events:?}"

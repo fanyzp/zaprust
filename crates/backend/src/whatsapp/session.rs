@@ -34,10 +34,10 @@ use super::translate::{
 use super::util::{
     abort_latest, build_message_target, cap_event_secrets, cap_poll_secrets, download_proto,
     error_words, event_response_payload, fetch_photo_by_ref, fetch_photo_bytes,
-    fetch_video_file_by_ref, fetch_video_to_file, fetch_voice_by_ref,
-    fetch_voice_bytes, lock_cache, parse_address, poll_vote_payload, proto_is_view_once,
-    received_event_secret, received_poll_secret, selected_indices, send_failure, spawn_latest,
-    unix_now, EventSecrets, LatestTask, PollSecrets, ProtoCache,
+    fetch_video_file_by_ref, fetch_video_to_file, fetch_voice_by_ref, fetch_voice_bytes,
+    lock_cache, parse_address, poll_vote_payload, proto_is_view_once, received_event_secret,
+    received_poll_secret, selected_indices, send_failure, spawn_latest, unix_now, EventSecrets,
+    LatestTask, PollSecrets, ProtoCache,
 };
 
 /// How many session events may wait for the event callbacks.
@@ -4825,10 +4825,12 @@ pub(super) async fn run_async(
                                 (None, Some(reference)) => {
                                     fetch_photo_by_ref(&client, reference).await
                                 }
-                                (None, None) => Err("That photo is not available: it was received \
+                                (None, None) => {
+                                    Err("That photo is not available: it was received \
                                                      before this session and has no stored \
                                                      download reference."
-                                    .to_owned()),
+                                        .to_owned())
+                                }
                             };
                             // A failed download gets one media-retry
                             // recovery: WhatsApp media objects expire
@@ -4968,8 +4970,7 @@ pub(super) async fn run_async(
                         .0
                         .get(&(chat_jid.clone(), message_id.clone()))
                         .cloned();
-                    let sealed =
-                        view_once || proto.as_ref().is_some_and(|p| proto_is_view_once(p));
+                    let sealed = view_once || proto.as_ref().is_some_and(|p| proto_is_view_once(p));
                     if sealed {
                         events.emit(BackendEvent::VideoFetchFailed {
                             chat_jid,

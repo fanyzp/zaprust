@@ -2042,7 +2042,6 @@ mod tests {
         assert_eq!(version_label(), env!("CARGO_PKG_VERSION"));
     }
 
-
     #[test]
     fn removed_build_row_is_not_searchable() {
         // The permanent Build row (commit, build kind, target

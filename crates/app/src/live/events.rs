@@ -22287,7 +22287,6 @@ mod chat_state_routing_tests {
         );
     }
 
-
     /// The frame loop's group
     /// member sync (sync_presence_watch) must not spend its
     /// fetch-once mark on a dispatch that never left, on

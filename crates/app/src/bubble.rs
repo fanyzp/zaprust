@@ -4177,7 +4177,6 @@ mod tests {
         voice_wave_rect, BUBBLE_RADIUS, CHEVRON_FADE_H, CHEVRON_FADE_W, CHEVRON_LANE,
         DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, META_GLYPH_SIZE,
         TAIL_HALF_DIAGONAL, VOICE_DL, VOICE_PILL_W,
->>>>>>> origin/beta
     };
     use eframe::egui::{Pos2, Rect, Vec2};
 

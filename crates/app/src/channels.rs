@@ -202,6 +202,7 @@ impl App {
                                 state,
                                 None,
                                 photo,
+                                false,
                                 &[],
                             );
                             if resp.clicked() {
@@ -547,7 +548,7 @@ impl crate::state::App {
     /// has asked for the channel's picture, then hand back
     /// the decoded texture to paint. No session, no JID or
     /// no picture yet resolves to None and the row paints
-    /// its initial disc.
+    /// its default avatar.
     pub(crate) fn channel_row_photo(
         &mut self,
         ctx: &egui::Context,

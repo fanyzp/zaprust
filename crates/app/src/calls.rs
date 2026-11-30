@@ -230,15 +230,12 @@ fn draw_call_row(
             );
         }
         None => {
-            let disc = crate::widgets::avatar_color((entry.chat_id % 251) as u8);
-            painter.circle_filled(avatar_center, crate::chat_list::AVATAR_R, disc);
-            crate::icons::draw(
+            crate::widgets::paint_avatar(
                 painter,
-                crate::icons::Icon::Person,
                 avatar_center,
-                crate::chat_list::AVATAR_R * 1.15,
-                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 235),
-                disc,
+                crate::chat_list::AVATAR_R,
+                false,
+                (entry.chat_id % 251) as u8,
             );
         }
     }

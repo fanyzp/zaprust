@@ -1005,6 +1005,7 @@ impl App {
                                 state,
                                 None,
                                 photos.get(&chat.id).copied(),
+                                self.is_own_chat(chat),
                                 &tags,
                             );
                             if resp.clicked() {
@@ -1670,6 +1671,19 @@ impl App {
             chat.title.clone()
         }
     }
+
+    /// Whether this chat is the signed-in account's own chat,
+    /// under the same matching [`display_chat_title`] uses: the
+    /// surfaces that paint its avatar need it, because the own
+    /// chat wears the own account's neutral gray default avatar
+    /// rather than a contact tint pair.
+    pub(crate) fn is_own_chat(&self, chat: &Chat) -> bool {
+        let own_name = self.own_display_name();
+        let own_jids = self.own_jids();
+        let own_jids: Vec<&str> = own_jids.iter().map(String::as_str).collect();
+        let chat_jid = self.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
+        is_self_chat(chat, &own_jids, chat_jid, &own_name)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1683,6 +1697,7 @@ pub(crate) fn chat_row(
     row_state: Option<RowState>,
     avatar_icon: Option<crate::icons::Icon>,
     photo: Option<egui::TextureId>,
+    own_account: bool,
     tags: &[crate::labels::ChatTag],
 ) -> egui::Response {
     // The row itself is the shared list-row component: it
@@ -1717,6 +1732,14 @@ pub(crate) fn chat_row(
             (AVATAR_R + 1.0 * lift) * 1.15,
             egui::Color32::from_rgba_unmultiplied(255, 255, 255, 235),
             disc,
+        );
+    } else if own_account {
+        crate::widgets::paint_chat_avatar_photo_own(
+            painter,
+            center,
+            AVATAR_R + 1.0 * lift,
+            chat,
+            photo,
         );
     } else {
         crate::widgets::paint_chat_avatar_photo(

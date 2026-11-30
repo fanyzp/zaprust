@@ -663,17 +663,15 @@ impl App {
             return;
         };
         let current = self.selected_chat;
-        // Each target carries its stored title (the avatar's
-        // initials paint from it, unchanged) and its display
-        // title (the self chat's "(You)" form) for the row text.
-        let targets: Vec<(u64, String, String, u8, bool)> = self
+        // Each target carries its display title (the self
+        // chat's "(You)" form) for the row text.
+        let targets: Vec<(u64, String, u8, bool)> = self
             .chats
             .iter()
             .filter(|c| c.id != current)
             .map(|c| {
                 (
                     c.id,
-                    c.title.clone(),
                     self.display_chat_title(c),
                     c.avatar_seed,
                     c.kind == core::model::ChatKind::Group,
@@ -704,7 +702,7 @@ impl App {
                                 .max_height(320.0)
                                 .auto_shrink([false, true]),
                             |ui| {
-                                for (id, title, display_title, seed, group) in &targets {
+                                for (id, display_title, seed, group) in &targets {
                                     // One row, one click target:
                                     // the avatar slot is part of
                                     // the row itself, painted in
@@ -724,11 +722,10 @@ impl App {
                                         egui::pos2(row.rect.left() + 13.0, row.rect.center().y);
                                     // The same no-photo avatar
                                     // the chat list paints for
-                                    // this chat (initials on the
-                                    // seed disc, the group glyph
-                                    // for groups, the silhouette
-                                    // for identifier titles), at
-                                    // the radius the 26 px slot
+                                    // this chat (the silhouette
+                                    // in the identity's tint pair,
+                                    // the group tile for groups),
+                                    // at the radius the 26 px slot
                                     // actually holds.
                                     if *group {
                                         crate::widgets::paint_avatar(
@@ -739,11 +736,11 @@ impl App {
                                             *seed,
                                         );
                                     } else {
-                                        crate::widgets::paint_initials_avatar(
+                                        crate::widgets::paint_avatar(
                                             ui.painter(),
                                             center,
                                             13.0,
-                                            title,
+                                            false,
                                             *seed,
                                         );
                                     }

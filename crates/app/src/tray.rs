@@ -222,12 +222,42 @@ const HOST_POLL: std::time::Duration = std::time::Duration::from_millis(500);
 /// answer) reads as no host: the safe direction, since a
 /// window that cannot prove it would be displayed must
 /// not hide.
+/// Whether a session bus is plausibly there to talk to:
+/// an explicit address, or the well-known socket under
+/// the runtime directory every desktop session sets.
+#[cfg(target_os = "linux")]
+fn session_bus_reachable() -> bool {
+    if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some_and(|value| !value.is_empty()) {
+        return true;
+    }
+    let Some(runtime_dir) = std::env::var_os("XDG_RUNTIME_DIR") else {
+        return false;
+    };
+    std::path::Path::new(&runtime_dir).join("bus").exists()
+}
+
 #[cfg(target_os = "linux")]
 fn spawn_host_monitor(host: Arc<AtomicBool>, stop: Arc<AtomicBool>, ctx: egui::Context) {
     std::thread::spawn(move || {
-        let connection = zbus::blocking::Connection::session().ok();
+        // Without a session bus there is no watcher to ask.
+        // Skipping the connection keeps bus-less
+        // environments (tests, recovery shells) from
+        // spinning up the bus machinery at all, and a
+        // panicking bus call reads like any other failed
+        // one: no host.
+        if !session_bus_reachable() {
+            return;
+        }
+        let connection = std::panic::catch_unwind(zbus::blocking::Connection::session)
+            .ok()
+            .and_then(|result| result.ok());
         while !stop.load(Ordering::Relaxed) {
-            let registered = connection.as_ref().and_then(host_registered).unwrap_or(false);
+            let registered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                connection.as_ref().and_then(host_registered)
+            }))
+            .ok()
+            .flatten()
+            .unwrap_or(false);
             if registered != host.load(Ordering::Relaxed) {
                 host.store(registered, Ordering::Relaxed);
                 // Wake the frame step so a window hidden in

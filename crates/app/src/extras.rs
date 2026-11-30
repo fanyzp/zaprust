@@ -527,11 +527,9 @@ impl App {
             // the legacy copy older builds wrote, on the next
             // save.
             "motion": self.motion.as_str(),
-            // The dragged list-panel split position, written
-            // only when the user has set one: an absent key is
-            // the automatic width budget, and omitting it
-            // scrubs the stored copy if the split is ever
-            // reset to automatic.
+            // The dragged list-panel split position: null
+            // while the user has never dragged, which the
+            // loader reads as the automatic width budget.
             "list_panel_width": self.list_panel_pref,
             "language": self.language,
             "update_last_check": self.update.last_check,

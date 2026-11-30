@@ -882,10 +882,6 @@ pub(crate) struct CallsState {
     pub(crate) search: String,
     /// The Calls panel's Missed chip state.
     pub(crate) missed_only: bool,
-    /// The Calls favorites filter: only entries whose chat is
-    /// marked favorite. Toggled by the shortcut row's favorites
-    /// circle, which both the panel and portrait carry.
-    pub(crate) favorites_only: bool,
     /// The portrait Calls screen's search field is expanded
     /// (its header carries a search icon, the phone pattern,
     /// instead of the always-open pill the panel shows in the
@@ -3305,7 +3301,6 @@ impl App {
                 recorded_ids: std::collections::HashSet::new(),
                 search: String::new(),
                 missed_only: args.calls_missed,
-                favorites_only: false,
                 search_open: false,
                 picker_open: args.calls_picker,
                 outgoing_video: false,

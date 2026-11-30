@@ -3,8 +3,7 @@
 //! conversation stays on the right. One row paradigm serves
 //! the panel and portrait alike: a header with a back chevron,
 //! the title and a labelled New call primary button; the All /
-//! Missed chip strip; the panel's search; the shortcut circles
-//! row (recent contacts and the favorites filter); a "Recent"
+//! Missed chip strip; the panel's search; a "Recent"
 //! section label; and rows with the contact's avatar and name
 //! (missed calls in the danger color), a direction glyph with
 //! the day, time and duration in the subtitle line, and a
@@ -15,9 +14,9 @@
 //!
 //! Portrait mode draws its own slice of the same data, cut to
 //! the owner's phone reference (the native dialer's log): big
-//! title and search icon, the same chips, shortcut row and
-//! rows, a bold "Recent" header, and the new call action on
-//! the tab's FAB (see `draw_calls_panel_portrait`).
+//! title and search icon, the same chips and rows, a bold
+//! "Recent" header, and the new call action on the tab's FAB
+//! (see `draw_calls_panel_portrait`).
 //!
 //! Clicks are wired honestly: ZapRust's call flow is
 //! backend-driven and exists only in live mode (the offline
@@ -35,7 +34,7 @@ use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_SECTION};
 use core::filter::ChatFilter;
 use core::model::{CallDirection, CallEntry, CallKind, Chat, ChatKind};
 use eframe::egui::{
-    self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Stroke, Vec2,
+    self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2,
 };
 
 /// The demo call history, seeded from the demo contacts and
@@ -321,77 +320,6 @@ fn draw_call_row(
     back_resp.clicked() || row_clicked
 }
 
-/// The shortcut row's contact circles: the distinct chats of
-/// the log, newest first (the log's own order after
-/// [`core::filter::filter_calls`]), capped at `limit`. These
-/// are the reference row's photo circles: the people the log
-/// is actually about, in the order it mentions them.
-fn recent_call_contacts(entries: &[CallEntry], limit: usize) -> Vec<u64> {
-    let mut out: Vec<u64> = Vec::new();
-    for entry in core::filter::filter_calls(entries, false) {
-        if !out.contains(&entry.chat_id) {
-            out.push(entry.chat_id);
-            if out.len() >= limit {
-                break;
-            }
-        }
-    }
-    out
-}
-
-/// What a portrait Calls shortcut circle shows: an action
-/// glyph on the reference's dark filled circle, or a contact's
-/// photo filling the circle.
-enum ShortcutFace<'a> {
-    Icon(crate::icons::Icon),
-    Photo { chat: &'a Chat, photo: Option<egui::TextureId> },
-}
-
-/// One shortcut circle of the portrait Calls screen, in the
-/// reference's shape: a 56 pt filled circle, its label under
-/// it in small muted text, the whole unit one click target.
-/// `active` marks a toggled-on filter circle (the favorites
-/// one) with an accent-tinted disc and glyph. Returns true on
-/// click.
-fn shortcut_circle(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    face: ShortcutFace<'_>,
-    label: &str,
-    active: bool,
-) -> bool {
-    const D: f32 = 56.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(64.0, 78.0), Sense::click());
-    let center = Pos2::new(rect.center().x, rect.top() + D / 2.0);
-    match face {
-        ShortcutFace::Icon(icon) => {
-            let disc = if active {
-                rgb(core::theme::mix(t.accent, t.bg_panel_alt, 0.55))
-            } else {
-                rgb(t.bg_panel_alt)
-            };
-            ui.painter().circle_filled(center, D / 2.0, disc);
-            let glyph = if active { rgb(t.accent) } else { rgb(t.text_primary) };
-            crate::icons::draw(ui.painter(), icon, center, crate::icons::SIZE_TAB, glyph, disc);
-        }
-        ShortcutFace::Photo { chat, photo } => {
-            crate::widgets::paint_chat_avatar_photo(ui.painter(), center, D / 2.0, chat, photo);
-        }
-    }
-    if response.hovered() {
-        ui.painter().circle_stroke(center, D / 2.0, Stroke::new(1.0_f32, rgb(t.border)));
-    }
-    let shown = crate::widgets::ellipsize(ui, label, FontId::proportional(10.0), 64.0);
-    ui.painter().text(
-        Pos2::new(rect.center().x, rect.top() + D + 6.0),
-        egui::Align2::CENTER_TOP,
-        shown,
-        FontId::proportional(10.0),
-        rgb(t.text_secondary),
-    );
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label).clicked()
-}
-
 /// Folds a newest-first entry list into display rows, merging
 /// consecutive entries that share chat, direction and outcome.
 /// Entries for the same chat separated by another chat's entry
@@ -481,17 +409,13 @@ fn calls_empty_state(ui: &mut egui::Ui, t: core::theme::Tokens) {
 
 impl App {
     /// The call log's display rows under the panel's current
-    /// filters (Missed, the portrait favorites filter, search),
+    /// filters (Missed, search),
     /// grouped the reference way. Shared by the panel and its
     /// portrait slice so both modes list exactly the same rows.
     fn visible_call_rows<'a>(&self, source: &'a [CallEntry]) -> Vec<CallRow<'a>> {
         let query = self.calls.search.trim().to_lowercase();
         let visible: Vec<&CallEntry> = core::filter::filter_calls(source, self.calls.missed_only)
             .into_iter()
-            .filter(|e| {
-                !self.calls.favorites_only
-                    || self.chats.iter().find(|c| c.id == e.chat_id).is_some_and(|c| c.favorite)
-            })
             .filter(|e| {
                 query.is_empty()
                     || self
@@ -522,79 +446,6 @@ fn calls_filter_chips(ui: &mut egui::Ui, t: core::theme::Tokens, missed_only: &m
             *missed_only = true;
         }
     });
-}
-
-/// The shortcut circles row, shared by the panel and
-/// portrait: the phone circle opens the new call contact
-/// picker, the photo circles are the log's own recent
-/// contacts and call that contact, and the favorites circle
-/// toggles the favorites filter over the log. Returns the
-/// contact a photo circle picked, and whether the phone
-/// circle asked for the picker. The reference's schedule and
-/// keypad circles have no counterpart in the app (no call
-/// scheduling and no dialpad exist), so they are omitted
-/// rather than drawn as decoration that does nothing.
-fn calls_shortcut_strip(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    chats: &[Chat],
-    photos: &std::collections::HashMap<u64, egui::TextureId>,
-    favorites_only: &mut bool,
-    source: &[CallEntry],
-) -> (Option<u64>, bool) {
-    let contacts = recent_call_contacts(source, 6);
-    let mut open: Option<u64> = None;
-    let mut new_call = false;
-    let shortcuts = egui::ScrollArea::horizontal()
-        .id_salt("calls_shortcuts")
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                if shortcut_circle(
-                    ui,
-                    t,
-                    ShortcutFace::Icon(crate::icons::Icon::Phone),
-                    &crate::i18n::t("calls.shortcut_phone"),
-                    false,
-                ) {
-                    new_call = true;
-                }
-                for chat_id in &contacts {
-                    let Some(chat) = chats.iter().find(|c| c.id == *chat_id) else {
-                        continue;
-                    };
-                    let first = chat.title.split_whitespace().next().unwrap_or(&chat.title);
-                    if shortcut_circle(
-                        ui,
-                        t,
-                        ShortcutFace::Photo { chat, photo: photos.get(&chat.id).copied() },
-                        first,
-                        false,
-                    ) {
-                        open = Some(*chat_id);
-                    }
-                }
-                if shortcut_circle(
-                    ui,
-                    t,
-                    ShortcutFace::Icon(crate::icons::Icon::Star),
-                    &crate::i18n::t("calls.shortcut_favorites"),
-                    *favorites_only,
-                ) {
-                    *favorites_only = !*favorites_only;
-                }
-            });
-        });
-    let offset = shortcuts.state.clamped_offset().x;
-    let max_offset = (shortcuts.content_size.x - shortcuts.inner_rect.width()).max(0.0);
-    crate::widgets::strip_edge_fades(
-        ui.painter(),
-        shortcuts.inner_rect,
-        t.bg_panel,
-        offset > 0.5,
-        offset < max_offset - 0.5,
-    );
-    (open, new_call)
 }
 
 impl App {
@@ -650,7 +501,6 @@ impl App {
         let nav_inset = self.nav_scroll_inset();
         let source_empty = source.is_empty();
         let mut open: Option<(u64, CallKind)> = None;
-        let mut shortcut_open: Option<u64> = None;
         let mut back = false;
         let mut new_call = false;
         let panel = self
@@ -751,22 +601,6 @@ impl App {
                     });
                     ui.add_space(SP_2_5);
                 }
-                // Shortcut circles at panel width, the same row
-                // portrait carries: recent contacts and the
-                // favorites filter over the log.
-                let (picked, picker) = calls_shortcut_strip(
-                    ui,
-                    t,
-                    &self.chats,
-                    &photos,
-                    &mut self.calls.favorites_only,
-                    source,
-                );
-                shortcut_open = picked;
-                if picker {
-                    new_call = true;
-                }
-                ui.add_space(SP_2_5);
                 // The content region takes the rest of the
                 // panel; there is no footer text under it (the
                 // new call button explains itself).
@@ -827,11 +661,6 @@ impl App {
             self.calls.picker_search.clear();
             self.calls.picker_open = true;
         }
-        if let Some(id) = shortcut_open {
-            // A shortcut circle calls its contact with a voice
-            // call, the circle's own meaning.
-            self.call_chat(id, CallKind::Voice);
-        }
         if let Some((id, kind)) = open {
             self.call_chat(id, kind);
         }
@@ -842,26 +671,18 @@ impl App {
     /// The portrait Calls screen, sliced from the owner's
     /// phone reference (the native dialer's call log): a big
     /// title with a search icon at the right; the All / Missed
-    /// filter as a subordinate chip row; a horizontally
-    /// scrolling row of circular shortcuts; a bold "Recent"
+    /// filter as a subordinate chip row; a bold "Recent"
     /// section header; and rows with the avatar, the name
     /// (missed in the danger color, the grouped count after
     /// it), a direction glyph with the day and time under it,
     /// and a call-back icon at the right edge. The new call
     /// action rides the tab's FAB (portrait.rs), the way the
     /// reference carries it, so the header holds no new call
-    /// button.
-    ///
-    /// The shortcuts are wired only to actions the app really
-    /// has: the phone circle opens the new call contact picker
-    /// (the header button's flow in the other modes); the photo
-    /// circles are the log's own recent contacts and call that
-    /// contact, the row click's action; the favorites circle
-    /// toggles the favorites filter over the log. The
-    /// reference's Jadwal (schedule) and Keypad circles have no
-    /// counterpart in the app (no call scheduling and no
-    /// dialpad exist), so they are omitted rather than drawn as
-    /// decoration that does nothing.
+    /// button. The reference's circles row (call, schedule and
+    /// keypad actions, then the favorites) has no counterpart
+    /// here: the app has no call scheduling and no dialpad,
+    /// and a recents row in its place was an invention, so the
+    /// screen carries no circles row at all.
     fn draw_calls_panel_portrait(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let photos = self.demo_photos(root.ctx());
@@ -871,7 +692,6 @@ impl App {
         let nav_inset = self.nav_scroll_inset();
         let source_empty = source.is_empty();
         let mut open: Option<(u64, CallKind)> = None;
-        let mut shortcut_open: Option<u64> = None;
         let mut new_call = false;
         let panel = self
             .list_panel(root)
@@ -917,21 +737,6 @@ impl App {
                 // The All / Missed filter as a chip row, the
                 // same strip the desktop panel uses.
                 calls_filter_chips(ui, t, &mut self.calls.missed_only);
-                ui.add_space(SP_3);
-                // Shortcut circles, the same row the desktop
-                // panel carries at panel width.
-                let (picked, picker) = calls_shortcut_strip(
-                    ui,
-                    t,
-                    &self.chats,
-                    &photos,
-                    &mut self.calls.favorites_only,
-                    source,
-                );
-                shortcut_open = picked;
-                if picker {
-                    new_call = true;
-                }
                 ui.add_space(SP_3_5);
                 if source_empty {
                     calls_empty_state(ui, t);
@@ -976,11 +781,6 @@ impl App {
         if new_call {
             self.calls.picker_search.clear();
             self.calls.picker_open = true;
-        }
-        if let Some(id) = shortcut_open {
-            // A shortcut circle calls its contact with a voice
-            // call, the circle's own meaning.
-            self.call_chat(id, CallKind::Voice);
         }
         if let Some((id, kind)) = open {
             self.call_chat(id, kind);
@@ -1536,7 +1336,7 @@ impl App {
 mod tests {
     use super::{
         call_back_icon, call_log_source, day_time_line, format_duration_label, group_calls,
-        picker_call_actions, recent_call_contacts, relative_day,
+        picker_call_actions, relative_day,
     };
     use crate::state::{App, Args};
     use core::model::{CallDirection, CallEntry, CallKind};
@@ -1591,22 +1391,6 @@ mod tests {
         assert_eq!(day_time_line(&unrecorded), "Thursday, 01:00");
     }
 
-    #[test]
-    fn recent_contacts_are_distinct_and_newest_first() {
-        // Deliberately unordered input: the helper sorts by
-        // the log's own order (newest first) before folding.
-        let entries = [
-            entry(1, 7, CallDirection::Incoming, true, 100),
-            entry(2, 4, CallDirection::Incoming, false, 300),
-            entry(3, 4, CallDirection::Outgoing, false, 200),
-            entry(4, 2, CallDirection::Incoming, false, 250),
-            entry(5, 7, CallDirection::Outgoing, false, 50),
-        ];
-        assert_eq!(recent_call_contacts(&entries, 6), vec![4, 2, 7]);
-        assert_eq!(recent_call_contacts(&entries, 2), vec![4, 2]);
-        assert!(recent_call_contacts(&[], 6).is_empty());
-    }
-
     /// The Calls surfaces render exactly one source
     /// per mode: the persisted live history in live mode, the
     /// scripted demo log in demo mode, never a mixture.
@@ -1622,12 +1406,11 @@ mod tests {
         assert_eq!(chosen[0].id, 1, "demo mode renders the demo log");
     }
 
-    /// The Missed filter and the portrait shortcut row
-    /// run over the persisted live entries the same way they run
-    /// over the demo log: filtering keeps only the missed rows,
-    /// and the shortcuts are the history's own contacts.
+    /// The Missed filter runs over the persisted live entries
+    /// the same way it runs over the demo log: filtering keeps
+    /// only the missed rows.
     #[test]
-    fn missed_filter_and_shortcuts_run_over_live_entries() {
+    fn missed_filter_runs_over_live_entries() {
         let ctx = eframe::egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(Args::parse(), &ctx);
@@ -1641,43 +1424,12 @@ mod tests {
             entry(12, 2, CallDirection::Outgoing, false, 200),
             entry(13, 4, CallDirection::Incoming, false, 100),
         ];
-        let source = call_log_source(app.live_mode, &app.calls.live_entries, &app.calls.entries);
-        assert_eq!(recent_call_contacts(source, 6), vec![4, 2]);
         app.calls.missed_only = true;
         let source = call_log_source(app.live_mode, &app.calls.live_entries, &app.calls.entries);
         let rows = app.visible_call_rows(source);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].entry.id, 11, "only the missed entry survives the filter");
         assert!(rows[0].entry.missed);
-    }
-
-    /// The portrait favorites filter runs over the
-    /// chats' real favorite flags: with the filter on, only
-    /// entries whose chat is flagged favorite survive.
-    #[test]
-    fn favorites_filter_keeps_only_favorite_chats_entries() {
-        let ctx = eframe::egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
-        // As in the test above, the test owns the state from
-        // here; the flags are set explicitly so the fixture
-        // defaults cannot leak into the assertion.
-        app.live = None;
-        app.live_mode = true;
-        let mut chats = core::model::demo_chats();
-        for c in &mut chats {
-            c.favorite = c.id == 4;
-        }
-        app.chats = chats;
-        app.calls.live_entries = vec![
-            entry(11, 4, CallDirection::Incoming, false, 300),
-            entry(12, 2, CallDirection::Outgoing, false, 200),
-        ];
-        app.calls.favorites_only = true;
-        let source = call_log_source(app.live_mode, &app.calls.live_entries, &app.calls.entries);
-        let rows = app.visible_call_rows(source);
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].entry.id, 11, "only the favorite chat's entry survives the filter");
     }
 
     #[test]

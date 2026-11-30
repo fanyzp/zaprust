@@ -2030,7 +2030,18 @@ pub(crate) fn search_snippet(body: &str, query: &str) -> String {
     // of an emoji sequence, and never closes mid-cluster.
     let byte_at =
         |char_idx: usize| flat.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(flat.len());
-    let start_byte = crate::widgets::ceil_grapheme_boundary(&flat, byte_at(start));
+    let mut start_byte = crate::widgets::ceil_grapheme_boundary(&flat, byte_at(start));
+    // The same guard at the opening edge: when the match's
+    // own cluster starts before the window (the lead-in cut
+    // lands inside one long ZWJ chain that also holds the
+    // match), snapping the start forward lands past the
+    // match and the snippet would show only the ellipsis.
+    // Pull the start back to the match cluster's first byte.
+    let match_start_byte = byte_at(match_at);
+    let cluster_start = crate::widgets::floor_grapheme_boundary(&flat, match_start_byte);
+    if start_byte > cluster_start {
+        start_byte = cluster_start;
+    }
     let mut end_byte = crate::widgets::floor_grapheme_boundary(&flat, byte_at(end));
     // The window must never floor the match itself away: when
     // the match's own cluster runs past the window's end (one
@@ -2386,6 +2397,19 @@ mod search_tests {
         let body = format!("👨{} tail", "\u{200d}👩".repeat(40));
         let out = search_snippet(&body, "👨");
         assert!(out.contains("👨\u{200d}👩"), "the matched grapheme survives: {out}");
+        assert_ne!(out, "…");
+    }
+
+    #[test]
+    fn snippet_window_never_ceils_the_match_away() {
+        // The match is the last member of one long ZWJ chain
+        // and the lead-in cut lands inside the same chain:
+        // snapping the window start forward used to land at
+        // the chain's end, past the match, so the snippet
+        // showed only the ellipsis.
+        let body = format!("{}👩", "👨\u{200d}".repeat(30));
+        let out = search_snippet(&body, "👩");
+        assert!(out.contains('👩'), "the matched grapheme survives: {out}");
         assert_ne!(out, "…");
     }
 

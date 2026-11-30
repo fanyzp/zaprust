@@ -2228,29 +2228,30 @@ impl App {
 
     /// Profile photos for the chats the current global search
     /// hits belong to, resolved through the shared avatar
-    /// funnel ([`App::chat_avatar_photo`]): the same resolution
-    /// the chat list rows and the conversation header use, so a
-    /// result row wears its chat's picture instead of always
-    /// falling back to the painted form. Keyed by chat id, one
-    /// resolution per distinct hit chat.
+    /// funnel ([`App::chat_avatar_photo_for`]): the same
+    /// resolution the chat list rows and the conversation
+    /// header use, so a result row wears its chat's picture
+    /// instead of always falling back to the painted form.
+    /// Keyed by chat id, one resolution per distinct hit chat.
+    /// Only the identity the funnel reads (id, kind, title) is
+    /// collected per chat, never the chat with its history.
     pub(crate) fn search_photos(
         &mut self,
         ctx: &egui::Context,
     ) -> std::collections::HashMap<u64, egui::TextureId> {
-        let mut chat_ids: Vec<u64> = Vec::new();
+        let mut inputs: Vec<(u64, core::model::ChatKind, String)> = Vec::new();
         for hit in &self.global_search.hits {
-            if !chat_ids.contains(&hit.chat_id) {
-                chat_ids.push(hit.chat_id);
+            if inputs.iter().any(|(id, _, _)| *id == hit.chat_id) {
+                continue;
+            }
+            if let Some(chat) = self.chats.iter().find(|c| c.id == hit.chat_id) {
+                inputs.push((chat.id, chat.kind, chat.title.clone()));
             }
         }
-        let chats: Vec<Chat> = chat_ids
-            .iter()
-            .filter_map(|id| self.chats.iter().find(|c| c.id == *id).cloned())
-            .collect();
         let mut out = std::collections::HashMap::new();
-        for chat in &chats {
-            if let Some(tex) = self.chat_avatar_photo(ctx, chat) {
-                out.insert(chat.id, tex);
+        for (id, kind, title) in &inputs {
+            if let Some(tex) = self.chat_avatar_photo_for(ctx, *id, *kind, title) {
+                out.insert(*id, tex);
             }
         }
         out
@@ -2427,12 +2428,7 @@ mod search_tests {
     fn app() -> (App, egui::Context) {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
-        // App::new may have attempted a real live start against
-        // this machine's data dir; the resolver tests own the
-        // state from here.
-        app.live = None;
-        app.live_mode = false;
+        let mut app = App::new(Args::for_test(), &ctx);
         app.chats = core::model::demo_chats();
         for chat in &mut app.chats {
             chat.messages = core::model::demo_messages_for(chat.id);

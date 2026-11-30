@@ -1,20 +1,31 @@
 name: Build
 
-# Builds the release artifacts for Linux and Windows and
-# uploads them as workflow artifacts. This workflow never
-# creates a GitHub Release: the maintainer downloads the
-# artifacts, signs the checksums offline, and publishes the
-# release from the web UI.
+# Builds the release artifacts for Linux and Windows.
 #
-# Triggers: pushes to main, pushes of version tags, and
-# manual runs. Pushes to contributor branches (fanyzp/*)
+# Triggers: pushes to main (build proof only), pushes of
+# version tags (build plus an automatic signed release), and
+# manual runs. A manual run must name an existing version
+# tag; the build jobs check out that tag and the release job
+# publishes it. Pushes to contributor branches (fanyzp/*)
 # never trigger it.
+#
+# The release job stages the five release assets, generates
+# SHA256SUMS, signs it with the RELEASE_SIGNING_KEY secret
+# (an Ed25519 key whose public half must match the pubkey
+# pinned in crates/core/src/update.rs, enforced by a guard
+# step), and creates the GitHub Release. It refuses to
+# overwrite an existing release.
 
 on:
   push:
     branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing version tag to build and release"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -25,6 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: System dependencies
         run: |
@@ -80,6 +93,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
       # the Windows runners carry it in the preinstalled
@@ -127,3 +142,97 @@ jobs:
           path: |
             dist/zaprust-windows-x86_64.exe
             dist/ZapRust-Setup.exe
+
+  release:
+    name: release
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    needs: [linux-x86_64, windows-x86_64]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # The release metadata (install.sh, the pinned pubkey in
+      # update.rs, and docs/releases/<tag>.md) comes from main,
+      # so a dispatch can publish a tag that predates the notes
+      # file. The assets themselves come from the build jobs,
+      # which checked out the tag.
+      - name: Check out main (release metadata)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: zaprust-linux-x86_64
+          path: artifacts/linux
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: zaprust-windows-x86_64
+          path: artifacts/windows
+
+      - name: Stage assets, sign checksums, publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG already exists; refusing to overwrite" >&2
+            exit 1
+          fi
+          find artifacts -type f -print
+          mkdir -p release
+          for f in zaprust-linux-x86_64 zaprust-linux-x86_64.rpm \
+              zaprust-windows-x86_64.exe ZapRust-Setup.exe; do
+            src="$(find artifacts -name "$f" -type f | head -n 1)"
+            test -n "$src"
+            cp "$src" "release/$f"
+          done
+          cp install.sh release/install.sh
+          ls -la release
+          (cd release && sha256sum install.sh zaprust-linux-x86_64 \
+            zaprust-linux-x86_64.rpm zaprust-windows-x86_64.exe \
+            ZapRust-Setup.exe > SHA256SUMS)
+          cat release/SHA256SUMS
+          key_file="$(mktemp)"
+          pub_file="$(mktemp)"
+          trap 'rm -f "$key_file" "$pub_file"' EXIT
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key_file"
+          chmod 600 "$key_file"
+          # Guard: the secret's public key must match the pubkey
+          # pinned in the app, or every published signature
+          # would fail verification for users.
+          pinned="$(python3 -c "import re; s = open('crates/core/src/update.rs').read(); m = re.search(r'RELEASE_SIGNING_PUBKEY: \[u8; 32\] = \[(.*?)\];', s, re.S); print(''.join('%02x' % int(x) for x in re.findall(r'\d+', m.group(1))))")"
+          derived="$(openssl pkey -in "$key_file" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')"
+          if [ "$pinned" != "$derived" ]; then
+            echo "RELEASE_SIGNING_KEY does not match the pinned release pubkey" >&2
+            exit 1
+          fi
+          echo "signing key matches the pinned release pubkey"
+          openssl pkeyutl -sign -inkey "$key_file" -rawin \
+            -in release/SHA256SUMS -out release/sig.bin
+          openssl pkey -in "$key_file" -pubout -out "$pub_file"
+          openssl pkeyutl -verify -pubin -inkey "$pub_file" -rawin \
+            -in release/SHA256SUMS -sigfile release/sig.bin
+          base64 -w0 release/sig.bin > release/SHA256SUMS.sig
+          rm -f release/sig.bin
+          test "$(wc -c < release/SHA256SUMS.sig)" -eq 88
+          test "$(base64 -d release/SHA256SUMS.sig | wc -c)" -eq 64
+          rm -f "$key_file" "$pub_file"
+          trap - EXIT
+          if [ -f "docs/releases/$TAG.md" ]; then
+            notes_args=(--notes-file "docs/releases/$TAG.md")
+          else
+            notes_args=(--generate-notes)
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" --latest "${notes_args[@]}" \
+            release/install.sh release/zaprust-linux-x86_64 \
+            release/zaprust-linux-x86_64.rpm \
+            release/zaprust-windows-x86_64.exe release/ZapRust-Setup.exe \
+            release/SHA256SUMS release/SHA256SUMS.sig

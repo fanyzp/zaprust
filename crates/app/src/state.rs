@@ -2257,23 +2257,6 @@ pub(crate) struct App {
     /// [`effective_pixels_per_point`]).
     pub(crate) zoom_percent: u32,
     pub(crate) enter_sends: bool,
-    /// Composer spell checking: underline
-    /// misspellings in the draft. Persisted in settings.json.
-    pub(crate) spell_check: bool,
-    /// The personal dictionary: words the user
-    /// added, persisted in settings.json.
-    pub(crate) spell_personal: Vec<String>,
-    /// The personal dictionary as edited in Settings: one
-    /// comma-separated line; parsed into `spell_personal`
-    /// whenever it changes.
-    pub(crate) spell_personal_text: String,
-    /// The built spell checker, lazily constructed on first
-    /// composer use (the dictionaries parse once per run).
-    pub(crate) spell_checker: Option<crate::spell::SpellChecker>,
-    /// The chat whose names were last seeded into the
-    /// checker (chat titles and the session name directory
-    /// join the known words per open chat).
-    pub(crate) spell_names_chat: Option<u64>,
     pub(crate) keep_archived: bool,
     pub(crate) sidebar_collapsed: bool,
     /// The current frame's layout mode, refreshed by the shell
@@ -3486,11 +3469,6 @@ impl App {
             qa_community_scroll: args.community_scroll,
             zoom_percent: 100,
             enter_sends: true,
-            spell_check: true,
-            spell_personal: Vec::new(),
-            spell_personal_text: String::new(),
-            spell_checker: None,
-            spell_names_chat: None,
             keep_archived: true,
             sidebar_collapsed: args.sidebar_collapsed,
             single_pane: false,

@@ -735,17 +735,6 @@ impl App {
                                                 response.request_focus();
                                             }
                                             input_focused = response.has_focus();
-                                            // Spell-check underlines
-                                            // (row 128): painted over
-                                            // the laid-out draft from
-                                            // the edit's own galley,
-                                            // clipped to the text
-                                            // rect, so they track
-                                            // wrapping and scrolling
-                                            // exactly.
-                                            if self.spell_check && !staged_active {
-                                                self.paint_spell_underlines(ui, &edit_output, t);
-                                            }
                                             // Read-by-action: focusing or
                                             // typing in the composer is a
                                             // real read action (see live.rs).

@@ -700,7 +700,27 @@ impl App {
                     // id at the new chat.
                     if chat_id == self.selected_chat {
                         if everyone {
-                            self.delete_for_everyone(msg_id);
+                            // Eligibility is recomputed at pick
+                            // time with the menu's own rule: if
+                            // the account's admin status was
+                            // revoked while the dialog was parked,
+                            // the everyone form dispatches
+                            // nothing instead of a revoke the
+                            // account no longer holds.
+                            let eligible =
+                                self.conversation.iter().find(|m| m.id == msg_id).is_some_and(
+                                    |m| {
+                                        let mine = m.sender.is_none();
+                                        mine || (!mine
+                                            && self
+                                                .live_jid(chat_id)
+                                                .is_some_and(|j| j.ends_with("@g.us"))
+                                            && self.groups.own_admin.get(&chat_id) == Some(&true))
+                                    },
+                                );
+                            if eligible {
+                                self.delete_for_everyone(msg_id);
+                            }
                         } else {
                             self.delete_for_me(msg_id);
                         }
@@ -1783,6 +1803,31 @@ mod tests {
             app.conversation.iter().any(|m| m.id == 4246),
             "nothing was deleted in the wrong chat"
         );
+    }
+
+    /// The everyone form recomputes eligibility at pick
+    /// time (an admin demotion while the dialog is parked
+    /// closes it); the eligible path still performs: an own
+    /// message picked as Delete for everyone tombstones.
+    #[test]
+    fn delete_for_everyone_pick_still_performs_for_an_eligible_message() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation = vec![Message::mine(4248, "revoke me", "09:47")];
+        app.bubble_menu = Some(4248);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let at = label_centre(&painted, "Delete").expect("the Delete row painted");
+        click(&mut app, &ctx, run_menu, at, 0.10);
+        assert!(app.menu_choice.is_some(), "the choice dialog is parked");
+
+        let _ = run_choice(&mut app, &ctx, Vec::new(), 0.20);
+        let dialog = run_choice(&mut app, &ctx, Vec::new(), 0.25);
+        let at = label_centre(&dialog, "Delete for everyone").expect("the dialog names the form");
+        click(&mut app, &ctx, run_choice, at, 0.30);
+        assert_eq!(app.menu_choice, None, "the dialog closed");
+        assert!(app.conversation[0].deleted, "the revoke tombstoned the message");
     }
 
     /// The pin choice means pin, never a blind toggle: if

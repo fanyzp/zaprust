@@ -16,6 +16,51 @@
 use super::*;
 
 impl App {
+    /// The profile photos for the blocked page's rows, keyed
+    /// by chat id and resolved through the same funnels the
+    /// chat list and the conversation header paint from
+    /// ([`App::chat_avatar_photo`] for a roster chat,
+    /// [`App::member_avatar_photo`] for an address-book
+    /// identity the roster has no chat for): a contact that
+    /// wears its photo on those surfaces wears it here too,
+    /// and a contact with no photo resolves to no entry, so
+    /// its row keeps the painted fallback. The resolution
+    /// runs up front, before the page paints, because the
+    /// resolver needs the app mutably (its ensure pass
+    /// starts fetches and decodes into the shared texture
+    /// caches).
+    pub(crate) fn blocked_photos(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> std::collections::HashMap<u64, egui::TextureId> {
+        let mut photos = std::collections::HashMap::new();
+        for id in self.blocked_chats.iter().copied().collect::<Vec<u64>>() {
+            if let Some(chat) = self.chats.iter().find(|c| c.id == id).cloned() {
+                if let Some(tex) = self.chat_avatar_photo(ctx, &chat) {
+                    photos.insert(id, tex);
+                }
+            } else {
+                let address = self.live.as_ref().and_then(|session| {
+                    session.jids.get(&id).map(|jid| {
+                        let name = session
+                            .names
+                            .get(jid)
+                            .filter(|n| !n.is_empty())
+                            .cloned()
+                            .unwrap_or_else(|| jid.clone());
+                        (jid.clone(), name)
+                    })
+                });
+                if let Some((jid, name)) = address {
+                    if let Some(tex) = self.member_avatar_photo(ctx, &jid, &name) {
+                        photos.insert(id, tex);
+                    }
+                }
+            }
+        }
+        photos
+    }
+
     pub(crate) fn page_blocked(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         // Header: a back chevron to Privacy & Security and
         // the page's own title, the filtered-list pattern.
@@ -66,6 +111,7 @@ impl App {
             }
         }
         entries.sort_by_key(|e| e.1.to_lowercase());
+        let photos = self.blocked_photos(ui.ctx());
         let mut toggle: Option<u64> = None;
         if entries.is_empty() {
             settings_card(ui, t, |ui| {
@@ -86,22 +132,33 @@ impl App {
                         let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
                         match chat {
                             Some(chat) => {
-                                crate::widgets::paint_chat_avatar(
+                                crate::widgets::paint_chat_avatar_photo(
                                     ui.painter(),
                                     rect.center(),
                                     20.0,
                                     chat,
+                                    photos.get(id).copied(),
                                 );
                             }
-                            None => {
-                                crate::widgets::paint_initials_avatar(
-                                    ui.painter(),
-                                    rect.center(),
-                                    20.0,
-                                    title,
-                                    (*id % 251) as u8,
-                                );
-                            }
+                            None => match photos.get(id) {
+                                Some(tex) => {
+                                    crate::widgets::paint_photo_avatar(
+                                        ui.painter(),
+                                        rect.center(),
+                                        20.0,
+                                        *tex,
+                                    );
+                                }
+                                None => {
+                                    crate::widgets::paint_initials_avatar(
+                                        ui.painter(),
+                                        rect.center(),
+                                        20.0,
+                                        title,
+                                        (*id % 251) as u8,
+                                    );
+                                }
+                            },
                         }
                         ui.vertical(|ui| {
                             ui.label(
@@ -234,5 +291,189 @@ impl App {
         if let Some(id) = toggle {
             self.toggle_block_contact(id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::live::{LinkStatus, LiveSession};
+    use std::collections::HashMap;
+
+    /// The demo dataset in the state a `--demo` launch
+    /// builds: `App::new` under a plain launch starts live
+    /// and discards the dataset, so the test installs it the
+    /// same way the demo branch of `App::new` does.
+    fn demo_app(ctx: &egui::Context) -> crate::state::App {
+        let mut app = crate::state::App::new(crate::state::Args::parse(), ctx);
+        app.live = None;
+        app.live_mode = false;
+        app.notice = None;
+        app.chats = core::model::demo_chats();
+        app
+    }
+
+    /// A minimal live session for the address-book path:
+    /// channels over a local pair, nothing staged.
+    fn test_session() -> LiveSession {
+        let (cmd_tx, _cmd_rx) = std::sync::mpsc::channel::<backend::BackendCommand>();
+        let (_evt_tx, evt_rx) = std::sync::mpsc::channel::<backend::BackendEvent>();
+        LiveSession {
+            saved_contacts: HashMap::new(),
+            saved_contact_forms: HashMap::new(),
+            retired_contact_forms: HashMap::new(),
+            saved_contacts_report_step: 0,
+            orphaned_contact_forms: std::collections::HashSet::new(),
+            chat_positions: HashMap::new(),
+            pending_archive: None,
+            channels: backend::BackendChannels { commands: cmd_tx, events: evt_rx },
+            status: LinkStatus::Linked,
+            qr: None,
+            qr_expires_at: None,
+            pair_code: None,
+            pair_code_at: None,
+            account: String::new(),
+            connected_at: None,
+            syncing: false,
+            sync_last_activity: None,
+            synced_once: false,
+            sync_percent: None,
+            sync_completed_at: None,
+            sync_finishing: false,
+            roster_generation: 0,
+            archive_starred_generation: 0,
+            seeded_unread: std::collections::HashSet::new(),
+            msg_index: HashMap::new(),
+            msg_index_complete: std::collections::HashSet::new(),
+            ephemeral_index: std::collections::BTreeMap::new(),
+            store: None,
+            jids: HashMap::new(),
+            messages: HashMap::new(),
+            times: HashMap::new(),
+            fake: false,
+            logout_requested: false,
+            flags: HashMap::new(),
+            engaged_chats: std::collections::HashSet::new(),
+            photo_refs: HashMap::new(),
+            voice_refs: HashMap::new(),
+            video_refs: HashMap::new(),
+            video_thumbs: HashMap::new(),
+            poster_refs: HashMap::new(),
+            video_dims: HashMap::new(),
+            document_refs: HashMap::new(),
+            gif_videos: std::collections::HashSet::new(),
+            sticker_anim: HashMap::new(),
+            sticker_thumbs: HashMap::new(),
+            document_thumbs: HashMap::new(),
+            location_thumbs: HashMap::new(),
+            preview_thumbs: HashMap::new(),
+            view_once_ids: std::collections::HashSet::new(),
+            verified_names: HashMap::new(),
+            verified_levels: HashMap::new(),
+            verified_checked: std::collections::HashSet::new(),
+            sticker_refs: HashMap::new(),
+            photo_thumbs: HashMap::new(),
+            message_mentions: HashMap::new(),
+            names: HashMap::new(),
+            avatar_bytes: HashMap::new(),
+            media_thumb_budget: crate::live::ByteBudget::default(),
+            avatar_byte_budget: crate::live::ByteBudget::default(),
+            avatar_missing: HashMap::new(),
+            avatar_requested: std::collections::HashSet::new(),
+            history: HashMap::new(),
+            channel_meta: HashMap::new(),
+            channel_infos: HashMap::new(),
+            server_ids: HashMap::new(),
+            channel_history: HashMap::new(),
+            pending_channel_votes: HashMap::new(),
+            channels_list_requested: false,
+            channel_info_requested: std::collections::HashSet::new(),
+            history_armed: std::collections::HashSet::new(),
+            paged_chats: std::collections::HashSet::new(),
+            paged_to_start: std::collections::HashSet::new(),
+            poll_ballots: HashMap::new(),
+            event_ballots: HashMap::new(),
+        }
+    }
+
+    #[test]
+    fn blocked_rows_resolve_the_chat_list_photo() {
+        // Sarah Miller's bundled portrait is the photo the
+        // chat list paints for her one-to-one chat. With her
+        // chat blocked, the blocked page must resolve the
+        // same texture for her row instead of painting the
+        // fallback disc.
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        let sarah = app
+            .chats
+            .iter()
+            .find(|c| c.title == "Sarah Miller")
+            .expect("the demo set has Sarah Miller")
+            .clone();
+        app.blocked_chats.insert(sarah.id);
+        let list_photo = app.chat_avatar_photo(&ctx, &sarah);
+        assert!(list_photo.is_some(), "the chat list paints Sarah's portrait");
+        let photos = app.blocked_photos(&ctx);
+        assert_eq!(
+            photos.get(&sarah.id),
+            list_photo.as_ref(),
+            "the blocked row resolves the same photo as the chat list"
+        );
+    }
+
+    #[test]
+    fn blocked_photos_invent_nothing_the_list_lacks() {
+        // The showcase group carries no photo in demo mode:
+        // the chat list paints its glyph, and the blocked
+        // page must resolve no photo for it either.
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        let group = app
+            .chats
+            .iter()
+            .find(|c| c.title == "Lake House Christmas")
+            .expect("the demo set has the showcase group")
+            .clone();
+        app.blocked_chats.insert(group.id);
+        assert!(app.chat_avatar_photo(&ctx, &group).is_none());
+        let photos = app.blocked_photos(&ctx);
+        assert!(!photos.contains_key(&group.id));
+    }
+
+    #[test]
+    fn blocked_address_book_rows_resolve_a_staged_picture() {
+        // A blocked identity the roster has no chat for is
+        // named from the session's address book. Bytes
+        // staged for its JID decode through the member
+        // funnel (the conversation header's path), and the
+        // blocked page must resolve the same texture for
+        // its row instead of painting the initials disc.
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        let jid = "5551234@s.whatsapp.net";
+        let id: u64 = 987_654;
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            2,
+            2,
+            image::Rgba([200, 30, 30, 255]),
+        ))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+        let mut session = test_session();
+        session.jids.insert(id, jid.to_owned());
+        session.names.insert(jid.to_owned(), "Blocked Promo".to_owned());
+        session.put_avatar_bytes(jid.to_owned(), png);
+        app.live = Some(session);
+        app.blocked_chats.insert(id);
+        assert!(app.chats.iter().all(|c| c.id != id), "no roster chat carries this id");
+        let direct = app.member_avatar_photo(&ctx, jid, "Blocked Promo");
+        assert!(direct.is_some(), "the member funnel resolves the staged picture");
+        let photos = app.blocked_photos(&ctx);
+        assert_eq!(
+            photos.get(&id),
+            direct.as_ref(),
+            "the blocked row resolves the same photo as the member funnel"
+        );
     }
 }

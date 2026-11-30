@@ -1897,6 +1897,7 @@ fn iter_estimate(conversation: &[Message], first: usize, len: usize) -> f32 {
             90.0 + 30.0 * sections.iter().map(|s| s.rows.len()).sum::<usize>() as f32
         }
         core::model::MessageKind::Unsupported { .. } => 68.0,
+        core::model::MessageKind::Unavailable => 68.0,
         core::model::MessageKind::Text => 68.0,
     }
 }

@@ -165,15 +165,20 @@ impl crate::state::App {
         let sender_name = sender_jid.as_deref().and_then(|jid| {
             self.live.as_ref().and_then(|s| s.names_resolve(jid).map(str::to_owned))
         });
-        let placeholder = backend::LiveMessage::text(
+        // The placeholder is its own kind, never a fake text
+        // message: it carries no body, so nothing downstream
+        // can quote, copy, search, or preview it as content.
+        // Every surface that shows it derives the standard
+        // sentence from the kind.
+        let mut placeholder = backend::LiveMessage::text(
             proto_id.to_owned(),
             chat_jid.to_owned(),
             sender_name,
-            "This message could not be decrypted. It may arrive again when your phone reconnects."
-                .to_owned(),
+            String::new(),
             timestamp,
             from_me,
         );
+        placeholder.kind = backend::LiveMessageKind::Unavailable;
         self.apply_message_upsert(&placeholder);
     }
 

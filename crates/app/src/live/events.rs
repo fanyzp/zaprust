@@ -7479,7 +7479,12 @@ mod burst_drain_tests {
         drain_all(&mut app, &ctx);
         let messages = stored_messages(&app);
         assert_eq!(messages.len(), 1, "one placeholder, not two");
-        assert!(messages[0].1.body.contains("could not be decrypted"));
+        // The placeholder is a dedicated kind with no body:
+        // the sentence every surface shows is derived from
+        // the kind, never stored as message content.
+        assert_eq!(messages[0].1.kind, core::model::MessageKind::Unavailable);
+        assert!(messages[0].1.body.is_empty(), "a placeholder carries no body");
+        assert_eq!(messages[0].1.preview_text(), core::model::UNDECRYPTABLE_PLACEHOLDER);
     }
 
     /// An undecryptable group message arrives with no

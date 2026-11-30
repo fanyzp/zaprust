@@ -12,6 +12,18 @@ pub(crate) fn open_or_copy(app: &mut App, ui: &egui::Ui, url: &str) {
     open_or_copy_with(app, ui, url, |url: &str| open::that(url));
 }
 
+/// [`open_or_copy`] for callers that hold the egui context but
+/// no `Ui` (a dialog applying its action flags after its draw
+/// closures have closed).
+pub(crate) fn open_or_copy_ctx(app: &mut App, ctx: &egui::Context, url: &str) {
+    if open::that(url).is_err() {
+        ctx.copy_text(url.to_owned());
+        app.notice = Some(Notice::info(
+            "Could not open a browser, the link was copied to your clipboard.".to_owned(),
+        ));
+    }
+}
+
 /// [`open_or_copy`] with the system opener injected, so the
 /// fallback is exercisable in tests that have no browser.
 fn open_or_copy_with(
@@ -28,7 +40,80 @@ fn open_or_copy_with(
     }
 }
 
+/// The two-action row itself, without side effects: surfaces
+/// drawn inside closures that cannot touch `App` render this
+/// row, collect the two flags, and apply them afterwards with
+/// the same copy/open calls [`App::draw_error_actions`] uses.
+/// Returns `(copy_clicked, report_clicked)`.
+pub(crate) fn error_action_row(ui: &mut egui::Ui, accent: egui::Color32) -> (bool, bool) {
+    let mut copy = false;
+    let mut report = false;
+    ui.horizontal(|ui| {
+        if error_text_action(ui, &crate::i18n::t("error.copy_details"), accent) {
+            copy = true;
+        }
+        ui.add_space(SP_2_5);
+        if error_text_action(ui, &crate::i18n::t("error.report"), accent) {
+            report = true;
+        }
+    });
+    (copy, report)
+}
+
+/// One small text action in an error surface's action row: a
+/// plain accent label with a click sense and the pointing
+/// hand, no fill and no new chrome (house design: quiet,
+/// native-feeling). Returns true when clicked.
+fn error_text_action(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> bool {
+    ui.add(
+        egui::Label::new(RichText::new(label).size(12.0).color(color)).sense(egui::Sense::click()),
+    )
+    .on_hover_cursor(egui::CursorIcon::PointingHand)
+    .clicked()
+}
+
 impl App {
+    /// Whether the "copied" confirmation is still fresh
+    /// enough to show next to an error surface's actions.
+    pub(crate) fn error_copied_fresh(&self) -> bool {
+        matches!(self.error_copied_at, Some(at) if at.elapsed() < std::time::Duration::from_secs(4))
+    }
+
+    /// The shared auditable-error affordance: the two actions
+    /// every error surface offers, rendered the same way
+    /// everywhere. Copy puts the composed report on the
+    /// clipboard and confirms inline, next to the actions, so
+    /// the error itself stays on screen and can still be
+    /// reported afterwards; Report opens the prefilled GitHub
+    /// issue in the browser (through the shared open-or-copy
+    /// helper) and sends nothing by itself.
+    pub(crate) fn draw_error_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        message: &str,
+        source: Option<&str>,
+        context: &str,
+    ) {
+        let report = self.error_report_for(message, source, context);
+        let t = self.tokens();
+        let (copy, report_it) = error_action_row(ui, rgb(t.accent));
+        if self.error_copied_fresh() {
+            ui.label(
+                RichText::new(crate::i18n::t("error.copied"))
+                    .size(12.0)
+                    .color(rgb(t.text_secondary)),
+            );
+        }
+        if copy {
+            ui.ctx().copy_text(report.to_text());
+            self.error_copied_at = Some(std::time::Instant::now());
+        }
+        if report_it {
+            let url = report.issue_url();
+            open_or_copy(self, ui, &url);
+        }
+    }
+
     /// Banners on the main screens, drawn as overlays above the
     /// screen: a Busy or Error notice rides the top edge as a
     /// strip with the crash banner stacked under it, and an Info
@@ -68,11 +153,24 @@ impl App {
         // bottom-right. The strip is drawn first so the crash
         // banner below stacks under it instead of over it.
         let strip_notice = notice.clone().filter(|n| n.kind != NoticeKind::Info);
+        // An Error strip carries the auditable error report,
+        // composed once here so the strip's two actions share
+        // the exact text Copy and Report both use.
+        let strip_report = strip_notice.as_ref().filter(|n| n.kind == NoticeKind::Error).map(|n| {
+            self.error_report_for(
+                &n.text,
+                n.source.as_deref(),
+                n.context.as_deref().unwrap_or("notice banner"),
+            )
+        });
+        let copied_fresh = self.error_copied_fresh();
         if let Some(notice) = &strip_notice {
             let phase = crate::anim::popup_phase(root.ctx(), "notice_banner", true, self.motion);
             if let Some(banner_p) = phase {
                 let slide = if self.motion.slides() { (1.0 - banner_p) * 10.0 } else { 0.0 };
                 let mut dismiss = false;
+                let mut copy_report = false;
+                let mut send_report = false;
                 let mut strip_h = 0.0;
                 egui::Area::new(egui::Id::unique("notice_strip"))
                     .fixed_pos(Pos2::new(area.left(), area.top() - slide))
@@ -120,9 +218,46 @@ impl App {
                                         },
                                     );
                                 });
+                                if strip_report.is_some() {
+                                    ui.add_space(SP_HALF);
+                                    ui.horizontal(|ui| {
+                                        if error_text_action(
+                                            ui,
+                                            &crate::i18n::t("error.copy_details"),
+                                            rgb(t.accent),
+                                        ) {
+                                            copy_report = true;
+                                        }
+                                        ui.add_space(SP_2_5);
+                                        if error_text_action(
+                                            ui,
+                                            &crate::i18n::t("error.report"),
+                                            rgb(t.accent),
+                                        ) {
+                                            send_report = true;
+                                        }
+                                        if copied_fresh {
+                                            ui.add_space(SP_2_5);
+                                            ui.label(
+                                                RichText::new(crate::i18n::t("error.copied"))
+                                                    .size(12.0)
+                                                    .color(rgb(t.text_secondary)),
+                                            );
+                                        }
+                                    });
+                                }
                             });
                         strip_h = frame.response.rect.height();
                     });
+                if let Some(report) = &strip_report {
+                    if copy_report {
+                        root.ctx().copy_text(report.to_text());
+                        self.error_copied_at = Some(std::time::Instant::now());
+                    } else if send_report {
+                        let url = report.issue_url();
+                        open_or_copy(self, root, &url);
+                    }
+                }
                 if dismiss {
                     self.notice = None;
                 }
@@ -481,6 +616,28 @@ mod tests {
             app.notice_str(),
             Some("Could not open a browser, the link was copied to your clipboard.")
         );
+    }
+
+    /// The report an Error notice's actions carry: composed
+    /// from the notice text, its source and context, the app
+    /// version, and the demo session summary.
+    #[test]
+    fn an_error_report_from_a_notice_has_every_field() {
+        let ctx = egui::Context::default();
+        let app = demo_app(&ctx);
+        let report = app.error_report_for(
+            "Could not save the pasted image: disk full",
+            Some("os error 28"),
+            "attach: save pasted image",
+        );
+        let text = report.to_text();
+        assert!(text.contains("Error: Could not save the pasted image: disk full"), "{text}");
+        assert!(text.contains("Details: os error 28"), "{text}");
+        assert!(text.contains("Where: attach: save pasted image"), "{text}");
+        assert!(text.contains(&format!("App version: {}", env!("CARGO_PKG_VERSION"))), "{text}");
+        assert!(text.contains("Session: mode=demo, connected=no, sync=not applicable"), "{text}");
+        let url = report.issue_url();
+        assert!(url.starts_with("https://github.com/fanyzp/zaprust/issues/new?title="), "{url}");
     }
 
     /// When the opener succeeds, nothing is copied and no

@@ -349,6 +349,7 @@ impl crate::state::App {
                     && !self.business.deleted_label_ids.contains(&label_id)
                 {
                     self.business.label_editor_error = Some(message.clone());
+                    self.business.label_editor_error_reportable = true;
                 }
             }
             backend::LabelAction::SetChat { label_id, chat_jid, .. } => {
@@ -416,6 +417,7 @@ impl crate::state::App {
         let name = draft_name.trim().to_owned();
         if name.is_empty() {
             self.business.label_editor_error = Some(crate::i18n::t("labels.name_required"));
+            self.business.label_editor_error_reportable = false;
             return;
         }
         let (id, is_new) = match draft_id {

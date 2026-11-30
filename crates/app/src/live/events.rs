@@ -2617,6 +2617,7 @@ impl crate::state::App {
                 let message = core::crash::scrub_for_display(&message);
                 tracing::warn!("channel create failed: {message}");
                 self.channel_create_error = Some(human_error(&message));
+                self.channel_create_error_reportable = true;
             }
             BackendEvent::ChannelHistoryFetched { jid, end_of_history, .. } => {
                 let chat_id = jid_id(&jid);

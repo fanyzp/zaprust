@@ -1,6 +1,6 @@
 //! The Features settings page: feature configuration (GIF
 //! preferences and API keys). The features themselves are
-//! built in and always available (qc1654 Item P); this page
+//! built in and always available; this page
 //! holds only their genuine configuration.
 
 use super::*;
@@ -94,7 +94,7 @@ impl App {
         let backend_name = self.credentials.backend_name();
         // A backend whose at-rest protection is weaker than its
         // name might suggest discloses it in the same breath
-        // (privacy audit A10: the local secrets file holds the
+        // (the local secrets file holds the
         // keys unencrypted under its owner-only permissions, and
         // the user should not have to guess that).
         let storage_note = match self.credentials.storage_note() {
@@ -230,11 +230,10 @@ impl App {
 mod tests {
     use eframe::egui;
 
-    /// Adjudication (cycle 11 settings lens, item 62
-    /// candidate): the Features API-key pair at row width
-    /// 400, composed verbatim from the page's own row (label
+    /// The Features API-key pair at row width 400,
+    /// composed verbatim from the page's own row (label
     /// column, the pair budget helper, the password field,
-    /// the Add key button). The claim: form_pair_field_w
+    /// the Add key button). form_pair_field_w
     /// returns a total width budget, but text_field_impl
     /// spends it as the TextEdit desired width inside a
     /// Frame with 10 px symmetric inner margin, so the

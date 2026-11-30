@@ -29,7 +29,7 @@ impl App {
         // The post-vote state, computed before anything is
         // applied: in live mode the dispatch goes first, and a
         // command that never left applies nothing, locally or
-        // durably (item 129).
+        // durably.
         let computed =
             self.conversation.iter().find(|m| m.id == msg_id).and_then(|m| match &m.kind {
                 MessageKind::Poll { options, my_votes, multiple, .. } => {
@@ -129,7 +129,7 @@ impl App {
         // The post-vote state and the ballot names, computed
         // before anything is applied: the dispatch goes
         // first, and a command that never left applies
-        // nothing, locally or in the mirror (item 129).
+        // nothing, locally or in the mirror.
         let computed =
             self.conversation.iter().find(|m| m.id == msg_id).and_then(|m| match &m.kind {
                 MessageKind::Poll { options, my_votes, multiple, .. } => {
@@ -203,7 +203,7 @@ impl App {
                     multiple: draft.multiple,
                 });
                 if !sent {
-                    // The dispatch itself failed (item 86): no
+                    // The dispatch itself failed: no
                     // upsert or failure event can ever arrive,
                     // so the Busy notice would stand forever and
                     // the creation would vanish with the draft.
@@ -212,7 +212,7 @@ impl App {
                     self.composer.poll_draft = Some(draft);
                     return;
                 }
-                // Busy while the create is in flight (P2-32);
+                // Busy while the create is in flight;
                 // the poll's own upsert (or the failure event)
                 // replaces it.
                 self.notice = Some(Notice::busy(crate::i18n::t("notice.creating_poll")));

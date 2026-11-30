@@ -1,8 +1,5 @@
-//! Scroll anchoring for the message stream (P2-67): the pure
-//! window math the stream's windowing is built on, ported
-//! from the standalone rig where its invariants were proven
-//! (the v1.6.17 round's working papers) and kept under the
-//! same tests here.
+//! Scroll anchoring for the message stream: the pure
+//! window math the stream's windowing is built on.
 //!
 //! Model: a stream is a list of rows. Each row has a measured
 //! height once it has rendered; until then an estimate stands
@@ -22,7 +19,7 @@
 /// it, never by position).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[allow(dead_code)]
-// Chip, Notice and Divider are part of the rig's pinned key
+// Chip, Notice and Divider are part of the pinned key
 // space: the stream keys only message rows today, and the
 // invariant tests construct the full space.
 pub(crate) enum RowKey {
@@ -137,7 +134,7 @@ impl Heights {
     /// offset moves by the same delta, so the anchor's
     /// viewport position is preserved exactly. A correction
     /// at or below the anchor moves nothing.
-    // Part of the rig's pinned surface, proven by the
+    // Part of the pinned surface, covered by the
     // correction invariant test; the stream restores a moved
     // anchor by scrolling its painted rect into place instead.
     #[allow(dead_code)]

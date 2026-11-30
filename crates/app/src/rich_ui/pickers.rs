@@ -83,11 +83,8 @@ impl App {
                         _ => self.picker_emoji_tab(ui, t),
                     }
                     // One tab row for every tab, along the
-                    // bottom: the three panes used to carry
-                    // their tabs in two different places (emoji
-                    // at the bottom, GIF and stickers at the
-                    // top), so the panel's chrome moved as the
-                    // user switched tabs.
+                    // bottom, so the panel's chrome stays put
+                    // as the user switches tabs.
                     crate::widgets::soft_separator(ui, t);
                     let active = self.picker.tab.clone();
                     self.picker_tab_row(ui, t, &active);
@@ -146,10 +143,8 @@ impl App {
         // loop has not landed it yet.
         crate::emoji_font::poll_lazy_install(ui.ctx());
         // Search field: the shared search pill, the same field
-        // the list panels use, instead of the bare stock
-        // TextEdit this pane used to carry (a third field
-        // dialect). The lowercase-on-change filtering behavior
-        // is unchanged.
+        // the list panels use. Filtering lowercases the
+        // query on change.
         let search = crate::widgets::search_pill(
             ui,
             t,
@@ -385,7 +380,7 @@ impl App {
         // recents as the scan minus the occurrences the
         // synced removals cover (a removal covers the uses
         // at or before its own point; a later use is recent
-        // again, qc1656 MEDIUM-3), bounded so the section
+        // again), bounded so the section
         // stays a strip.
         let favorites: Vec<String> = scan
             .iter()
@@ -717,11 +712,6 @@ impl App {
                                     // same size and position it
                                     // has on hover, and covered by
                                     // the row's wash and click.
-                                    // It used to be a separate
-                                    // hover-only allocation beside
-                                    // the menu item, so the row's
-                                    // first 26 px neither lit nor
-                                    // clicked (audit I34).
                                     let row = crate::widgets::list_row(
                                         ui,
                                         t,
@@ -971,8 +961,8 @@ impl App {
                 let _ = tx.send(crate::extras::MediaFetchResult { jid, title, result });
             });
         if spawned.is_err() {
-            // No worker, no result: the send did not happen
-            // (P2-36). Say so as an error and drop the channel,
+            // No worker, no result: the send did not happen.
+            // Say so as an error and drop the channel,
             // instead of leaving the Busy notice standing over
             // a send that will never complete.
             self.picker.media_fetch_rx = None;

@@ -1,4 +1,4 @@
-//! Scroll-activity scrollbar boost (qc1636 Step 6).
+//! Scroll-activity scrollbar boost.
 //!
 //! The global scroll style (`theme::apply_visuals`) rests
 //! every bar at a whisper: a 3 px sliver at dormant opacity,

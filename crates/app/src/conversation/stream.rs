@@ -97,8 +97,8 @@ impl App {
         }
         // A locate target outside the retained window (a
         // global-search hit, a starred row older than the
-        // window) pages the chat's whole archive in first
-        // (qc1644): the locate below then finds its row in the
+        // window) pages the chat's whole archive in first:
+        // the locate below then finds its row in the
         // conversation like it always did. A target the
         // archive does not hold either leaves the conversation
         // extended and the locate a no-op, as a missing target
@@ -111,8 +111,8 @@ impl App {
             }
         }
         let locate_pending = self.scroll_to_message.is_some();
-        // Whether the user's hand is on the stream this frame
-        // (Claim V): the window force and the anchor-fix
+        // Whether the user's hand is on the stream this frame:
+        // the window force and the anchor-fix
         // restore are bookkeeping corrections, and a correction
         // issued mid-gesture fights the gesture for the offset.
         // Both stand down while a gesture is active and land on
@@ -158,9 +158,7 @@ impl App {
                 // standard section 22): painted only while a
                 // page request for this chat is outstanding
                 // with the phone. That fetch state is the real
-                // signal the audit-14 note once waited for (an
-                // earlier unconditional label was a permanent
-                // fake indicator): a fetch with no row would be
+                // signal: a fetch with no row would be
                 // a silent wait, a row with no fetch behind it
                 // a fake, and both are violations.
                 if self.live.as_ref().is_some_and(|s| {
@@ -202,15 +200,12 @@ impl App {
                 // sender directory never spans that build's
                 // mutable borrow of the app.
                 let live_now = self.live.is_some();
-                // The pre-pass tables (qc1644): the sender
+                // The pre-pass tables: the sender
                 // photos, the name-key map, the sender colors,
                 // the mention display bodies, the album
-                // iteration tables and the ID index below all
-                // used to be rebuilt from scratch on every
-                // frame, seven full passes over the whole
-                // conversation before windowing could even
-                // start. They are pure functions of the inputs
-                // folded into `prepass_key` (see
+                // iteration tables and the ID index below are
+                // pure functions of the inputs, folded into
+                // `prepass_key` (see
                 // `stream_prepass_key`), so a frame whose key
                 // still matches reuses the memoized tables and
                 // pays only the fold. The memo lives in egui
@@ -1305,7 +1300,7 @@ impl App {
                         self.request_older_channel_page(chat.id);
                     }
                 } else {
-                    // Mirror paging first (qc1644): while the
+                    // Mirror paging first: while the
                     // archive still holds rows older than the
                     // retained window, the top zone pages them
                     // in from the store, locally and at once.
@@ -1486,7 +1481,7 @@ pub(crate) fn substitute_mentions(
     out
 }
 
-/// The stream pre-pass tables (qc1644), computed once per
+/// The stream pre-pass tables, computed once per
 /// distinct conversation state and reused by every frame that
 /// state lasts: the group sender portraits, the name-to-key
 /// map, the sender colors, the mention display bodies, the
@@ -1506,7 +1501,7 @@ struct StreamPrepass {
 }
 
 /// The version key a [`StreamPrepass`] was built under. The
-/// explicit fields are the cheap identity the audit named
+/// explicit fields are the cheap identity
 /// (chat, message count, first and last message IDs, viewport
 /// width, light or dark palette, and the theme's accent);
 /// the fold additionally covers
@@ -1653,8 +1648,7 @@ fn stream_prepass_key(app: &App, chat_id: u64, width: f32, t: Tokens) -> StreamP
 
 impl App {
     /// Builds the stream pre-pass tables from the current
-    /// conversation: the computation `draw_stream` used to run
-    /// inline on every frame, unchanged in what it produces.
+    /// conversation: the tables `draw_stream` paints from.
     /// Sender identity is keyed by JID end to end in live mode
     /// (two people can share a display name; a JID cannot
     /// collide), and by name only in the demo, which has no
@@ -1744,7 +1738,7 @@ impl App {
             }
             map
         };
-        // P2-67 windowing pre-pass: the paint loop's
+        // Windowing pre-pass: the paint loop's
         // iterations (one per message, an album run counting
         // once) are derived up front, with their settled
         // heights (measured in earlier frames, estimated until
@@ -1854,7 +1848,7 @@ fn is_album_item(m: &Message) -> bool {
 /// quote of their own. Runs shorter than two never reach the grid
 /// (the caller draws a normal bubble for them).
 /// Streams longer than this many paint iterations (messages,
-/// album runs counting once) render windowed (P2-67); shorter
+/// album runs counting once) render windowed; shorter
 /// ones render whole, exactly as they always have.
 const STREAM_WINDOW_MIN: usize = 120;
 
@@ -1938,10 +1932,9 @@ fn paint_lock(painter: &egui::Painter, center: Pos2, color: Color32, bg: Color32
 /// The stream's system layer speaks in three distinct voices,
 /// so a technical notice can never be mistaken for a
 /// participant's bubble and the three kinds never read as one
-/// another (the round-3 grading verdict: the old frame-based
-/// chips stretched to the available width and read as wide,
-/// left-aligned, broken bubbles; the audit's hierarchy verdict:
-/// date, encryption and events at equal weight read as noise).
+/// another: frame-based chips stretched to the available
+/// width read as wide, left-aligned, broken bubbles, and
+/// date, encryption and events at equal weight read as noise.
 /// The font the whole family shares.
 const SYSTEM_PILL_FONT: f32 = 12.0;
 
@@ -2085,8 +2078,8 @@ pub(crate) fn scroll_gesture_active(
     smooth_delta_y != 0.0 || wheel_event || prev_velocity_y.abs() > SCROLL_GESTURE_VELOCITY_EPS
 }
 
-/// Whether presenting the stream counts as a read action
-/// (qc1654 Claim H, owner manifestation): a chat that opens
+/// Whether presenting the stream counts as a read action:
+/// a chat that opens
 /// at its newest messages has them on screen in front of the
 /// user, so the badge must clear without waiting for a wheel
 /// gesture on top of the presentation. Presentation engages
@@ -2167,7 +2160,7 @@ mod tests {
 
     #[test]
     fn sender_colors_never_collide_inside_one_conversation() {
-        // Mike and Emma are the audit's collision pair: their
+        // Mike and Emma are a collision pair: their
         // name byte sums land on the same palette entry under
         // the old per-name hash. Assigned per conversation in
         // first-appearance order, they must differ.

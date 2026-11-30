@@ -46,12 +46,12 @@ pub(crate) fn scroll_bottom_button_top(full_bottom: f32, stack_h: f32, size: f32
     full_bottom - COMPOSER_LIFT - stack_h - SCROLL_BUTTON_GAP - size
 }
 
-/// The in-chat search cache's content fold (item 92): an
+/// The in-chat search cache's content fold: an
 /// FNV pass over each message's id, visible text and
 /// deleted flag, exactly the fields the text matcher
 /// reads, so an in-place change the matcher can see (a
 /// body edit, a revoke, a document's name or a media
-/// caption carried on the kind, item 113) moves the key
+/// caption carried on the kind) moves the key
 /// without moving the conversation's length or edge ids.
 /// The stream pre-pass folds bodies into its own memo
 /// key for the same blindness.
@@ -101,7 +101,7 @@ pub(super) fn side_margin(panel_w: f32) -> f32 {
 /// window shrink the stored width still belongs to the wider
 /// layout, the rect overflows the window on the right, and the
 /// clamp shoves the Area left by the overflow until a later
-/// frame stores the new size (defect D-B6: the composer pill
+/// frame stores the new size (the composer pill
 /// sat ~87 px left for seconds after a shrink). A floating
 /// surface whose width is dictated from the current panel rect
 /// on every frame must store that width before it is shown, so
@@ -172,7 +172,7 @@ impl App {
                 let _menu_frame = crate::theme::popup_frame(t).show(ui, |ui| {
                     ui.set_width(220.0);
                     // The rows are the shared menu-item
-                    // components (P2-28): one row anatomy
+                    // components: one row anatomy
                     // for every menu in the app, instead of
                     // a hand-rolled painter here.
                     let mut row = |ui: &mut egui::Ui,
@@ -514,8 +514,8 @@ impl App {
         // In-chat search and jump-to-date answer over the
         // chat's whole history: page the archive in before the
         // matches below are computed over the conversation, or
-        // they would silently cover only the retained window
-        // (qc1644). After the first page-in the latch makes
+        // they would silently cover only the retained window.
+        // After the first page-in the latch makes
         // this a no-op check.
         if self.live_mode {
             self.page_chat_fully(self.selected_chat);
@@ -769,8 +769,7 @@ impl App {
         }
         // The demo photo texture is built only when this view can
         // actually show it: when the open conversation contains a
-        // photo or video message. It used to be built on the first
-        // conversation draw regardless (v0.25 perf review).
+        // photo or video message.
         if self.media.photo_texture.is_none()
             && self.conversation.iter().any(|m| {
                 matches!(
@@ -1189,8 +1188,7 @@ impl App {
         if engaged && self.live_mode && self.note_read_engagement() > 0 {
             // The local-read zero persists through the same
             // store write the server read path uses: a memory
-            // only zero resurrects from the archive on restart
-            // (QC1614-A0-1).
+            // only zero resurrects from the archive on restart.
             let chat_id = self.selected_chat;
             self.apply_chat_read_changed(chat_id, true, 0);
         }
@@ -1204,10 +1202,7 @@ impl App {
     /// Markdown (through the feature guard) and hands the write to
     /// a worker thread, which writes it under `<data dir>/exports/`
     /// and reports the outcome back through `poll_workers` as a
-    /// notice. The write used to happen inline in this click
-    /// handler, stalling the UI for a large chat, and the fixed
-    /// per-chat filename silently overwrote the previous export
-    /// (audit finding 16); the worker writes to a timestamped,
+    /// notice. The worker writes to a timestamped,
     /// never-before-used name via a temp file plus rename, so a
     /// crash mid-write cannot leave a truncated export behind.
     pub(crate) fn export_current_chat(&mut self) {
@@ -1217,8 +1212,8 @@ impl App {
         }
         let chat = self.selected().clone();
         // An export is the chat's whole history, not the
-        // mirror's retained window: page the archive in first
-        // (qc1644). In demo mode there is no archive and the
+        // mirror's retained window: page the archive in first.
+        // In demo mode there is no archive and the
         // working copy is already the whole chat.
         if self.live_mode {
             self.page_chat_fully(chat.id);
@@ -1243,7 +1238,7 @@ impl App {
                 self.export_rx = Some(rx);
                 // The write runs on its worker; until its result
                 // lands in the poll, the export reads as in
-                // flight instead of as silence (audit S49).
+                // flight instead of as silence.
                 self.notice = Some(Notice::busy(crate::i18n::t("export.exporting").to_owned()));
             }
             Err(e) => self.notice = Some(Notice::error(format!("Export failed: {e}"))),
@@ -1266,8 +1261,8 @@ impl App {
             return;
         }
         let chat = self.selected().clone();
-        // Same whole-history rule as the Markdown export
-        // (qc1644): the transcript and the manifest's message
+        // Same whole-history rule as the Markdown export:
+        // the transcript and the manifest's message
         // count describe the archive, not the retained window.
         if self.live_mode {
             self.page_chat_fully(chat.id);
@@ -1381,7 +1376,7 @@ fn write_export_file(
     std::fs::write(&tmp, markdown).map_err(|e| e.to_string())?;
     // An export is the full chat in plaintext: owner-only on
     // Unix, asserted on the temp so the renamed file inherits
-    // it (privacy audit A5).
+    // it.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -1554,7 +1549,7 @@ mod tests {
 
     #[test]
     fn chat_search_fold_detects_in_place_edits_and_revokes() {
-        // Item 92: the match cache keyed only on the query,
+        // The match cache keyed only on the query,
         // length and edge ids, so an in-place edit or revoke
         // left stale matches. The fold must move for exactly
         // those changes and stay put otherwise.
@@ -1575,7 +1570,7 @@ mod tests {
 
     #[test]
     fn chat_search_fold_detects_a_document_name_change() {
-        // Item 113: the matcher reads a document's name
+        // The matcher reads a document's name
         // from its kind, not the body, so a name change in
         // place must move the fold even with the body, id
         // and deleted flag identical.
@@ -1634,7 +1629,7 @@ mod tests {
 
     #[test]
     fn export_paths_are_timestamped_and_never_reused() {
-        // Audit finding 16: a second export of the same chat
+        // A second export of the same chat
         // must not overwrite the first.
         let dir = export_test_dir("zaprust-export-path-test");
         std::fs::create_dir_all(&dir).unwrap();

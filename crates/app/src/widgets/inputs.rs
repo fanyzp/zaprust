@@ -468,7 +468,7 @@ pub(crate) fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &
     // The label is laid out as a truncating galley bounded
     // by the row's right edge, the country-name pattern in
     // connect.rs: an unbounded text would paint past the row
-    // for ordinary-length names (item 177).
+    // for ordinary-length names.
     let label_x = bx.right() + 12.0;
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
@@ -552,11 +552,11 @@ mod tests {
         assert_eq!(form_control_w_for(96.0), 96.0);
     }
 
-    /// Cycle 18 settings claim 2: checkbox_row paints its
+    /// checkbox_row paints its
     /// label with an unbounded painter text, so an
     /// ordinary-length name overflows the 232 px settings
     /// row at the minimum window. Harness follows the
-    /// features harness style (settings/features.rs item 62
+    /// features harness style (the settings/features.rs
     /// test): fonts installed, an 800x600 screen, a Ui built
     /// over the row rect with a top-down layout.
     #[test]

@@ -163,7 +163,7 @@ fn button_impl(
     }
 }
 
-/// The pill family's two sanctioned sizes (qc1636 Step 3):
+/// The pill family's two sanctioned sizes:
 /// Badge for counts and Chip for interactive or label chips.
 /// Every pill in the app is one of these two; radius is
 /// height/2 everywhere in the family.
@@ -319,8 +319,6 @@ pub(crate) fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) ->
     // with the pinned on-accent text, hover is one step from
     // the resting fill and pressed one step the other way;
     // unselected chips step their panel-alt fill the same way.
-    // (The selected chip used to rest on a translucent accent
-    // wash, the pill family's only translucent resting fill.)
     let font = FontId::proportional(CHIP_FONT);
     let text_size = ui
         .ctx()
@@ -417,13 +415,10 @@ pub(crate) fn strip_edge_fades(
 /// size), so a label cannot break mid-word: that was the
 /// failure of the first wrapped row, whose chips were built
 /// from the global button padding and shrank with the layout.
-/// The scrolling strip that replaced it kept the last chip
-/// clipped in the strip's resting state, with a fade and a
-/// chevron disc advertising the continuation; two independent
-/// audits flagged that resting clip (the v1.6.15 audit's D6,
-/// the v1.6.23 verification), so v1.6.24 retires the scroll
-/// machinery, the fades and the chevrons for chip rows:
-/// flowing removes the clip by construction, and the selected
+/// A scrolling strip instead kept the last chip clipped in
+/// its resting state, with a fade and a chevron disc
+/// advertising the continuation; flowing removes the clip
+/// by construction, and the selected
 /// chip needs no scrolling into view because it is never out
 /// of view. (The calls shortcut strip still scrolls and still
 /// uses `strip_edge_fades`; it is a row of contact circles,

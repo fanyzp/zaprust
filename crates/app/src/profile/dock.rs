@@ -15,7 +15,7 @@ use eframe::egui::{self, CornerRadius, RichText, Stroke};
 /// avatar, name with verified / AI badges, one status line under
 /// it. `title` is the display title the caller resolved through
 /// the shared `display_chat_title`, so the self chat carries its
-/// "(You)" form here like every other surface (qc1656 LOW-4);
+/// "(You)" form here like every other surface;
 /// `subtitle` is resolved by the caller (presence for users,
 /// member count for groups, the AI line for AI contacts).
 pub(super) fn profile_header(
@@ -64,7 +64,7 @@ pub(super) fn profile_header(
         total += gap + 22.0;
     }
     if title_scrolls(ui.available_width(), total) {
-        // The overflowing title (qc1654 item 26): the title
+        // The overflowing title: the title
         // group scrolls horizontally inside a strip held off
         // the dock's edges by the title margin, so the full
         // name is reachable and the text never touches the
@@ -118,8 +118,8 @@ pub(super) fn profile_header(
     });
 }
 
-/// The margin the header title keeps from the dock's edges
-/// (qc1654 item 26): a fitting title centres inside this
+/// The margin the header title keeps from the dock's edges:
+/// a fitting title centres inside this
 /// margin box (symmetric, so the centre is the dock's), and
 /// an overflowing title scrolls inside it; in neither case
 /// does title text reach the container's edge.
@@ -168,7 +168,6 @@ fn paint_title_group(
     }
 }
 
-// ----------------------------------------------------------------
 // Dock layout metrics: one grid for the whole info dock, so every
 // section lines up on the same axes instead of each section
 // hand-rolling its own row. The icon axis and label line reuse
@@ -188,10 +187,10 @@ pub(super) const DOCK_ICON_X: f32 = 19.0;
 pub(super) const DOCK_LABEL_X: f32 = 38.0;
 
 /// The least width a member row's name keeps, however long
-/// the member label beside it runs (item 251). At TEXT_BODY
+/// the member label beside it runs. At TEXT_BODY
 /// (15 px) 72 px fits a short name, or the head of a longer
 /// one plus its ellipsis, so the name always reads as a name
-/// and never as nothing; the item 231 geometry leaves the
+/// and never as nothing; the geometry leaves the
 /// column 206 px with the kebab alone (172 with the admin
 /// badge too), so the reserve binds only when a label would
 /// otherwise eat the whole column.
@@ -310,8 +309,7 @@ pub(super) fn dock_row(
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, DOCK_ROW_H), egui::Sense::click());
     // The fills crossfade through the shared hover and press
-    // factors between the same step endpoints the row used to
-    // snap between.
+    // factors between the same step endpoints.
     let base = dock_card_fill(t);
     let hov = crate::anim::hover_factor(ui, ("dock_row", label), resp.hovered());
     let press =
@@ -334,7 +332,7 @@ pub(super) fn dock_row(
         );
     }
     // The label is laid out as a truncating galley bounded
-    // before the chevron (item 213), the item 177 pattern:
+    // before the chevron:
     // an unbounded text paints past the chevron for
     // ordinary-length titles, such as the Community
     // sibling-group rows that pass raw chat titles.
@@ -551,7 +549,7 @@ pub(crate) fn dock_member_row_labeled(
                 Some(tex) => crate::widgets::paint_photo_avatar(ui.painter(), center, 15.0, tex),
                 None => crate::widgets::paint_avatar(ui.painter(), center, 15.0, false, seed),
             }
-            // The text column's budget (item 231): the row
+            // The text column's budget: the row
             // width minus the avatar reserve, the layout
             // spacings around the column, the member label's
             // measured width and the right controls' measured
@@ -587,7 +585,7 @@ pub(crate) fn dock_member_row_labeled(
             .max(0.0);
             // The label's charge against the name budget is
             // capped at what the column leaves after the
-            // name's own minimum (item 251): an uncapped
+            // name's own minimum: an uncapped
             // charge lets a long peer-set label drive the
             // name's budget to zero, and the row paints the
             // avatar, the label and the address with no name
@@ -612,8 +610,8 @@ pub(crate) fn dock_member_row_labeled(
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
                     // The name is a truncating galley bounded
-                    // by the column budget, the item 177
-                    // pattern: an unbounded label paints past
+                    // by the column budget: an unbounded
+                    // label paints past
                     // the row and over the kebab.
                     let mut job = egui::text::LayoutJob::single_section(
                         name.to_owned(),
@@ -634,7 +632,7 @@ pub(crate) fn dock_member_row_labeled(
                     // (row 65): their words, shown as they set
                     // them, never invented here. Its galley is
                     // bounded by the same capped charge the
-                    // name budget paid above (item 251), so
+                    // name budget paid above, so
                     // name plus spacing plus label never spend
                     // more than the column.
                     if let Some(label) = member_label {
@@ -798,8 +796,8 @@ pub(super) fn encryption_row(ui: &mut egui::Ui, t: Tokens) {
             rgb(t.bg_panel),
         );
         // The notice is laid out as a truncating galley
-        // bounded by the row's right edge (item 212), the
-        // item 177 pattern: at the minimum window the
+        // bounded by the row's right edge: at the
+        // minimum window the
         // unbounded line measures wider than the dock row
         // and clips, in both locales.
         let label_x = rect.left() + DOCK_LABEL_X;
@@ -964,7 +962,7 @@ mod tests {
         assert!(box_w < row, "the margin box is narrower than the row");
     }
 
-    /// Cycle 19, settings claim 2: dock_row paints its label
+    /// dock_row paints its label
     /// unbounded, so an ordinary sibling-group title overruns
     /// the chevron at the minimum window's 288-wide dock row
     /// (x 16 to 304 in window coordinates). The chevron glyph
@@ -1023,7 +1021,7 @@ mod tests {
         );
     }
 
-    /// Cycle 20, item 231: the member row paints its name as
+    /// The member row paints its name as
     /// an unbounded label in a non-wrapping horizontal row,
     /// so an ordinary 33-char name ends past the dock's right
     /// edge (304) and over the kebab zone at the minimum
@@ -1066,8 +1064,7 @@ mod tests {
         });
         out.textures_delta.clear();
         let kebab_rect = kebab_rect.expect("the kebab paints");
-        // Coordinator correction (cycle 20 adjudication): the
-        // kebab's position is not a control. On the defective
+        // The kebab's position is not a control. On the defective
         // tree the unbounded name pushes the kebab off the row
         // (302.5..330.5), so its placement is a second
         // discriminating assert below, after the name asserts.

@@ -632,8 +632,7 @@ impl App {
                     // Selected is the steady panel-alt fill;
                     // hover and press are the eased washes, so
                     // the row under the pointer never reads as
-                    // the selected one (the two used to paint the
-                    // identical fill, instantly).
+                    // the selected one.
                     if selected {
                         ui.painter().rect_filled(
                             rect,
@@ -705,13 +704,13 @@ impl App {
     pub(crate) fn draw_settings(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         // A paint that does not directly follow the previous
-        // settings paint is a reopen (item 196): the visit
+        // settings paint is a reopen: the visit
         // ended while Settings was closed, so the own
         // business profile's failed-fetch latch releases
         // here too, before the page paints. Without this,
         // closing Settings on the Business tab and reopening
         // straight onto it never passed a non-Business frame,
-        // and the item 163 release in settings_page never
+        // and the release in settings_page never
         // fired, leaving the fetch latched all session.
         let frame = root.ctx().cumulative_frame_nr();
         let reopened = match self.settings_painted_frame {
@@ -758,7 +757,7 @@ impl App {
                         } else {
                             self.screen = crate::state::Screen::Chats;
                             // Leaving Settings ends the
-                            // Business visit too (item 196):
+                            // Business visit too:
                             // the own profile's failed-fetch
                             // latch releases on close, so a
                             // reopen asks again.
@@ -773,8 +772,8 @@ impl App {
                 });
                 ui.add_space(SP_3_5);
                 if self.single_pane && !self.settings_page_open {
-                    // A category-list frame ends the page visit
-                    // (item 229): clearing the painted frame makes
+                    // A category-list frame ends the page visit:
+                    // clearing the painted frame makes
                     // the next page frame count as a reopen above,
                     // so backing out to the list and re-entering a
                     // page releases the own business latch like a
@@ -867,7 +866,7 @@ impl App {
                         self.storage_sizes = None;
                     }
                     // The own business profile's failed-fetch
-                    // latch releases the same way (item 163):
+                    // latch releases the same way:
                     // showing any other page ends the Business
                     // visit, so reopening it asks again, the
                     // release the contact profile's latch gets
@@ -910,9 +909,9 @@ impl App {
         // two-pane sidebar, the full content width in
         // single-pane mode (portrait included), where the nav
         // takes the whole screen and a 200-wide field stranded
-        // at the left read as a bug in the round-2 grading. The
+        // at the left. The
         // field is handed its total width: text_field charges
-        // its frame margins against it (item 62).
+        // its frame margins against it.
         let search_w = if self.single_pane { ui.available_width().max(120.0) } else { 200.0 };
         crate::widgets::text_field(
             ui,
@@ -1026,8 +1025,7 @@ fn settings_nav_row(
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
     // Selected is the steady panel-alt fill; hover and press
     // are the eased washes, so the row under the pointer never
-    // reads as the selected one (the two used to paint the
-    // identical fill, instantly).
+    // reads as the selected one.
     if selected {
         ui.painter().rect_filled(
             rect,
@@ -1145,7 +1143,7 @@ fn settings_card(ui: &mut egui::Ui, t: core::theme::Tokens, body: impl FnOnce(&m
             ui.set_min_width((width - 32.0).max(0.0));
             body(ui);
         });
-    // The emboss top edge (qc1654 Item W): one hairline along
+    // The emboss top edge: one hairline along
     // the card's top, from the stamped treatment, so a stack of
     // cards reads as raised surfaces rather than flat fills.
     crate::theme::paint_raised_edge(
@@ -1365,7 +1363,7 @@ pub(super) fn two_button_row_stacks(row_w: f32, control_w: f32) -> bool {
 /// under the label: the control paints left from the row's
 /// right edge, so when the title, a gap and the control
 /// together exceed the row, the control's left edge lands
-/// on the title's glyphs (item 81: the About version-check
+/// on the title's glyphs (the About version-check
 /// button over the title's tail at the minimum window).
 pub(super) fn single_control_row_stacks(row_w: f32, title_w: f32, control_w: f32) -> bool {
     title_w + 8.0 + control_w > row_w
@@ -1400,7 +1398,7 @@ fn row_with_stacked(
 }
 
 /// The stacked row for a control that is itself a pair
-/// too wide to share one line (item 116): the label, then
+/// too wide to share one line: the label, then
 /// the control's own scope, a top-down column in which
 /// the caller paints each part on its own right-aligned
 /// line. A pair painted on one right-to-left line wider
@@ -1431,7 +1429,7 @@ fn row_with_stacked_pair(
 /// Whether a stacked two-button control must split onto
 /// two lines: the pair paints left from the row's right
 /// edge on one line, so a pair wider than the row itself
-/// escapes the row's left edge (item 116).
+/// escapes the row's left edge.
 pub(super) fn two_button_pair_splits(row_w: f32, control_w: f32) -> bool {
     control_w > row_w
 }
@@ -1850,7 +1848,7 @@ mod tests {
     fn single_control_row_stacks_when_the_control_reaches_the_title() {
         // The About version-check row at the minimum
         // window: title 101.4 + gap 8 + button 134 over a
-        // 232 row (item 81).
+        // 232 row.
         assert!(single_control_row_stacks(232.0, 101.4, 134.0));
         assert!(!single_control_row_stacks(592.0, 101.4, 134.0));
     }
@@ -1869,7 +1867,7 @@ mod tests {
 
     #[test]
     fn two_button_pair_splits_when_wider_than_the_row() {
-        // Item 116: the Indonesian exception-list pair
+        // The Indonesian exception-list pair
         // (152.1 + 8 + 132.9 = 293.0) is wider than the
         // 232 minimum row and must split; the English
         // contacts pair (239.7) splits too; a pair that
@@ -1963,9 +1961,9 @@ mod tests {
 
     #[test]
     fn removed_feature_switches_are_not_searchable() {
-        // The Features switch rows were removed (qc1654 Item P:
-        // the features are built in), so their registry entries
-        // went with them; the queries that used to find the
+        // The Features switch rows are gone (the features
+        // are built in), so their registry entries went
+        // with them; the queries that used to find the
         // switches must not surface them. The GIF configuration
         // rows that stayed are still searchable (see the
         // gif_limit registry test below).
@@ -1981,9 +1979,9 @@ mod tests {
 
     #[test]
     fn removed_dynamic_color_is_not_searchable() {
-        // The Dynamic color card was removed (qc1654 Item K:
-        // appearance is theme-based, with no user seed), and
-        // its registry entry and locale keys went with it.
+        // The Dynamic color card is gone (appearance is
+        // theme-based, with no user seed), and its registry
+        // entry and locale keys went with it.
         for query in ["dynamic color", "warna dinamis"] {
             assert!(
                 !result_ids(query).iter().any(|(_, id)| *id == "appearance.dynamic_color"),

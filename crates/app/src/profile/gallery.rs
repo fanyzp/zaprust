@@ -327,8 +327,7 @@ fn media_cell(
         }
     }
     // Pointer feedback, painted last so it lies over whatever
-    // the cell holds: the cell used to sit silent under the
-    // pointer while every row around it answered. The wash is
+    // the cell holds. The wash is
     // lighter than a list row's (it lies over imagery) and
     // crossfades on the shared factors.
     let hov = cell_hov;

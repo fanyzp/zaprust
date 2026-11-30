@@ -20,11 +20,7 @@ impl App {
         settings_card(ui, t, |ui| {
             let status: String = match &self.update.phase {
                 // The status row states the phase, nothing
-                // more: the reassurance copy it used to carry
-                // (daily checks, installs only on request)
-                // explained the app to its user and repeated
-                // what the Automatic checks switch below
-                // already says.
+                // more.
                 UpdatePhase::Idle => "Not checked yet.".to_owned(),
                 UpdatePhase::Checking => "Checking for updates...".to_owned(),
                 UpdatePhase::UpToDate => "You are on the latest version.".to_owned(),
@@ -52,7 +48,7 @@ impl App {
                 // The loading row is spinner plus text at
                 // natural width: with the downloading text it
                 // reaches the title at the minimum window, so
-                // there it stacks under the label (item 98).
+                // there it stacks under the label.
                 let title_w = text_w(ui, "Status", 15.0);
                 let control_w = 14.0 + ui.spacing().item_spacing.x + text_w(ui, &status, 14.0);
                 let control = |ui: &mut egui::Ui| {
@@ -115,7 +111,7 @@ impl App {
             // The check button is wide: at the minimum
             // window it would paint over the title's tail
             // sitting beside it, so there it stacks under
-            // the label like the privacy rows do (item 81).
+            // the label like the privacy rows do.
             let title_w = ui.fonts_mut(|f| {
                 f.layout_no_wrap(
                     "Version check".into(),
@@ -185,7 +181,7 @@ impl App {
                     // wrapped text block, and at the minimum
                     // window its left edge lands on the
                     // description's glyphs: there it stacks
-                    // under the text instead (item 97). The
+                    // under the text instead. The
                     // text extent the predicate wants is the
                     // label column's cap, the widest a wrapped
                     // line can be.
@@ -257,7 +253,7 @@ impl App {
             // the right edge: the test-mode string is long
             // enough to reach the title at the minimum
             // window, so there the control stacks under the
-            // label instead (item 100).
+            // label instead.
             let mode_label = if self.live_mode {
                 if self.live.as_ref().is_some_and(|s| s.fake) {
                     "Live mode (test mode)"
@@ -310,7 +306,7 @@ impl App {
             divider(ui, t);
             // The link is wider than the title at the
             // minimum window, so there it stacks under the
-            // label instead of painting over it (item 96).
+            // label instead of painting over it.
             let link_text = format!("github.com/{repo}");
             let title_w = text_w(ui, "Repository", 15.0);
             let link_w = text_w(ui, &link_text, 15.0);

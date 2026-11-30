@@ -326,9 +326,7 @@ impl App {
 
 /// One calibration slider row in the settings grammar: the
 /// label at body size on the left, the slider filling the
-/// rest of the row with its value at its right end. The
-/// sliders used to sit in ad-hoc horizontal rows with 12 px
-/// labels, which read as debug controls instead of settings.
+/// rest of the row with its value at its right end.
 /// Returns whether the value changed.
 fn slider_row(
     ui: &mut egui::Ui,

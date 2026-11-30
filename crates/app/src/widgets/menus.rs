@@ -74,7 +74,7 @@ pub(crate) fn menu_item_danger(
 
 /// A popup menu row that opens a submenu: the standard row
 /// anatomy plus a chevron at the right edge naming the
-/// flyout that belongs to it (qc1654 Item E). The flyout
+/// flyout that belongs to it. The flyout
 /// itself is the owning popup's business; this row is only
 /// the affordance, shared by every grouped action family.
 pub(crate) fn menu_item_submenu(

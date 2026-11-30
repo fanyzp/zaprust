@@ -85,7 +85,7 @@ impl App {
         // A disappearing message (it carries an expiry) can be
         // kept in the chat; a kept one can be released again.
         let keepable = msg.expires_at != 0;
-        // The open submenu group (qc1654 Item E): which grouped
+        // The open submenu group: which grouped
         // row's flyout is showing, keyed to the message the
         // menu is for, so a menu opened on another message
         // starts with no flyout. It lives in temp data beside
@@ -245,14 +245,14 @@ impl App {
                             }
                         }
                         // The two delete forms group under one
-                        // row when both are offered (qc1654 Item
-                        // E): the row opens the flyout carrying
+                        // row when both are offered: the row
+                        // opens the flyout carrying
                         // each form under its own visibility
                         // rule. When only one form exists, it
                         // stays a single direct row; a group of
                         // one is not a group. Both forms, grouped
                         // or collapsed, end in the house
-                        // confirmation modal (qc1656 MEDIUM-2):
+                        // confirmation modal:
                         // the row asks, the modal's confirm
                         // button deletes.
                         let can_delete_everyone = mine || admin_can_delete;
@@ -409,8 +409,8 @@ impl App {
                                 close = true;
                             }
                         } else if !in_channel {
-                            // Pinning takes one row here (qc1654
-                            // Item E): the pin duration is part of
+                            // Pinning takes one row here: the
+                            // pin duration is part of
                             // the pin itself (section 24), and the
                             // three durations the wire offers live
                             // in the flyout this row opens, chosen
@@ -503,7 +503,7 @@ impl App {
                     });
                 });
             });
-        // The submenu flyout (qc1654 Item E): a second popup
+        // The submenu flyout: a second popup
         // painted beside the grouped row that opened it, in
         // the same frame language as the parent menu. It is
         // painted only while the menu is live; the exit

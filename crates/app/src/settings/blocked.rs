@@ -190,8 +190,8 @@ impl App {
                     }
                     ui.horizontal(|ui| {
                         // The name is a truncating galley bounded
-                        // by the Block button's reserve (item 230),
-                        // the item 177 pattern: an unbounded label
+                        // by the Block button's reserve: an
+                        // unbounded label
                         // paints past the row and over the button.
                         let block_label = crate::i18n::t("profile.block");
                         let spacing = ui.spacing().item_spacing.x;

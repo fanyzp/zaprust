@@ -50,7 +50,7 @@ impl App {
         // The dock's counts and gallery index the chat's whole
         // history: page the archive into the mirror before
         // either reads the conversation, or both would
-        // silently describe only the retained window (qc1644).
+        // silently describe only the retained window.
         // The latch makes the repeat calls here no-ops.
         if self.live_mode {
             self.page_chat_fully(chat.id);
@@ -60,8 +60,8 @@ impl App {
         // A failed-fetch latch belongs to the chat the dock
         // shows: painting the dock for another chat ends the
         // latched chat's visit, so its latch releases here,
-        // the way the close leg releases the shown chat's
-        // (item 225). The shown chat's own latch stands, so
+        // the way the close leg releases the shown chat's.
+        // The shown chat's own latch stands, so
         // staying on it does not redispatch.
         if self.live.is_some() {
             let shown_jid = self.live_jid(chat.id);
@@ -76,7 +76,7 @@ impl App {
         {
             if let Some(jid) = self.live_jid(chat.id) {
                 // The fetch-once mark stands only when the
-                // fetch actually left (item 188).
+                // fetch actually left.
                 if self.send_backend_outcome(backend::BackendCommand::FetchGroupMembers {
                     chat_jid: jid,
                 }) {
@@ -413,7 +413,7 @@ impl App {
                 }
                 // The header paints the shared display title,
                 // not the stored one, so the self chat reads
-                // the same here as in the list (qc1656 LOW-4).
+                // the same here as in the list.
                 let header_title = self.display_chat_title(&chat);
                 profile_header(ui, t, &chat, &header_title, &subtitle, header_photo);
                 // Mute as a body row, in the same place for every
@@ -985,7 +985,7 @@ impl App {
                                         if let Some(jid) = self.live_jid(chat.id) {
                                             // The fetch-once mark stands
                                             // only when the command
-                                            // actually left (item 189):
+                                            // actually left:
                                             // a dead channel removes it
                                             // and records the failure, so
                                             // the section's Retry
@@ -1140,9 +1140,8 @@ impl App {
                                                     ui.horizontal(|ui| {
                                             // The name is a truncating
                                             // galley bounded by both
-                                            // buttons' reserve (item
-                                            // 232), the item 177
-                                            // pattern: an unbounded
+                                            // buttons' reserve: an
+                                            // unbounded
                                             // label pushes Reject off
                                             // the dock row.
                                             let approve_label =
@@ -1251,7 +1250,7 @@ impl App {
                         // action lives in the row's kebab menu.
                         if chat.kind == ChatKind::Group {
                             if let Some(live_list) = &live_members {
-                                // The painted list is capped (P2-66):
+                                // The painted list is capped:
                                 // a group can exceed 1,000 members,
                                 // and painting every row (plus a
                                 // per-member avatar lookup) every
@@ -1455,10 +1454,8 @@ impl App {
                                 None,
                                 |ui| {
                                     // Add member row: in live groups it
-                                    // opens the inline add form right here
-                                    // (the form used to hide in the group
-                                    // settings section below the fold); demo
-                                    // mode says group management is
+                                    // opens the inline add form right here;
+                                    // demo mode says group management is
                                     // live-only.
                                     if dock_row(
                                         ui,
@@ -1675,20 +1672,20 @@ impl App {
 
     /// Sends the commands a dock draw queued. A catalog
     /// fetch whose dispatch fails releases its loading flag
-    /// here (item 160): the flag arms during draw, and only
+    /// here: the flag arms during draw, and only
     /// the fetch's answer events clear it, which a dead
     /// channel can never produce. The failure lands as the
     /// catalog's failure text, so the load-more row (or a
     /// reopen) is the retry. The collections leg follows
-    /// the same rule (item 164): clearing the collections
-    /// loading flag (item 259) is what puts the leg back
+    /// the same rule: clearing the collections
+    /// loading flag is what puts the leg back
     /// in the reopen fetch plan, since fetch_plan asks for
     /// collections that never landed and are not in flight.
     /// A product image fetch that never left settles its
-    /// image to Failed
-    /// (item 165), releasing the Loading state the catalog
+    /// image to Failed,
+    /// releasing the Loading state the catalog
     /// paint armed for it. A contact About fetch that never
-    /// left releases its fetch-once mark (item 226), so a
+    /// left releases its fetch-once mark, so a
     /// later dock opening asks again.
     pub(crate) fn dispatch_dock_commands(&mut self, commands: Vec<backend::BackendCommand>) {
         for cmd in commands {
@@ -1709,10 +1706,10 @@ impl App {
                         state.collections_loading = false;
                     }
                 } else {
-                    // The fetch is in flight from here (item
-                    // 259): the entry is created if the answer
+                    // The fetch is in flight from here: the
+                    // entry is created if the answer
                     // arms would be its first sight of the chat,
-                    // like item 93's failure entries.
+                    // like the failure entries.
                     let state = self.business.catalogs.entry(chat_jid).or_insert_with(|| {
                         crate::state::CatalogState {
                             products: Vec::new(),
@@ -1758,7 +1755,7 @@ impl App {
         if previous == duration_secs {
             return;
         }
-        // Dispatch first (item 148): the apply below writes
+        // Dispatch first: the apply below writes
         // state and archive at once, while the failure event
         // that would roll it back can only answer a command
         // that left.
@@ -1799,7 +1796,7 @@ impl App {
         // An empty field keeps the current description; the
         // form never clears it implicitly (data-loss guard).
         let description = if description.is_empty() { None } else { Some(description) };
-        // Dispatch first (item 178): the pending snapshot
+        // Dispatch first: the pending snapshot
         // below is the rollback the failure event restores
         // from, and that event can only answer a command
         // that left. A snapshot filed for a save that never
@@ -1812,7 +1809,7 @@ impl App {
             return;
         }
         // A save filed while an earlier one is unsettled
-        // queues behind it (item 191): the first save's
+        // queues behind it: the first save's
         // previous title stays the entry's rollback anchor,
         // and each save's subject waits its turn, so each
         // outcome settles the oldest queued save and applies
@@ -1838,7 +1835,7 @@ impl App {
         };
         let removing = image.is_none();
         // The Busy notice arms only when the command
-        // actually left (item 134): the outcome events are
+        // actually left: the outcome events are
         // the only thing that can replace it, and a failed
         // dispatch produces none, so arming it
         // unconditionally overwrote the dispatch error with
@@ -1922,7 +1919,7 @@ impl App {
         }
         if is_add {
             // The input clears when the refreshed member list
-            // lands, not now (P2-37): at send time the outcome
+            // lands, not now: at send time the outcome
             // is unknown, and clearing here would eat the typed
             // address of a failed add.
             self.groups.participant_add_awaiting = Some((chat_id, target));
@@ -1976,7 +1973,7 @@ impl App {
         };
         let label = self.groups.member_label_draft.trim().to_owned();
         // The pending flag arms only when the command
-        // actually left (item 151): it clears only in the
+        // actually left: it clears only in the
         // outcome events, and the editor's Save stays
         // disabled while it stands.
         if self.send_backend_outcome(backend::BackendCommand::SetOwnMemberLabel {
@@ -1993,7 +1990,7 @@ impl App {
     /// the account is still a member.
     pub(crate) fn leave_group(&mut self, chat_id: u64) {
         if let Some(jid) = self.live_jid(chat_id) {
-            // Dispatch first (item 148): the archive flip
+            // Dispatch first: the archive flip
             // below persists, while the failure event that
             // would roll it back can only answer a command
             // that left.
@@ -2015,8 +2012,8 @@ impl App {
         // The archived flag is a filter input, so an archive
         // that actually flips it is a roster change: without
         // the bump the visible-chats memo would keep serving
-        // the left group under the unarchived filters (qc1645,
-        // mirroring the LeaveGroupFailed rollback).
+        // the left group under the unarchived filters
+        // (mirroring the LeaveGroupFailed rollback).
         if flipped {
             if let Some(session) = &mut self.live {
                 session.note_roster_change();
@@ -2029,8 +2026,8 @@ impl App {
             Some((chat, jid, ts))
         });
         if let Some((chat, jid, ts)) = snapshot {
-            // The parentage-preserving conversion (qc1654
-            // Claim F): the plain one strips community
+            // The parentage-preserving conversion: the
+            // plain one strips community
             // parentage on this write path too.
             let row = self.chat_row_to_live(&chat, &jid, ts);
             if let Some(session) = &self.live {
@@ -2093,7 +2090,7 @@ impl App {
         let now_blocked = !was_blocked;
         let mut sent = false;
         if let Some(jid) = self.live_jid(chat_id) {
-            // Dispatch first (item 148): the set flip below
+            // Dispatch first: the set flip below
             // is persisted at once, while the failure event
             // that would roll it back can only answer a
             // command that left.
@@ -2111,8 +2108,8 @@ impl App {
         } else {
             self.blocked_chats.insert(chat_id);
         }
-        // The set is persisted (to the encrypted archive store,
-        // privacy audit A6) so the panel still shows the right
+        // The set is persisted (to the encrypted archive store)
+        // so the panel still shows the right
         // state after a restart, before (or without) the
         // backend's connect-time blocklist fetch.
         self.persist_blocked_chats();

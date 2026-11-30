@@ -8,8 +8,8 @@ impl App {
         // Real sizes, measured from the app data dir when the
         // page opened and then cached: this draw runs on every
         // repaint, and a recursive walk of the whole data dir is
-        // thousands of syscalls per frame on a large install
-        // (audit finding 13). draw_settings drops the cache
+        // thousands of syscalls per frame on a large install.
+        // draw_settings drops the cache
         // whenever another page is shown, so reopening the page
         // measures again.
         let (archive, session, total) = match self.storage_sizes {
@@ -95,7 +95,7 @@ impl App {
             }
             divider(ui, t);
             ui.add_space(SP_1);
-            // Honest storage posture (security audit SEC-07): say
+            // Honest storage posture: say
             // plainly how the local data is protected.
             ui.label(
                 RichText::new(crate::i18n::t("storage.posture"))
@@ -132,7 +132,7 @@ impl App {
     /// Clears every in-memory cache the app keeps, no
     /// exceptions: an earlier version of this action missed the
     /// sticker textures, and the per-message media and avatar
-    /// textures were never cleared at all (audit finding 10).
+    /// textures were never cleared at all.
     pub(crate) fn clear_in_memory_caches(&mut self) {
         self.media.textures.clear();
         self.media.avatar_textures.clear();

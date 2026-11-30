@@ -73,7 +73,7 @@ impl App {
                     }
                     let label = crate::extras::ephemeral_duration_label(secs);
                     if radio_row(ui, t, self.default_ephemeral_secs == secs, None, &label, "") {
-                        // Dispatch first (item 206): the flip
+                        // Dispatch first: the flip
                         // and its persist land only once the
                         // command has left, so a dead channel
                         // keeps the known default instead of a
@@ -150,7 +150,7 @@ impl App {
                             control_w += ui.spacing().item_spacing.x
                                 + crate::widgets::button_width(ui, &exceptions_label);
                         }
-                        // Item 116: a stacked pair wider
+                        // A stacked pair wider
                         // than the row itself splits onto
                         // two right-aligned lines; on one
                         // line it paints past the row's
@@ -221,7 +221,7 @@ impl App {
                             }
                         };
                         // A lone value button stacks on the
-                        // same rule (item 99): the title's
+                        // same rule: the title's
                         // widest wrapped line is its natural
                         // width capped at the label column's
                         // 120, and a button reaching it paints

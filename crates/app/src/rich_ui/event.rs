@@ -143,7 +143,7 @@ impl App {
                 let backend_response = crate::live::rsvp_to_backend(response);
                 // The dispatch goes first: a command that
                 // never left applies nothing, locally or
-                // durably (item 129).
+                // durably.
                 if !self.send_backend_outcome(BackendCommand::RespondEvent {
                     chat_jid: jid.clone(),
                     message_id: proto.clone(),
@@ -208,7 +208,7 @@ impl App {
                     extra_guests: fields.extra_guests,
                 });
                 if !sent {
-                    // The dispatch itself failed (item 86): no
+                    // The dispatch itself failed: no
                     // upsert or failure event can ever arrive,
                     // so the Busy notice would stand forever and
                     // the creation would vanish with the draft.
@@ -217,7 +217,7 @@ impl App {
                     self.composer.event_draft = Some(draft);
                     return;
                 }
-                // Busy while the create is in flight (P2-32);
+                // Busy while the create is in flight;
                 // the event's own upsert (or the failure event)
                 // replaces it.
                 self.notice = Some(Notice::busy(crate::i18n::t("notice.creating_event")));
@@ -377,9 +377,9 @@ impl App {
         ) else {
             return;
         };
-        // Dispatch first (item 179): the pending snapshot
+        // Dispatch first: the pending snapshot
         // and the optimistic apply arm only on success, like
-        // the message edit (item 149).
+        // the message edit.
         let sent = self.send_backend_outcome(BackendCommand::EditEvent {
             chat_jid: jid.clone(),
             message_id: proto.clone(),

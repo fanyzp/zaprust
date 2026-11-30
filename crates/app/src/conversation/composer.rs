@@ -12,7 +12,7 @@ impl App {
     /// exclusive BY STATE:
     /// at most one of them is open at any moment, so two
     /// translucent panels can never stack over the stream (the
-    /// overlap in the owner's report came from a floating
+    /// overlap came from a floating
     /// bar rendering through the open emoji picker). Every open
     /// site below routes through here first.
     pub(crate) fn close_composer_surfaces(&mut self) {
@@ -31,7 +31,7 @@ impl App {
         now: f64,
         engaged: &mut bool,
     ) {
-        // Chat-open autofocus (qc1644 item 17): when the
+        // Chat-open autofocus: when the
         // conversation pane starts drawing the composer for a
         // chat it was not drawing it for on the previous frame
         // (a selection switch, or the pane appearing), the text
@@ -146,7 +146,7 @@ impl App {
         // The Area below positions itself from its stored
         // size; seed the width this frame dictates (the
         // set_width inside) so a window shrink cannot leave
-        // it positioned from the wider layout's width (D-B6).
+        // it positioned from the wider layout's width.
         super::seed_area_width(
             ui.ctx(),
             egui::Id::unique("composer_float"),
@@ -383,7 +383,7 @@ impl App {
                                 if let Some((_, qsender, qbody)) = self.composer.reply_to.clone() {
                                     // The reply bar is an inner
                                     // card inside the pill (the
-                                    // qc1638 depth rule: the
+                                    // depth rule: the
                                     // composer surface, then
                                     // exactly one card), filled
                                     // with the pill's own inner-card
@@ -792,7 +792,7 @@ impl App {
                             });
                         pill.response.rect
                     };
-                    // The emboss top edge (qc1654 Item W): the
+                    // The emboss top edge: the
                     // pill is a raised surface, so it wears the
                     // stamped treatment's hairline along its top,
                     // over its panel-alt fill.
@@ -952,10 +952,7 @@ impl App {
                                     // its hover step under the
                                     // pointer and to its pressed step
                                     // while held, through the same
-                                    // shared factors. It used to sit
-                                    // on the flat accent through
-                                    // hover, the one silent control
-                                    // in the composer cluster.
+                                    // shared factors.
                                     let hov = crate::anim::hover_factor(
                                         ui,
                                         ("composer_slot", sresp.id),
@@ -1248,8 +1245,8 @@ impl App {
                 });
                 let mut picked: Option<String> =
                     if enter { Some(matches[selected].message.clone()) } else { None };
-                // Same stale-width seed as the composer float
-                // (D-B6): the popup's width is dictated from
+                // Same stale-width seed as the composer float:
+                // the popup's width is dictated from
                 // the panel rect (the set_width inside, plus
                 // the shared popup frame's 12 pt side margins).
                 super::seed_area_width(
@@ -1427,7 +1424,7 @@ pub(crate) enum ComposerFocusBlock {
     OtherField,
 }
 
-/// The chat-open autofocus decision (qc1644 item 17): focus is
+/// The chat-open autofocus decision: focus is
 /// requested only on the discrete open transition and only
 /// when nothing blocks it. A repaint, however long after the
 /// open, is not a transition and never focuses.
@@ -1536,7 +1533,7 @@ fn composer_icon(ui: &mut egui::Ui, icon: crate::icons::Icon, t: Tokens, tooltip
 /// pill's bg_panel_alt fill), the same derivation
 /// `bubble::inner_card_fill` applies to a bubble's fill, so the
 /// composer nests exactly one card deep under its surface, 1:1
-/// with the stream's quote cards (the qc1638 depth rule). The
+/// with the stream's quote cards (the depth rule). The
 /// radius is the bubble inner card's radius for the same reason.
 fn composer_card(ui: &mut egui::Ui, t: Tokens, content: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()

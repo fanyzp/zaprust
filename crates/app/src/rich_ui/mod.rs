@@ -78,7 +78,7 @@ impl App {
             new_mine = mine;
         }
         // The optimistic write itself lands at the end of
-        // this function (item 149): in live mode the dispatch
+        // this function: in live mode the dispatch
         // goes first, because the failure event that would
         // roll the write back can only answer a command that
         // left.
@@ -258,7 +258,7 @@ impl App {
                 self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
                 self.protocol_ids.get(&msg_id).cloned(),
             ) {
-                // Dispatch first (item 149): the failure
+                // Dispatch first: the failure
                 // event that would roll the local apply back
                 // can only answer a command that left. The
                 // backend edits the message for real; the
@@ -310,7 +310,7 @@ impl App {
     }
 
     /// Parks a message deletion in the house confirmation
-    /// modal (qc1656 MEDIUM-2): the context menu's delete
+    /// modal: the context menu's delete
     /// rows ask here, for the submenu flyout and the
     /// collapsed single row alike, and only the modal's
     /// confirm button performs the deletion, so the click
@@ -335,7 +335,7 @@ impl App {
         // plumbing here just names the author honestly, the
         // same rule star and pin follow.
         let msg = self.conversation.iter().find(|m| m.id == msg_id).cloned();
-        // Dispatch first (item 146): the tombstone below is
+        // Dispatch first: the tombstone below is
         // durable local state, while the failure event that
         // would roll it back can only answer a command that
         // left. A target with no protocol id keeps the
@@ -446,7 +446,7 @@ impl App {
                 Some((jid, proto, sender_jid, from_me, message_timestamp, archived))
             });
         if let Some((jid, proto, sender_jid, from_me, message_timestamp, archived)) = plumbing {
-            // Dispatch first (item 145): the local apply
+            // Dispatch first: the local apply
             // deletes the archive row itself, while the
             // failure event that would roll it back can only
             // answer a command that left.
@@ -478,7 +478,7 @@ impl App {
         };
         let msg = self.conversation[pos].clone();
         let on = !msg.kept;
-        // Dispatch first (item 147), the star toggle's
+        // Dispatch first, the star toggle's
         // discipline: the flips, the ephemeral index move
         // and the flag write-through apply only once the
         // command has left.
@@ -521,7 +521,7 @@ impl App {
                 }
             }
         }
-        // The ephemeral index follows the keep (qc1644), the
+        // The ephemeral index follows the keep, the
         // same discipline as the server-reported keep change.
         if let Some(session) = &mut self.live {
             if on {
@@ -1255,13 +1255,13 @@ impl App {
                 to_chat_jid: to_jid,
             });
             if !sent {
-                // The dispatch itself failed (item 86): no
+                // The dispatch itself failed: no
                 // upsert or failure event can ever arrive, so
                 // the Busy notice would stand forever. The
                 // outcome path already set the error notice.
                 return;
             }
-            // The forward is in flight (P2-32): its upsert in
+            // The forward is in flight: its upsert in
             // the target chat (or the failure event) is the
             // outcome; until then the Busy marker stands.
             self.notice = Some(Notice::busy(crate::i18n::t("notice.forwarding")));
@@ -1269,7 +1269,7 @@ impl App {
             // the backend confirms it with its own upsert. A local
             // copy used a synthetic id the real message never
             // matched, so forwards showed twice and a failed forward
-            // still claimed success (Round 3 finding).
+            // still claimed success.
             return;
         }
         // Demo: append a copy to the target chat's stored messages.
@@ -1304,7 +1304,7 @@ impl App {
         };
         let msg = self.conversation[pos].clone();
         let on = !msg.starred;
-        // Dispatch first (item 147): the flips below and the
+        // Dispatch first: the flips below and the
         // flag write-through are durable, while the failure
         // event that would roll them back can only answer a
         // command that left. A target with no protocol id
@@ -1392,7 +1392,7 @@ impl App {
         };
         let msg = self.conversation[pos].clone();
         let on = !msg.pinned;
-        // Dispatch first (item 147), the star toggle's
+        // Dispatch first, the star toggle's
         // discipline: the flips and the flag write-through
         // apply only once the command has left.
         if self.live.is_some() {
@@ -1529,14 +1529,14 @@ impl App {
                 // flag is armed and the dispatch error
                 // stands: an unanswered Busy would strand,
                 // and the next unrelated group upsert would
-                // falsely claim this creation (item 110).
+                // falsely claim this creation.
                 // False keeps the dialog open, as a
                 // validation failure does.
                 return false;
             }
             self.groups.create_name.clear();
             self.groups.create_members.clear();
-            // Busy while the command is in flight (P2-31); the
+            // Busy while the command is in flight; the
             // answering group upsert replaces it with the Info
             // outcome, so the banner never reads "Creating…"
             // after the group exists.

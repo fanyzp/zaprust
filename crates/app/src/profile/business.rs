@@ -154,7 +154,7 @@ pub(super) fn business_section(
             }
             if fetch_catalog {
                 // The first page's in-flight entry exists
-                // from the ask (item 159): entries were
+                // from the ask: entries were
                 // created only by the answer arms, so a
                 // back-and-reopen before the answer asked
                 // twice and the page landed twice.
@@ -315,7 +315,7 @@ pub(crate) fn catalog_body(
     // The failure text replaces the view only when nothing
     // ever landed; with products or collections on screen a
     // later page's failure must not hide them, and the
-    // load-more row below is that page's retry (item 105).
+    // load-more row below is that page's retry.
     let failed = state.failed.is_some()
         && products.is_empty()
         && collections.as_ref().is_none_or(|c| c.is_empty());
@@ -326,8 +326,8 @@ pub(crate) fn catalog_body(
                 .color(rgb(t.text_secondary)),
         );
         // A surviving cursor still owes the load-more row
-        // below: it is that page's retry (item 158, item
-        // 105's rule in the failure branch too).
+        // below: it is that page's retry in the failure
+        // branch too.
         if !state.offers_next_page() {
             return;
         }
@@ -341,7 +341,7 @@ pub(crate) fn catalog_body(
         );
         // An empty view with a surviving cursor still owes
         // the load-more row below: it is the only route to
-        // the next page (item 132).
+        // the next page.
         if !state.offers_next_page() {
             return;
         }

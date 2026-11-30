@@ -31,7 +31,7 @@ pub(crate) fn ellipsize(ui: &egui::Ui, text: &str, font: FontId, max_w: f32) -> 
 /// module's line-budgeted one): binary-searches the longest
 /// prefix of `text` for which `fits` holds, the predicate
 /// judging each prefix with the ellipsis counted in, then
-/// floors the cut to a grapheme boundary (P2-64) and appends
+/// floors the cut to a grapheme boundary and appends
 /// the ellipsis. Callers guarantee the whole text does not fit
 /// and the empty prefix does, so the search always lands.
 pub(crate) fn ellipsize_fit(text: &str, fits: impl Fn(&str) -> bool) -> String {
@@ -51,7 +51,7 @@ pub(crate) fn ellipsize_fit(text: &str, fits: impl Fn(&str) -> bool) -> String {
 }
 
 /// Lowers a char-boundary byte offset so the cut never splits
-/// a grapheme cluster (P2-64): not a base letter from its
+/// a grapheme cluster: not a base letter from its
 /// combining marks, not a flag's regional-indicator pair, not
 /// a ZWJ emoji sequence. The width search above works on char
 /// boundaries; this walks the chosen boundary back over any

@@ -385,7 +385,7 @@ pub struct MyProfileIntents {
 
 /// The panel's content width: the desktop 380, clamped so
 /// the framed panel (24 of frame margins) plus a breathing
-/// margin fits the screen at the minimum window (item 89).
+/// margin fits the screen at the minimum window.
 /// Unclamped, the panel painted 404 wide at 320 and its
 /// title-row close button landed entirely offscreen.
 pub(crate) fn panel_width(screen_w: f32) -> f32 {
@@ -435,7 +435,7 @@ pub fn draw_my_profile_panel(
         // Foreground, above the dim area: at the default
         // order the dim is the topmost area everywhere, the
         // pointer's layer test fails inside the panel, and
-        // the form's wheel scroll never engages (item 130).
+        // the form's wheel scroll never engages.
         .order(egui::Order::Foreground)
         .title_bar(false)
         .collapsible(false)
@@ -488,7 +488,7 @@ pub fn draw_my_profile_panel(
             // taller than the screen, and an unscrolled
             // centered window pushed its title and close
             // above the top edge and its Save row below the
-            // bottom one (item 130). The cap leaves the
+            // bottom one. The cap leaves the
             // frame, the title row and a breathing margin
             // outside the scroll region.
             let form_max = (ui.ctx().content_rect().height() - 76.0).max(140.0);
@@ -828,12 +828,12 @@ mod tests {
         assert!(prepare_profile_jpeg(&[]).is_err());
     }
 
-    /// Cycle 18 settings claim 1: at the 320x480 minimum
+    /// At the 320x480 minimum
     /// window the name and about fields are handed the
     /// unclamped kit width (300) inside the clamped panel,
     /// so their frames run past the panel content's right
-    /// edge. Harness imitates the item 130 panel test (in
-    /// live/events.rs tests): fonts installed, a 320x480
+    /// edge. Harness imitates the panel test in
+    /// live/events.rs tests: fonts installed, a 320x480
     /// screen, the state seeded with an account, the panel
     /// drawn open; the field frames are located in the
     /// painted output as the rects filled with the shared

@@ -2,12 +2,9 @@
 //! built on the chat row's anatomy (chat list, global search
 //! hits, starred, calls, updates/status, communities).
 //!
-//! Why one component: the row used to exist as five-plus
-//! hand-painted copies that shared metric constants but not
-//! code, so every row fix had to be repeated per panel and the
-//! copies drifted into two different hover-wash dialects (an
-//! opaque step mix in the chat row, a translucent alpha wash
-//! everywhere else). This component owns the row height and
+//! Why one component: five-plus panels need the same row;
+//! hand-painted copies would drift into different
+//! hover-wash dialects. This component owns the row height and
 //! padding geometry, the avatar slot, the title/snippet/meta
 //! layout positions, and the state washes, so a panel only
 //! supplies its own content for those slots.
@@ -194,9 +191,7 @@ pub(crate) fn paint_row_snippet(
 /// One compact entry row of the chat list (Archived, Locked,
 /// Labels and their portrait sibling): a glyph in the avatar
 /// slot, a one-line label in the text column, and a count at
-/// the right edge, on the shared wash. These rows used to be
-/// the same paint block copy-pasted once per entry; they are
-/// one call now. Returns the row response.
+/// the right edge, on the shared wash. Returns the row response.
 pub(crate) fn entry_row(
     ui: &mut egui::Ui,
     t: Tokens,

@@ -1071,6 +1071,18 @@ impl crate::state::App {
         // lookup row, or the picker would route around the
         // locked folder's gate.
         let mut locked_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
+        // Canonical key -> phone-number form, for contacts
+        // keyed by a non-number address (their number still
+        // searches and dials). Both passes below read it.
+        let mut phone_forms: std::collections::HashMap<&str, &str> =
+            std::collections::HashMap::new();
+        if let Some(s) = session {
+            for (form, canonical) in &s.saved_contact_forms {
+                if form.ends_with("@s.whatsapp.net") {
+                    phone_forms.insert(canonical.as_str(), form.as_str());
+                }
+            }
+        }
         for chat in &self.chats {
             if chat.kind != core::model::ChatKind::Dm {
                 continue;
@@ -1104,23 +1116,30 @@ impl crate::state::App {
                 direct.or(via_form)
             });
             let name = saved_name.cloned().unwrap_or_else(|| chat.title.clone());
-            let phone = jid
-                .filter(|j| j.ends_with("@s.whatsapp.net"))
-                .map(|j| j.split('@').next().unwrap_or("").to_owned())
-                .unwrap_or_default();
+            let phone = match jid {
+                Some(j) if j.ends_with("@s.whatsapp.net") => {
+                    j.split('@').next().unwrap_or("").to_owned()
+                }
+                Some(j) => {
+                    // The chat is addressed by a non-number
+                    // JID: the number lives on the saved
+                    // contact's canonical form, or on a number
+                    // form that maps to this JID as canonical.
+                    let via_canonical = session
+                        .and_then(|s| s.saved_contact_forms.get(j))
+                        .filter(|c| c.ends_with("@s.whatsapp.net"))
+                        .map(|c| c.split('@').next().unwrap_or("").to_owned());
+                    via_canonical
+                        .or_else(|| {
+                            phone_forms.get(j).map(|f| f.split('@').next().unwrap_or("").to_owned())
+                        })
+                        .unwrap_or_default()
+                }
+                None => String::new(),
+            };
             out.push(crate::state::NewChatContact { name, phone, chat_id: Some(chat.id) });
         }
         if let Some(s) = session {
-            // Canonical key -> phone-number form, for saved
-            // contacts keyed by a non-number address (their
-            // number still searches and dials).
-            let mut phone_forms: std::collections::HashMap<&str, &str> =
-                std::collections::HashMap::new();
-            for (form, canonical) in &s.saved_contact_forms {
-                if form.ends_with("@s.whatsapp.net") {
-                    phone_forms.insert(canonical.as_str(), form.as_str());
-                }
-            }
             for (jid, name) in &s.saved_contacts {
                 if represented.contains(jid) || locked_keys.contains(jid) {
                     continue;

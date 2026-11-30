@@ -1504,7 +1504,13 @@ impl App {
             ui.add_space(SP_1);
         } else {
             ui.add_space(SP_1);
-            egui::ScrollArea::vertical().id_salt("new_chat_contacts").max_height(290.0).show(
+            // The list takes what the window leaves after the
+            // popup's fixed rows (title, search, the two action
+            // rows, the self row), capped at its resting
+            // height: at the minimum window height the popup
+            // still fits, close button and all.
+            let list_max = (ui.ctx().content_rect().height() - 300.0).clamp(96.0, 290.0);
+            egui::ScrollArea::vertical().id_salt("new_chat_contacts").max_height(list_max).show(
                 ui,
                 |ui| {
                     for contact in &contacts {

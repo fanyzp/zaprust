@@ -139,6 +139,15 @@ pub(crate) struct Args {
     /// QA hook (--blocked): open Settings on the
     /// blocked-contacts page (screenshots).
     blocked_page: bool,
+    /// QA hook (--new-chat): open the unified new-chat popup
+    /// on its contact picker step (screenshots).
+    new_chat_open: bool,
+    /// QA hook (--new-contact): open the unified new-chat
+    /// popup on its new-contact form step (screenshots).
+    new_contact_form: bool,
+    /// QA hook (--error-notice): seed a standing Error notice
+    /// (screenshots of the error banner and its actions).
+    error_notice: bool,
 }
 
 impl Args {
@@ -193,6 +202,9 @@ impl Args {
             lock_prompt: false,
             locked_open: false,
             blocked_page: false,
+            new_chat_open: false,
+            new_contact_form: false,
+            error_notice: false,
             saturation: 1.0,
             contrast: 1.0,
             preset: None,
@@ -289,6 +301,15 @@ impl Args {
                 }
                 "--blocked" => {
                     args.blocked_page = true;
+                }
+                "--new-chat" => {
+                    args.new_chat_open = true;
+                }
+                "--new-contact" => {
+                    args.new_contact_form = true;
+                }
+                "--error-notice" => {
+                    args.error_notice = true;
                 }
                 "--demo" => {
                     // Offline demo dataset, no network, no backend.
@@ -614,15 +635,38 @@ pub(crate) fn layout_mode_for_size(width: f32, height: f32) -> LayoutMode {
     }
 }
 
-/// The layout mode for the shell's content rect, which egui
-/// reports in points at the pixels-per-point currently in
-/// effect. Scaling the points back by that factor recovers the
-/// window's physical pixel size, and the mode is decided on
-/// the physical size: deciding on points would let the density
-/// setting move the breakpoint (a scaled-down desktop window
-/// would read as a phone, a scaled-up phone as a desktop).
-pub(crate) fn layout_mode_for_content(content: egui::Vec2, pixels_per_point: f32) -> LayoutMode {
-    layout_mode_for_size(content.x * pixels_per_point, content.y * pixels_per_point)
+/// The layout mode for the shell's content rect. The width
+/// budget is spent in points, so the mode is decided in
+/// points too: the size the budget would see in the two-pane
+/// mode (whose density factor is 1.0). The content rect
+/// arrives in points rendered under the current mode's
+/// density factor, so scaling by that factor recovers the
+/// budget-space size. Judging by that size keeps the decision
+/// stable (the small modes' density step can never flip the
+/// mode back and forth across the breakpoint), and a window
+/// on a scaled display whose points fall below the breakpoint
+/// goes single-pane instead of crushing both panes against
+/// minimums that cannot fit in the points available.
+pub(crate) fn layout_mode_for_content(content: egui::Vec2, density_now: f32) -> LayoutMode {
+    layout_mode_for_size(content.x * density_now, content.y * density_now)
+}
+
+/// The list panel's effective width for a window of
+/// `window_width`: the user's dragged split position when one
+/// is stored, otherwise the automatic budget
+/// ([`list_panel_width`]). Either way the result is clamped
+/// to the panel's bounds and yields to the conversation's
+/// minimum: however wide the split sits, the chat column
+/// keeps [`CHAT_MIN_WIDTH`] while the window is in two-pane
+/// territory, and the split widens back toward the stored
+/// position as the window grows again.
+pub(crate) fn effective_list_width(window_width: f32, preferred: Option<f32>) -> f32 {
+    let want = match preferred {
+        Some(p) => p.clamp(LIST_PANEL_MIN, LIST_PANEL_MAX),
+        None => list_panel_width(window_width),
+    };
+    let room = (window_width - RAIL_WIDTH - CHAT_MIN_WIDTH).max(LIST_PANEL_MIN);
+    want.min(room)
 }
 
 impl LayoutMode {
@@ -834,6 +878,8 @@ pub(crate) struct AnimState {
     pub(crate) send_pulse: Option<crate::motion::Anim>,
     /// Whether the picker was open last frame (open-edge detect).
     pub(crate) picker_was_open: bool,
+    /// The picker tab shown last frame (tab-edge detect).
+    pub(crate) picker_tab_was: String,
     /// The picker is playing its exit run: still drawn, fading
     /// and sinking, until the run completes.
     pub(crate) picker_closing: bool,
@@ -882,10 +928,6 @@ pub(crate) struct CallsState {
     pub(crate) search: String,
     /// The Calls panel's Missed chip state.
     pub(crate) missed_only: bool,
-    /// The Calls favorites filter: only entries whose chat is
-    /// marked favorite. Toggled by the shortcut row's favorites
-    /// circle, which both the panel and portrait carry.
-    pub(crate) favorites_only: bool,
     /// The portrait Calls screen's search field is expanded
     /// (its header carries a search icon, the phone pattern,
     /// instead of the always-open pill the panel shows in the
@@ -909,6 +951,12 @@ pub(crate) struct CallsState {
     pub(crate) picker_search: String,
     /// The one live call's UI state, if any (see call_ui.rs).
     pub(crate) active: Option<crate::call_ui::CallUi>,
+    /// An incoming call that rang while another call held the
+    /// card: the backend holds its offer, so it waits here to
+    /// be presented when the card clears (see call_ui.rs).
+    /// Only the first such call is kept, the same rule the
+    /// backend applies to its ringing slot.
+    pub(crate) pending_incoming: Option<crate::call_ui::PendingIncoming>,
     /// The call-link create dialog is open.
     pub(crate) link_create_open: bool,
     /// The kind the create dialog will make (video or audio).
@@ -1037,6 +1085,14 @@ pub(crate) struct UpdatesState {
     /// (protocol ID → the reaction it replaced), for the
     /// failure rollback.
     pub(crate) reaction_pending: std::collections::HashMap<String, Option<String>>,
+    /// Who has viewed each of my statuses (protocol ID →
+    /// (viewer JID, viewed-at unix seconds) in arrival
+    /// order), built from the read receipts the broadcast
+    /// addresses back to the author: the "Viewed by" list of
+    /// the official client. An entry lives exactly as long
+    /// as its status: the 24-hour prune and a revoke or
+    /// delete take the viewers with the post.
+    pub(crate) status_viewers: std::collections::HashMap<String, Vec<(String, i64)>>,
     /// The status timeline's clock anchor: the newest status
     /// timestamp seen, with the instant it was seen. Ages and
     /// the 24-hour prune read time as the anchor plus elapsed
@@ -1084,6 +1140,10 @@ pub(crate) struct StatusViewer {
     /// dispatch). Reset when the item changes or a retry is
     /// asked for.
     pub(crate) dispatched: Option<String>,
+    /// The viewers list of the shown own status is expanded
+    /// in the bottom bar (my runs only). Reset when the item
+    /// changes.
+    pub(crate) show_viewers: bool,
 }
 
 /// A media file staged in the status composer: the picked
@@ -1205,9 +1265,12 @@ pub(crate) struct MediaState {
     /// wire bytes that do not decode are attempted once,
     /// not once per frame for as long as they are visible.
     /// Replaced bytes carry a new fingerprint and retry.
+    /// Bounded by [`MAX_DECODE_FAILURE_NEGATIVES`] through
+    /// [`insert_decode_negative`], the only write path.
     pub(crate) thumb_decode_failed: std::collections::HashSet<(u64, u64)>,
     /// The same negative for staged profile picture bytes,
-    /// keyed by (JID, byte fingerprint).
+    /// keyed by (JID, byte fingerprint). Bounded like
+    /// `thumb_decode_failed`.
     pub(crate) avatar_decode_failed: std::collections::HashSet<(String, u64)>,
     /// Video byte fetches in flight or failed, per app message
     /// ID. Absence means no fetch has been requested yet. A
@@ -1248,6 +1311,34 @@ pub(crate) struct MediaState {
     /// ID, presentation timestamp bits): a frame is uploaded
     /// only when this changes.
     pub(crate) video_frame_key: Option<(u64, u64)>,
+}
+
+/// Cap on one decode-failure negative set
+/// ([`MediaState::thumb_decode_failed`] and
+/// [`MediaState::avatar_decode_failed`]). The keys are
+/// sender-controlled: any peer can mint fresh message IDs and
+/// fresh undecodable byte strings without limit, so an
+/// unbounded set grows for the whole session at the sender's
+/// pace. Honest sessions collect a handful of negatives at
+/// most, so the cap sits far above them while keeping the
+/// worst case at a few hundred kilobytes.
+pub(crate) const MAX_DECODE_FAILURE_NEGATIVES: usize = 4096;
+
+/// Inserts one entry into a decode-failure negative set,
+/// keeping the set under [`MAX_DECODE_FAILURE_NEGATIVES`]: a
+/// set already at the cap is emptied before a new key goes
+/// in. A negative is a pure optimization (it saves one decode
+/// attempt per frame), so forgetting the old entries costs at
+/// most one re-decode of a still-visible bad thumbnail; the
+/// newest failure is always remembered.
+pub(crate) fn insert_decode_negative<K: std::hash::Hash + Eq>(
+    set: &mut std::collections::HashSet<K>,
+    key: K,
+) {
+    if set.len() >= MAX_DECODE_FAILURE_NEGATIVES && !set.contains(&key) {
+        set.clear();
+    }
+    set.insert(key);
 }
 
 /// One DM contact's presence, as last reported by the backend
@@ -1373,16 +1464,54 @@ pub(crate) struct GroupsState {
     pub(crate) create_members: String,
 }
 
-/// New-chat-by-number dialog state (design standard section
-/// 23): a chat-list dialog in the create/join family. The three
-/// lookup outcomes stay distinct in the state itself: a check
-/// in flight, a definitive not-on-WhatsApp answer, and a
-/// failed lookup (an error, never reported as not found).
+/// Which step of the unified new-chat popup is showing: the
+/// contact picker (search, the New group and Add contact
+/// actions, the self-chat entry, the contact list) or the
+/// new-contact form the Add contact action opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NewChatStep {
+    /// The contact picker.
+    Picker,
+    /// The new-contact form.
+    ContactForm,
+}
+
+/// One row of the new-chat popup's contact list: a person the
+/// user can start a chat with, merged from the saved contacts
+/// and the roster's existing direct chats. `chat_id` is set
+/// when the roster already holds the person's chat (a click
+/// selects it directly); otherwise the click resolves the
+/// number through the lookup path. `phone` carries the
+/// number's digits when known (the row's subtitle and the
+/// lookup input); it is empty for a roster chat whose address
+/// the session has not reported.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct NewChatContact {
+    /// Display name.
+    pub(crate) name: String,
+    /// The person's phone number digits, when known.
+    pub(crate) phone: String,
+    /// The roster chat to select on click, when one exists.
+    pub(crate) chat_id: Option<u64>,
+}
+
+/// The unified new-chat popup's state: one popup for starting
+/// a chat, creating a group, and adding a contact (the flows
+/// the chat list used to split across separate dialogs). The
+/// three lookup outcomes stay distinct in the state itself: a
+/// check in flight, a definitive not-on-WhatsApp answer, and
+/// a failed lookup (an error, never reported as not found).
 pub(crate) struct NewChatState {
-    /// The dialog is open.
+    /// The popup is open.
     pub(crate) open: bool,
+    /// The step the popup is showing.
+    pub(crate) step: NewChatStep,
+    /// The picker step's contact search text.
+    pub(crate) search: String,
     /// The phone number as typed (any formatting; the backend
-    /// boundary normalizes it).
+    /// boundary normalizes it). The new-contact form's field,
+    /// and the input a picker-row lookup runs for a contact
+    /// with no roster chat yet.
     pub(crate) phone: String,
     /// The number whose lookup is in flight, as typed. The
     /// outcome events carry the number back, and only an
@@ -1392,6 +1521,29 @@ pub(crate) struct NewChatState {
     pub(crate) not_found: Option<String>,
     /// The lookup failed, in user words, shown inline.
     pub(crate) error: Option<String>,
+    /// New-contact form: the contact's first name (the
+    /// display name is derived from it).
+    pub(crate) first_name: String,
+    /// New-contact form: the contact's surname.
+    pub(crate) surname: String,
+    /// New-contact form: also save the contact to the
+    /// phone's own address book, not only to the WhatsApp
+    /// contact list.
+    pub(crate) also_save: bool,
+    /// The contact save in flight: the number as typed and
+    /// the request id the dispatch carried. The save outcome
+    /// events carry both back, and only an outcome matching
+    /// the pair moves the form (a late answer to an
+    /// abandoned save of the same number cannot be mistaken
+    /// for the current one).
+    pub(crate) saving: Option<(String, u64)>,
+    /// The per-session save counter: bumped on every save
+    /// dispatch, never reset, so request ids never repeat
+    /// within a session.
+    pub(crate) save_seq: u64,
+    /// The contact save failed, in user words, shown inline
+    /// in the form.
+    pub(crate) save_error: Option<String>,
 }
 
 /// A cross-message text selection: the anchor and
@@ -1483,6 +1635,15 @@ pub(crate) struct CatalogState {
     pub(crate) collections: Option<Vec<backend::LiveCollection>>,
     /// A collections fetch is in flight.
     pub(crate) collections_loading: bool,
+    /// A first page has landed for this entry: the
+    /// landed/missing distinction the collections side
+    /// gets from its `Option`. Without it, a first page
+    /// whose fetch died with its session (its loading
+    /// flag released at the boundary, no failure
+    /// recorded, no products, no cursor) is
+    /// indistinguishable from a landed empty catalog,
+    /// and no opener would ever ask for it again.
+    pub(crate) landed: bool,
 }
 
 impl CatalogState {
@@ -1491,7 +1652,12 @@ impl CatalogState {
     /// first page is retried on reopen (the
     /// entry creation made the failure record permanent,
     /// and an opener that only fetches for a missing entry
-    /// could never retry it), and collections that never
+    /// could never retry it), a first page that never
+    /// landed at all is asked for on the same reasoning
+    /// (its fetch died with a session end, which releases
+    /// the loading flag and records no failure, so only
+    /// the landed mark tells it apart from a landed empty
+    /// catalog), and collections that never
     /// landed are asked for unless a fetch is already in
     /// flight (a failed fetch and one stranded
     /// by a session end both leave collections missing, and
@@ -1501,7 +1667,8 @@ impl CatalogState {
     /// page's failure is not in the plan: its retry is the
     /// load-more row, which follows the surviving cursor.
     pub(crate) fn fetch_plan(&self) -> (bool, bool) {
-        let catalog = self.failed.is_some() && self.products.is_empty();
+        let catalog =
+            !self.loading && (!self.landed || (self.failed.is_some() && self.products.is_empty()));
         let collections = self.collections.is_none() && !self.collections_loading;
         (catalog, collections)
     }
@@ -1527,6 +1694,83 @@ pub(crate) enum ProductImageState {
     /// The fetch or the decode failed; the tile shows its
     /// placeholder and does not retry on its own.
     Failed,
+}
+
+/// The most product images retained at once. A catalog can
+/// run to thousands of products, and a `Ready` entry holds a
+/// decoded texture: without a bound, every image a process
+/// ever fetched stayed alive, because the session end only
+/// drops `Loading` entries. Sized like the sticker texture
+/// cache.
+pub(crate) const MAX_PRODUCT_IMAGES: usize = 256;
+
+/// Product images by URL, bounded to `MAX_PRODUCT_IMAGES`.
+/// Insertions past the cap evict the oldest settled entries
+/// first (`Ready`, then `Failed`); a `Loading` entry goes
+/// only when nothing else can, so an in-flight fetch keeps
+/// its slot. An evicted tile simply asks again when painted,
+/// the texture caches' contract.
+pub(crate) struct ProductImageMap {
+    entries: std::collections::HashMap<String, ProductImageState>,
+    /// Keys in insertion order, oldest first; re-inserting a
+    /// key moves it to the back.
+    order: std::collections::VecDeque<String>,
+}
+
+impl ProductImageMap {
+    pub(crate) fn new() -> Self {
+        Self { entries: std::collections::HashMap::new(), order: std::collections::VecDeque::new() }
+    }
+
+    pub(crate) fn insert(
+        &mut self,
+        url: String,
+        state: ProductImageState,
+    ) -> Option<ProductImageState> {
+        let previous = self.entries.insert(url.clone(), state);
+        if previous.is_some() {
+            if let Some(pos) = self.order.iter().position(|k| *k == url) {
+                self.order.remove(pos);
+            }
+        }
+        self.order.push_back(url);
+        self.evict_past_cap();
+        previous
+    }
+
+    pub(crate) fn get(&self, url: &str) -> Option<&ProductImageState> {
+        self.entries.get(url)
+    }
+
+    pub(crate) fn contains_key(&self, url: &str) -> bool {
+        self.entries.contains_key(url)
+    }
+
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(&String, &mut ProductImageState) -> bool) {
+        self.entries.retain(|k, v| keep(k, v));
+        self.order.retain(|k| self.entries.contains_key(k));
+    }
+
+    /// Drops the oldest entries until the cap holds.
+    fn evict_past_cap(&mut self) {
+        while self.entries.len() > MAX_PRODUCT_IMAGES {
+            let oldest = if self.order.is_empty() { None } else { Some(0) };
+            let victim = self
+                .order
+                .iter()
+                .position(|k| matches!(self.entries.get(k), Some(ProductImageState::Ready(_))))
+                .or_else(|| {
+                    self.order.iter().position(|k| {
+                        matches!(self.entries.get(k), Some(ProductImageState::Failed))
+                    })
+                })
+                .or(oldest);
+            let Some(idx) = victim else { break };
+            if let Some(key) = self.order.remove(idx) {
+                self.entries.remove(&key);
+            }
+        }
+    }
 }
 
 /// The order details dialog's load state.
@@ -1616,6 +1860,11 @@ pub(crate) struct BusinessState {
     pub(crate) label_editor: Option<LabelForm>,
     /// The label editor's inline failure.
     pub(crate) label_editor_error: Option<String>,
+    /// Whether the label editor's inline failure came from
+    /// the backend (true) rather than local validation
+    /// (false); only backend failures offer the error
+    /// report actions.
+    pub(crate) label_editor_error_reportable: bool,
     /// The quick reply editor's draft, when open.
     pub(crate) quick_editor: Option<QuickReplyForm>,
     /// The quick reply editor's inline failure.
@@ -1630,7 +1879,7 @@ pub(crate) struct BusinessState {
     /// Catalogs by business JID.
     pub(crate) catalogs: std::collections::HashMap<String, CatalogState>,
     /// Product images by URL.
-    pub(crate) product_images: std::collections::HashMap<String, ProductImageState>,
+    pub(crate) product_images: ProductImageMap,
     /// The JID whose catalog the profile dock is showing
     /// instead of the profile sections.
     pub(crate) catalog_open_for: Option<String>,
@@ -1672,13 +1921,14 @@ impl BusinessState {
             label_picker: None,
             label_editor: None,
             label_editor_error: None,
+            label_editor_error_reportable: false,
             quick_editor: None,
             quick_editor_error: None,
             profiles: std::collections::HashMap::new(),
             profiles_failed: std::collections::HashMap::new(),
             profile_fetching: std::collections::HashSet::new(),
             catalogs: std::collections::HashMap::new(),
-            product_images: std::collections::HashMap::new(),
+            product_images: ProductImageMap::new(),
             catalog_open_for: None,
             order_dialog: None,
             own_profile: None,
@@ -1716,9 +1966,9 @@ pub(crate) struct UpdateState {
     pub(crate) target: Option<std::path::PathBuf>,
 }
 
-/// Media picker state: the emoji, GIF and sticker panel, its drafts and results, decoded textures and in-flight workers.
+/// Media picker state: the emoji and sticker panel, its drafts and results, decoded textures and in-flight workers.
 pub(crate) struct PickerState {
-    /// Media picker panel open (Emoji/GIF/Stickers).
+    /// Media picker panel open (Emoji/Stickers).
     pub(crate) open: bool,
     /// Active picker tab id ("emoji" or a native feature tab id).
     pub(crate) tab: String,
@@ -1733,21 +1983,6 @@ pub(crate) struct PickerState {
     pub(crate) sticker_new_pack: String,
     /// New text-sticker draft (Stickers tab).
     pub(crate) sticker_new_text: String,
-    /// GIF search text (GIPHY tab).
-    pub(crate) giphy_query: String,
-    /// Current GIF results (GIPHY tab).
-    pub(crate) giphy_items: Vec<giphy::GifItem>,
-    /// Whether any GIPHY result has arrived for the current
-    /// fetch: an empty result set is a real answer ("no GIFs"),
-    /// not a wait, so the tab only reads as loading while this
-    /// is false. Set on every result message, including an empty
-    /// one; cleared when a new fetch starts.
-    pub(crate) giphy_responded: bool,
-    /// Whether the GIPHY key was rejected (bad-key state).
-    pub(crate) giphy_rejected: bool,
-    /// Decoded GIF preview textures by preview URL. Bounded (see
-    /// `extras::TextureCache`).
-    pub(crate) giphy_textures: crate::extras::TextureCache<String>,
     /// Decoded sticker PNG textures, keyed by file path. Bounded
     /// (see `extras::TextureCache`).
     pub(crate) sticker_textures: crate::extras::TextureCache<std::path::PathBuf>,
@@ -1761,10 +1996,6 @@ pub(crate) struct PickerState {
     pub(crate) sticker_tx: Option<std::sync::mpsc::Sender<crate::extras::StickerPreviewMsg>>,
     /// In-flight sticker preview worker results.
     pub(crate) sticker_rx: Option<std::sync::mpsc::Receiver<crate::extras::StickerPreviewMsg>>,
-    /// In-flight GIPHY worker results.
-    pub(crate) giphy_rx: Option<std::sync::mpsc::Receiver<crate::extras::GiphyMsg>>,
-    /// In-flight live GIF download (MP4 bytes for one send).
-    pub(crate) media_fetch_rx: Option<std::sync::mpsc::Receiver<crate::extras::MediaFetchResult>>,
     /// The archive's sticker references by filehash, as the
     /// store's scan returns them (newest first), resolved
     /// lazily on the first stickers-tab draw that needs them
@@ -1849,8 +2080,6 @@ pub(crate) struct ComposerState {
     pub(crate) rich_menu_open: bool,
     /// The poll builder draft, when open.
     pub(crate) poll_draft: Option<PollDraft>,
-    /// The interactive message builder draft, when open.
-    pub(crate) interactive_draft: Option<InteractiveDraft>,
     /// The event builder draft, when open (attach menu).
     pub(crate) event_draft: Option<EventDraft>,
     /// Files staged in the composer (attach menu), sent together.
@@ -1888,19 +2117,41 @@ pub(crate) enum NoticeKind {
 pub(crate) struct Notice {
     pub text: String,
     pub kind: NoticeKind,
+    /// For an Error notice: the underlying source detail, when
+    /// the caller has one, carried so the banner's auditable
+    /// error report can include it. Never displayed directly.
+    pub source: Option<String>,
+    /// For an Error notice: where it happened (a surface or
+    /// action name), for the same report. Never displayed.
+    pub context: Option<String>,
 }
 
 impl Notice {
     pub(crate) fn info(text: impl Into<String>) -> Self {
-        Self { text: text.into(), kind: NoticeKind::Info }
+        Self { text: text.into(), kind: NoticeKind::Info, source: None, context: None }
     }
 
     pub(crate) fn busy(text: impl Into<String>) -> Self {
-        Self { text: text.into(), kind: NoticeKind::Busy }
+        Self { text: text.into(), kind: NoticeKind::Busy, source: None, context: None }
     }
 
     pub(crate) fn error(text: impl Into<String>) -> Self {
-        Self { text: text.into(), kind: NoticeKind::Error }
+        Self { text: text.into(), kind: NoticeKind::Error, source: None, context: None }
+    }
+
+    /// An Error notice with its source detail and context, for
+    /// callers that hold an underlying error worth reporting.
+    pub(crate) fn error_detailed(
+        text: impl Into<String>,
+        source: impl Into<String>,
+        context: impl Into<String>,
+    ) -> Self {
+        Self {
+            text: text.into(),
+            kind: NoticeKind::Error,
+            source: Some(source.into()),
+            context: Some(context.into()),
+        }
     }
 }
 
@@ -1918,6 +2169,49 @@ impl App {
     /// completion has now landed without a result notice of
     /// its own. A standing Info or Error notice is a result
     /// and is never cleared by this.
+    /// The fixed-vocabulary session summary an auditable error
+    /// report carries: mode, connected or not, and sync state,
+    /// and nothing else. Built from coarse state only, so it
+    /// can never hold an identifier or a name.
+    pub(crate) fn error_session_summary(&self) -> core::error_report::SessionSummary {
+        if !self.live_mode {
+            return core::error_report::SessionSummary::demo();
+        }
+        let (connected, sync) = match &self.live {
+            Some(s) => {
+                let sync = if s.syncing {
+                    "syncing"
+                } else if s.synced_once {
+                    "synced"
+                } else {
+                    "not synced"
+                };
+                (s.status.is_linked(), sync)
+            }
+            None => (false, "not synced"),
+        };
+        core::error_report::SessionSummary::new("live", connected, sync)
+    }
+
+    /// Composes the auditable error report for one failure:
+    /// the message as shown, its source detail when known,
+    /// where it happened, the app version, the session summary,
+    /// and the capture time (all inside the core type).
+    pub(crate) fn error_report_for(
+        &self,
+        message: &str,
+        source: Option<&str>,
+        context: &str,
+    ) -> core::error_report::ErrorReport {
+        core::error_report::ErrorReport::capture(
+            message,
+            source,
+            context,
+            env!("CARGO_PKG_VERSION"),
+            self.error_session_summary(),
+        )
+    }
+
     pub(crate) fn clear_busy_notice(&mut self) {
         if self.notice.as_ref().is_some_and(|n| n.kind == NoticeKind::Busy) {
             self.notice = None;
@@ -2127,11 +2421,6 @@ pub(crate) struct App {
     /// The settings row a search activation just jumped to: it
     /// highlights briefly and the highlight fades (settings.rs).
     pub(crate) settings_highlight: Option<crate::settings::SettingHighlight>,
-    /// Whether the Appearance page's Advanced disclosure (the
-    /// saturation and contrast calibration sliders) is open.
-    /// Session state only, collapsed by default; the sliders'
-    /// values persist as before, this flag never does.
-    pub(crate) appearance_advanced_open: bool,
     /// The user's font-size preference (Settings, Appearance):
     /// a percent of the designed UI size, persisted in
     /// settings.json. The shell composes it with the layout
@@ -2139,23 +2428,6 @@ pub(crate) struct App {
     /// [`effective_pixels_per_point`]).
     pub(crate) zoom_percent: u32,
     pub(crate) enter_sends: bool,
-    /// Composer spell checking: underline
-    /// misspellings in the draft. Persisted in settings.json.
-    pub(crate) spell_check: bool,
-    /// The personal dictionary: words the user
-    /// added, persisted in settings.json.
-    pub(crate) spell_personal: Vec<String>,
-    /// The personal dictionary as edited in Settings: one
-    /// comma-separated line; parsed into `spell_personal`
-    /// whenever it changes.
-    pub(crate) spell_personal_text: String,
-    /// The built spell checker, lazily constructed on first
-    /// composer use (the dictionaries parse once per run).
-    pub(crate) spell_checker: Option<crate::spell::SpellChecker>,
-    /// The chat whose names were last seeded into the
-    /// checker (chat titles and the session name directory
-    /// join the known words per open chat).
-    pub(crate) spell_names_chat: Option<u64>,
     pub(crate) keep_archived: bool,
     pub(crate) sidebar_collapsed: bool,
     /// The current frame's layout mode, refreshed by the shell
@@ -2172,6 +2444,12 @@ pub(crate) struct App {
     /// behavior (pane swapping, the back chevron, the full-width
     /// profile dock) applies there too.
     pub(crate) portrait: bool,
+    /// The user's dragged split position for the list panel,
+    /// in points: set by the shell's splitter drag, persisted
+    /// in settings.json, and clamped back into the width
+    /// budget on every frame (see [`effective_list_width`]).
+    /// None is the automatic budget position.
+    pub(crate) list_panel_pref: Option<f32>,
     /// Single-pane navigation: a conversation is open over the
     /// list. Set whenever a chat is selected, cleared by the
     /// conversation's back affordance and by rail navigation.
@@ -2249,9 +2527,6 @@ pub(crate) struct App {
     /// message stream consumes it on the next frame and runs its
     /// animated scroll to the newest message.
     pub(crate) scroll_bottom_requested: bool,
-    /// GIF search preferences (rating, result limit), kept as a
-    /// raw map because `giphy::fetch_params` validates it.
-    pub(crate) giphy_prefs: serde_json::Map<String, serde_json::Value>,
     pub(crate) sent_counter: u64,
     /// The last second the disappearing-messages expiry pass ran
     /// (the pass is throttled to once per second).
@@ -2322,6 +2597,11 @@ pub(crate) struct App {
     /// Transient user-facing notice (backend errors, feature
     /// crashes, export results). Shown as a dismissible banner.
     pub(crate) notice: Option<Notice>,
+    /// When the user last chose "Copy error details" on an
+    /// error surface. The surface shows a short copied
+    /// confirmation next to its actions while this is fresh,
+    /// and the error itself stays on screen.
+    pub(crate) error_copied_at: Option<std::time::Instant>,
     /// A crash report from a previous run that the user has not
     /// dismissed yet (crash-safety flow).
     pub(crate) crash_report: Option<core::crash::CrashReport>,
@@ -2334,8 +2614,9 @@ pub(crate) struct App {
     /// The egui context, kept so the account modal can start live
     /// mode (the backend wake hook needs it) after startup.
     pub(crate) egui_ctx: Option<egui::Context>,
-    /// Appearance fine-tuning (Settings > Appearance sliders),
-    /// applied over the active theme's tokens via
+    /// Appearance fine-tuning from the --saturation and
+    /// --contrast launch flags (QA captures only), applied over
+    /// the active theme's tokens via
     /// `core::theme::Tokens::adjust`. Defaults are 1.0 / 1.0.
     pub(crate) saturation: f32,
     /// See `saturation`.
@@ -2349,12 +2630,6 @@ pub(crate) struct App {
     /// This run's QA treatment overrides;
     /// all unset outside candidate captures.
     pub(crate) treatment_override: TreatmentOverride,
-    /// The central credential store (keyring or file backend,
-    /// plus `.env.local` overrides loaded at startup).
-    pub(crate) credentials: core::credentials::CredentialStore,
-    /// Draft text for the "add a key" field in the credentials UI,
-    /// keyed by slot id. Values are secrets, never logged.
-    pub(crate) credential_drafts: std::collections::HashMap<String, String>,
     /// Send typing indicators (Settings > Privacy). When OFF the
     /// app never emits composing/pause chat-states.
     pub(crate) typing_indicators: bool,
@@ -2837,8 +3112,13 @@ pub(crate) struct App {
     pub(crate) channel_create_name: String,
     /// The "New channel" form's description field.
     pub(crate) channel_create_desc: String,
-    /// The "New channel" form's inline validation error.
+    /// The "New channel" form's inline error: local
+    /// validation or a backend failure.
     pub(crate) channel_create_error: Option<String>,
+    /// Whether the channel create error came from the
+    /// backend (true) rather than local validation (false);
+    /// only backend failures offer the error report actions.
+    pub(crate) channel_create_error_reportable: bool,
     /// The channel info panel is open for this chat id.
     pub(crate) channel_info_for: Option<u64>,
     /// The channel poll composer's target chat id, while the
@@ -2949,107 +3229,6 @@ pub(crate) struct App {
     pub(crate) update: UpdateState,
 }
 
-/// The shape an interactive message draft takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum InteractiveShape {
-    Buttons,
-    List,
-    Carousel,
-}
-
-/// One list section in an interactive draft: a title and its
-/// rows as (title, description) pairs.
-#[derive(Debug, Clone)]
-pub(crate) struct InteractiveSectionDraft {
-    pub(crate) title: String,
-    pub(crate) rows: Vec<(String, String)>,
-}
-
-/// One carousel card in an interactive draft.
-#[derive(Debug, Clone)]
-pub(crate) struct InteractiveCardDraft {
-    pub(crate) title: String,
-    pub(crate) body: String,
-    pub(crate) buttons: Vec<String>,
-}
-
-/// An interactive message under construction in the composer
-/// menu. One draft type for the three shapes; the
-/// fields a shape does not use stay empty. Caps mirror the
-/// renderer and the wire builders: 3 buttons, 5 sections of
-/// 10 rows, 2 cards of 2 buttons.
-#[derive(Debug, Clone)]
-pub(crate) struct InteractiveDraft {
-    pub(crate) shape: InteractiveShape,
-    /// Buttons text / list title / carousel body.
-    pub(crate) text: String,
-    /// Buttons shape: the footer line.
-    pub(crate) footer: String,
-    /// Buttons shape: the button labels.
-    pub(crate) buttons: Vec<String>,
-    /// List shape: the description under the title.
-    pub(crate) description: String,
-    /// List shape: the label heading the rows.
-    pub(crate) button_label: String,
-    /// List shape: the sections.
-    pub(crate) sections: Vec<InteractiveSectionDraft>,
-    /// Carousel shape: the cards.
-    pub(crate) cards: Vec<InteractiveCardDraft>,
-}
-
-impl InteractiveDraft {
-    pub(crate) fn new() -> Self {
-        Self {
-            shape: InteractiveShape::Buttons,
-            text: String::new(),
-            footer: String::new(),
-            buttons: vec![String::new()],
-            description: String::new(),
-            button_label: String::new(),
-            sections: vec![InteractiveSectionDraft {
-                title: String::new(),
-                rows: vec![(String::new(), String::new())],
-            }],
-            cards: vec![InteractiveCardDraft {
-                title: String::new(),
-                body: String::new(),
-                buttons: vec![String::new()],
-            }],
-        }
-    }
-
-    /// Whether the draft can be sent: every required field
-    /// filled, every offered choice labeled. The builder's
-    /// Send button enables exactly on this, so a click can
-    /// never produce an invalid message.
-    pub(crate) fn valid(&self) -> bool {
-        if self.text.trim().is_empty() {
-            return false;
-        }
-        match self.shape {
-            InteractiveShape::Buttons => {
-                !self.buttons.is_empty() && self.buttons.iter().all(|b| !b.trim().is_empty())
-            }
-            InteractiveShape::List => {
-                !self.button_label.trim().is_empty()
-                    && !self.sections.is_empty()
-                    && self.sections.iter().all(|section| {
-                        !section.rows.is_empty()
-                            && section.rows.iter().all(|(title, _)| !title.trim().is_empty())
-                    })
-            }
-            InteractiveShape::Carousel => {
-                !self.cards.is_empty()
-                    && self.cards.iter().all(|card| {
-                        !card.title.trim().is_empty()
-                            && !card.buttons.is_empty()
-                            && card.buttons.iter().all(|b| !b.trim().is_empty())
-                    })
-            }
-        }
-    }
-}
-
 /// A poll under construction in the composer menu.
 #[derive(Debug, Clone)]
 pub(crate) struct PollDraft {
@@ -3146,9 +3325,9 @@ pub(crate) fn now_unix() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// `YYYY-MM-DD` for today (UTC), computed without a date library.
+/// `YYYY-MM-DD` for today (local), computed without a date library.
 pub(crate) fn today_string() -> String {
-    let days = (now_unix() / 86_400) as i64;
+    let days = crate::live::local_day(now_unix() as i64);
     // Howard Hinnant's civil-from-days algorithm.
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
@@ -3204,38 +3383,6 @@ impl App {
                 .map(|c| c.messages.clone())
                 .unwrap_or_else(core::model::demo_conversation);
             (chats, conversation)
-        };
-
-        // Credential store: OS keyring when it answers, otherwise a
-        // 0600 secrets file under the data dir. `.env.local` in the
-        // working directory provides development overrides.
-        let credentials = {
-            let backend_box: Box<dyn core::credentials::CredentialBackend + Send> =
-                if core::credentials::KeyringBackend::available() {
-                    Box::new(core::credentials::KeyringBackend)
-                } else {
-                    Box::new(core::credentials::FileBackend::new(
-                        backend::data_dir().join("secrets.json"),
-                    ))
-                };
-            let mut store =
-                core::credentials::CredentialStore::open(backend_box).unwrap_or_else(|_| {
-                    core::credentials::CredentialStore::open(Box::new(
-                        core::credentials::MemoryBackend::default(),
-                    ))
-                    .expect("memory credential backend cannot fail")
-                });
-            // A `.env.local` in the working directory can override
-            // stored keys, which is a development convenience only:
-            // release builds ignore it, so a file planted in the
-            // launch directory cannot silently replace the user's
-            // keys. Process environment variables still apply.
-            if cfg!(debug_assertions) {
-                store.set_overrides(core::credentials::load_dotenv_local(
-                    &std::path::PathBuf::from(".env.local"),
-                ));
-            }
-            store
         };
 
         // The initially open chat (id 1) gets its unread divider
@@ -3302,13 +3449,13 @@ impl App {
                 recorded_ids: std::collections::HashSet::new(),
                 search: String::new(),
                 missed_only: args.calls_missed,
-                favorites_only: false,
                 search_open: false,
                 picker_open: args.calls_picker,
                 outgoing_video: false,
                 outgoing_link: false,
                 picker_search: String::new(),
                 active: None,
+                pending_incoming: None,
                 link_create_open: false,
                 link_create_video: true,
                 link_created: None,
@@ -3338,6 +3485,7 @@ impl App {
                 local_seq: 0,
                 reaction_actors: std::collections::HashMap::new(),
                 reaction_pending: std::collections::HashMap::new(),
+                status_viewers: std::collections::HashMap::new(),
                 clock_anchor: None,
             },
             composer: ComposerState {
@@ -3352,7 +3500,6 @@ impl App {
                 stack_h: 84.0,
                 rich_menu_open: false,
                 poll_draft: None,
-                interactive_draft: None,
                 event_draft: None,
                 staged: Vec::new(),
                 staged_caption: String::new(),
@@ -3362,21 +3509,16 @@ impl App {
             },
             settings_search: args.settings_search.clone().unwrap_or_default(),
             settings_highlight: None,
-            appearance_advanced_open: false,
             qa_scroll_top: args.scroll_top,
             qa_scroll_to: args.scroll_to,
             qa_community_scroll: args.community_scroll,
             zoom_percent: 100,
             enter_sends: true,
-            spell_check: true,
-            spell_personal: Vec::new(),
-            spell_personal_text: String::new(),
-            spell_checker: None,
-            spell_names_chat: None,
             keep_archived: true,
             sidebar_collapsed: args.sidebar_collapsed,
             single_pane: false,
             portrait: false,
+            list_panel_pref: None,
             conversation_open: false,
             settings_page_open: false,
             settings_painted_frame: None,
@@ -3390,7 +3532,6 @@ impl App {
                 Some("notifications") => "Notifications",
                 Some("privacy") => "Privacy & Security",
                 Some("shortcuts") => "Shortcuts",
-                Some("features") => "Features",
                 Some("business") => "Business",
                 Some("storage") => "Data & Storage",
                 Some("about") => "About",
@@ -3461,7 +3602,6 @@ impl App {
             },
             unread_divider: initial_divider,
             scroll_bottom_requested: false,
-            giphy_prefs: serde_json::Map::new(),
             sent_counter: 0,
             last_expiry_scan: 0,
             last_expiry_reconcile: 0,
@@ -3475,7 +3615,16 @@ impl App {
             archive_load: None,
             archive_load_gen: 0,
             archive_reopen: None,
-            notice: None,
+            notice: if args.error_notice {
+                Some(Notice::error_detailed(
+                    "Export failed: the export worker stopped.",
+                    "channel closed before the export finished",
+                    "chat export",
+                ))
+            } else {
+                None
+            },
+            error_copied_at: None,
             crash_report: core::crash::unseen_report(&backend::data_dir().join("crashes")),
             crash_details_open: false,
             crash_copied: false,
@@ -3484,8 +3633,6 @@ impl App {
             contrast: args.contrast,
             theme_preset: args.preset.clone(),
             treatment_override: args.treatment_override,
-            credentials,
-            credential_drafts: std::collections::HashMap::new(),
             typing_indicators: true,
             link_previews: true,
             link_previews_synced: None,
@@ -3533,11 +3680,23 @@ impl App {
                 create_members: String::new(),
             },
             new_chat: NewChatState {
-                open: false,
+                open: args.new_chat_open || args.new_contact_form,
+                step: if args.new_contact_form {
+                    NewChatStep::ContactForm
+                } else {
+                    NewChatStep::Picker
+                },
+                search: String::new(),
                 phone: String::new(),
                 checking: None,
                 not_found: None,
                 error: None,
+                first_name: String::new(),
+                surname: String::new(),
+                also_save: true,
+                saving: None,
+                save_seq: 0,
+                save_error: None,
             },
             business: BusinessState::new(),
             blocked_chats: std::collections::HashSet::new(),
@@ -3573,6 +3732,7 @@ impl App {
                 chat_fade: None,
                 send_pulse: None,
                 picker_was_open: false,
+                picker_tab_was: String::new(),
                 picker_closing: false,
                 chat_fade_pending: false,
                 started: 0,
@@ -3614,11 +3774,6 @@ impl App {
                 sticker_packs: Vec::new(),
                 sticker_new_pack: String::new(),
                 sticker_new_text: String::new(),
-                giphy_query: String::new(),
-                giphy_items: Vec::new(),
-                giphy_responded: false,
-                giphy_rejected: false,
-                giphy_textures: crate::extras::TextureCache::new(crate::extras::MAX_GIPHY_TEXTURES),
                 sticker_textures: crate::extras::TextureCache::new(
                     crate::extras::MAX_STICKER_TEXTURES,
                 ),
@@ -3626,8 +3781,6 @@ impl App {
                 sticker_pending: std::collections::HashSet::new(),
                 sticker_tx: None,
                 sticker_rx: None,
-                giphy_rx: None,
-                media_fetch_rx: None,
                 synced_sticker_refs: None,
                 synced_sticker_bytes: std::collections::HashMap::new(),
                 synced_sticker_textures: crate::extras::TextureCache::new(
@@ -3675,6 +3828,7 @@ impl App {
             channel_create_name: String::new(),
             channel_create_desc: String::new(),
             channel_create_error: None,
+            channel_create_error_reportable: false,
             channel_info_for: None,
             channel_poll_for: None,
             channel_poll_question: String::new(),
@@ -3726,9 +3880,6 @@ impl App {
         app.load_persisted_state();
         app.tokens = app.base_tokens();
         crate::update::cleanup_stale_backup();
-        // Declare the native features' credential slots so the
-        // Settings credentials area can manage their keys.
-        app.credentials.declare("GIF search", &[giphy::credential_slot()]);
         if !args.live {
             // Demo data exercises the chat list's two transient
             // row states: Alex is typing in the Sunrise Yoga Club
@@ -3909,6 +4060,34 @@ impl App {
     /// wrong chat even if the per-chat parking is bypassed.
     pub(crate) fn in_open_conversation(&self, msg_id: u64) -> bool {
         self.conversation.iter().any(|m| m.id == msg_id)
+    }
+
+    /// The excerpt a quote of `msg_id` must carry if it is
+    /// used now: the target's CURRENT body in the open
+    /// conversation, not the snapshot parked in
+    /// `composer.reply_to` when the reply was armed. A message
+    /// edited since the reply was armed quotes its edited
+    /// text, and a message deleted for everyone since then
+    /// quotes the placeholder its tombstone carries, never
+    /// the wiped text itself: the parked snapshot would
+    /// smuggle a deleted body onto the wire inside the quote
+    /// (and into the local echo), defeating the deletion for
+    /// every recipient. A target outside the open
+    /// conversation keeps the parked snapshot; the send paths
+    /// apply their own boundary checks to it.
+    pub(crate) fn quote_excerpt_now(&self, msg_id: u64, snapshot: &str) -> String {
+        match self.conversation.iter().find(|m| m.id == msg_id) {
+            // A deleted row quotes its tombstone, never its
+            // body: the revoke normally replaces the body with
+            // the placeholder, but a late edit landing after
+            // the revoke can write text back into the row
+            // without clearing the flag, and that text was
+            // wiped on purpose. The words are the ones the
+            // bubble itself paints for such a row.
+            Some(m) if m.deleted && !m.deleted_by_sender => "This message was deleted".to_owned(),
+            Some(m) => m.body.chars().take(80).collect(),
+            None => snapshot.to_owned(),
+        }
     }
 
     /// Moves the composer state between chats: everything the
@@ -4253,6 +4432,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn product_images_evict_the_oldest_past_the_cap() {
+        let mut business = BusinessState::new();
+        // 300 settled images against the 256 cap: the oldest
+        // 44 go, the newest stay.
+        for i in 0..300 {
+            business
+                .product_images
+                .insert(format!("https://img.example/{i}"), ProductImageState::Failed);
+        }
+        assert!(!business.product_images.contains_key("https://img.example/0"));
+        assert!(!business.product_images.contains_key("https://img.example/43"));
+        assert!(business.product_images.contains_key("https://img.example/44"));
+        assert!(business.product_images.contains_key("https://img.example/299"));
+    }
+
+    #[test]
     fn unread_divider_sits_above_the_first_unread_incoming() {
         // History: mine, theirs, mine, theirs, theirs. With two
         // unread, the divider belongs above the earlier of the
@@ -4587,6 +4782,41 @@ mod tests {
         );
     }
 
+    /// The dragged list-panel split position persists in
+    /// the settings document and loads back clamped to the
+    /// panel's bounds; without a drag the document carries
+    /// no position and the load keeps the automatic budget.
+    #[test]
+    fn list_panel_split_round_trips_through_the_settings_document() {
+        let mut app = demo_app();
+        app.list_panel_pref = Some(350.0);
+        let doc = app.settings_json();
+        assert_eq!(doc["list_panel_width"], serde_json::json!(350.0));
+
+        let mut fresh = reload_from_document(&doc);
+        fresh.list_panel_pref = None;
+        fresh.apply_settings_document(&doc);
+        assert_eq!(fresh.list_panel_pref, Some(350.0));
+
+        // A hand-edited position outside the bounds loads
+        // clamped, never verbatim.
+        let mut wild = doc.clone();
+        wild["list_panel_width"] = serde_json::json!(900.0);
+        fresh.apply_settings_document(&wild);
+        assert_eq!(fresh.list_panel_pref, Some(super::LIST_PANEL_MAX));
+
+        // No drag, no key, no stored position. The fixture
+        // is cleared explicitly first: demo_app loads the
+        // real settings file, which may carry a split the
+        // developer dragged outside the test suite.
+        let mut plain = demo_app();
+        plain.list_panel_pref = None;
+        let doc = plain.settings_json();
+        assert!(doc["list_panel_width"].is_null());
+        fresh.apply_settings_document(&doc);
+        assert_eq!(fresh.list_panel_pref, None);
+    }
+
     /// The active preset persists beside the theme
     /// choice, resolves through the preset table on load, and a
     /// stale preset name degrades to no-preset instead of
@@ -4717,6 +4947,21 @@ mod tests {
         assert_eq!(crate::i18n::t("nav.chats"), "Chats", "strings resolve to English");
         let doc = fresh.settings_json();
         assert!(doc.get("language").is_none(), "the retired key is never written back");
+    /// The GIF search removal upgrade path: a settings
+    /// document written while the feature existed carries
+    /// "giphy_prefs". It must load through the real load path
+    /// without error, the retired key must be ignored (known
+    /// keys in the same document still apply), and the next
+    /// save must not write the retired key back.
+    #[test]
+    fn retired_giphy_prefs_in_a_stored_document_are_ignored() {
+        let app = reload_from_document(&serde_json::json!({
+            "giphy_prefs": { "rating": "pg-13", "result_limit": 25 },
+            "tray_residence": true,
+        }));
+        assert!(app.tray_residence, "known keys in the same document still apply");
+        let doc = app.settings_json();
+        assert!(doc.get("giphy_prefs").is_none(), "the retired key is never written back");
     }
 
     /// The upgrade path end to end: a document in
@@ -4748,34 +4993,6 @@ mod tests {
             "tray_residence": false,
         }));
         assert!(!reloaded.tray_residence, "a stamped false from this build's era stays off");
-    }
-
-    /// Saturation and contrast were loaded and
-    /// written by other paths but never saved at change time,
-    /// so slider adjustments reset on restart. The fine-tuning
-    /// block's own statements (mutate, apply, persist) must
-    /// round-trip both values.
-    #[test]
-    fn saturation_and_contrast_round_trip_through_the_settings_document() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut args = Args::parse();
-        args.live = false;
-        let mut app = App::new(args, &ctx);
-        // The statements the fine-tuning sliders run on change.
-        app.saturation = 0.5;
-        app.contrast = 1.1;
-        app.apply_theme_choice(&ctx);
-        let doc = app.settings_json();
-        assert_eq!(doc["saturation"].as_f64(), Some(0.5));
-        assert_eq!(doc["contrast"].as_f64(), Some(f64::from(1.1_f32)));
-
-        let mut fresh = reload_from_document(&doc);
-        fresh.saturation = 1.0;
-        fresh.contrast = 1.0;
-        fresh.apply_settings_document(&doc);
-        assert_eq!(fresh.saturation, 0.5);
-        assert_eq!(fresh.contrast, 1.1_f32);
     }
 
     /// The Chats page toggles (Enter sends,
@@ -5149,6 +5366,81 @@ mod tests {
         assert!(app.live_quote_for_reply().is_none(), "a foreign quote must not resolve");
     }
 
+    /// The wire quote is resolved at send time: a target
+    /// edited after the reply was armed quotes its edited
+    /// text, not the snapshot the composer parked at arm time.
+    #[test]
+    fn live_quote_for_reply_uses_the_current_body_after_an_edit() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.protocol_ids.insert(2001, "proto-2001".to_owned());
+        // The reply was armed against the pre-edit text.
+        app.composer.reply_to =
+            Some((2001, "Sarah Miller".to_owned(), "original wording".to_owned()));
+        // The author edits the message while the reply sits
+        // armed in the composer.
+        if let Some(msg) = app.conversation.iter_mut().find(|m| m.id == 2001) {
+            msg.body = "edited wording".to_owned();
+            msg.edited = true;
+        }
+        let quoted = app.live_quote_for_reply().expect("an in-chat target must resolve");
+        assert_eq!(quoted.excerpt, "edited wording", "the quote carries the current body");
+    }
+
+    /// A target deleted for everyone after the reply was
+    /// armed quotes its tombstone placeholder, never the
+    /// wiped text: the parked snapshot must not smuggle a
+    /// deleted body onto the wire inside the quote.
+    #[test]
+    fn live_quote_for_reply_never_quotes_deleted_text() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.protocol_ids.insert(2001, "proto-2001".to_owned());
+        app.composer.reply_to =
+            Some((2001, "Sarah Miller".to_owned(), "the secret wording".to_owned()));
+        // The revoke lands while the reply sits armed: the
+        // mirror replaces the body with the placeholder,
+        // exactly as `apply_revoke` does.
+        if let Some(msg) = app.conversation.iter_mut().find(|m| m.id == 2001) {
+            msg.deleted = true;
+            msg.body = "This message was deleted".to_owned();
+        }
+        let quoted = app.live_quote_for_reply().expect("an in-chat target must resolve");
+        assert_eq!(quoted.excerpt, "This message was deleted");
+        assert!(
+            !quoted.excerpt.contains("secret"),
+            "deleted text must never ride inside a quote: {}",
+            quoted.excerpt
+        );
+    }
+
+    /// The deleted-row guard does not rely on the revoke
+    /// having replaced the body: a late edit landing after
+    /// the revoke can write text back into a row whose
+    /// deletion flag stands, and the quote must still carry
+    /// the tombstone, never that text.
+    #[test]
+    fn live_quote_for_reply_never_quotes_a_deleted_row_body() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.protocol_ids.insert(2001, "proto-2001".to_owned());
+        app.composer.reply_to =
+            Some((2001, "Sarah Miller".to_owned(), "the secret wording".to_owned()));
+        if let Some(msg) = app.conversation.iter_mut().find(|m| m.id == 2001) {
+            msg.deleted = true;
+            // The body still holds the wiped text, as a late
+            // edit after the revoke would leave it.
+            msg.body = "the secret wording".to_owned();
+        }
+        let quoted = app.live_quote_for_reply().expect("an in-chat target must resolve");
+        assert_eq!(quoted.excerpt, "This message was deleted");
+        assert!(
+            !quoted.excerpt.contains("secret"),
+            "a deleted row's body must never ride inside a quote: {}",
+            quoted.excerpt
+        );
+    }
+
     /// The staged-send backstop: a stage whose owning chat is
     /// not the open one (a switch that never parked) is refused
     /// and dropped, never delivered into the open chat.
@@ -5301,31 +5593,70 @@ mod tests {
     }
 
     /// The mode is decided on the window's PHYSICAL size: the
-    /// content rect arrives in points at the pixels-per-point
-    /// in effect, so a scaled portrait window (fewer physical
-    /// pixels than points) still reads as portrait, and a
-    /// scaled desktop window still reads as two-pane. The
-    /// graded sizes are checked at the portrait density, where
-    /// points run about 11% larger than pixels.
+    /// content rect arrives in points rendered under the
+    /// current mode's density, and the mode is decided on the
+    /// budget-space size those points recover to, so a window
+    /// on a scaled display whose points fall below the
+    /// breakpoint goes single-pane instead of crushing both
+    /// panes, and the small modes' density step can never
+    /// flip the decision back and forth across the breakpoint.
     #[test]
-    fn layout_mode_decides_on_physical_size() {
+    fn layout_mode_decides_on_budget_points() {
         use super::layout_mode_for_content;
         use egui::Vec2;
-        // 390x844 physical at the portrait density (0.9):
-        // the content rect is 433x938 points, still portrait.
+        // A portrait phone at the portrait density (0.9):
+        // the content rect is 433x938 points, recovering to
+        // 390x844 in budget space, still portrait.
         assert_eq!(
             layout_mode_for_content(Vec2::new(390.0 / 0.9, 844.0 / 0.9), 0.9),
             LayoutMode::Portrait
         );
-        // 1180x820 physical at a user scale of 1.15: the
-        // content rect is 1026x713 points, under the breakpoint
-        // in points, but the physical window is a desktop one.
-        assert_eq!(
-            layout_mode_for_content(Vec2::new(1180.0 / 1.15, 820.0 / 1.15), 1.15),
-            LayoutMode::TwoPane
-        );
-        // At 1.0 the content size is the physical size.
+        // The scaled-desktop crush: a window of 1085 physical
+        // pixels at 1.25 display scaling has 868 points, under
+        // the breakpoint in the points the budget spends, so
+        // it goes single-pane even though the physical size
+        // clears the breakpoint.
+        assert_eq!(layout_mode_for_content(Vec2::new(868.0, 700.0), 1.0), LayoutMode::SinglePane);
+        // Stability from the single-pane side: at the
+        // single-pane density (0.95) the same window renders
+        // at 947 points, which must NOT flip it back to
+        // two-pane (947 x 0.95 = 900, still under).
+        assert_eq!(layout_mode_for_content(Vec2::new(947.0, 700.0), 0.95), LayoutMode::SinglePane);
+        // Just past the breakpoint in budget space it does
+        // switch (958 x 0.95 = 910.1).
+        assert_eq!(layout_mode_for_content(Vec2::new(958.0, 700.0), 0.95), LayoutMode::TwoPane);
+        // At 1.0 the content size is the budget size.
         assert_eq!(layout_mode_for_content(Vec2::new(844.0, 390.0), 1.0), LayoutMode::SinglePane);
+    }
+
+    /// The effective list width: the automatic budget without
+    /// a stored split position, the stored position respected
+    /// inside its bounds and clamped outside them, and the
+    /// conversation's minimum always protected, with the
+    /// stored position widening back as the window grows.
+    #[test]
+    fn effective_list_width_honors_split_and_chat_minimum() {
+        use super::{
+            effective_list_width, CHAT_MIN_WIDTH, LIST_PANEL_MAX, LIST_PANEL_MIN, RAIL_WIDTH,
+        };
+        // No stored position: the automatic budget, unchanged.
+        assert_eq!(effective_list_width(1440.0, None), LIST_PANEL_MAX);
+        assert_eq!(effective_list_width(1024.0, None), 414.0);
+        // A stored position inside the bounds is respected.
+        assert_eq!(effective_list_width(1440.0, Some(320.0)), 320.0);
+        // A stored position outside the bounds is clamped.
+        assert_eq!(effective_list_width(1440.0, Some(200.0)), LIST_PANEL_MIN);
+        assert_eq!(effective_list_width(2000.0, Some(900.0)), LIST_PANEL_MAX);
+        // A wide stored position yields so the conversation
+        // keeps its minimum, at and below the breakpoint area.
+        assert_eq!(
+            effective_list_width(1024.0, Some(LIST_PANEL_MAX)),
+            1024.0 - RAIL_WIDTH - CHAT_MIN_WIDTH
+        );
+        assert_eq!(effective_list_width(910.0, Some(LIST_PANEL_MAX)), LIST_PANEL_MIN);
+        // And it widens back toward the stored position as
+        // the window grows again.
+        assert_eq!(effective_list_width(1200.0, Some(LIST_PANEL_MAX)), LIST_PANEL_MAX);
     }
 
     /// The density composition: the user's font-size percent
@@ -5429,9 +5760,78 @@ mod tests {
         assert!(app.starred_view().entries.is_empty());
     }
 
+    /// The decode-failure negative sets stay bounded no matter
+    /// how many distinct sender-controlled keys arrive: at the
+    /// cap the set restarts, the newest failure is remembered,
+    /// and re-recording a known failure never restarts it.
+    #[test]
+    fn decode_negative_insert_stays_bounded() {
+        let mut set: std::collections::HashSet<(u64, u64)> = std::collections::HashSet::new();
+        for i in 0..MAX_DECODE_FAILURE_NEGATIVES as u64 {
+            insert_decode_negative(&mut set, (i, i));
+        }
+        assert_eq!(set.len(), MAX_DECODE_FAILURE_NEGATIVES);
+        // Re-recording a known failure at the cap changes
+        // nothing: no restart, no growth.
+        insert_decode_negative(&mut set, (0, 0));
+        assert_eq!(set.len(), MAX_DECODE_FAILURE_NEGATIVES);
+        assert!(set.contains(&(0, 0)));
+        // One fresh failure past the cap restarts the set
+        // around the newest entry instead of growing past it.
+        let fresh = (u64::MAX, u64::MAX);
+        insert_decode_negative(&mut set, fresh);
+        assert_eq!(set.len(), 1);
+        assert!(set.contains(&fresh));
+        assert!(!set.contains(&(0, 0)));
+    }
+
+    /// The same bound, proven through the paint path itself:
+    /// thousands of distinct undecodable embedded thumbnails
+    /// (a location, document or link-preview picture per
+    /// message, every one of them sender-controlled) must not
+    /// grow the negative set past the cap.
+    #[test]
+    fn embedded_thumb_negatives_stay_bounded_through_the_paint_path() {
+        let mut app = demo_app();
+        let ctx = egui::Context::default();
+        let attempts = MAX_DECODE_FAILURE_NEGATIVES + 100;
+        for i in 0..attempts as u64 {
+            let mut bytes = vec![0xABu8; 16];
+            bytes[..8].copy_from_slice(&i.to_le_bytes());
+            let painted = App::embedded_thumb_texture(&mut app.media, &ctx, i, Some(&bytes));
+            assert!(painted.is_none(), "garbage bytes never paint");
+        }
+        assert!(
+            app.media.thumb_decode_failed.len() <= MAX_DECODE_FAILURE_NEGATIVES,
+            "the negative set grew to {}",
+            app.media.thumb_decode_failed.len()
+        );
+    }
+
     /// Single-pane pane selection: a fresh app shows the list
     /// (nothing is open over it); selecting a chat is what opens
     /// the conversation pane, which is also how the --select-chat
+    /// Edit arms only on a settled message: an echo
+    /// still Sending, or one whose send Failed, has no server
+    /// copy to edit, so start_edit leaves the composer
+    /// untouched; once the same message is Delivered the edit
+    /// arms normally.
+    #[test]
+    fn start_edit_refuses_an_unsettled_echo() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        for delivery in [core::model::Delivery::Sending, core::model::Delivery::Failed] {
+            app.conversation.iter_mut().find(|m| m.id == 2001).unwrap().delivery = Some(delivery);
+            app.start_edit(2001);
+            assert_eq!(app.composer.editing_id, None, "no edit arms on an unsettled echo");
+            assert!(app.composer.draft.is_empty(), "the draft is untouched");
+        }
+        app.conversation.iter_mut().find(|m| m.id == 2001).unwrap().delivery =
+            Some(core::model::Delivery::Delivered);
+        app.start_edit(2001);
+        assert_eq!(app.composer.editing_id, Some(2001), "a settled message edits normally");
+    }
+
     /// QA flag lands on the conversation at narrow widths.
     #[test]
     fn selecting_a_chat_opens_the_conversation_pane() {

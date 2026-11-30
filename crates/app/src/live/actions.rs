@@ -1022,10 +1022,283 @@ impl crate::state::App {
                 id
             }
         };
-        self.new_chat.open = false;
-        self.new_chat.phone.clear();
+        self.close_new_chat();
         self.select_chat_now(target);
     }
+
+    /// Closes the new-chat popup and resets it to a fresh
+    /// picker: no half-typed form, no stale lookup outcome,
+    /// and an in-flight check or save abandoned (their
+    /// outcome events key off the tracked inputs, which this
+    /// clears, so a late answer changes nothing).
+    pub(crate) fn close_new_chat(&mut self) {
+        self.new_chat.open = false;
+        self.new_chat.step = crate::state::NewChatStep::Picker;
+        self.new_chat.search.clear();
+        self.new_chat.phone.clear();
+        self.new_chat.checking = None;
+        self.new_chat.not_found = None;
+        self.new_chat.error = None;
+        self.new_chat.first_name.clear();
+        self.new_chat.surname.clear();
+        self.new_chat.also_save = true;
+        self.new_chat.saving = None;
+        self.new_chat.save_error = None;
+    }
+
+    /// The new-chat popup's contact list: every person the
+    /// user can start a chat with, merged from the roster's
+    /// direct chats and the session's saved contacts, sorted
+    /// by name. A roster chat and a saved contact for the
+    /// same person merge into one row (the saved name wins,
+    /// it is the name the user chose); a saved contact with
+    /// no chat yet resolves through the lookup path on
+    /// click. The self chat is not a row here (the popup
+    /// paints it as its own entry), and locked chats stay
+    /// behind the locked folder's gate, as everywhere else.
+    pub(crate) fn new_chat_contacts(&self) -> Vec<crate::state::NewChatContact> {
+        let own_jids = self.own_jids();
+        let own: Vec<&str> = own_jids.iter().map(String::as_str).collect();
+        let session = self.live.as_ref();
+        let mut out: Vec<crate::state::NewChatContact> = Vec::new();
+        // Canonical saved-contact keys the roster pass has
+        // already represented, so the saved pass does not
+        // add the same person twice.
+        let mut represented: std::collections::HashSet<String> = std::collections::HashSet::new();
+        // Identities of locked direct chats (their own JID
+        // and their canonical saved-contact key): the saved
+        // pass must not reintroduce a locked person as a
+        // lookup row, or the picker would route around the
+        // locked folder's gate.
+        let mut locked_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
+        // Canonical key -> phone-number form, for contacts
+        // keyed by a non-number address (their number still
+        // searches and dials). Both passes below read it.
+        let mut phone_forms: std::collections::HashMap<&str, &str> =
+            std::collections::HashMap::new();
+        if let Some(s) = session {
+            for (form, canonical) in &s.saved_contact_forms {
+                if form.ends_with("@s.whatsapp.net") {
+                    phone_forms.insert(canonical.as_str(), form.as_str());
+                }
+            }
+        }
+        for chat in &self.chats {
+            if chat.kind != core::model::ChatKind::Dm {
+                continue;
+            }
+            let jid = session.and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
+            if chat.locked {
+                if let (Some(jid), Some(s)) = (jid, session) {
+                    locked_keys.insert(jid.to_owned());
+                    if let Some(canonical) = s.saved_contact_forms.get(jid) {
+                        locked_keys.insert(canonical.clone());
+                    }
+                }
+                continue;
+            }
+            if crate::chat_list::is_self_chat(chat, &own, jid, &self.own_display_name()) {
+                continue;
+            }
+            if let Some(jid) = jid {
+                if let Some(s) = session {
+                    if let Some(canonical) = s.saved_contact_forms.get(jid) {
+                        represented.insert(canonical.clone());
+                    }
+                    represented.insert(jid.to_owned());
+                }
+            }
+            let saved_name = session.and_then(|s| {
+                let direct = jid.and_then(|j| s.saved_contacts.get(j));
+                let via_form = jid
+                    .and_then(|j| s.saved_contact_forms.get(j))
+                    .and_then(|canonical| s.saved_contacts.get(canonical));
+                direct.or(via_form)
+            });
+            let name = saved_name.cloned().unwrap_or_else(|| chat.title.clone());
+            let phone = match jid {
+                Some(j) if j.ends_with("@s.whatsapp.net") => {
+                    j.split('@').next().unwrap_or("").to_owned()
+                }
+                Some(j) => {
+                    // The chat is addressed by a non-number
+                    // JID: the number lives on the saved
+                    // contact's canonical form, or on a number
+                    // form that maps to this JID as canonical.
+                    let via_canonical = session
+                        .and_then(|s| s.saved_contact_forms.get(j))
+                        .filter(|c| c.ends_with("@s.whatsapp.net"))
+                        .map(|c| c.split('@').next().unwrap_or("").to_owned());
+                    via_canonical
+                        .or_else(|| {
+                            phone_forms.get(j).map(|f| f.split('@').next().unwrap_or("").to_owned())
+                        })
+                        .unwrap_or_default()
+                }
+                None => String::new(),
+            };
+            out.push(crate::state::NewChatContact { name, phone, chat_id: Some(chat.id) });
+        }
+        if let Some(s) = session {
+            for (jid, name) in &s.saved_contacts {
+                if represented.contains(jid) || locked_keys.contains(jid) {
+                    continue;
+                }
+                let phone = if jid.ends_with("@s.whatsapp.net") {
+                    jid.split('@').next().unwrap_or("").to_owned()
+                } else if let Some(form) = phone_forms.get(jid.as_str()) {
+                    form.split('@').next().unwrap_or("").to_owned()
+                } else {
+                    String::new()
+                };
+                out.push(crate::state::NewChatContact { name: name.clone(), phone, chat_id: None });
+            }
+        }
+        out.sort_by(|a, b| {
+            a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.phone.cmp(&b.phone))
+        });
+        out
+    }
+
+    /// Opens the chat for one picker contact row: an
+    /// existing roster chat is selected directly; a saved
+    /// contact with no chat yet goes through the number
+    /// lookup, whose resolution opens the chat (the popup
+    /// stays open meanwhile and shows the check's state).
+    pub(crate) fn open_new_chat_contact(&mut self, contact: &crate::state::NewChatContact) {
+        if let Some(id) = contact.chat_id {
+            self.close_new_chat();
+            self.select_chat_now(id);
+            return;
+        }
+        if contact.phone.is_empty() {
+            return;
+        }
+        self.new_chat.phone = contact.phone.clone();
+        self.start_new_chat_lookup();
+    }
+
+    /// Opens the self chat from the popup's own entry: the
+    /// roster's self chat when one exists, else a lookup of
+    /// the account's own number through the same path a
+    /// contact takes.
+    pub(crate) fn open_new_chat_self(&mut self) {
+        let own_jids = self.own_jids();
+        let own: Vec<&str> = own_jids.iter().map(String::as_str).collect();
+        let own_name = self.own_display_name();
+        let found = self.chats.iter().find(|chat| {
+            let jid = self.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
+            crate::chat_list::is_self_chat(chat, &own, jid, &own_name)
+        });
+        if let Some(chat) = found {
+            // A locked self chat stays behind the locked
+            // folder's gate: the popup does not open it, and
+            // the number lookup below must not route around
+            // the gate either.
+            if chat.locked {
+                return;
+            }
+            let id = chat.id;
+            self.close_new_chat();
+            self.select_chat_now(id);
+            return;
+        }
+        if let Some(pn) = own_jids.iter().find(|j| j.ends_with("@s.whatsapp.net")) {
+            self.new_chat.phone = pn.split('@').next().unwrap_or("").to_owned();
+            self.start_new_chat_lookup();
+        }
+    }
+
+    /// The new-contact form's Message action: start a chat
+    /// with the number without saving anything, through the
+    /// same lookup a picker row uses.
+    pub(crate) fn do_new_contact_message(&mut self) {
+        if self.new_chat.saving.is_some() {
+            return;
+        }
+        self.new_chat.save_error = None;
+        self.start_new_chat_lookup();
+    }
+
+    /// The new-contact form's Save contact action: dispatch
+    /// the save with the names as collected (the full name is
+    /// the first name and surname joined, the pair the
+    /// contact mutation carries). The save's outcome event
+    /// drives what happens next: a landed save continues
+    /// into the number lookup that opens the chat; a failure
+    /// stays in the form with the reason inline.
+    pub(crate) fn do_new_contact_save(&mut self) {
+        if self.new_chat.saving.is_some() || self.new_chat.checking.is_some() {
+            return;
+        }
+        let first = self.new_chat.first_name.trim().to_owned();
+        if first.is_empty() {
+            self.new_chat.save_error = Some(crate::i18n::t("chats.save_name_required").clone());
+            return;
+        }
+        let phone = self.new_chat.phone.trim().to_owned();
+        if phone.is_empty() {
+            return;
+        }
+        let surname = self.new_chat.surname.trim();
+        let full_name =
+            if surname.is_empty() { first.clone() } else { format!("{first} {surname}") };
+        self.new_chat.save_error = None;
+        self.new_chat.error = None;
+        self.new_chat.not_found = None;
+        self.new_chat.save_seq += 1;
+        let request_id = self.new_chat.save_seq;
+        if self.send_backend_outcome(backend::BackendCommand::SaveContact {
+            phone: phone.clone(),
+            full_name,
+            first_name: first,
+            save_on_primary: self.new_chat.also_save,
+            request_id,
+        }) {
+            self.new_chat.saving = Some((phone, request_id));
+        }
+    }
+
+    /// A contact save landed (the ContactSaved handler): the
+    /// form continues into the number lookup that opens the
+    /// chat, so saving and starting the chat read as one
+    /// action, as the form's button promises.
+    pub(crate) fn apply_contact_saved(&mut self, phone: &str, request_id: u64) {
+        if self.new_chat.saving.as_ref().map(|(p, id)| (p.as_str(), *id))
+            != Some((phone, request_id))
+        {
+            return;
+        }
+        self.new_chat.saving = None;
+        self.new_chat.save_error = None;
+        self.start_new_chat_lookup();
+    }
+}
+
+/// Filters the new-chat popup's contact list by the search
+/// text: a case-insensitive name substring, or a digit
+/// substring of the number when the query carries digits
+/// (so typing a number fragment finds the person by number,
+/// as the official pickers do). An empty query keeps the
+/// whole list.
+pub(crate) fn filter_new_chat_contacts(
+    contacts: &[crate::state::NewChatContact],
+    query: &str,
+) -> Vec<crate::state::NewChatContact> {
+    let query = query.trim();
+    if query.is_empty() {
+        return contacts.to_vec();
+    }
+    let needle = query.to_lowercase();
+    let digits: String = query.chars().filter(char::is_ascii_digit).collect();
+    contacts
+        .iter()
+        .filter(|c| {
+            c.name.to_lowercase().contains(&needle)
+                || (!digits.is_empty() && c.phone.contains(&digits))
+        })
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]
@@ -1576,6 +1849,26 @@ mod channel_tests {
         );
     }
 
+    /// A settings document written by a build that still had
+    /// the spell check toggle and the personal dictionary
+    /// loads cleanly: the loader applies the keys it knows,
+    /// ignores the retired ones, and the next save no longer
+    /// writes them.
+    #[test]
+    pub(super) fn retired_spell_keys_in_a_stored_document_are_ignored() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        let doc = serde_json::json!({
+            "spell_check": false,
+            "spell_personal": ["zaprust", "folk"],
+            "enter_sends": false,
+        });
+        app.apply_settings_document(&doc);
+        assert!(!app.enter_sends, "the keys this build knows still apply");
+        let saved = app.settings_json();
+        assert!(saved.get("spell_check").is_none(), "the retired key is not written again");
+        assert!(saved.get("spell_personal").is_none(), "the retired key is not written again");
+    }
+
     /// Mirror paging: with the archive holding 450
     /// rows and the mirror only the newest 50 (the retained
     /// window after a trim), each load_older call prepends one
@@ -1641,5 +1934,65 @@ mod channel_tests {
                 "the rebuilt index resolves every paged row"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod new_chat_tests {
+    use super::*;
+    use crate::state::{App, Args, NewChatContact};
+
+    fn contact(name: &str, phone: &str, chat_id: Option<u64>) -> NewChatContact {
+        NewChatContact { name: name.to_owned(), phone: phone.to_owned(), chat_id }
+    }
+
+    /// The picker search matches names case-insensitively
+    /// and numbers by any digit fragment, and an empty query
+    /// keeps the whole list in order.
+    #[test]
+    fn picker_filter_matches_names_and_number_fragments() {
+        let list = vec![
+            contact("Emma Wilson", "10000000007", None),
+            contact("Mike Johnson", "10000000004", Some(4)),
+            contact("Sarah Miller", "10000000001", Some(1)),
+        ];
+        assert_eq!(filter_new_chat_contacts(&list, "").len(), 3, "empty keeps all");
+        assert_eq!(filter_new_chat_contacts(&list, "  ").len(), 3, "blank keeps all");
+        let by_name = filter_new_chat_contacts(&list, "WILSON");
+        assert_eq!(by_name.len(), 1);
+        assert_eq!(by_name[0].name, "Emma Wilson");
+        let by_number = filter_new_chat_contacts(&list, "0004");
+        assert_eq!(by_number.len(), 1);
+        assert_eq!(by_number[0].name, "Mike Johnson");
+        let formatted = filter_new_chat_contacts(&list, "+1 (000) 000-0007");
+        assert_eq!(formatted.len(), 1, "formatting strips to the digit fragment");
+        assert_eq!(formatted[0].name, "Emma Wilson");
+        assert!(filter_new_chat_contacts(&list, "nobody").is_empty());
+    }
+
+    /// The demo roster feeds the picker: direct chats only,
+    /// each carrying its chat id for a direct select, sorted
+    /// by name, with no person listed twice.
+    #[test]
+    fn picker_list_comes_from_the_demo_roster_dms() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = App::new(Args::for_test(), &ctx);
+        app.live = None;
+        app.live_mode = false;
+        let contacts = app.new_chat_contacts();
+        assert!(!contacts.is_empty(), "the demo roster has people");
+        let mut seen = std::collections::HashSet::new();
+        for row in &contacts {
+            let id = row.chat_id.expect("a demo row is a roster chat");
+            assert!(seen.insert(id), "no chat listed twice");
+            let chat = app.chats.iter().find(|c| c.id == id).expect("the row's chat exists");
+            assert_eq!(chat.kind, core::model::ChatKind::Dm, "direct chats only");
+            assert!(!chat.locked, "locked chats stay behind their gate");
+        }
+        let names: Vec<String> = contacts.iter().map(|c| c.name.to_lowercase()).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted, "the list is sorted by name");
     }
 }

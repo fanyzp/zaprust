@@ -12,7 +12,6 @@ members = [
     "crates/app",
     "crates/features/export-chat",
     "crates/features/stickers",
-    "crates/features/giphy",
 ]
 
 [workspace.package]

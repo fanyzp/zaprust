@@ -7,6 +7,7 @@
 use std::process::Command;
 
 fn main() {
+    embed_windows_icon();
     // CI may pin the build code explicitly (e.g. to the tagged commit);
     // it wins over whatever checkout git sees.
     println!("cargo:rerun-if-env-changed=ZAPRUST_BUILD_SHA");
@@ -20,6 +21,25 @@ fn main() {
     println!("cargo:rustc-env=ZAPRUST_TARGET={target}");
     // Re-run when HEAD moves.
     println!("cargo:rerun-if-changed=../../.git/HEAD");
+}
+
+/// Embed the brand icon into the Windows executable itself, so
+/// zaprust.exe carries it in Explorer, the taskbar and Alt-Tab.
+/// The Inno shortcuts already point at the same .ico, but a bare
+/// copy of the exe would otherwise wear the generic glyph. Inert
+/// on every non-Windows target: the gate reads the target the
+/// build is for, never the host running the build.
+fn embed_windows_icon() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
+        .expect("cargo sets CARGO_MANIFEST_DIR for build scripts");
+    let icon = std::path::Path::new(&manifest_dir).join("../../packaging/windows/zaprust.ico");
+    println!("cargo:rerun-if-changed={}", icon.display());
+    let mut res = winresource::WindowsResource::new();
+    res.set_icon(icon.to_str().expect("the packaged icon path is valid UTF-8"));
+    res.compile().expect("failed to embed the Windows icon resource");
 }
 
 fn git_short_hash() -> String {

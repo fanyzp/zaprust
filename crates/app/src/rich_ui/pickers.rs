@@ -1,8 +1,22 @@
-//! Pickers and media sending: the emoji/GIF/sticker picker, the forward picker, and the media send paths behind them.
+//! Pickers and media sending: the emoji/sticker picker, the forward picker, and the media send paths behind them.
 
 use super::*;
 
 impl App {
+    /// Re-reads the local sticker packs from disk into
+    /// the picker's cache. Called when the picker opens,
+    /// when the stickers tab is switched to, and after a
+    /// pack is created, filled, or deleted; the draw path
+    /// itself never lists the packs, so an open picker
+    /// costs no filesystem work per frame.
+    pub(crate) fn refresh_sticker_packs(&mut self) {
+        let root = crate::extras::feature_state_dir().join("stickers");
+        let _ = stickers::ensure_default_pack(&root);
+        if let Ok(packs) = stickers::list_packs(&root) {
+            self.picker.sticker_packs = packs;
+        }
+    }
+
     pub(crate) fn draw_picker(&mut self, ctx: &egui::Context) {
         // Motion: the picker fades/rises in when it opens and
         // plays the same run back, shorter, when it closes.
@@ -14,11 +28,28 @@ impl App {
             // scan: stickers received since the last opening
             // join the synced sections' resolution table.
             self.picker.synced_sticker_refs = None;
+            // The local pack list is re-read here, once per
+            // opening (and after a pack changes), not on
+            // every frame the picker is drawn.
+            self.refresh_sticker_packs();
         }
         if !self.picker.open && self.anim.picker_was_open {
             self.anim.picker = Some(self.fresh_anim(crate::motion::dur::EXIT, ctx));
             self.anim.picker_closing = true;
         }
+        // Switching to the stickers tab re-reads the packs
+        // too: it is the user's next look at the list, so a
+        // listing that failed at open time (or packs that
+        // changed outside the app) recovers there instead
+        // of waiting for a reopen, still without any
+        // per-frame disk work.
+        if self.picker.open
+            && self.picker.tab == "stickers"
+            && self.anim.picker_tab_was != "stickers"
+        {
+            self.refresh_sticker_packs();
+        }
+        self.anim.picker_tab_was = self.picker.tab.clone();
         self.anim.picker_was_open = self.picker.open;
         if !self.picker.open && !self.anim.picker_closing {
             return;
@@ -36,13 +67,11 @@ impl App {
         } else {
             0.0
         };
-        // Refresh sticker packs each time the picker is drawn (cheap:
-        // a directory listing of small PNG packs).
-        let root = crate::extras::feature_state_dir().join("stickers");
-        let _ = stickers::ensure_default_pack(&root);
-        if let Ok(packs) = stickers::list_packs(&root) {
-            self.picker.sticker_packs = packs;
-        }
+        // The pack list is refreshed when the picker
+        // opens and after a pack changes (see
+        // `refresh_sticker_packs`), never per frame: the
+        // listing walks every pack directory on disk,
+        // which made the whole picker feel sticky.
         let screen = ctx.content_rect();
         let t = self.tokens;
         // Fake-frost underlay behind the panel: the panel's outer
@@ -78,7 +107,6 @@ impl App {
                     ui.set_width(340.0);
                     ui.set_height(340.0);
                     match self.picker.tab.as_str() {
-                        "gif" => self.picker_gif_tab(ui),
                         "stickers" => self.picker_stickers_tab(ui),
                         _ => self.picker_emoji_tab(ui, t),
                     }
@@ -96,9 +124,7 @@ impl App {
     /// for every tab: Emoji (always present) plus the
     /// feature-owned tabs as shared chips (one tab treatment,
     /// the pill family's Chip size), with the close button
-    /// pinned right. Switching to the GIF tab kicks its trending
-    /// fetch when nothing has loaded yet, as the old emoji-pane
-    /// row did.
+    /// pinned right.
     fn picker_tab_row(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, active: &str) {
         ui.horizontal(|ui| {
             if crate::widgets::chip(ui, &crate::i18n::t("emoji.tab"), active == "emoji", t)
@@ -109,9 +135,6 @@ impl App {
             for tab in Self::picker_tabs() {
                 if crate::widgets::chip(ui, &tab.label, active == tab.tab_id, t).clicked() {
                     self.picker.tab = tab.tab_id.clone();
-                    if tab.tab_id == "gif" && self.picker.giphy_items.is_empty() {
-                        self.start_giphy_trending();
-                    }
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -134,8 +157,7 @@ impl App {
     /// The emoji tab: the shared search pill on top, the Recent
     /// strip, then the categorized grid. The tab row lives
     /// outside the panes now (draw_picker paints it along the
-    /// bottom for all three tabs). GIF and Stickers stay
-    /// feature-gated exactly as before.
+    /// bottom for both tabs).
     fn picker_emoji_tab(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         // The picker is the color-emoji font's first-need
         // surface: opening it drives the lazy install, so the
@@ -194,164 +216,6 @@ impl App {
                 self.composer.draft.push_str(&emoji);
             }
         });
-    }
-
-    fn picker_gif_tab(&mut self, ui: &mut egui::Ui) {
-        let t = self.tokens;
-        let pool = self.credentials.pool_for(giphy::KEY_SLOT);
-        match giphy::tab_state(&pool, self.picker.giphy_rejected) {
-            giphy::TabState::NeedsKey | giphy::TabState::KeyRejected => {
-                // The no-key state (matches the reference design):
-                // explain, link the developer portal, and route to
-                // the CENTRAL credentials UI, never a per-feature
-                // key field.
-                egui::Frame::new()
-                    .fill(rgb(t.bg_panel_alt))
-                    .corner_radius(crate::theme::RADIUS_SMALL)
-                    .inner_margin(Margin::symmetric(14, 12))
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(crate::i18n::t("pickers.gif_needs_key"))
-                                .size(15.0)
-                                .strong(),
-                        );
-                        if self.picker.giphy_rejected {
-                            ui.label(
-                                RichText::new(crate::i18n::t("pickers.gif_key_rejected"))
-                                    .size(12.0)
-                                    .color(rgb(t.danger)),
-                            );
-                        }
-                        ui.label(
-                            RichText::new(
-                                "ZapRust uses your own GIPHY key, stored once in the \
-                                 central credential store; features never keep their \
-                                 own keys.",
-                            )
-                            .size(12.0)
-                            .color(rgb(t.text_secondary)),
-                        );
-                        ui.hyperlink_to("Get a key at developers.giphy.com", GIPHY_DEVELOPERS_URL);
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            "Open Settings > AI",
-                            crate::widgets::Btn::Primary,
-                        )
-                        .clicked()
-                        {
-                            self.screen = crate::state::Screen::Settings;
-                            self.picker.open = false;
-                        }
-                    });
-            }
-            giphy::TabState::Ready => {
-                ui.horizontal(|ui| {
-                    crate::widgets::text_field(
-                        ui,
-                        t,
-                        &mut self.picker.giphy_query,
-                        "Search GIFs",
-                        130.0,
-                    );
-                    if crate::widgets::button(ui, t, "Search", crate::widgets::Btn::Secondary)
-                        .clicked()
-                    {
-                        self.start_giphy_search();
-                    }
-                    if crate::widgets::button(ui, t, "Trending", crate::widgets::Btn::Secondary)
-                        .clicked()
-                    {
-                        self.start_giphy_trending();
-                    }
-                });
-                if self.picker.giphy_items.is_empty() {
-                    if self.picker.giphy_responded {
-                        // A result arrived and it was empty: that
-                        // is an answer, not a wait, so it gets the
-                        // plain empty text instead of a spinner
-                        // that would promise more is coming.
-                        ui.label(
-                            RichText::new(crate::i18n::t("picker.empty"))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
-                        );
-                    } else {
-                        // The fetch-in-flight row: the shared
-                        // loading row, so waiting reads as waiting.
-                        crate::widgets::loading_row(
-                            ui,
-                            &crate::i18n::t("picker.loading"),
-                            14.0,
-                            t.text_secondary,
-                        );
-                    }
-                }
-                let items = self.picker.giphy_items.clone();
-                let now = ui.ctx().input(|i| i.time);
-                crate::widgets::show_scroll_area(
-                    ui,
-                    "giphy_grid",
-                    egui::ScrollArea::vertical(),
-                    |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            for item in &items {
-                                let loaded =
-                                    self.picker.giphy_textures.contains_key(&item.preview_url);
-                                if loaded {
-                                    // Loaded tiles keep the GIF label.
-                                    let btn = egui::Button::new(RichText::new("GIF"))
-                                        .min_size(Vec2::new(76.0, 56.0));
-                                    if tile_add(ui, t, |ui| ui.add(btn))
-                                        .on_hover_text(&item.title)
-                                        .clicked()
-                                    {
-                                        self.send_gif(item);
-                                    }
-                                } else {
-                                    // Pending preview: a pulsing skeleton
-                                    // tile (the pulse breathes on a slow
-                                    // sine so the grid reads as loading,
-                                    // not as broken buttons).
-                                    let pulse = 0.55
-                                        + 0.3
-                                            * f32::sin(
-                                                (now * crate::motion::SKELETON_PULSE_RATE) as f32,
-                                            );
-                                    let (rect, _) = ui.allocate_exact_size(
-                                        Vec2::new(76.0, 56.0),
-                                        egui::Sense::hover(),
-                                    );
-                                    ui.painter().rect_filled(
-                                        rect,
-                                        CornerRadius::same(8),
-                                        egui::Color32::from_rgba_unmultiplied(
-                                            rgb(t.bg_panel_alt).r(),
-                                            rgb(t.bg_panel_alt).g(),
-                                            rgb(t.bg_panel_alt).b(),
-                                            (255.0 * pulse) as u8,
-                                        ),
-                                    );
-                                    ui.painter().rect_stroke(
-                                        rect,
-                                        CornerRadius::same(8),
-                                        egui::Stroke::new(1.0_f32, rgb(t.border)),
-                                        egui::StrokeKind::Inside,
-                                    );
-                                    ui.painter().text(
-                                        rect.center(),
-                                        egui::Align2::CENTER_CENTER,
-                                        "GIF",
-                                        egui::FontId::proportional(10.0),
-                                        rgb(t.text_faint),
-                                    );
-                                }
-                            }
-                        });
-                    },
-                );
-            }
-        }
     }
 
     /// The stickers tab's synced sections: the account's
@@ -414,9 +278,15 @@ impl App {
 
     /// One synced section's tiles. A resolved tile with no
     /// bytes yet queues its by-reference fetch on first sight
-    /// (once: the in-flight and failed sets remember); when
-    /// the bytes land, the tile paints the sticker, and a
-    /// click sends it through the picker's sticker send.
+    /// (once: the in-flight and failed sets remember), under
+    /// a small in-flight budget the row refills as fetches
+    /// settle; when the bytes land, the tile paints the
+    /// sticker, and a click sends it through the picker's
+    /// sticker send. A tile whose fetch failed is not
+    /// drawn at all: the reference is dead for this
+    /// session (the CDN answered 403/404), and an inert
+    /// placeholder that ignores clicks only reads as a
+    /// sticker that never loads.
     fn synced_sticker_row(
         &mut self,
         ui: &mut egui::Ui,
@@ -424,20 +294,24 @@ impl App {
         scan: &[(String, backend::StickerRef, i64)],
     ) {
         let t = self.tokens;
-        let mut to_fetch: Vec<(String, backend::StickerRef)> = Vec::new();
-        let mut to_send: Option<Vec<u8>> = None;
-        ui.horizontal_wrapped(|ui| {
-            for hash in hashes {
-                let texture_id = self.picker.synced_sticker_textures.get(hash).map(|h| h.id());
-                if texture_id.is_none()
+        let to_fetch = synced_sticker_fetch_plan(
+            hashes,
+            scan,
+            |hash| {
+                self.picker.synced_sticker_textures.get(hash).is_none()
                     && !self.picker.synced_sticker_bytes.contains_key(hash)
                     && !self.picker.synced_sticker_fetching.contains(hash)
                     && !self.picker.synced_sticker_failed.contains(hash)
-                {
-                    if let Some((_, reference, _)) = scan.iter().find(|(h, _, _)| h == hash) {
-                        to_fetch.push((hash.clone(), reference.clone()));
-                    }
+            },
+            self.picker.synced_sticker_fetching.len(),
+        );
+        let mut to_send: Option<Vec<u8>> = None;
+        ui.horizontal_wrapped(|ui| {
+            for hash in hashes {
+                if self.picker.synced_sticker_failed.contains(hash) {
+                    continue;
                 }
+                let texture_id = self.picker.synced_sticker_textures.get(hash).map(|h| h.id());
                 let clicked = match texture_id {
                     Some(id) => tile_add(ui, t, |ui| {
                         ui.add(egui::Button::image(egui::load::SizedTexture::new(
@@ -494,157 +368,190 @@ impl App {
         // separate from them: favorites and recents are the
         // account's stickers, the packs below are this
         // device's files.
-        if self.live_mode {
-            self.synced_sticker_sections(ui);
-        }
-        if packs.is_empty() {
-            ui.label(crate::i18n::t("pickers.no_packs_yet"));
-        }
-        // Stickers with no texture yet, queued for the preview
-        // worker after the draw. The draw path only binds
-        // already-decoded textures; reading and decoding happen
-        // on the worker (see extras::request_sticker_previews).
-        let mut missing: Vec<std::path::PathBuf> = Vec::new();
-        for pack in &packs {
-            ui.label(RichText::new(&pack.name).size(12.0).strong());
-            ui.horizontal_wrapped(|ui| {
-                for sticker in &pack.stickers {
-                    let name = sticker
-                        .file_stem()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    let texture_id = self.picker.sticker_textures.get(sticker).map(|h| h.id());
-                    if texture_id.is_none()
-                        && !self.picker.sticker_pending.contains(sticker)
-                        && !self.picker.sticker_failures.still_failed(sticker)
-                    {
-                        missing.push(sticker.clone());
-                    }
-                    let clicked = match texture_id {
-                        Some(id) => tile_add(ui, t, |ui| {
-                            ui.add(egui::Button::image(egui::load::SizedTexture::new(
-                                id,
-                                Vec2::new(52.0, 52.0),
-                            )))
-                            .on_hover_text(&name)
-                            .clicked()
-                        }),
-                        None => tile_add(ui, t, |ui| {
-                            // No art yet: the tile speaks the
-                            // picker's skeleton language instead of
-                            // wearing a stock button (a pending
-                            // preview pulses like the GIF tiles, a
-                            // failed one rests static), and it
-                            // still sends on click, as before.
-                            let failed = self.picker.sticker_failures.still_failed(sticker);
-                            let (rect, resp) =
-                                ui.allocate_exact_size(Vec2::new(52.0, 52.0), egui::Sense::click());
-                            // The same pulse the GIF skeleton
-                            // tiles breathe on (a failed preview
-                            // rests at full strength instead).
-                            let now = ui.ctx().input(|i| i.time);
-                            let pulse = if failed {
-                                1.0
-                            } else {
-                                0.55 + 0.3
-                                    * f32::sin((now * crate::motion::SKELETON_PULSE_RATE) as f32)
-                            };
-                            let base = rgb(t.bg_panel_alt);
-                            ui.painter().rect_filled(
-                                rect,
-                                CornerRadius::same(8),
-                                egui::Color32::from_rgba_unmultiplied(
-                                    base.r(),
-                                    base.g(),
-                                    base.b(),
-                                    (255.0 * pulse) as u8,
-                                ),
-                            );
-                            ui.painter().rect_stroke(
-                                rect,
-                                CornerRadius::same(8),
-                                egui::Stroke::new(1.0_f32, rgb(t.border)),
-                                egui::StrokeKind::Inside,
-                            );
-                            ui.painter().text(
-                                rect.center(),
-                                egui::Align2::CENTER_CENTER,
-                                "Sticker",
-                                egui::FontId::proportional(10.0),
-                                rgb(t.text_faint),
-                            );
-                            resp.on_hover_text(&name).clicked()
-                        }),
-                    };
-                    if clicked {
-                        self.send_sticker(ui.ctx(), sticker, &name);
-                    }
+        // The whole tab scrolls, like the emoji
+        // tab: without a scroll area the content (synced
+        // sections, packs, the pack forms) grew the panel
+        // past its 340 px and out over the composer, where
+        // it ate the send button's clicks.
+        let missing = crate::widgets::show_scroll_area(
+            ui,
+            "stickers_grid",
+            egui::ScrollArea::vertical(),
+            |ui| {
+                if self.live_mode {
+                    self.synced_sticker_sections(ui);
                 }
-            });
-            ui.horizontal(|ui| {
-                if crate::widgets::button(ui, t, "Delete pack", crate::widgets::Btn::Danger)
-                    .clicked()
-                {
-                    // Deleting a pack removes files with no
-                    // undo: it confirms through the shared modal
-                    // (section 24), which also speaks the result.
-                    self.ui_confirm = Some(crate::state::UiConfirm::DeleteStickerPack {
-                        dir: pack.dir.clone(),
-                        name: pack.name.clone(),
+                if packs.is_empty() {
+                    ui.label(crate::i18n::t("pickers.no_packs_yet"));
+                }
+                // Stickers with no texture yet, queued for the preview
+                // worker after the draw. The draw path only binds
+                // already-decoded textures; reading and decoding happen
+                // on the worker (see extras::request_sticker_previews).
+                let mut missing: Vec<std::path::PathBuf> = Vec::new();
+                for pack in &packs {
+                    ui.label(RichText::new(&pack.name).size(12.0).strong());
+                    ui.horizontal_wrapped(|ui| {
+                        for sticker in &pack.stickers {
+                            let name = sticker
+                                .file_stem()
+                                .map(|s| s.to_string_lossy().into_owned())
+                                .unwrap_or_default();
+                            let texture_id =
+                                self.picker.sticker_textures.get(sticker).map(|h| h.id());
+                            if texture_id.is_none()
+                                && !self.picker.sticker_pending.contains(sticker)
+                                && !self.picker.sticker_failures.still_failed(sticker)
+                            {
+                                missing.push(sticker.clone());
+                            }
+                            let clicked = match texture_id {
+                                Some(id) => tile_add(ui, t, |ui| {
+                                    ui.add(egui::Button::image(egui::load::SizedTexture::new(
+                                        id,
+                                        Vec2::new(52.0, 52.0),
+                                    )))
+                                    .on_hover_text(&name)
+                                    .clicked()
+                                }),
+                                None => tile_add(ui, t, |ui| {
+                                    // No art yet: the tile speaks the
+                                    // picker's skeleton language instead of
+                                    // wearing a stock button (a pending
+                                    // preview pulses, a failed one rests
+                                    // static), and it still sends on
+                                    // click, as before.
+                                    let failed = self.picker.sticker_failures.still_failed(sticker);
+                                    let (rect, resp) = ui.allocate_exact_size(
+                                        Vec2::new(52.0, 52.0),
+                                        egui::Sense::click(),
+                                    );
+                                    // The skeleton pulse (a failed preview
+                                    // rests at full strength instead).
+                                    let now = ui.ctx().input(|i| i.time);
+                                    let pulse = if failed {
+                                        1.0
+                                    } else {
+                                        0.55 + 0.3
+                                            * f32::sin(
+                                                (now * crate::motion::SKELETON_PULSE_RATE) as f32,
+                                            )
+                                    };
+                                    let base = rgb(t.bg_panel_alt);
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        CornerRadius::same(8),
+                                        egui::Color32::from_rgba_unmultiplied(
+                                            base.r(),
+                                            base.g(),
+                                            base.b(),
+                                            (255.0 * pulse) as u8,
+                                        ),
+                                    );
+                                    ui.painter().rect_stroke(
+                                        rect,
+                                        CornerRadius::same(8),
+                                        egui::Stroke::new(1.0_f32, rgb(t.border)),
+                                        egui::StrokeKind::Inside,
+                                    );
+                                    ui.painter().text(
+                                        rect.center(),
+                                        egui::Align2::CENTER_CENTER,
+                                        "Sticker",
+                                        egui::FontId::proportional(10.0),
+                                        rgb(t.text_faint),
+                                    );
+                                    resp.on_hover_text(&name).clicked()
+                                }),
+                            };
+                            if clicked {
+                                self.send_sticker(ui.ctx(), sticker, &name);
+                            }
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        if crate::widgets::button(ui, t, "Delete pack", crate::widgets::Btn::Danger)
+                            .clicked()
+                        {
+                            // Deleting a pack removes files with no
+                            // undo: it confirms through the shared modal
+                            // (section 24), which also speaks the result.
+                            self.ui_confirm = Some(crate::state::UiConfirm::DeleteStickerPack {
+                                dir: pack.dir.clone(),
+                                name: pack.name.clone(),
+                            });
+                        }
                     });
                 }
-            });
-        }
-        self.request_sticker_previews(missing);
-        ui.add_space(SP_2_5);
-        ui.label(
-            RichText::new(crate::i18n::t("pickers.new_pack_name"))
-                .size(12.0)
-                .color(rgb(t.text_secondary)),
-        );
-        ui.horizontal(|ui| {
-            crate::widgets::text_field(ui, t, &mut self.picker.sticker_new_pack, "", 220.0);
-            if crate::widgets::button(ui, t, "New pack", crate::widgets::Btn::Secondary).clicked()
-                && !self.picker.sticker_new_pack.trim().is_empty()
-            {
-                let name = self.picker.sticker_new_pack.clone();
-                match stickers::create_pack(&root, &name) {
-                    Ok(_) => self.picker.sticker_new_pack.clear(),
-                    Err(e) => self.notice = Some(Notice::error(e)),
-                }
-            }
-        });
-        ui.label(
-            RichText::new(crate::i18n::t("pickers.new_sticker_text"))
-                .size(12.0)
-                .color(rgb(t.text_secondary)),
-        );
-        ui.horizontal(|ui| {
-            crate::widgets::text_field(ui, t, &mut self.picker.sticker_new_text, "", 220.0);
-            if crate::widgets::button(ui, t, "Add text sticker", crate::widgets::Btn::Secondary)
-                .clicked()
-            {
-                if let Some(first) = packs.first() {
-                    let text = self.picker.sticker_new_text.clone();
-                    match stickers::add_text_sticker(&first.dir, &text) {
-                        Ok(_) => self.picker.sticker_new_text.clear(),
-                        Err(e) => self.notice = Some(Notice::error(e)),
+                ui.add_space(SP_2_5);
+                ui.label(
+                    RichText::new(crate::i18n::t("pickers.new_pack_name"))
+                        .size(12.0)
+                        .color(rgb(t.text_secondary)),
+                );
+                ui.horizontal(|ui| {
+                    crate::widgets::text_field(ui, t, &mut self.picker.sticker_new_pack, "", 220.0);
+                    if crate::widgets::button(ui, t, "New pack", crate::widgets::Btn::Secondary)
+                        .clicked()
+                        && !self.picker.sticker_new_pack.trim().is_empty()
+                    {
+                        let name = self.picker.sticker_new_pack.clone();
+                        match stickers::create_pack(&root, &name) {
+                            Ok(_) => {
+                                self.picker.sticker_new_pack.clear();
+                                self.refresh_sticker_packs();
+                            }
+                            Err(e) => {
+                                self.notice = Some(Notice::error(e));
+                                // A create that failed partway can
+                                // leave the pack directory behind;
+                                // the cache re-reads so the row
+                                // exists and can be deleted.
+                                self.refresh_sticker_packs();
+                            }
+                        }
                     }
-                } else {
-                    self.notice = Some(Notice::info("Create a pack first.".to_owned()));
-                }
-            }
-        });
-        ui.label(
-            RichText::new(crate::i18n::t("pickers.text_stickers_first_pack"))
-                .size(10.0)
-                .color(rgb(self.tokens.text_faint)),
-        );
+                });
+                ui.label(
+                    RichText::new(crate::i18n::t("pickers.new_sticker_text"))
+                        .size(12.0)
+                        .color(rgb(t.text_secondary)),
+                );
+                ui.horizontal(|ui| {
+                    crate::widgets::text_field(ui, t, &mut self.picker.sticker_new_text, "", 220.0);
+                    if crate::widgets::button(
+                        ui,
+                        t,
+                        "Add text sticker",
+                        crate::widgets::Btn::Secondary,
+                    )
+                    .clicked()
+                    {
+                        if let Some(first) = packs.first() {
+                            let text = self.picker.sticker_new_text.clone();
+                            match stickers::add_text_sticker(&first.dir, &text) {
+                                Ok(_) => {
+                                    self.picker.sticker_new_text.clear();
+                                    self.refresh_sticker_packs();
+                                }
+                                Err(e) => self.notice = Some(Notice::error(e)),
+                            }
+                        } else {
+                            self.notice = Some(Notice::info("Create a pack first.".to_owned()));
+                        }
+                    }
+                });
+                ui.label(
+                    RichText::new(crate::i18n::t("pickers.text_stickers_first_pack"))
+                        .size(10.0)
+                        .color(rgb(self.tokens.text_faint)),
+                );
+                missing
+            },
+        )
+        .inner;
+        self.request_sticker_previews(missing);
     }
-
-    /// The forward target picker: a small popup listing the other
-    /// chats; one tap forwards the message exactly once (there is
-    /// no multi-target fan-out, by design).
     pub(crate) fn draw_forward_picker(&mut self, ctx: &egui::Context) {
         let t = self.tokens;
         if let Some(id) = self.forward_from {
@@ -663,17 +570,15 @@ impl App {
             return;
         };
         let current = self.selected_chat;
-        // Each target carries its stored title (the avatar's
-        // initials paint from it, unchanged) and its display
-        // title (the self chat's "(You)" form) for the row text.
-        let targets: Vec<(u64, String, String, u8, bool)> = self
+        // Each target carries its display title (the self
+        // chat's "(You)" form) for the row text.
+        let targets: Vec<(u64, String, u8, bool)> = self
             .chats
             .iter()
             .filter(|c| c.id != current)
             .map(|c| {
                 (
                     c.id,
-                    c.title.clone(),
                     self.display_chat_title(c),
                     c.avatar_seed,
                     c.kind == core::model::ChatKind::Group,
@@ -704,7 +609,7 @@ impl App {
                                 .max_height(320.0)
                                 .auto_shrink([false, true]),
                             |ui| {
-                                for (id, title, display_title, seed, group) in &targets {
+                                for (id, display_title, seed, group) in &targets {
                                     // One row, one click target:
                                     // the avatar slot is part of
                                     // the row itself, painted in
@@ -724,11 +629,10 @@ impl App {
                                         egui::pos2(row.rect.left() + 13.0, row.rect.center().y);
                                     // The same no-photo avatar
                                     // the chat list paints for
-                                    // this chat (initials on the
-                                    // seed disc, the group glyph
-                                    // for groups, the silhouette
-                                    // for identifier titles), at
-                                    // the radius the 26 px slot
+                                    // this chat (the silhouette
+                                    // in the identity's tint pair,
+                                    // the group tile for groups),
+                                    // at the radius the 26 px slot
                                     // actually holds.
                                     if *group {
                                         crate::widgets::paint_avatar(
@@ -739,11 +643,11 @@ impl App {
                                             *seed,
                                         );
                                     } else {
-                                        crate::widgets::paint_initials_avatar(
+                                        crate::widgets::paint_avatar(
                                             ui.painter(),
                                             center,
                                             13.0,
-                                            title,
+                                            false,
                                             *seed,
                                         );
                                     }
@@ -798,23 +702,6 @@ impl App {
         if close {
             self.forward_from = None;
         }
-    }
-
-    /// Sends a GIF as an image message (the demo path of the
-    /// GIF entry point below).
-    pub(crate) fn send_media_message(&mut self, caption: &str) {
-        self.sent_counter += 1;
-        let msg = Message {
-            kind: MessageKind::Image { caption: caption.to_owned(), view_once: false },
-            ..Message::mine(900 + self.sent_counter, String::new(), "19:36")
-        };
-        self.conversation.push(msg.clone());
-        let chat_id = self.selected_chat;
-        if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
-            chat.messages.push(msg);
-            chat.preview = caption.to_owned();
-        }
-        self.picker.open = false;
     }
 
     /// Sends one sticker from the picker. Demo: a sticker
@@ -900,8 +787,7 @@ impl App {
     /// bubble in the demo conversation, not as a photo, and
     /// carries the picker's decoded texture over to the
     /// bubble's id when the picker has one, so the bubble
-    /// paints the sticker it sent. Mirrors
-    /// [`App::send_media_message`]'s demo bookkeeping.
+    /// paints the sticker it sent.
     fn send_demo_sticker(&mut self, path: &std::path::Path, name: &str) {
         self.sent_counter += 1;
         let id = 900 + self.sent_counter;
@@ -918,84 +804,6 @@ impl App {
             self.media.textures.insert(id, tex);
         }
         self.picker.open = false;
-    }
-
-    /// Sends one GIF from the picker. Demo: the canned image
-    /// bubble. Live: WhatsApp GIF-style messages are MP4 videos
-    /// with the GIF playback flag, so the item's MP4 rendition is
-    /// downloaded on a worker thread and sent when it lands; an
-    /// item without an MP4 rendition is refused honestly.
-    pub(crate) fn send_gif(&mut self, item: &giphy::GifItem) {
-        if !self.live_mode {
-            self.send_media_message(&format!("GIF: {}", item.gif_url));
-            return;
-        }
-        let Some(jid) = self.live_jid(self.selected_chat) else {
-            self.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
-            return;
-        };
-        // One media download at a time: overwriting the slot would
-        // silently drop the first GIF's result (logic review F20).
-        if self.picker.media_fetch_rx.is_some() {
-            self.notice = Some(Notice::info("Still fetching the previous GIF.".to_owned()));
-            return;
-        }
-        let Some(mp4_url) = item.mp4_url.clone() else {
-            self.notice = Some(Notice::info(
-                "This GIF has no video version, so it cannot be sent in live mode.".to_owned(),
-            ));
-            return;
-        };
-        let title = item.title.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.picker.media_fetch_rx = Some(rx);
-        self.picker.open = false;
-        // The MP4 fetch runs on its thread and can take
-        // seconds; until it lands in the extras poll, the send
-        // reads as in flight instead of as silence. The poll
-        // clears or replaces this.
-        self.notice = Some(Notice::busy("Sending GIF…".to_owned()));
-        let spawned =
-            std::thread::Builder::new().name("zaprust-gif-send".to_owned()).spawn(move || {
-                let result = giphy::fetch_mp4(&mp4_url).map_err(|e| e.to_string());
-                let _ = tx.send(crate::extras::MediaFetchResult { jid, title, result });
-            });
-        if spawned.is_err() {
-            // No worker, no result: the send did not happen.
-            // Say so as an error and drop the channel,
-            // instead of leaving the Busy notice standing over
-            // a send that will never complete.
-            self.picker.media_fetch_rx = None;
-            self.notice = Some(Notice::error("GIF: the fetch worker could not start.".to_owned()));
-        }
-    }
-
-    /// Finishes a live GIF send once its MP4 bytes are in: sends
-    /// the video (GIF playback on) and echoes a local bubble.
-    pub(crate) fn complete_live_gif_send(&mut self, jid: &str, title: &str, bytes: Vec<u8>) {
-        let proto_id = backend::mint_message_id();
-        let dispatched = self.send_backend_outcome(backend::BackendCommand::SendMedia {
-            chat_jid: jid.to_owned(),
-            send_id: Some(proto_id.clone()),
-            kind: backend::MediaKind::Video,
-            data: bytes,
-            mime: "video/mp4".to_owned(),
-            caption: title.to_owned(),
-            file_name: None,
-            gif_playback: true,
-            seconds: 0,
-            view_once: false,
-            ephemeral_secs: self.ephemeral_secs_for_jid(jid),
-        });
-        self.echo_live_media(
-            crate::live::jid_id(jid),
-            MessageKind::Video { caption: title.to_owned(), view_once: false, secs: 0 },
-            title,
-            &proto_id,
-        );
-        if !dispatched {
-            self.fail_chat_sending_echo(jid, &proto_id);
-        }
     }
 
     /// Pushes the local echo for a live media send into the live
@@ -1127,12 +935,45 @@ fn live_kind_for_media_echo(kind: &MessageKind) -> backend::LiveMessageKind {
 /// a second archive browser.
 const SYNCED_RECENTS_CAP: usize = 40;
 
+/// How many by-reference sticker fetches may be in
+/// flight at once across the synced sections. Opening
+/// the tab used to queue one fetch per unresolved tile
+/// in a single burst (46 within milliseconds in one
+/// reported session, most of them dead references the
+/// CDN rejected at once); the rows refill this budget
+/// as fetches settle.
+const SYNCED_STICKER_FETCH_BUDGET: usize = 6;
+
+/// Plans one draw's by-reference sticker fetches: the
+/// hashes that still need their bytes, in row order,
+/// limited to the in-flight budget that is still free.
+/// Pure, so the burst shape is testable without a UI.
+fn synced_sticker_fetch_plan(
+    hashes: &[String],
+    scan: &[(String, backend::StickerRef, i64)],
+    mut needs_fetch: impl FnMut(&str) -> bool,
+    in_flight: usize,
+) -> Vec<(String, backend::StickerRef)> {
+    let mut budget = SYNCED_STICKER_FETCH_BUDGET.saturating_sub(in_flight);
+    let mut plan = Vec::new();
+    for hash in hashes {
+        if budget == 0 {
+            break;
+        }
+        if !needs_fetch(hash) {
+            continue;
+        }
+        if let Some((_, reference, _)) = scan.iter().find(|(h, _, _)| h == hash) {
+            plan.push((hash.clone(), reference.clone()));
+            budget -= 1;
+        }
+    }
+    plan
+}
+
 /// Converts a sticker image (the packs render PNG) into the WebP
 /// form WhatsApp stickers use: square 512x512, transparent
 /// background preserved, image fitted inside without distortion.
-/// Where a Giphy API key is obtained (the picker links here).
-const GIPHY_DEVELOPERS_URL: &str = "https://developers.giphy.com";
-
 pub(crate) fn sticker_webp(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let img = image::load_from_memory(bytes).map_err(|e| format!("not a readable image: {e}"))?;
     let fitted = img.resize(512, 512, image::imageops::FilterType::Lanczos3);
@@ -1169,7 +1010,57 @@ fn emoji_button(ui: &mut egui::Ui, emoji: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::sticker_webp;
+    use super::synced_sticker_fetch_plan;
     use super::MessageKind;
+    use super::SYNCED_STICKER_FETCH_BUDGET;
+
+    fn scan_of(hashes: &[String]) -> Vec<(String, backend::StickerRef, i64)> {
+        hashes
+            .iter()
+            .map(|h| {
+                (
+                    h.clone(),
+                    backend::StickerRef {
+                        direct_path: format!("/{h}"),
+                        media_key: vec![0; 32],
+                        file_sha256: vec![0; 32],
+                        file_enc_sha256: vec![0; 32],
+                        file_length: 1,
+                    },
+                    0,
+                )
+            })
+            .collect()
+    }
+
+    /// Opening the tab plans at most the budget of
+    /// fetches, however many tiles are unresolved: the
+    /// rest wait for later draws as fetches settle.
+    #[test]
+    fn the_fetch_plan_never_exceeds_the_in_flight_budget() {
+        let hashes: Vec<String> = (0..46).map(|i| format!("hash-{i}")).collect();
+        let scan = scan_of(&hashes);
+        let plan = synced_sticker_fetch_plan(&hashes, &scan, |_| true, 0);
+        assert_eq!(plan.len(), SYNCED_STICKER_FETCH_BUDGET);
+        assert_eq!(plan[0].0, "hash-0", "the plan keeps the row order");
+        let plan = synced_sticker_fetch_plan(&hashes, &scan, |_| true, 4);
+        assert_eq!(plan.len(), SYNCED_STICKER_FETCH_BUDGET - 4);
+        let plan = synced_sticker_fetch_plan(&hashes, &scan, |_| true, SYNCED_STICKER_FETCH_BUDGET);
+        assert!(plan.is_empty(), "a full in-flight set plans nothing new");
+    }
+
+    /// Hashes that need nothing (bytes in, in flight, or
+    /// failed) never enter the plan and never consume
+    /// budget.
+    #[test]
+    fn the_fetch_plan_skips_hashes_that_need_nothing() {
+        let hashes: Vec<String> = (0..10).map(|i| format!("hash-{i}")).collect();
+        let scan = scan_of(&hashes);
+        let plan = synced_sticker_fetch_plan(&hashes, &scan, |h| h != "hash-0" && h != "hash-1", 0);
+        assert_eq!(plan.len(), SYNCED_STICKER_FETCH_BUDGET);
+        assert_eq!(plan[0].0, "hash-2", "skipped hashes consume no budget");
+        assert!(plan.iter().all(|(h, _)| h != "hash-0" && h != "hash-1"));
+    }
 
     /// A demo sticker send files a sticker bubble, not a
     /// photo: the demo conversation shows the same kind the
@@ -1184,6 +1075,30 @@ mod tests {
         assert_eq!(app.conversation.len(), before + 1);
         let sent = app.conversation.last().expect("the sticker is filed");
         assert!(matches!(sent.kind, MessageKind::Sticker), "got {:?}", sent.kind);
+    }
+
+    /// The pack list follows the disk when it is
+    /// refreshed (picker open, pack changes) instead of
+    /// being re-listed on every drawn frame.
+    #[test]
+    fn refresh_sticker_packs_reflects_the_disk() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
+        let root = crate::extras::feature_state_dir().join("stickers");
+        let name = format!("refresh-probe-{}", std::process::id());
+        let dir = stickers::create_pack(&root, &name).expect("the probe pack is created");
+        app.refresh_sticker_packs();
+        assert!(
+            app.picker.sticker_packs.iter().any(|p| p.name == name),
+            "a refresh lists the pack that exists on disk"
+        );
+        stickers::delete_pack(&dir).expect("the probe pack is removed");
+        app.refresh_sticker_packs();
+        assert!(
+            !app.picker.sticker_packs.iter().any(|p| p.name == name),
+            "a refresh after the delete no longer lists it"
+        );
     }
 
     #[test]

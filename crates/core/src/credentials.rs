@@ -872,7 +872,7 @@ mod tests {
     #[test]
     fn env_var_name_is_stable() {
         assert_eq!(env_var_name("example_api_key"), "ZAPRUST_CRED_EXAMPLE_API_KEY");
-        assert_eq!(env_var_name("giphy_api_key"), "ZAPRUST_CRED_GIPHY_API_KEY");
+        assert_eq!(env_var_name("weather_api_key"), "ZAPRUST_CRED_WEATHER_API_KEY");
     }
 
     #[test]

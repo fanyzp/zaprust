@@ -43,6 +43,32 @@ pub(crate) fn tf(key: &str, name: &str, value: &str) -> String {
     t(key).replace(&format!("{{{name}}}"), value)
 }
 
+/// The active locale's name for a month (1 = January). The
+/// names live in the locale files (`time.month_<n>`) so a date
+/// never renders another language's months; an out-of-range
+/// month yields an empty string rather than a raw key.
+#[must_use]
+pub(crate) fn month_name(month: u32) -> String {
+    if (1..=12).contains(&month) {
+        t(&format!("time.month_{month}"))
+    } else {
+        String::new()
+    }
+}
+
+/// The active locale's name for a weekday (0 = Sunday, the
+/// order the call-history rows index by). Names live in the
+/// locale files (`time.weekday_<n>`); an out-of-range weekday
+/// yields an empty string rather than a raw key.
+#[must_use]
+pub(crate) fn weekday_name(weekday: u32) -> String {
+    if weekday <= 6 {
+        t(&format!("time.weekday_{weekday}"))
+    } else {
+        String::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

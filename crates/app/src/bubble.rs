@@ -3843,6 +3843,28 @@ const ALBUM_TILE_H: f32 = 124.0;
 const ALBUM_GAP: f32 = 2.0;
 const ALBUM_MAX_TILES: usize = 4;
 
+/// The album caption's inset from the card's left and right
+/// edges: the caption block is laid out this far inside the
+/// card on both sides, so a wrapped line can never run into
+/// the card's edge.
+const ALBUM_CAPTION_INSET: f32 = 8.0;
+
+/// The album grid's geometry in a stream of `avail_w`: the
+/// tile size and the grid's total width. The grid obeys the
+/// same cap as every other bubble (BUBBLE_SHARE of the stream
+/// width, at most MAX_BUBBLE_W): at desktop widths the cap
+/// never bites and the grid keeps its full size, and as the
+/// stream narrows the tiles scale down keeping their aspect,
+/// so the album shrinks with the window like a text bubble
+/// instead of spanning the pane.
+fn album_grid(avail_w: f32) -> (Vec2, f32) {
+    let full_w = ALBUM_TILE_W * 2.0 + ALBUM_GAP;
+    let grid_w = full_w.min((avail_w * BUBBLE_SHARE).min(MAX_BUBBLE_W)).max(0.0);
+    let tile_w = ((grid_w - ALBUM_GAP) / 2.0).max(0.0);
+    let tile_h = tile_w * ALBUM_TILE_H / ALBUM_TILE_W;
+    (Vec2::new(tile_w, tile_h), grid_w)
+}
+
 /// Paints an album: consecutive photos/videos from one sender as a
 /// single grid card, WhatsApp-style. Every shown tile opens its own
 /// photo in the viewer; the first caption rides under the grid.
@@ -3860,19 +3882,34 @@ pub(crate) fn message_album(
     let mine = items.first().is_some_and(|m| m.is_mine());
     let shown = items.len().min(ALBUM_MAX_TILES);
     let rows = shown.div_ceil(2);
-    let grid_w = ALBUM_TILE_W * 2.0 + ALBUM_GAP;
-    let grid_h = rows as f32 * ALBUM_TILE_H + (rows.saturating_sub(1)) as f32 * ALBUM_GAP;
+    // The grid is capped like any other bubble and hangs on
+    // the sender's side of the stream: an outgoing album hugs
+    // the right, an incoming one the left, the same two-sided
+    // shape the bubbles keep (see message_bubble's layout).
+    let (tile, grid_w) = album_grid(ui.available_width());
+    let grid_h = rows as f32 * tile.y + (rows.saturating_sub(1)) as f32 * ALBUM_GAP;
     let caption = items.iter().find_map(|m| match &m.kind {
         MessageKind::Image { caption, .. } if !caption.is_empty() => Some((m.id, caption.clone())),
         _ => None,
     });
     let caption_galley = caption.as_ref().map(|(_, c)| {
-        layout_text(ui, c, eframe::egui::FontId::proportional(15.0), rgb(t.text_primary), grid_w)
+        layout_text(
+            ui,
+            c,
+            eframe::egui::FontId::proportional(15.0),
+            rgb(t.text_primary),
+            grid_w - ALBUM_CAPTION_INSET * 2.0,
+        )
     });
     let card_h = grid_h + caption_galley.as_ref().map_or(0.0, |g| g.size().y + 8.0);
-    let (alloc, _) = ui.allocate_exact_size(Vec2::new(grid_w, card_h), egui::Sense::hover());
+    let align_layout =
+        if mine { Layout::right_to_left(Align::Min) } else { Layout::left_to_right(Align::Min) };
+    let mut card = Rect::NOTHING;
+    ui.with_layout(align_layout, |ui| {
+        let (alloc, _) = ui.allocate_exact_size(Vec2::new(grid_w, card_h), egui::Sense::hover());
+        card = alloc;
+    });
     let painter = ui.painter();
-    let card = alloc;
     let bubble_fill = if mine { t.bubble_out } else { t.bubble_in };
     let bubble_color = rgb(bubble_fill);
     // Borderless like every bubble (design standard section
@@ -3885,10 +3922,10 @@ pub(crate) fn message_album(
         let col = (i % 2) as f32;
         let rect = eframe::egui::Rect::from_min_size(
             Pos2::new(
-                card.left() + col * (ALBUM_TILE_W + ALBUM_GAP),
-                card.top() + row * (ALBUM_TILE_H + ALBUM_GAP),
+                card.left() + col * (tile.x + ALBUM_GAP),
+                card.top() + row * (tile.y + ALBUM_GAP),
             ),
-            Vec2::new(ALBUM_TILE_W, ALBUM_TILE_H),
+            tile,
         );
         // A video cell paints its own thumbnail or the neutral
         // placeholder: the demo photo and the photo texture cache
@@ -3956,7 +3993,7 @@ pub(crate) fn message_album(
             painter,
             *caption_id,
             g,
-            Pos2::new(card.left() + 8.0, card.top() + grid_h + 4.0),
+            Pos2::new(card.left() + ALBUM_CAPTION_INSET, card.top() + grid_h + 4.0),
             caption_text,
             rgb(t.text_primary),
             &t,
@@ -3968,12 +4005,56 @@ pub(crate) fn message_album(
 #[cfg(test)]
 mod tests {
     use super::{
-        carousel_block_h, chevron_rect, clock_span, doc_card_h, doc_dl_rect, human_size,
-        is_placeholder_time, list_row_h_for, meta_display_text, meta_glyph_reserve,
-        poll_option_row_h, preview_site, tick_span, voice_wave_rect, DOC_CARD_PAD_X,
-        DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, META_GLYPH_SIZE, VOICE_DL, VOICE_PILL_W,
+        album_grid, carousel_block_h, chevron_rect, clock_span, doc_card_h, doc_dl_rect,
+        human_size, is_placeholder_time, list_row_h_for, meta_display_text, meta_glyph_reserve,
+        poll_option_row_h, preview_site, tick_span, voice_wave_rect, ALBUM_GAP, ALBUM_TILE_H,
+        ALBUM_TILE_W, BUBBLE_SHARE, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H,
+        MAX_BUBBLE_W, META_GLYPH_SIZE, VOICE_DL, VOICE_PILL_W,
     };
     use eframe::egui::{Pos2, Rect, Vec2};
+
+    #[test]
+    fn album_grid_keeps_its_full_size_at_desktop_widths() {
+        // At any stream width where the bubble cap does not
+        // bite (the two-pane chat column is never narrower
+        // than 550), the grid is exactly the full-size grid:
+        // the desktop framing is unchanged.
+        let full_w = ALBUM_TILE_W * 2.0 + ALBUM_GAP;
+        for avail in [490.0, 620.0, 900.0, 1600.0] {
+            let (tile, grid_w) = album_grid(avail);
+            assert_eq!(grid_w, full_w, "avail {avail}");
+            assert_eq!(tile.x, ALBUM_TILE_W, "avail {avail}");
+            assert!((tile.y - ALBUM_TILE_H).abs() < 0.01, "avail {avail}: tile {tile:?}");
+        }
+    }
+
+    #[test]
+    fn album_grid_shrinks_with_a_narrow_stream() {
+        // A portrait phone-width stream (a 405-wide window
+        // minus the stream's side margins): the grid takes
+        // the bubble share of the stream, not its fixed full
+        // width, and the tiles keep their aspect as they
+        // shrink.
+        let (tile, grid_w) = album_grid(385.0);
+        assert_eq!(grid_w, 385.0 * BUBBLE_SHARE);
+        assert!(grid_w < ALBUM_TILE_W * 2.0 + ALBUM_GAP);
+        assert_eq!(tile.x, (grid_w - ALBUM_GAP) / 2.0);
+        assert!((tile.y / tile.x - ALBUM_TILE_H / ALBUM_TILE_W).abs() < 0.001);
+    }
+
+    #[test]
+    fn album_grid_never_spans_the_stream() {
+        // Across the whole supported range, from below the
+        // minimum window to very wide: the grid never exceeds
+        // the bubble cap for the stream it sits in, and never
+        // exceeds the stream itself.
+        for avail in (120..=2000).step_by(20).map(|w| w as f32) {
+            let (_, grid_w) = album_grid(avail);
+            assert!(grid_w <= avail * BUBBLE_SHARE + 0.01, "avail {avail}: grid {grid_w}");
+            assert!(grid_w <= MAX_BUBBLE_W, "avail {avail}: grid {grid_w}");
+            assert!(grid_w <= avail, "avail {avail}: grid {grid_w}");
+        }
+    }
 
     #[test]
     fn file_card_insets_its_row_on_every_side() {

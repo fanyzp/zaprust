@@ -4276,7 +4276,7 @@ mod tests {
     };
     use eframe::egui::{Pos2, Rect, Vec2};
 
-#[test]
+    #[test]
     fn album_grid_keeps_its_full_size_at_desktop_widths() {
         // At any stream width where the bubble cap does not
         // bite (the two-pane chat column is never narrower
@@ -4291,7 +4291,7 @@ mod tests {
         }
     }
 
-#[test]
+    #[test]
     fn album_grid_shrinks_with_a_narrow_stream() {
         // A portrait phone-width stream (a 405-wide window
         // minus the stream's side margins): the grid takes
@@ -4305,7 +4305,7 @@ mod tests {
         assert!((tile.y / tile.x - ALBUM_TILE_H / ALBUM_TILE_W).abs() < 0.001);
     }
 
-#[test]
+    #[test]
     fn album_grid_never_spans_the_stream() {
         // Across the whole supported range, from below the
         // minimum window to very wide: the grid never exceeds
@@ -4319,7 +4319,7 @@ mod tests {
         }
     }
 
-#[test]
+    #[test]
     fn bubble_radius_sits_on_the_small_step_of_the_radius_scale() {
         // The WhatsApp shape's modest radius: the canonical
         // scale's small step, not the retired 15 px exception.
@@ -4327,7 +4327,7 @@ mod tests {
         assert_eq!(BUBBLE_RADIUS, 12);
     }
 
-#[test]
+    #[test]
     fn tail_diamond_centers_on_the_speaker_side_top_corner() {
         let rect = Rect::from_min_max(Pos2::new(100.0, 50.0), Pos2::new(300.0, 110.0));
         for (outgoing, corner) in [(true, Pos2::new(300.0, 50.0)), (false, Pos2::new(100.0, 50.0))]
@@ -4353,7 +4353,7 @@ mod tests {
         }
     }
 
-#[test]
+    #[test]
     fn tail_diamond_overlaps_the_rounded_corner() {
         // The diamond must stay attached to the bubble: the
         // rounded corner's own diagonal point (where the fill
@@ -4378,7 +4378,7 @@ mod tests {
         }
     }
 
-#[test]
+    #[test]
     fn tail_diamond_mirrors_between_directions() {
         let rect = Rect::from_min_max(Pos2::new(100.0, 50.0), Pos2::new(300.0, 110.0));
         let out = tail_points(rect, true);

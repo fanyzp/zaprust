@@ -1,21 +1,30 @@
 //! System tray residence (Linux): while the
-//! setting is on and a StatusNotifier watcher actually
-//! answers on the session bus, closing the window hides
-//! ZapRust to the tray instead of quitting. The tray menu is
-//! Open and Quit; the tray title carries the unread count.
+//! setting is on and the tray is genuinely hosted on the
+//! session bus, closing the window hides ZapRust to the
+//! tray instead of quitting. The tray menu is Open and
+//! Quit; the tray title carries the unread count.
 //!
-//! The liveness flag is the honesty bound of the feature:
-//! the app must never hide into a tray that does not exist.
-//! It is driven by the tray library's own watcher callbacks,
-//! which fire when the item's registration with the
-//! StatusNotifier watcher lands and when that watcher goes
-//! away, so the close path's answer is never older than the
-//! registration itself. The tray itself is ksni, a
-//! pure-Rust StatusNotifierItem over D-Bus: no native
-//! appindicator library is involved. Menu actions run on
-//! the tray's D-Bus thread and act on the window through the
-//! egui context directly, which is what wakes a hidden
-//! window back up.
+//! Genuinely hosted is the honesty bound of the feature,
+//! and it is two facts, not one: the StatusNotifier
+//! watcher accepted the item's registration (the tray
+//! library's watcher callbacks track that half), AND a
+//! StatusNotifierHost is registered with that watcher to
+//! display the item (a monitor thread polls the watcher's
+//! host property for this half). A watcher that answers
+//! with no host behind it displays nothing: the watcher
+//! service can be running while the tray applet or
+//! indicator host that would draw the icon is not, and a
+//! window hidden on the watcher's say-so alone vanishes
+//! with no visible way back and no reachable Quit. The
+//! close path therefore reads the conjunction, and a
+//! window that is already hidden comes back on its own
+//! if the hosting disappears under it, so the hidden
+//! state can never strand the session. The tray itself is
+//! ksni, a pure-Rust StatusNotifierItem over D-Bus: no
+//! native appindicator library is involved. Menu actions
+//! run on the tray's D-Bus thread and act on the window
+//! through the egui context directly, which is what wakes
+//! a hidden window back up.
 //!
 //! Linux-only: ksni speaks StatusNotifierItem over D-Bus,
 //! which macOS and Windows hosts do not run. On other
@@ -40,9 +49,15 @@ pub(crate) struct TrayRuntime {
     /// Title updates and shutdown go through the handle.
     handle: ksni::Handle<TrayState>,
     /// The tray item is registered with a live watcher
-    /// (kept current by the tray's watcher callbacks): the
-    /// window may hide on close.
+    /// (kept current by the tray's watcher callbacks): only
+    /// half of the hide decision, see `genuinely_hosted`.
     live: Arc<AtomicBool>,
+    /// A StatusNotifierHost is registered with the watcher
+    /// (kept current by the host monitor thread): the
+    /// registered item is actually displayed somewhere.
+    host: Arc<AtomicBool>,
+    /// Stops the host monitor thread when the tray stops.
+    monitor_stop: Arc<AtomicBool>,
     /// Quit was chosen in the tray menu: closes are real.
     quit: Arc<AtomicBool>,
 }
@@ -168,16 +183,99 @@ pub(crate) fn intercept_close(quit_requested: bool, tray_live: bool, window_visi
     window_visible && hide_on_close(quit_requested, tray_live)
 }
 
+/// Whether the tray is genuinely there to hide into: the
+/// watcher accepted the item's registration AND a host is
+/// registered with that watcher to display it. The tray
+/// library's watcher callback proves only the first half:
+/// it fires when the registration call answers, and never
+/// looks at whether any host registered. A watcher with no
+/// host displays nothing, so the conjunction is the only
+/// honest liveness.
+#[cfg(target_os = "linux")]
+pub(crate) fn genuinely_hosted(watcher_live: bool, host_registered: bool) -> bool {
+    watcher_live && host_registered
+}
+
+/// Whether a hidden window must come back on its own: the
+/// window is hidden, no quit is in flight, and the tray it
+/// hid into is no longer genuinely hosted. The window
+/// returns instead of stranding the session in a tray that
+/// displays nothing.
+#[cfg(target_os = "linux")]
+pub(crate) fn should_unhide(window_visible: bool, quit_requested: bool, hosted: bool) -> bool {
+    !window_visible && !quit_requested && !hosted
+}
+
+/// How often the host monitor re-reads the watcher's host
+/// property. The close path reads the shared flag, never
+/// the bus, so a wedged bus cannot stall a frame; the
+/// worst case is a sub-second stale answer, and the
+/// unhide net in the frame step covers a hide that lands
+/// inside that gap.
+#[cfg(target_os = "linux")]
+const HOST_POLL: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Polls the StatusNotifier watcher's
+/// IsStatusNotifierHostRegistered property into the
+/// shared flag until told to stop. Any failure (no
+/// session bus, no watcher, a watcher that does not
+/// answer) reads as no host: the safe direction, since a
+/// window that cannot prove it would be displayed must
+/// not hide.
+#[cfg(target_os = "linux")]
+fn spawn_host_monitor(host: Arc<AtomicBool>, stop: Arc<AtomicBool>, ctx: egui::Context) {
+    std::thread::spawn(move || {
+        let connection = zbus::blocking::Connection::session().ok();
+        while !stop.load(Ordering::Relaxed) {
+            let registered = connection.as_ref().and_then(host_registered).unwrap_or(false);
+            if registered != host.load(Ordering::Relaxed) {
+                host.store(registered, Ordering::Relaxed);
+                // Wake the frame step so a window hidden in
+                // this tray reacts to the change now, not
+                // whenever the next unrelated repaint lands.
+                ctx.request_repaint();
+            }
+            let mut waited = std::time::Duration::ZERO;
+            while waited < HOST_POLL && !stop.load(Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                waited += std::time::Duration::from_millis(50);
+            }
+        }
+    });
+}
+
+/// One read of the watcher's host property through the
+/// standard properties interface, uncached so every poll
+/// asks the watcher as it is now.
+#[cfg(target_os = "linux")]
+fn host_registered(connection: &zbus::blocking::Connection) -> Option<bool> {
+    let proxy = zbus::blocking::Proxy::builder(connection)
+        .destination("org.kde.StatusNotifierWatcher")
+        .ok()?
+        .path("/StatusNotifierWatcher")
+        .ok()?
+        .interface("org.kde.StatusNotifierWatcher")
+        .ok()?
+        .cache_properties(zbus::CacheProperties::No)
+        .build()
+        .ok()?;
+    proxy.get_property("IsStatusNotifierHostRegistered").ok()
+}
+
 #[cfg(target_os = "linux")]
 impl App {
     /// The shell's per-frame tray step: starts or stops the
     /// service to match the setting, keeps the tray title's
-    /// unread count current, and turns a window close into a
-    /// hide while the tray is live and no real quit is in
-    /// flight.
+    /// unread count current, turns a window close into a
+    /// hide while the tray is genuinely hosted and no real
+    /// quit is in flight, and brings a hidden window back
+    /// when the hosting it hid into disappears.
     pub(crate) fn tray_frame(&mut self, ctx: &egui::Context) {
         if self.tray_residence && self.tray.is_none() {
             let live = Arc::new(AtomicBool::new(false));
+            let host = Arc::new(AtomicBool::new(false));
+            let monitor_stop = Arc::new(AtomicBool::new(false));
+            spawn_host_monitor(host.clone(), monitor_stop.clone(), ctx.clone());
             let state = TrayState {
                 ctx: ctx.clone(),
                 unread: total_unread(&self.chats),
@@ -188,13 +286,21 @@ impl App {
             let handle = service.handle();
             service.spawn();
             // Until the item's registration lands (the
-            // tray's watcher_online callback), the tray is
-            // not live and closes behave normally.
+            // tray's watcher_online callback) and a host is
+            // registered with the watcher, the tray is not
+            // genuinely hosted and closes behave normally.
             self.tray_last_unread = total_unread(&self.chats);
-            self.tray = Some(TrayRuntime { handle, live, quit: self.quit_requested.clone() });
+            self.tray = Some(TrayRuntime {
+                handle,
+                live,
+                host,
+                monitor_stop,
+                quit: self.quit_requested.clone(),
+            });
         }
         if !self.tray_residence {
             if let Some(runtime) = self.tray.take() {
+                runtime.monitor_stop.store(true, Ordering::Relaxed);
                 runtime.handle.shutdown();
             }
             return;
@@ -209,29 +315,38 @@ impl App {
         }
         let close_requested = ctx.input(|i| i.viewport().close_requested());
         let window_visible = ctx.input(|i| i.viewport().visible()) != Some(false);
-        if close_requested
-            && intercept_close(
-                runtime.quit.load(Ordering::Relaxed),
-                runtime.live.load(Ordering::Relaxed),
-                window_visible,
-            )
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            // The first hide of a run says where the window
-            // went and where Quit lives: a window that simply
-            // vanishes reads as a quit that did not happen,
-            // and the tray menu is otherwise undiscoverable
-            // to anyone who does not already know it is there.
-            if !self.tray_hide_notice_shown {
-                self.tray_hide_notice_shown = true;
-                crate::notify::fire_os_notification(
-                    "ZapRust is still running".to_owned(),
-                    "ZapRust moved to the system tray. Open it again from the tray icon, or quit from the tray icon's menu."
-                        .to_owned(),
-                    false,
-                );
+        let quit = runtime.quit.load(Ordering::Relaxed);
+        let hosted = genuinely_hosted(
+            runtime.live.load(Ordering::Relaxed),
+            runtime.host.load(Ordering::Relaxed),
+        );
+        if close_requested {
+            if intercept_close(quit, hosted, window_visible) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                // The first hide of a run says where the window
+                // went and where Quit lives: a window that simply
+                // vanishes reads as a quit that did not happen,
+                // and the tray menu is otherwise undiscoverable
+                // to anyone who does not already know it is there.
+                if !self.tray_hide_notice_shown {
+                    self.tray_hide_notice_shown = true;
+                    crate::notify::fire_os_notification(
+                        "ZapRust is still running".to_owned(),
+                        "ZapRust moved to the system tray. Open it again from the tray icon, or quit from the tray icon's menu."
+                            .to_owned(),
+                        false,
+                    );
+                }
             }
+        } else if should_unhide(window_visible, quit, hosted) {
+            // The tray this window hid into is no longer
+            // genuinely hosted (the watcher or its host went
+            // away under it): bring the window back rather
+            // than strand the session where nothing is
+            // displayed and no Quit can be reached.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
     }
 }
@@ -297,6 +412,35 @@ mod tests {
         assert!(live.load(Ordering::Relaxed), "registration raises liveness");
         assert!(ksni::Tray::watcher_offine(&state), "the service stays up for a returning watcher");
         assert!(!live.load(Ordering::Relaxed), "the watcher going away drops liveness");
+    }
+
+    /// Genuine hosting is a conjunction: registration with
+    /// the watcher alone never suffices, because a watcher
+    /// with no registered host displays nothing. This is
+    /// the case the watcher-callback liveness missed: the
+    /// watcher answered, the window hid, and no icon or
+    /// menu existed anywhere to come back to.
+    #[test]
+    fn genuine_hosting_needs_a_watcher_and_a_host() {
+        assert!(genuinely_hosted(true, true), "watcher and host: the tray is really there");
+        assert!(!genuinely_hosted(true, false), "a watcher with no host displays nothing");
+        assert!(
+            !genuinely_hosted(false, true),
+            "a host without the item's registration shows no ZapRust icon"
+        );
+        assert!(!genuinely_hosted(false, false), "neither half, no tray");
+    }
+
+    /// The unhide net: a hidden window returns when its
+    /// hosting is gone, but a visible window is left alone,
+    /// a hosted hidden window stays hidden, and a quit in
+    /// flight is never fought.
+    #[test]
+    fn hidden_window_returns_when_its_hosting_disappears() {
+        assert!(should_unhide(false, false, false), "hidden into a vanished tray: come back");
+        assert!(!should_unhide(false, false, true), "hidden into a live tray: stay hidden");
+        assert!(!should_unhide(true, false, false), "a visible window is not the net's business");
+        assert!(!should_unhide(false, true, false), "a quit in flight closes, never unhides");
     }
 
     /// The tray menu is the quit path of last resort while

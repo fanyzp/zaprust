@@ -1884,6 +1884,9 @@ pub(super) fn body_for(kind: &LiveMessageKind, view_once: bool, text: Option<&st
         }
         LiveMessageKind::Other(label) => label.clone(),
         LiveMessageKind::Unsupported(label) => label.clone(),
+        // The placeholder carries no body: every surface
+        // derives the standard sentence from the kind.
+        LiveMessageKind::Unavailable => String::new(),
         LiveMessageKind::Text => "Message".to_owned(),
     }
 }

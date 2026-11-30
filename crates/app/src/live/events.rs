@@ -9931,6 +9931,72 @@ mod burst_drain_tests {
         );
     }
 
+    /// Global search completeness: the store page is
+    /// newest-first across every chat, and the app drops the
+    /// hits of locked chats (and of chats the roster does not
+    /// hold). A locked chat owning the newest matches must
+    /// not starve the page: the search widens its fetch until
+    /// the cap of valid hits is filled or the store runs out.
+    #[test]
+    fn global_search_pages_past_locked_hits() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        const LOCKED_JID: &str = "6281111111111@s.whatsapp.net";
+        const OPEN_JID: &str = "6282222222222@s.whatsapp.net";
+        let locked_id = jid_id(LOCKED_JID);
+        let open_id = jid_id(OPEN_JID);
+        let mut locked_chat = core::model::demo_announcement_chat();
+        locked_chat.id = locked_id;
+        locked_chat.locked = true;
+        locked_chat.title = "Locked".to_owned();
+        let mut open_chat = core::model::demo_announcement_chat();
+        open_chat.id = open_id;
+        open_chat.title = "Open".to_owned();
+        app.chats = vec![locked_chat, open_chat];
+        {
+            let store = app.live.as_ref().unwrap().store.as_ref().unwrap();
+            let mut batch: Vec<(LiveMessage, i64)> = Vec::new();
+            for i in 0..150i64 {
+                batch.push((
+                    LiveMessage::text(
+                        format!("lock{i}"),
+                        LOCKED_JID,
+                        Some("Sender".to_owned()),
+                        "zebra in the locked chat",
+                        BASE_TS + 10_000 + i,
+                        false,
+                    ),
+                    0,
+                ));
+            }
+            for i in 0..3i64 {
+                batch.push((
+                    LiveMessage::text(
+                        format!("open{i}"),
+                        OPEN_JID,
+                        Some("Sender".to_owned()),
+                        "zebra in the open chat",
+                        BASE_TS + i,
+                        false,
+                    ),
+                    0,
+                ));
+            }
+            store.upsert_messages(&batch).unwrap();
+        }
+        app.search = "zebra".to_owned();
+        app.refresh_global_search();
+        assert_eq!(
+            app.global_search.hits.len(),
+            3,
+            "the open chat's hits survive a locked chat owning the newest matches"
+        );
+        assert!(
+            app.global_search.hits.iter().all(|h| h.chat_id == open_id),
+            "no locked hit is shown"
+        );
+        assert!(!app.global_search.capped, "the store was exhausted, not capped");
+    }
+
     /// A kept disappearing message the backend
     /// redelivers while the session flag map holds no entry
     /// for it (beyond the seed window, or trimmed) keeps its

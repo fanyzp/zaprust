@@ -2832,6 +2832,18 @@ pub enum ReceiptKind {
     Read,
     /// Voice/video message played.
     Played,
+    /// Read by the account holder on another of their own
+    /// devices. The wire type does not always carry the
+    /// self-ness (a plain `read` authored by the account
+    /// itself means the same), so the library classifies by
+    /// author and the backend surfaces its verdict as this
+    /// kind: it is the live signal that a chat was read
+    /// elsewhere, and the app adopts the named incoming
+    /// messages as read from it.
+    ReadSelf,
+    /// Played by the account holder on another of their own
+    /// devices; the played counterpart of [`ReceiptKind::ReadSelf`].
+    PlayedSelf,
 }
 
 /// Persisted delivery state of an outgoing message, as synced
@@ -2892,8 +2904,10 @@ impl From<ReceiptKind> for DeliveryState {
     fn from(k: ReceiptKind) -> Self {
         match k {
             ReceiptKind::Sent => Self::Sent,
-            ReceiptKind::Delivered | ReceiptKind::Played => Self::Delivered,
-            ReceiptKind::Read => Self::Read,
+            ReceiptKind::Delivered | ReceiptKind::Played | ReceiptKind::PlayedSelf => {
+                Self::Delivered
+            }
+            ReceiptKind::Read | ReceiptKind::ReadSelf => Self::Read,
         }
     }
 }
@@ -3865,7 +3879,10 @@ pub enum BackendEvent {
         /// The structured failure (kind and stage).
         failure: SendFailure,
     },
-    /// A delivery/read receipt for outgoing messages.
+    /// A delivery/read receipt. Most kinds report on
+    /// outgoing messages; the self kinds instead report the
+    /// account holder reading incoming messages on another
+    /// device.
     Receipt {
         /// Chat JID.
         chat_jid: String,

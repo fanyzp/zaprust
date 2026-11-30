@@ -70,8 +70,7 @@ fn bench_filter_chats_search() {
     let start = Instant::now();
     let mut total = 0usize;
     for _ in 0..iters {
-        total += core::filter::filter_chats(&chats, core::filter::ChatFilter::All, "number")
-            .len();
+        total += core::filter::filter_chats(&chats, core::filter::ChatFilter::All, "number").len();
     }
     let elapsed = start.elapsed();
     let allocs = allocs_now() - before;

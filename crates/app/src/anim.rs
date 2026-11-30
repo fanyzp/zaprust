@@ -268,7 +268,9 @@ pub(crate) fn message_entrance(
     near_end: bool,
     enabled: bool,
 ) -> (f32, f32) {
-    let fresh = ui.data_mut(|d| d.get_temp_mut_or_default::<StreamSeen>(stream_id()).observe(chat_id, msg_id));
+    let fresh = ui.data_mut(|d| {
+        d.get_temp_mut_or_default::<StreamSeen>(stream_id()).observe(chat_id, msg_id)
+    });
     if !fresh || !near_end || !enabled {
         return (1.0, 0.0);
     }
@@ -711,7 +713,9 @@ pub(crate) fn typing_dots(ui: &mut egui::Ui, color: Color32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{activation_params, activation_scale, bump, ease_out, PopRun, StreamSeen, STREAM_SEEN_CAP};
+    use super::{
+        activation_params, activation_scale, bump, ease_out, PopRun, StreamSeen, STREAM_SEEN_CAP,
+    };
 
     #[test]
     fn stream_seen_stays_bounded_in_a_long_chat() {

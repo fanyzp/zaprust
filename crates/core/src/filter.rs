@@ -67,10 +67,7 @@ fn contains_folded(haystack: &str, needle: &str) -> bool {
         return true;
     }
     if haystack.is_ascii() && needle.is_ascii() {
-        haystack
-            .as_bytes()
-            .windows(needle.len())
-            .any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
+        haystack.as_bytes().windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
     } else {
         haystack.to_lowercase().contains(needle)
     }
@@ -363,7 +360,11 @@ mod tests {
                 haystack.to_lowercase().contains(&needle),
                 "definition agreement for {haystack:?} / {raw_needle:?}"
             );
-            assert_eq!(contains_folded(haystack, &needle), expected, "{haystack:?} / {raw_needle:?}");
+            assert_eq!(
+                contains_folded(haystack, &needle),
+                expected,
+                "{haystack:?} / {raw_needle:?}"
+            );
         }
     }
 

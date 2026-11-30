@@ -637,7 +637,7 @@ mod tests {
         assert!(text.contains(&format!("App version: {}", env!("CARGO_PKG_VERSION"))), "{text}");
         assert!(text.contains("Session: mode=demo, connected=no, sync=not applicable"), "{text}");
         let url = report.issue_url();
-        assert!(url.starts_with("https://github.com/fanyzp/zaprust/issues/new?title="), "{url}");
+        assert!(url.starts_with("https://github.com/t3z4/zaprust/issues/new?title="), "{url}");
     }
 
     /// When the opener succeeds, nothing is copied and no

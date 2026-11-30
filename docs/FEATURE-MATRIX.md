@@ -132,21 +132,20 @@ needs fixing.
 ## Native features (formerly plugins)
 
 ZapRust has no plugin system. Everything that used to be a
-plugin is a native feature of the app: compiled in, always
-present, switched on or off in Settings. Each feature's logic
+plugin is a native feature of the app: compiled in and always
+present; there are no feature switches. Each feature's logic
 lives in its own crate under `crates/features/`, unit-tested
 there; the app crate wires the features into the UI and the
 live session.
 
-| Feature | Crate | Settings home | Notes |
-|---|---|---|---|
-| Chat Export | `crates/features/export-chat` | Features | Export the open chat as Markdown, or as a ZIP with its media attachments and a manifest |
-| Stickers | `crates/features/stickers` | Features | Sticker packs in the media picker, plus the synced Favorites and Recents sections above them (favorites and recent removals from the account's app-state sync, persisted in the archive, resolved against the references archived with the messages that carried them, fetched by reference and sent as stickers) |
+| Feature | Crate | Notes |
+|---|---|---|
+| Chat Export | `crates/features/export-chat` | Export the open chat as Markdown, or as a ZIP with its media attachments and a manifest |
+| Stickers | `crates/features/stickers` | Sticker packs in the media picker, plus the synced Favorites and Recents sections above them (favorites and recent removals from the account's app-state sync, persisted in the archive, resolved against the references archived with the messages that carried them, fetched by reference and sent as stickers) |
 
-Feature switches persist in `settings.json` (`features` map).
-Upgrading from a plugin-era install
-migrates the old install book and per-plugin settings into the
-native stores on first run.
+Plugin-era bookkeeping files are no longer read. A stored
+settings document from an older build loads with its retired
+keys ignored.
 
 ## Notes
 

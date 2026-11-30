@@ -24,8 +24,8 @@ zaprust/
 │  │              SQLite), PRAGMA user_version migrations.
 │  ├─ features/   One crate per native feature (export,
 │  │              stickers).
-│  │              Compiled in, switched
-│  │              in Settings; there is no plugin system.
+│  │              Compiled in, always present;
+│  │              there is no plugin system.
 │  └─ app/        The egui binary (bin name: zaprust). Screens,
 │                  live session wiring, demo data. Conversation,
 │                  rich-message surfaces, the attach flow

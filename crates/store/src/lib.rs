@@ -6145,10 +6145,18 @@ mod tests {
         assert_eq!(row.0.kind, backend::LiveMessageKind::Unavailable);
         assert!(row.0.body.is_empty(), "the placeholder stores no body");
         assert!(
-            store.search_messages("decrypted", 10).unwrap().iter().all(|h| h.message_id != "lost-1"),
+            store
+                .search_messages("decrypted", 10)
+                .unwrap()
+                .iter()
+                .all(|h| h.message_id != "lost-1"),
             "search must not match the placeholder"
         );
-        assert_eq!(store.search_messages("decrypted", 10).unwrap().len(), 1, "the control still matches");
+        assert_eq!(
+            store.search_messages("decrypted", 10).unwrap().len(),
+            1,
+            "the control still matches"
+        );
     }
 
     /// Global search finds text across chats, newest first,

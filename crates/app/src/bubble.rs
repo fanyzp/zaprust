@@ -899,7 +899,8 @@ fn paint_view_once_special_row(
         accent,
     );
     let color = rgb(t.text_primary);
-    let g = layout_text(ui, sentence, FontId::proportional(15.0), color, (inner_w - 34.0).max(40.0));
+    let g =
+        layout_text(ui, sentence, FontId::proportional(15.0), color, (inner_w - 34.0).max(40.0));
     painter.galley(Pos2::new(x + 32.0, y + 3.0), g, color);
 }
 

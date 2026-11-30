@@ -1971,7 +1971,6 @@ impl crate::state::App {
             self.send_backend(BackendCommand::SetTyping { chat_jid: jid, typing });
         }
     }
-
 }
 
 #[cfg(test)]

@@ -32,8 +32,8 @@ use super::translate::{
     translate_event, translate_message, translate_special, translate_status,
 };
 use super::util::{
-    abort_latest, build_message_target, cap_event_secrets, cap_poll_secrets, download_proto,
-    error_words, event_response_payload, fetch_photo_by_ref, fetch_photo_bytes,
+    abort_latest, app_state_error_words, build_message_target, cap_event_secrets, cap_poll_secrets,
+    download_proto, error_words, event_response_payload, fetch_photo_by_ref, fetch_photo_bytes,
     fetch_video_file_by_ref, fetch_video_to_file, fetch_voice_by_ref, fetch_voice_bytes,
     lock_cache, parse_address, poll_vote_payload, proto_is_view_once, received_event_secret,
     received_poll_secret, selected_indices, send_failure, spawn_latest, unix_now, EventSecrets,
@@ -3838,7 +3838,7 @@ pub(super) async fn run_async(
                             {
                                 fail(format!(
                                     "Marking the chat as unread failed: {}",
-                                    error_words(&e)
+                                    app_state_error_words(&e)
                                 ));
                             }
                         }
@@ -3859,7 +3859,7 @@ pub(super) async fn run_async(
                             {
                                 fail(format!(
                                     "Marking the chat as read failed: {}",
-                                    error_words(&e)
+                                    app_state_error_words(&e)
                                 ));
                             }
                         }

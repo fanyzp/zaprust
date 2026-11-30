@@ -6128,6 +6128,29 @@ mod tests {
         LiveMessage::text(id, chat, Some("Ana".to_owned()), body, ts, false)
     }
 
+    /// An undecryptable placeholder round-trips as its own
+    /// kind with an empty body, and search never matches it:
+    /// it is a placeholder, not content, so even the words of
+    /// the sentence it renders find nothing.
+    #[test]
+    fn an_undecryptable_placeholder_round_trips_and_stays_out_of_search() {
+        let store = Store::open_in_memory().unwrap();
+        let chat = "111@s.whatsapp.net";
+        let mut lost = search_text("lost-1", chat, "", 100);
+        lost.kind = backend::LiveMessageKind::Unavailable;
+        store.upsert_message(&lost, 0).unwrap();
+        store.upsert_message(&search_text("ctrl", chat, "decrypted control", 200), 0).unwrap();
+        let loaded = store.messages(chat).unwrap();
+        let row = loaded.iter().find(|(m, _)| m.id == "lost-1").unwrap();
+        assert_eq!(row.0.kind, backend::LiveMessageKind::Unavailable);
+        assert!(row.0.body.is_empty(), "the placeholder stores no body");
+        assert!(
+            store.search_messages("decrypted", 10).unwrap().iter().all(|h| h.message_id != "lost-1"),
+            "search must not match the placeholder"
+        );
+        assert_eq!(store.search_messages("decrypted", 10).unwrap().len(), 1, "the control still matches");
+    }
+
     /// Global search finds text across chats, newest first,
     /// case-insensitively, and reports the chat each hit lives
     /// in (design standard section 25).

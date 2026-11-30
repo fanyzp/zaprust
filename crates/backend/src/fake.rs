@@ -470,72 +470,6 @@ fn default_members() -> Vec<crate::GroupMemberRow> {
     ]
 }
 
-/// The short kind name the command log records for an
-/// interactive send.
-fn spec_log_name(spec: &crate::InteractiveSpec) -> &'static str {
-    match spec {
-        crate::InteractiveSpec::Buttons { .. } => "buttons",
-        crate::InteractiveSpec::List { .. } => "list",
-        crate::InteractiveSpec::Carousel { .. } => "carousel",
-    }
-}
-
-/// The echo body and kind an interactive send produces in the
-/// fake: the same shapes the live builder puts on the wire,
-/// with the same positional choice ids.
-fn interactive_echo_parts(spec: &crate::InteractiveSpec) -> (String, crate::LiveMessageKind) {
-    match spec {
-        crate::InteractiveSpec::Buttons { text, footer, buttons } => (
-            text.clone(),
-            crate::LiveMessageKind::Buttons {
-                footer: footer.clone(),
-                buttons: buttons
-                    .iter()
-                    .enumerate()
-                    .map(|(index, label)| crate::LiveButton {
-                        id: (index + 1).to_string(),
-                        text: label.clone(),
-                        action: None,
-                    })
-                    .collect(),
-            },
-        ),
-        crate::InteractiveSpec::List { title, description, button_label, sections } => {
-            let mut next_row = 0usize;
-            let sections = sections
-                .iter()
-                .map(|(section_title, rows)| crate::LiveListSection {
-                    title: section_title.clone(),
-                    rows: rows
-                        .iter()
-                        .map(|(row_title, row_description)| {
-                            next_row += 1;
-                            crate::LiveListRow {
-                                id: next_row.to_string(),
-                                title: row_title.clone(),
-                                description: row_description.clone(),
-                            }
-                        })
-                        .collect(),
-                })
-                .collect();
-            (
-                title.clone(),
-                crate::LiveMessageKind::ListMsg {
-                    description: description.clone(),
-                    button_label: button_label.clone(),
-                    footer: String::new(),
-                    sections,
-                },
-            )
-        }
-        crate::InteractiveSpec::Carousel { body, cards } => (
-            body.clone(),
-            crate::LiveMessageKind::Carousel { body: body.clone(), cards: cards.clone() },
-        ),
-    }
-}
-
 /// The scripted chats, in display order.
 #[must_use]
 pub fn scripted_chats() -> Vec<LiveChat> {
@@ -3122,50 +3056,6 @@ impl Backend for FakeBackend {
                         events.emit(BackendEvent::MessageUpsert(reply));
                     }
                 }
-                BackendCommand::SendInteractive { chat_jid, send_id, spec } => {
-                    let send_id =
-                        send_id.unwrap_or_else(|| format!("fake-sent-{}", sent_counter + 1));
-                    if let Some(log) = &command_log {
-                        log.lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .push(format!("send_interactive:{chat_jid}:{}", spec_log_name(&spec)));
-                    }
-                    if take_failure("SendInteractive") {
-                        // The real backend answers a failed chat
-                        // send with the structured event, never a
-                        // worded Error, so the fake does the same:
-                        // demo and tests exercise the real path.
-                        events.emit(BackendEvent::MessageSendFailed {
-                            chat_jid: chat_jid.clone(),
-                            message_id: send_id.clone(),
-                            failure: crate::SendFailure {
-                                kind: crate::SendFailureKind::Offline,
-                                stage: crate::SendFailureStage::Other,
-                            },
-                        });
-                    } else {
-                        sent_counter += 1;
-                        let id = send_id;
-                        let ts = 1_700_000_300 + i64::try_from(sent_counter).unwrap_or(0);
-                        let (body, kind) = interactive_echo_parts(&spec);
-                        let mut echo =
-                            LiveMessage::text(id.clone(), chat_jid.clone(), None, body, ts, true);
-                        echo.kind = kind;
-                        events.emit(BackendEvent::MessageSent {
-                            chat_jid: chat_jid.clone(),
-                            message_id: id.clone(),
-                        });
-                        events.emit(BackendEvent::MessageUpsert(echo));
-                        events.emit(BackendEvent::Receipt {
-                            chat_jid: chat_jid.clone(),
-                            message_ids: vec![id.clone()],
-                            kind: crate::ReceiptKind::Delivered,
-                            at: ts,
-                            actor: None,
-                        });
-                        defer_read_receipt(events.clone(), chat_jid, id, ts);
-                    }
-                }
                 BackendCommand::SendInteractiveResponse {
                     chat_jid,
                     send_id,
@@ -3184,8 +3074,9 @@ impl Backend for FakeBackend {
                     let send_id =
                         send_id.unwrap_or_else(|| format!("fake-sent-{}", sent_counter + 1));
                     if take_failure("SendInteractiveResponse") {
-                        // Same structured failure as the sibling
-                        // interactive send above.
+                        // The real backend answers a failed send
+                        // with the structured event, never a
+                        // worded Error, so the fake does the same.
                         events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
                             message_id: send_id.clone(),
@@ -7297,8 +7188,8 @@ mod tests {
 
     /// The fake scripts the whole group and interactive
     /// surface: add-with-history and its retry, member
-    /// labels, reports to admins, and interactive sends
-    /// and answers.
+    /// labels, reports to admins, and interactive
+    /// answers.
     #[test]
     fn group_long_tail_surface_is_scripted() {
         let ch = start(FakeBackend::auto());
@@ -7456,28 +7347,7 @@ mod tests {
         assert_eq!(reports.len(), 2, "seeded plus new: {reports:?}");
         assert!(reports.iter().any(|r| r.message_id == "fake-carousel-1"));
         assert!(reports.iter().any(|r| r.message_id == "fake-loc-1"));
-        // Interactive sends echo with their kind; an answer
-        // echoes as its chosen text.
-        ch.commands
-            .send(BackendCommand::SendInteractive {
-                chat_jid: FAKE_GROUP_JID.to_owned(),
-                send_id: None,
-                spec: crate::InteractiveSpec::Buttons {
-                    text: "Lunch?".to_owned(),
-                    footer: String::new(),
-                    buttons: vec!["Yes".to_owned(), "No".to_owned()],
-                },
-            })
-            .unwrap();
-        let events = collect_until(&ch, &|e| matches!(e, BackendEvent::MessageUpsert(_)));
-        assert!(
-            events.iter().any(|e| matches!(
-                e,
-                BackendEvent::MessageUpsert(m)
-                    if matches!(m.kind, crate::LiveMessageKind::Buttons { .. }) && m.body == "Lunch?"
-            )),
-            "the buttons echo carries its kind: {events:?}"
-        );
+        // An interactive answer echoes as its chosen text.
         ch.commands
             .send(BackendCommand::SendInteractiveResponse {
                 chat_jid: FAKE_GROUP_JID.to_owned(),

@@ -1746,12 +1746,22 @@ impl crate::state::App {
                     });
                 }
                 let chat_id = jid_id(&chat_jid);
+                // A self receipt reports the account holder
+                // reading on another device: its named incoming
+                // messages are adopted as read below (the unread
+                // adoption), and the group cap does not apply to
+                // it, because the actor is the account itself,
+                // not one member among many.
+                let self_receipt = matches!(kind, ReceiptKind::ReadSelf | ReceiptKind::PlayedSelf);
                 for pid in &message_ids {
                     let mid = message_id(&chat_jid, pid);
                     let mut delivery = match kind {
                         ReceiptKind::Sent => Delivery::Sent,
                         ReceiptKind::Delivered => Delivery::Delivered,
-                        ReceiptKind::Read | ReceiptKind::Played => Delivery::Read,
+                        ReceiptKind::Read
+                        | ReceiptKind::ReadSelf
+                        | ReceiptKind::Played
+                        | ReceiptKind::PlayedSelf => Delivery::Read,
                     };
                     // Group correctness: one member's receipt is
                     // not everyone's. A named actor's Read in a
@@ -1763,7 +1773,7 @@ impl crate::state::App {
                         .iter()
                         .find(|c| c.id == chat_id)
                         .is_some_and(|c| c.kind == core::model::ChatKind::Group);
-                    if is_group && actor.is_some() && delivery == Delivery::Read {
+                    if is_group && !self_receipt && actor.is_some() && delivery == Delivery::Read {
                         delivery = Delivery::Delivered;
                     }
                     // First sight of this message's history:
@@ -1894,12 +1904,15 @@ impl crate::state::App {
                     if session.store.is_some() {
                         let state = match kind {
                             ReceiptKind::Sent => backend::DeliveryState::Sent,
-                            ReceiptKind::Delivered | ReceiptKind::Played => {
-                                backend::DeliveryState::Delivered
+                            ReceiptKind::Delivered
+                            | ReceiptKind::Played
+                            | ReceiptKind::PlayedSelf => backend::DeliveryState::Delivered,
+                            ReceiptKind::Read | ReceiptKind::ReadSelf => {
+                                backend::DeliveryState::Read
                             }
-                            ReceiptKind::Read => backend::DeliveryState::Read,
                         };
-                        let group_named_actor = actor.is_some()
+                        let group_named_actor = !self_receipt
+                            && actor.is_some()
                             && self
                                 .chats
                                 .iter()
@@ -1966,6 +1979,15 @@ impl crate::state::App {
                             self.persist_chat_row(chat_id);
                         }
                     }
+                }
+                // A self receipt's real payload is the unread
+                // adoption: the named incoming messages were
+                // read on another device, so they leave the
+                // pending receipt queue and the badge. Nothing
+                // is sent back (the other device already sent
+                // the receipts the sender will ever see).
+                if self_receipt {
+                    self.apply_self_read_receipt(chat_id, &message_ids);
                 }
                 if self.selected_chat == chat_id {
                     self.sync_conversation();
@@ -14158,6 +14180,269 @@ mod chat_state_routing_tests {
         drain_all(&mut app, &ctx);
         assert_eq!(chat_unread(&app), 1, "a count of zero still shows the chat as unread");
         assert_eq!(store_row(&app).unread, 1);
+    }
+
+    /// A chat read on another device also reports as a self
+    /// receipt naming the messages it covered (the live
+    /// counterpart of the app-state path above, and the only
+    /// signal an ordinary read on the phone or WhatsApp Web
+    /// sends): the badge clears in the mirror and the
+    /// archive, the pending receipt queue drains, and no
+    /// command ever goes out for it.
+    #[test]
+    pub(super) fn self_read_receipt_clears_unread_without_sending_receipts() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        for (pid, ts) in [("r1", BASE_TS), ("r2", BASE_TS + 60)] {
+            tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+                pid,
+                CHAT_JID,
+                Some("Sender".to_owned()),
+                "unread",
+                ts,
+                false,
+            )))
+            .unwrap();
+        }
+        drain_all(&mut app, &ctx);
+        assert_eq!(chat_unread(&app), 2, "two arrivals raise the badge");
+        assert_eq!(
+            app.unread_live.get(&chat_id).map(Vec::len),
+            Some(2),
+            "both receipts are pending locally"
+        );
+
+        tx.send(BackendEvent::Receipt {
+            chat_jid: CHAT_JID.to_owned(),
+            message_ids: vec!["r1".to_owned(), "r2".to_owned()],
+            kind: ReceiptKind::ReadSelf,
+            at: BASE_TS + 120,
+            actor: Some(backend::fake::FAKE_OWN_JID.to_owned()),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(chat_unread(&app), 0, "the self receipt clears the badge");
+        assert_eq!(store_row(&app).unread, 0, "and the archive row follows");
+        assert!(
+            !app.unread_live.contains_key(&chat_id),
+            "the pending receipts are dropped, not kept for a later flush"
+        );
+        assert!(cmd_rx.try_recv().is_err(), "adopting a remote read sends nothing back");
+
+        // A genuine local read action afterwards finds
+        // nothing left to mark.
+        app.selected_chat = chat_id;
+        app.note_read_engagement();
+        assert!(cmd_rx.try_recv().is_err(), "no receipts go out after the remote read");
+    }
+
+    /// A self receipt covers the read up to its newest named
+    /// message: a message that arrived after that read is a
+    /// new unread and keeps its badge and its queue slot.
+    #[test]
+    pub(super) fn self_read_receipt_keeps_unread_that_arrived_after_the_read() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        for (pid, ts) in [("r1", BASE_TS), ("r2", BASE_TS + 60)] {
+            tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+                pid,
+                CHAT_JID,
+                Some("Sender".to_owned()),
+                "unread",
+                ts,
+                false,
+            )))
+            .unwrap();
+        }
+        drain_all(&mut app, &ctx);
+        assert_eq!(chat_unread(&app), 2, "two arrivals raise the badge");
+
+        tx.send(BackendEvent::Receipt {
+            chat_jid: CHAT_JID.to_owned(),
+            message_ids: vec!["r1".to_owned()],
+            kind: ReceiptKind::ReadSelf,
+            at: BASE_TS + 90,
+            actor: Some(backend::fake::FAKE_OWN_JID.to_owned()),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(chat_unread(&app), 1, "only the covered message clears");
+        assert_eq!(store_row(&app).unread, 1, "and the archive row follows");
+        assert_eq!(
+            app.unread_live.get(&chat_id).map(Vec::as_slice),
+            Some(&["r2".to_owned()][..]),
+            "the later arrival stays queued for its own read"
+        );
+    }
+
+    /// WhatsApp reads are a prefix: a self receipt naming
+    /// only the newest unread message still adopts the
+    /// earlier ones it was read together with.
+    #[test]
+    pub(super) fn self_read_receipt_adopts_the_prefix_up_to_the_newest_named() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        for (pid, ts) in [("r1", BASE_TS), ("r2", BASE_TS + 60), ("r3", BASE_TS + 120)] {
+            tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+                pid,
+                CHAT_JID,
+                Some("Sender".to_owned()),
+                "unread",
+                ts,
+                false,
+            )))
+            .unwrap();
+        }
+        drain_all(&mut app, &ctx);
+        assert_eq!(chat_unread(&app), 3, "three arrivals raise the badge");
+
+        tx.send(BackendEvent::Receipt {
+            chat_jid: CHAT_JID.to_owned(),
+            message_ids: vec!["r3".to_owned()],
+            kind: ReceiptKind::ReadSelf,
+            at: BASE_TS + 180,
+            actor: Some(backend::fake::FAKE_OWN_JID.to_owned()),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(chat_unread(&app), 0, "the whole prefix clears");
+        assert_eq!(store_row(&app).unread, 0, "and the archive row follows");
+        assert!(
+            !app.unread_live.contains_key(&chat_id),
+            "the whole queue was read on the other device"
+        );
+    }
+
+    /// The badge can stand with an empty receipt queue (it
+    /// was seeded before this session and restored from the
+    /// archive): a self receipt naming those mirrored
+    /// messages still clears it, because the adoption counts
+    /// named messages, not just queued ones.
+    #[test]
+    pub(super) fn self_read_receipt_clears_a_seeded_badge_with_an_empty_queue() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        for (pid, ts) in [("r1", BASE_TS), ("r2", BASE_TS + 60)] {
+            tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+                pid,
+                CHAT_JID,
+                Some("Sender".to_owned()),
+                "unread",
+                ts,
+                false,
+            )))
+            .unwrap();
+        }
+        drain_all(&mut app, &ctx);
+        assert_eq!(chat_unread(&app), 2, "two arrivals raise the badge");
+        // Stage the post-restart shape directly: the badge
+        // stands, this session's queue is gone.
+        app.unread_live.remove(&chat_id);
+
+        tx.send(BackendEvent::Receipt {
+            chat_jid: CHAT_JID.to_owned(),
+            message_ids: vec!["r1".to_owned(), "r2".to_owned()],
+            kind: ReceiptKind::ReadSelf,
+            at: BASE_TS + 120,
+            actor: Some(backend::fake::FAKE_OWN_JID.to_owned()),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(chat_unread(&app), 0, "the seeded badge clears by name");
+        assert_eq!(store_row(&app).unread, 0, "and the archive row follows");
+    }
+
+    /// A chat never opened this session holds its unread
+    /// messages only in the archive: the adoption resolves
+    /// the named messages there and still clears the badge.
+    #[test]
+    pub(super) fn self_read_receipt_resolves_against_the_archive_when_unmirrored() {
+        // A JID of this test's own: the harness archive file
+        // is shared across the suite's runs in one process.
+        const SEED_JID: &str = "556@s.whatsapp.net";
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        tx.send(dm_upsert(SEED_JID)).unwrap();
+        drain_all(&mut app, &ctx);
+        let chat_id = jid_id(SEED_JID);
+        for (pid, ts) in [("s1", BASE_TS), ("s2", BASE_TS + 60)] {
+            let msg =
+                LiveMessage::text(pid, SEED_JID, Some("Sender".to_owned()), "seeded", ts, false);
+            let store = app.live.as_ref().unwrap().store.as_ref().unwrap();
+            store.upsert_message(&msg, 0).unwrap();
+        }
+        // The badge stands at two in the mirror and the
+        // archive, with no mirrored rows and no queue.
+        if let Some(chat) = app.chats.iter_mut().find(|c| c.id == chat_id) {
+            chat.unread = 2;
+        }
+        app.persist_chat_row(chat_id);
+        if let Some(session) = app.live.as_mut() {
+            session.messages.remove(&chat_id);
+        }
+
+        tx.send(BackendEvent::Receipt {
+            chat_jid: SEED_JID.to_owned(),
+            message_ids: vec!["s1".to_owned(), "s2".to_owned()],
+            kind: ReceiptKind::ReadSelf,
+            at: BASE_TS + 120,
+            actor: Some(backend::fake::FAKE_OWN_JID.to_owned()),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+        assert_eq!(chat.unread, 0, "the archive-resolved read clears the badge");
+        let store = app.live.as_ref().unwrap().store.as_ref().unwrap();
+        let row = store
+            .chats()
+            .unwrap()
+            .into_iter()
+            .find(|c| c.jid == SEED_JID)
+            .expect("the chat reached the archive");
+        assert_eq!(row.unread, 0, "and the archive row follows");
+    }
+
+    /// A partner's read receipt reports on my outgoing
+    /// messages; it is not a read of the chat by me and must
+    /// never move the unread badge, even when it names
+    /// incoming messages.
+    #[test]
+    pub(super) fn partner_read_receipt_does_not_clear_unread() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        for (pid, ts) in [("r1", BASE_TS), ("r2", BASE_TS + 60)] {
+            tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+                pid,
+                CHAT_JID,
+                Some("Sender".to_owned()),
+                "unread",
+                ts,
+                false,
+            )))
+            .unwrap();
+        }
+        drain_all(&mut app, &ctx);
+        assert_eq!(chat_unread(&app), 2, "two arrivals raise the badge");
+
+        tx.send(BackendEvent::Receipt {
+            chat_jid: CHAT_JID.to_owned(),
+            message_ids: vec!["r1".to_owned(), "r2".to_owned()],
+            kind: ReceiptKind::Read,
+            at: BASE_TS + 120,
+            actor: Some(CHAT_JID.to_owned()),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(chat_unread(&app), 2, "a partner receipt leaves the badge alone");
+        assert_eq!(
+            app.unread_live.get(&chat_id).map(Vec::len),
+            Some(2),
+            "and the queue stays pending"
+        );
     }
 
     /// An upsert that reports a real count (the fake's initial

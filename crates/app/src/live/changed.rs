@@ -399,6 +399,105 @@ impl crate::state::App {
         self.persist_chat_row(chat_id);
     }
 
+    /// Adopts a read the account holder made on another
+    /// device, reported by a self receipt naming the messages
+    /// it covered. This is the live counterpart of
+    /// [`App::apply_chat_read_changed`]: the app-state path
+    /// carries explicit mark-as-read actions and full syncs,
+    /// but an ordinary read on the phone or WhatsApp Web
+    /// reaches companion devices as a self receipt, and
+    /// before this adoption the receipt path applied it only
+    /// to outgoing ticks, so the badge never moved. The
+    /// named incoming messages are read: they leave the
+    /// pending receipt queue (this client must never receipt
+    /// them itself; the other device already sent the
+    /// receipts) and the badge drops by the number of them
+    /// it still carries. A read is a prefix in WhatsApp:
+    /// opening a chat reads everything up to the newest
+    /// message read, so this session's queued messages at or
+    /// below the newest named message's timestamp are
+    /// adopted too, while anything that arrived after the
+    /// read keeps its unread state. A named message no
+    /// longer held locally cannot be resolved, so it is not
+    /// counted; the history and app-state syncs remain the
+    /// backstop for it. Nothing is sent from here.
+    pub(crate) fn apply_self_read_receipt(&mut self, chat_id: u64, message_ids: &[String]) {
+        // Resolve the chat's known messages as (protocol ID,
+        // timestamp, from_me): the session mirror when it
+        // holds the chat, the archive otherwise (a chat whose
+        // badge was seeded before this session may never have
+        // been opened here, but its rows are on disk).
+        let mut known: Vec<(String, i64, bool)> = Vec::new();
+        if let Some(session) = &self.live {
+            if let Some(rows) = session.messages.get(&chat_id) {
+                known = rows
+                    .iter()
+                    .filter_map(|(ts, m)| {
+                        self.protocol_ids.get(&m.id).map(|pid| (pid.clone(), *ts, m.is_mine()))
+                    })
+                    .collect();
+            }
+            if known.is_empty() {
+                if let (Some(store), Some(jid)) = (&session.store, session.jids.get(&chat_id)) {
+                    if let Ok(rows) = store.messages(jid) {
+                        known = rows
+                            .into_iter()
+                            .map(|(m, _flags)| (m.id, m.timestamp, m.from_me))
+                            .collect();
+                    }
+                }
+            }
+        }
+        if known.is_empty() {
+            return;
+        }
+        let named: std::collections::HashSet<&str> =
+            message_ids.iter().map(String::as_str).collect();
+        let mut cleared: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut watermark: Option<i64> = None;
+        for (pid, ts, from_me) in &known {
+            if !from_me && named.contains(pid.as_str()) {
+                cleared.insert(pid.clone());
+                watermark = Some(watermark.map_or(*ts, |w: i64| w.max(*ts)));
+            }
+        }
+        // The prefix leg: queued messages at or below the
+        // watermark were read in the same action on the other
+        // device, whether or not the receipt named them.
+        if let Some(watermark) = watermark {
+            if let Some(queue) = self.unread_live.get(&chat_id) {
+                let by_pid: std::collections::HashMap<&str, i64> =
+                    known.iter().map(|(pid, ts, _)| (pid.as_str(), *ts)).collect();
+                for pid in queue {
+                    if !cleared.contains(pid)
+                        && by_pid.get(pid.as_str()).is_some_and(|ts| *ts <= watermark)
+                    {
+                        cleared.insert(pid.clone());
+                    }
+                }
+            }
+        }
+        if cleared.is_empty() {
+            return;
+        }
+        if let Some(queue) = self.unread_live.get_mut(&chat_id) {
+            queue.retain(|pid| !cleared.contains(pid));
+            if queue.is_empty() {
+                self.unread_live.remove(&chat_id);
+            }
+        }
+        let cleared_count = u32::try_from(cleared.len()).unwrap_or(u32::MAX);
+        let old = self.chats.iter().find(|c| c.id == chat_id).map_or(0, |c| c.unread);
+        let new = old.saturating_sub(cleared_count);
+        if new != old {
+            self.mutate_mirror_chat(chat_id, |c| c.unread = new);
+            if let Some(session) = &mut self.live {
+                session.note_roster_change();
+            }
+            self.persist_chat_row(chat_id);
+        }
+    }
+
     /// Applies a chat deletion the server reported: the chat
     /// was deleted on the phone, or my own DeleteChat command
     /// was confirmed back (section 24: a whole-chat removal is

@@ -2144,8 +2144,12 @@ pub enum BackendCommand {
     /// verbatim, exactly as the form collected them (the
     /// display name is derived from the first name by the
     /// receiving side). The number is taken as typed, like
-    /// [`BackendCommand::LookupContact`]. Answered with
-    /// exactly one of [`BackendEvent::ContactSaved`] or
+    /// [`BackendCommand::LookupContact`]. `request_id` is the
+    /// caller's per-session save counter, echoed in the
+    /// outcome so a late answer to an abandoned save cannot
+    /// be mistaken for a newer save of the same number.
+    /// Answered with exactly one of
+    /// [`BackendEvent::ContactSaved`] or
     /// [`BackendEvent::ContactSaveFailed`].
     SaveContact {
         /// The phone number as typed.
@@ -2158,6 +2162,8 @@ pub enum BackendCommand {
         /// Also save the contact to the phone's address
         /// book, not only to the WhatsApp contact list.
         save_on_primary: bool,
+        /// The caller's save counter for this dispatch.
+        request_id: u64,
     },
     /// Clear a chat's messages (the chat itself stays in the
     /// list). Destructive: the app confirms first, then applies
@@ -5451,6 +5457,8 @@ pub enum BackendEvent {
     ContactSaved {
         /// The number that was saved, as typed.
         phone: String,
+        /// The save counter of the dispatch it answers.
+        request_id: u64,
     },
     /// A contact save failed (answering
     /// [`BackendCommand::SaveContact`]): the number could
@@ -5461,6 +5469,8 @@ pub enum BackendEvent {
         phone: String,
         /// Why the save failed, in user words.
         message: String,
+        /// The save counter of the dispatch it answers.
+        request_id: u64,
     },
     /// A media fetch recovered through the media-retry flow: the
     /// sender's device re-uploaded the media and the message's

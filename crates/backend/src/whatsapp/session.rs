@@ -5380,7 +5380,13 @@ pub(super) async fn run_async(
                         }
                     });
                 }
-                BackendCommand::SaveContact { phone, full_name, first_name, save_on_primary } => {
+                BackendCommand::SaveContact {
+                    phone,
+                    full_name,
+                    first_name,
+                    save_on_primary,
+                    request_id,
+                } => {
                     // Contact save (see the command's docs).
                     // Runs as its own task: the app-state round
                     // trip takes network time.
@@ -5393,6 +5399,7 @@ pub(super) async fn run_async(
                                 message: "That does not look like a phone number: \
                                           use the full international format, digits only."
                                     .to_owned(),
+                                request_id,
                             }),
                             Some(digits) => {
                                 match super::profile::save_contact(
@@ -5404,9 +5411,13 @@ pub(super) async fn run_async(
                                 )
                                 .await
                                 {
-                                    Ok(()) => events.emit(BackendEvent::ContactSaved { phone }),
-                                    Err(message) => events
-                                        .emit(BackendEvent::ContactSaveFailed { phone, message }),
+                                    Ok(()) => events
+                                        .emit(BackendEvent::ContactSaved { phone, request_id }),
+                                    Err(message) => events.emit(BackendEvent::ContactSaveFailed {
+                                        phone,
+                                        message,
+                                        request_id,
+                                    }),
                                 }
                             }
                         }

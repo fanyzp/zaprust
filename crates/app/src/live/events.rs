@@ -1642,15 +1642,27 @@ impl crate::state::App {
                     // Every (re)connect starts a catch-up: the
                     // backend reports progress and completion as
                     // sync events, and the status row shows the
-                    // sync until it completes (audit S12).
-                    session.syncing = true;
-                    session.sync_last_activity = Some(std::time::Instant::now());
-                    // A (re)connect starts a new sync episode:
-                    // no reported percentage and no completion
-                    // hold carry over from the previous one.
-                    session.sync_percent = None;
-                    session.sync_completed_at = None;
-                    session.sync_finishing = false;
+                    // sync until it completes (audit S12). The
+                    // episode is armed here only when this
+                    // session has not completed a sync yet: the
+                    // library can deliver SyncCompleted before
+                    // the Connected that nominally opens the
+                    // episode, and re-arming then would resurrect
+                    // a retired row (and wipe the completion
+                    // hold) until the 180 s quiet fallback. A
+                    // genuine later catch-up announces itself
+                    // through SyncProgress, which arms its own
+                    // episode and resets the same fields.
+                    if !session.synced_once {
+                        session.syncing = true;
+                        session.sync_last_activity = Some(std::time::Instant::now());
+                        // A (re)connect starts a new sync episode:
+                        // no reported percentage and no completion
+                        // hold carry over from the previous one.
+                        session.sync_percent = None;
+                        session.sync_completed_at = None;
+                        session.sync_finishing = false;
+                    }
                     session.clear_qr();
                     // A used code must never resurface on the
                     // connect screen.
@@ -11160,6 +11172,32 @@ mod burst_drain_tests {
         assert!(session.synced_once);
     }
 
+    /// The library can deliver the completion before the
+    /// Connected event that nominally starts the episode
+    /// (both were observed in the same millisecond on a
+    /// fresh pairing). The trailing Connected must not
+    /// re-arm the sync row or clear the completion hold:
+    /// the row retires at the completion, not 180 s later
+    /// at the quiet fallback.
+    #[test]
+    pub(super) fn connected_after_sync_completed_does_not_rearm_the_sync_row() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        tx.send(BackendEvent::SyncCompleted).unwrap();
+        tx.send(BackendEvent::Connected { account: "Test account".to_owned() }).unwrap();
+        drain_all(&mut app, &ctx);
+        let session = app.live.as_ref().unwrap();
+        assert!(session.synced_once);
+        assert!(
+            !session.syncing,
+            "a trailing Connected re-armed a completed sync: the row would sit for 180 s"
+        );
+        assert!(
+            session.sync_completed_at.is_some(),
+            "the completion hold survives the trailing Connected"
+        );
+        assert_eq!(session.sync_percent, Some(100));
+    }
+
     /// An episode whose completion never
     /// arrives still ends at the quiet bound, even while
     /// unrelated work sits in the event queue and a batch flush
@@ -16796,6 +16834,59 @@ mod chat_state_routing_tests {
         let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
         assert_eq!(preview, "v2", "the confirmed row's edit moves the preview");
         assert_eq!(store_row(&app).preview, "v2", "and the archive agrees");
+    }
+
+    /// A confirmed send gains its clock time at the
+    /// bind, and the chat row advances to the sent
+    /// message: before the fix the echo kept the
+    /// placeholder time forever (only a receipt filled
+    /// it) and the row stayed on the previous message
+    /// until some later upsert moved it.
+    #[test]
+    pub(super) fn a_confirmed_send_gains_its_time_and_advances_the_chat_row() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let chat_id = jid_id(CHAT_JID);
+        tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+            "b-id",
+            CHAT_JID,
+            Some("Sender".to_owned()),
+            "older text",
+            BASE_TS + 100,
+            false,
+        )))
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        let echo_id = crate::live::message_id(CHAT_JID, "proto-e");
+        let mut echo = Message::mine(echo_id, "my reply".to_owned(), "\u{2026}");
+        echo.delivery = Some(Delivery::Sending);
+        app.push_local_message(chat_id, BASE_TS + 300, echo);
+        tx.send(BackendEvent::MessageSent {
+            chat_jid: CHAT_JID.to_owned(),
+            message_id: "proto-e".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        let session = app.live.as_ref().unwrap();
+        let row = session
+            .messages
+            .get(&chat_id)
+            .and_then(|rows| rows.iter().find(|(_, m)| m.id == echo_id))
+            .expect("the bound echo is still in the mirror");
+        assert_eq!(
+            row.1.time,
+            crate::live::fmt_time(BASE_TS + 300),
+            "the confirmed echo shows the time it was sent"
+        );
+        let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+        assert_eq!(chat.preview, "my reply", "the row preview advances to the sent message");
+        assert_eq!(
+            chat.time,
+            crate::live::fmt_time(BASE_TS + 300),
+            "the row time advances to the sent message"
+        );
+        assert_eq!(chat.preview_delivery, Some(Delivery::Sent));
+        assert!(chat.preview_mine);
     }
 
     /// A MessageSent fallback bind

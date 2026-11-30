@@ -114,9 +114,10 @@ impl App {
             }
         }
         // Composer: a FLOATING pill (the 2026 "liquid glass" chat
-        // bar), detached from every edge, soft shadow, messages
-        // scroll underneath it. egui has no backdrop blur, so the
-        // glass feel is a slightly translucent elevated fill.
+        // bar), detached from every edge, flat fill with one
+        // uniform hairline edge, messages scroll underneath it.
+        // egui has no backdrop blur, so the glass feel is a
+        // slightly translucent elevated fill.
         let fmargin = side_margin(full_rect.width());
         // Fake-frost underlay for the composer zone: a
         // soft chat-background rect under the whole
@@ -198,7 +199,6 @@ impl App {
                             .fill(crate::theme::glass_text_tint(t, t.bg_panel_alt))
                             .corner_radius(CornerRadius::same(pill_r))
                             .stroke(Stroke::new(1.0_f32, rgb(t.border)))
-                            .shadow(crate::theme::composer_shadow(t))
                             .inner_margin(Margin::symmetric(12, 6))
                             .show(ui, |ui| {
                                 ui.set_width(pill_w - 24.0);
@@ -794,17 +794,6 @@ impl App {
                             });
                         pill.response.rect
                     };
-                    // The emboss top edge: the
-                    // pill is a raised surface, so it wears the
-                    // stamped treatment's hairline along its top,
-                    // over its panel-alt fill.
-                    crate::theme::paint_raised_edge(
-                        ui.painter(),
-                        pill_rect,
-                        pill_r,
-                        t,
-                        t.bg_panel_alt,
-                    );
                     // The morph button gets its own small Area in
                     // the reserved slot: bottom-aligned with the
                     // pill however tall the pill grows (reply

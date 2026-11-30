@@ -37,9 +37,13 @@ jobs:
     name: linux-x86_64
     runs-on: ubuntu-latest
     steps:
+      # A dispatch checks out the tag by its fully qualified
+      # ref, so a branch that happens to share the tag's name
+      # can never be built in its place. Pushes keep
+      # github.ref (the branch for main, the tag for tags).
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       - name: System dependencies
         run: |
@@ -96,7 +100,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
       # the Windows runners carry it in the preinstalled
@@ -195,7 +199,7 @@ jobs:
       - name: Check out main (release metadata)
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: refs/heads/main
 
       - name: Download Linux artifact
         uses: actions/download-artifact@v4
@@ -289,19 +293,31 @@ jobs:
               exit 1
             fi
             latest_args=(--latest)
-          elif python3 -c '
+          else
+            comparison=0
+            python3 -c '
           import re, sys
           def key(v):
               m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$", v)
+              if m is None:
+                  return None
               core = tuple(int(x) for x in m.groups()[:3])
               pre = m.group(4)
               if pre is None:
                   return (core, 1, ())
               ids = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split("."))
               return (core, 0, ids)
-          sys.exit(0 if key(sys.argv[1]) > key(sys.argv[2]) else 1)
-          ' "$TAG" "$current_latest"; then
-            latest_args=(--latest)
+          a, b = key(sys.argv[1]), key(sys.argv[2])
+          if a is None or b is None:
+              sys.exit(2)
+          sys.exit(0 if a > b else 1)
+          ' "$TAG" "$current_latest" || comparison=$?
+            if [ "$comparison" -eq 0 ]; then
+              latest_args=(--latest)
+            elif [ "$comparison" -ne 1 ]; then
+              echo "could not compare '$TAG' with the current latest '$current_latest'; refusing to publish blind" >&2
+              exit 1
+            fi
           fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
             --title "$TAG" "${latest_args[@]}" "${notes_args[@]}" \

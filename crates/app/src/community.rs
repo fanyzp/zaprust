@@ -734,6 +734,7 @@ pub fn community_home(
                         None,
                         Some(crate::icons::Icon::Megaphone),
                         None,
+                        false,
                         &[],
                     )
                     .clicked()
@@ -766,6 +767,7 @@ pub fn community_home(
                             None,
                             None,
                             None,
+                            false,
                             &[],
                         )
                         .clicked()

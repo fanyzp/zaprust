@@ -9,7 +9,6 @@
 use crate::icons::{draw as draw_icon, Icon};
 use crate::state::{App, Notice, PairMode, Screen};
 use crate::theme::{rgb, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_4_5, SP_6, SP_HALF};
-use crate::widgets::paint_avatar;
 use core::theme::Tokens;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Stroke, Vec2,
@@ -1074,12 +1073,10 @@ impl App {
                                         t,
                                     );
                                 } else {
-                                    paint_avatar(
+                                    crate::widgets::paint_own_avatar(
                                         ui.painter(),
                                         ui.cursor().min + Vec2::new(17.0, 17.0),
                                         17.0,
-                                        false,
-                                        0,
                                     );
                                 }
                                 ui.add_space(42.0);
@@ -1163,12 +1160,10 @@ impl App {
                             rgb(t.bg_panel_alt),
                         );
                     }
-                    paint_avatar(
+                    crate::widgets::paint_own_avatar(
                         ui.painter(),
                         Pos2::new(mrect.left() + 26.0, mrect.center().y),
                         14.0,
-                        false,
-                        0,
                     );
                     ui.painter().text(
                         Pos2::new(mrect.left() + 52.0, mrect.center().y),

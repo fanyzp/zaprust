@@ -415,7 +415,15 @@ impl App {
                 // not the stored one, so the self chat reads
                 // the same here as in the list.
                 let header_title = self.display_chat_title(&chat);
-                profile_header(ui, t, &chat, &header_title, &subtitle, header_photo);
+                profile_header(
+                    ui,
+                    t,
+                    &chat,
+                    &header_title,
+                    &subtitle,
+                    header_photo,
+                    self.is_own_chat(&chat),
+                );
                 // Mute as a body row, in the same place for every
                 // variant: the bell icon shows the action, the label
                 // names it, and the click routes through the same

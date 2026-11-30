@@ -9,14 +9,13 @@
 //!
 //! Everything here is built into the app; there is no plugin
 //! system. The page modules are appearance, chats,
-//! notifications, privacy, features, storage and about.
+//! notifications, privacy, storage and about.
 
 mod about;
 mod appearance;
 mod blocked;
 mod business;
 mod chats;
-mod features;
 mod notifications;
 mod privacy;
 mod shortcuts;
@@ -322,27 +321,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "keyboard shortcut ctrl alt l lock kunci pintasan",
     },
     SettingEntry {
-        id: "features.api_keys",
-        tab: "Features",
-        title_en: "API keys",
-        title_id: "Kunci API",
-        keywords: "credentials keyring store kunci",
-    },
-    SettingEntry {
-        id: "features.gif_rating",
-        tab: "Features",
-        title_en: "Content rating",
-        title_id: "Content rating",
-        keywords: "giphy gif rating",
-    },
-    SettingEntry {
-        id: "features.gif_limit",
-        tab: "Features",
-        title_en: "Results per search",
-        title_id: "Hasil per pencarian",
-        keywords: "giphy gif limit search jumlah pencarian",
-    },
-    SettingEntry {
         id: "storage.archive",
         tab: "Data & Storage",
         title_en: "Archive database & messages",
@@ -583,7 +561,6 @@ fn settings_tab_icon(item: &str) -> crate::icons::Icon {
         "Notifications" => crate::icons::Icon::Bell,
         "Privacy & Security" => crate::icons::Icon::Shield,
         "Shortcuts" => crate::icons::Icon::Keyboard,
-        "Features" => crate::icons::Icon::Blocks,
         "Business" => crate::icons::Icon::Storefront,
         "Data & Storage" => crate::icons::Icon::Database,
         _ => crate::icons::Icon::Info,
@@ -895,7 +872,6 @@ impl App {
                                 "Notifications" => self.page_notifications(ui, t),
                                 "Privacy & Security" => self.page_privacy(ui, t),
                                 "Shortcuts" => self.page_shortcuts(ui, t),
-                                "Features" => self.page_features(ui, t),
                                 "Business" => self.page_business(ui, t),
                                 "Data & Storage" => self.page_storage(ui, t),
                                 _ => self.page_about(ui, t),
@@ -1166,7 +1142,6 @@ fn tab_label(item: &str) -> String {
         "Notifications" => crate::i18n::t("settings.notifications"),
         "Privacy & Security" => crate::i18n::t("settings.privacy"),
         "Shortcuts" => crate::i18n::t("settings.shortcuts"),
-        "Features" => crate::i18n::t("settings.features"),
         "Business" => crate::i18n::t("business.title"),
         "Data & Storage" => crate::i18n::t("settings.storage"),
         "About" => crate::i18n::t("settings.about"),
@@ -1777,7 +1752,6 @@ pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
             "Notifications",
             "Privacy & Security",
             "Shortcuts",
-            "Features",
             "Business",
             "Data & Storage",
             "About",
@@ -2010,9 +1984,9 @@ mod tests {
         // The Features switch rows are gone (the features
         // are built in), so their registry entries went
         // with them; the queries that used to find the
-        // switches must not surface them. The GIF configuration
-        // rows that stayed are still searchable (see the
-        // gif_limit registry test below).
+        // switches must not surface them. The GIF search
+        // rows went with the feature itself, so its switch
+        // query must not surface anything either.
         for (query, id) in
             [("markdown", "export-chat"), ("stickers", "stickers"), ("gif search", "giphy")]
         {
@@ -2090,34 +2064,6 @@ mod tests {
         // the label is exactly the workspace version the
         // updater compares against.
         assert_eq!(version_label(), env!("CARGO_PKG_VERSION"));
-    }
-
-    #[test]
-    fn rating_labels_are_human_and_stored_values_unchanged() {
-        // The dropdown renders labels; the stored GIPHY codes
-        // are what `giphy::fetch_params` validates and what
-        // gets written back, so the mapping is display-only.
-        assert_eq!(super::features::rating_label("g"), "General");
-        assert_eq!(super::features::rating_label("pg"), "PG");
-        assert_eq!(super::features::rating_label("pg-13"), "PG-13");
-        assert_eq!(super::features::rating_label("r"), "R");
-        // An unknown stored value renders as the default's
-        // label, matching the fallback in fetch_params.
-        assert_eq!(super::features::rating_label("bogus"), "General");
-    }
-
-    #[test]
-    fn gif_limit_registry_entry_uses_the_search_name() {
-        // The row was renamed from "Results per fetch" to
-        // "Results per search"; the registry entry (the search
-        // index's single source of truth) carries the new title
-        // in both languages, and the old name finds nothing.
-        let entry = SETTINGS_REGISTRY.iter().find(|e| e.id == "features.gif_limit").unwrap();
-        assert_eq!(entry.title_en, "Results per search");
-        assert_eq!(entry.title_id, "Hasil per pencarian");
-        assert!(result_ids("results per search").contains(&("Features", "features.gif_limit")));
-        assert!(settings_search_results("results per fetch").is_empty());
-        assert!(result_ids("pencarian").contains(&("Features", "features.gif_limit")));
     }
 
     #[test]

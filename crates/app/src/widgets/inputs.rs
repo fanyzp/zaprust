@@ -555,9 +555,8 @@ mod tests {
     /// checkbox_row paints its
     /// label with an unbounded painter text, so an
     /// ordinary-length name overflows the 232 px settings
-    /// row at the minimum window. Harness follows the
-    /// features harness style (the settings/features.rs
-    /// test): fonts installed, an 800x600 screen, a Ui built
+    /// row at the minimum window. Harness style: fonts
+    /// installed, an 800x600 screen, a Ui built
     /// over the row rect with a top-down layout.
     #[test]
     fn checkbox_row_label_stays_inside_its_row_at_the_minimum_width() {

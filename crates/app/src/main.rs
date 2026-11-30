@@ -71,7 +71,6 @@ mod roster_profile;
 mod settings;
 mod shell;
 mod shortcuts;
-mod spell;
 mod starred;
 mod state;
 #[cfg(test)]

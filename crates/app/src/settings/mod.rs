@@ -23,7 +23,7 @@ mod shortcuts;
 mod storage;
 
 use crate::state::{App, Notice};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_4_5, SP_SECTION};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_SECTION};
 use crate::widgets::{avatar, form_row, number_field, radio_row, select, text_field_password};
 use core::theme::ThemeId;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
@@ -621,7 +621,7 @@ impl App {
                     // header and list share one flat panel, and
                     // spacing separates them (design standard,
                     // hairline discipline).
-                    ui.add_space(SP_4_5);
+                    ui.add_space(SP_3);
                 }
                 for item in panel_items(title) {
                     let selected = title == "Settings" && self.settings_tab == item;
@@ -902,7 +902,7 @@ impl App {
                             }
                         });
                     }
-                    ui.add_space(SP_4_5);
+                    ui.add_space(SP_3);
                 });
             },
         );
@@ -1293,8 +1293,8 @@ fn segmented(
 /// reference client's settings rhythm (rows in a section
 /// carry no hairlines; the hairline belongs between
 /// sections, where settings_card closes the group). The
-/// total matches the spacing the old in-group hairline
-/// occupied, so row rhythm does not shift.
+/// compact pass (owner, 1 Dec 2026) halves the break from
+/// 16 px to 8 px.
 fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
     divider_inset(ui, t, 0.0);
 }
@@ -1304,15 +1304,16 @@ fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
 /// timer rows 34); with the in-group hairline gone it only
 /// keeps the call sites' spacing.
 fn divider_inset(ui: &mut egui::Ui, _t: core::theme::Tokens, _inset: f32) {
-    ui.add_space(SP_4);
+    ui.add_space(SP_2);
 }
 
 /// The height the row grammar gives a label column: the
 /// title (16 px) and the description (14 px), the reference
 /// client's settings text pairing, each wrapped at the
-/// column's capped width, with 10 px of air above and
-/// below, floored at 52 px so a bare title row still reads
-/// as a settings row instead of a line of text.
+/// column's capped width, with 6 px of air above and
+/// below (compact pass, owner, 1 Dec 2026), floored at
+/// 44 px so a bare title row still reads as a settings row
+/// instead of a line of text.
 fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
     let (title_h, desc_h) = ui.ctx().fonts_mut(|f| {
         let title_h = {
@@ -1337,7 +1338,7 @@ fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
         };
         (title_h, desc_h)
     });
-    (title_h + desc_h + 20.0).max(52.0)
+    (title_h + desc_h + 12.0).max(44.0)
 }
 
 /// A settings row: title + description on the left, control on
@@ -1546,7 +1547,7 @@ fn row_with_wrapped_text(
     let control_w = width - label_w - 8.0;
     let height = row_height(ui, title, desc, label_w)
         .max(wrapped_text_height(ui, text, size, control_w) + 16.0)
-        .max(52.0);
+        .max(44.0);
     let resp = ui.allocate_ui_with_layout(
         Vec2::new(width, height),
         egui::Layout::left_to_right(egui::Align::Center),

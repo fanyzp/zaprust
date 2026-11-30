@@ -5,7 +5,7 @@ use crate::state::{
     effective_pixels_per_point, layout_mode_for_content, list_panel_width, App, LayoutMode, Screen,
     LIST_PANEL_MAX, LIST_PANEL_MIN, RAIL_WIDTH,
 };
-use crate::theme::{apply_visuals, rgb, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, TEXT_DISPLAY};
+use crate::theme::{apply_visuals, rgb, SP_1, SP_2, SP_2_5, SP_4, TEXT_DISPLAY};
 use crate::widgets::rail_button;
 use core::filter::total_unread;
 use eframe::egui::{self, Align, Layout, Margin, RichText, Sense, Vec2};
@@ -760,7 +760,7 @@ impl App {
             .show(root, |ui| {
                 ui.vertical_centered(|ui| {
                     // No app logo, the rail starts straight with navigation.
-                    ui.add_space(SP_3_5);
+                    ui.add_space(SP_2);
                     let rail_labels = [
                         (Screen::Chats, crate::icons::Icon::Chat, crate::i18n::t("nav.chats")),
                         (Screen::Calls, crate::icons::Icon::Phone, crate::i18n::t("nav.calls")),
@@ -811,10 +811,10 @@ impl App {
                             // sync an earlier version ran here was
                             // removed on purpose).
                         }
-                        ui.add_space(SP_1_5);
+                        ui.add_space(SP_1);
                     }
                     ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-                        ui.add_space(SP_3);
+                        ui.add_space(SP_2);
                         // Profile lives at the very bottom, like a desktop client should.
                         {
                             let (rect, resp) =
@@ -879,7 +879,7 @@ impl App {
                             resp.on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .on_hover_text(crate::i18n::t("nav.accounts"));
                         }
-                        ui.add_space(SP_1_5);
+                        ui.add_space(SP_1);
                         let settings_label = crate::i18n::t("nav.settings");
                         if rail_button(
                             ui,
@@ -891,7 +891,7 @@ impl App {
                         ) {
                             self.screen = Screen::Settings;
                         }
-                        ui.add_space(SP_1_5);
+                        ui.add_space(SP_1);
                     });
                 });
             });

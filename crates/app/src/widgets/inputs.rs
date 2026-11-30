@@ -228,7 +228,7 @@ pub(crate) fn radio_row(
     hint: &str,
 ) -> bool {
     let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
     // The row wash runs through the shared hover and press
     // factors, crossfading on HOVER and PRESS (instant under
     // Motion Off) instead of snapping between hard fills.
@@ -274,14 +274,14 @@ pub(crate) fn radio_row(
         Pos2::new(x, cy),
         egui::Align2::LEFT_CENTER,
         label,
-        FontId::proportional(15.0),
+        FontId::proportional(16.0),
         rgb(t.text_primary),
     );
     if !hint.is_empty() {
         let w = ui
             .ctx()
             .fonts_mut(|f| {
-                f.layout_no_wrap(label.to_owned(), FontId::proportional(15.0), rgb(t.text_primary))
+                f.layout_no_wrap(label.to_owned(), FontId::proportional(16.0), rgb(t.text_primary))
             })
             .size()
             .x;
@@ -289,7 +289,7 @@ pub(crate) fn radio_row(
             Pos2::new(x + w + 10.0, cy),
             egui::Align2::LEFT_CENTER,
             hint,
-            FontId::proportional(12.0),
+            FontId::proportional(13.0),
             rgb(t.text_faint),
         );
     }

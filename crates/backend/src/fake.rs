@@ -65,6 +65,19 @@ fn lock_fixture_enabled() -> bool {
     std::env::var_os("ZAPRUST_FAKE_LOCKED").is_some()
 }
 
+/// Whether the status-views fixture is scripted: view
+/// receipts for the scripted statuses (two viewers for my
+/// own status, and my own phone-side view of Mike's), as the
+/// real backend delivers them from the broadcast's receipt
+/// addressing, plus a phone-side mute of Emma's statuses as
+/// app-state sync delivers it. Gated like the lock fixture
+/// so the standard
+/// fixtures (and every screenshot pair built on them) are
+/// unchanged unless a capture asks for them.
+fn status_views_fixture_enabled() -> bool {
+    std::env::var_os("ZAPRUST_FAKE_STATUS_VIEWS").is_some()
+}
+
 /// JID of the scripted locked DM (lock-fixture gate only).
 pub const FAKE_LOCKED_DM_JID: &str = "10000000031@s.whatsapp.net";
 /// JID of the scripted blocked promo DM (lock-fixture gate
@@ -7037,6 +7050,37 @@ fn emit_linked_script(
     // way.
     for status in scripted_statuses() {
         events.emit(BackendEvent::StatusReceived { status: Box::new(status) });
+    }
+    if status_views_fixture_enabled() {
+        // The scripted views of my own status, as the real
+        // backend delivers them: a read receipt addressed to
+        // the broadcast, its actor the viewer.
+        for (actor, at) in
+            [(FAKE_DM_JID, 1_700_000_300), ("10000000007@s.whatsapp.net", 1_700_000_360)]
+        {
+            events.emit(BackendEvent::Receipt {
+                chat_jid: "status@broadcast".to_owned(),
+                message_ids: vec!["fake-status-mine-1".to_owned()],
+                kind: crate::ReceiptKind::Read,
+                at,
+                actor: Some(actor.to_owned()),
+            });
+        }
+        // My own view of Mike's status, made on the phone:
+        // the broadcast's read-self receipt.
+        events.emit(BackendEvent::Receipt {
+            chat_jid: "status@broadcast".to_owned(),
+            message_ids: vec!["fake-status-mike-1".to_owned()],
+            kind: crate::ReceiptKind::ReadSelf,
+            at: 1_700_000_420,
+            actor: Some(FAKE_OWN_JID.to_owned()),
+        });
+        // Emma's statuses muted on the phone: the account's
+        // status mute state as app-state sync delivers it.
+        events.emit(BackendEvent::StatusMuteChanged {
+            author_jid: "10000000007@s.whatsapp.net".to_owned(),
+            muted: true,
+        });
     }
     // The scripted promo message is deleted for everyone; the
     // app shows the placeholder.

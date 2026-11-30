@@ -1,4 +1,4 @@
-//! The Appearance settings page: theme, interface, motion, language.
+//! The Appearance settings page: theme, interface, motion.
 
 use super::*;
 
@@ -201,13 +201,13 @@ impl App {
             );
         }
         ui.add_space(SP_4);
-        // Font size, motion and language are one Interface
-        // group: three choice rows in a single card, each row
-        // the label column on the left and its segmented toggle
-        // on the shared right edge, hairlines between. They used
-        // to be three groups whose control sat alone at the top
-        // of an otherwise empty card, which read as loose words
-        // rather than settings.
+        // Font size and motion are one Interface group: two
+        // choice rows in a single card, each row the label
+        // column on the left and its segmented toggle on the
+        // shared right edge, a hairline between. They used to
+        // be separate groups whose control sat alone at the
+        // top of an otherwise empty card, which read as loose
+        // words rather than settings.
         group_label(ui, t, &crate::i18n::t("appearance.interface"));
         settings_card(ui, t, |ui| {
             let percents = [85_u32, 100, 115];
@@ -275,33 +275,6 @@ impl App {
             );
             if let Some(i) = clicked {
                 self.motion = settings[i];
-                self.persist_settings();
-            }
-            divider(ui, t);
-            let locales: Vec<(&str, &str)> = crate::i18n::LOCALES.to_vec();
-            let options: Vec<&str> = locales.iter().map(|(_, name)| *name).collect();
-            let selected = locales.iter().position(|(id, _)| self.language == *id).unwrap_or(0);
-            let (clicked, rect) = choice_row(
-                ui,
-                t,
-                &crate::i18n::t("appearance.language"),
-                &crate::i18n::t("appearance.language_caption"),
-                "appearance.language",
-                &options,
-                selected,
-            );
-            paint_highlight(
-                ui,
-                &mut self.settings_highlight,
-                self.motion,
-                "appearance.language",
-                rect,
-                t,
-            );
-            if let Some(i) = clicked {
-                let (id, _) = locales[i];
-                self.language = id.to_owned();
-                crate::i18n::set_locale(id);
                 self.persist_settings();
             }
             divider(ui, t);

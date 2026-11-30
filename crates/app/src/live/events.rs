@@ -22229,7 +22229,6 @@ mod chat_state_routing_tests {
         tx.send(dm_upsert(CHAT_JID)).unwrap();
         drain_all(&mut app, &ctx);
         app.selected_chat = jid_id(CHAT_JID);
-        crate::i18n::set_locale("en");
         let fill = crate::theme::rgb(app.tokens().bg_panel);
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
         let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
@@ -22248,58 +22247,12 @@ mod chat_state_routing_tests {
                 });
         });
         out.textures_delta.clear();
-        crate::i18n::set_locale("en");
         let notice = out
             .shapes
             .iter()
             .find_map(|clipped| match &clipped.shape {
                 egui::Shape::Text(text)
                     if text.galley.job.text == "Messages are end-to-end encrypted." =>
-                {
-                    Some(clipped.shape.visual_bounding_rect())
-                }
-                _ => None,
-            })
-            .expect("the encryption notice paints");
-        assert!(
-            notice.right() <= 304.5,
-            "the encryption notice ends at {:.1}, past the dock's right edge (304)",
-            notice.right()
-        );
-    }
-
-    #[test]
-    pub(super) fn the_encryption_notice_fits_the_dock_at_the_minimum_window_id() {
-        let (mut app, tx, ctx, _cmd_rx) = live_app();
-        tx.send(dm_upsert(CHAT_JID)).unwrap();
-        drain_all(&mut app, &ctx);
-        app.selected_chat = jid_id(CHAT_JID);
-        crate::i18n::set_locale("id");
-        let fill = crate::theme::rgb(app.tokens().bg_panel);
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
-        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
-        let mut out = ctx.run_pass(input, |ctx| {
-            let mut root = egui::Ui::new(
-                ctx.clone(),
-                egui::Id::unique("adj19-dock-id"),
-                egui::UiBuilder::new().max_rect(screen),
-            );
-            egui::Panel::right("profile_dock")
-                .exact_size(320.0)
-                .resizable(false)
-                .frame(egui::Frame::new().fill(fill).inner_margin(egui::Margin::symmetric(16, 12)))
-                .show(&mut root, |ui| {
-                    app.draw_profile_dock(ui, false);
-                });
-        });
-        out.textures_delta.clear();
-        crate::i18n::set_locale("en");
-        let notice = out
-            .shapes
-            .iter()
-            .find_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(text)
-                    if text.galley.job.text == "Pesan terenkripsi secara end-to-end." =>
                 {
                     Some(clipped.shape.visual_bounding_rect())
                 }
@@ -24703,7 +24656,6 @@ mod chat_state_routing_tests {
         app.settings_tab = "Privacy & Security";
         app.settings_blocked_open = true;
         app.block_picker_open = true;
-        crate::i18n::set_locale("en");
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
         let mut out = None;
         for _ in 0..4 {
@@ -24756,7 +24708,6 @@ mod chat_state_routing_tests {
             Some((chat_id, vec![(REQUESTER_JID.to_owned(), REQUESTER_NAME.to_owned())]));
         app.selected_chat = chat_id;
         app.motion = crate::motion::MotionSetting::Off;
-        crate::i18n::set_locale("en");
         let fill = crate::theme::rgb(app.tokens().bg_panel);
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
         let mut out = None;
@@ -24850,7 +24801,6 @@ mod chat_state_routing_tests {
         }
         app.selected_chat = chat_id;
         app.motion = crate::motion::MotionSetting::Off;
-        crate::i18n::set_locale("en");
         let fill = crate::theme::rgb(app.tokens().bg_panel);
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
         let mut out = None;
@@ -24943,7 +24893,6 @@ mod chat_state_routing_tests {
         );
         app.motion = crate::motion::MotionSetting::Off;
         app.single_pane = true;
-        crate::i18n::set_locale("en");
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
         let mut out = None;
         for _ in 0..4 {
@@ -25034,7 +24983,6 @@ mod chat_state_routing_tests {
         );
         app.channel_info_for = Some(chat_id);
         app.motion = crate::motion::MotionSetting::Off;
-        crate::i18n::set_locale("en");
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
         let mut out = None;
         for _ in 0..4 {
@@ -25124,7 +25072,6 @@ mod chat_state_routing_tests {
         );
         app.channel_info_for = Some(chat_id);
         app.motion = crate::motion::MotionSetting::Off;
-        crate::i18n::set_locale("en");
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
         let mut out = None;
         for _ in 0..4 {
@@ -25220,7 +25167,6 @@ mod chat_state_routing_tests {
         );
         app.motion = crate::motion::MotionSetting::Off;
         app.single_pane = true;
-        crate::i18n::set_locale("en");
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
         let mut out = None;
         for _ in 0..4 {
@@ -25322,7 +25268,6 @@ mod chat_state_routing_tests {
         );
         app.channel_info_for = Some(chat_id);
         app.motion = crate::motion::MotionSetting::Off;
-        crate::i18n::set_locale("en");
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
         let mut out = None;
         for _ in 0..4 {
@@ -25436,7 +25381,6 @@ mod chat_state_routing_tests {
         app.channel_poll_question = "Lunch?".to_owned();
         app.channel_poll_options = (1..=12).map(|n| format!("Option {n:02}")).collect();
         app.motion = crate::motion::MotionSetting::Off;
-        crate::i18n::set_locale("en");
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
         let mut out = None;
         for _ in 0..4 {

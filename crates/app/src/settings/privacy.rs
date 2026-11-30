@@ -225,10 +225,9 @@ impl App {
                         // widest wrapped line is its natural
                         // width capped at the label column's
                         // 120, and a button reaching it paints
-                        // over its glyphs (the Indonesian
-                        // call-adds title with the Known
-                        // contacts value at the minimum
-                        // window).
+                        // over its glyphs (the long call-adds
+                        // title with the Known contacts value
+                        // at the minimum window).
                         let stacks = if listable {
                             two_button_row_stacks(ui.available_width(), control_w)
                         } else {

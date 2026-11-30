@@ -2565,9 +2565,6 @@ pub(crate) struct App {
     pub(crate) group_desc_edit: String,
     /// Motion preference (Settings > Appearance).
     pub(crate) motion: crate::motion::MotionSetting,
-    /// Interface language id ("en" or "id"), persisted; the
-    /// active locale itself lives in the i18n module.
-    pub(crate) language: String,
     /// Runtime animation state: in-flight runs and their edge-detection flags. The motion setting itself stays on App.
     pub(crate) anim: AnimState,
     /// `"<chat>:<msg>"` → actor → current reaction emoji.
@@ -3571,7 +3568,6 @@ impl App {
             group_subject_edit: String::new(),
             group_desc_edit: String::new(),
             motion: crate::motion::MotionSetting::Full,
-            language: "en".to_owned(),
             anim: AnimState {
                 picker: None,
                 chat_fade: None,
@@ -4698,6 +4694,29 @@ mod tests {
         }));
         assert!(reloaded.tray_residence);
         assert_eq!(reloaded.base_tokens(), Tokens::dark().adjust(1.0, 1.0).with_glow(false));
+    }
+
+    /// The Indonesian locale was removed and the app ships
+    /// English only. A settings document written by an older
+    /// build still carries "language": "id"; it must load
+    /// tolerantly (the key is ignored, known keys still
+    /// apply), the UI strings resolve to English, and
+    /// settings_json never writes the key back, so the next
+    /// save scrubs it from the file.
+    #[test]
+    fn retired_language_key_in_a_stored_document_is_ignored() {
+        let fresh = reload_from_document(&serde_json::json!({
+            "language": "id",
+            "motion": "reduced",
+        }));
+        assert_eq!(
+            fresh.motion,
+            crate::motion::MotionSetting::Reduced,
+            "known keys in the same document still apply"
+        );
+        assert_eq!(crate::i18n::t("nav.chats"), "Chats", "strings resolve to English");
+        let doc = fresh.settings_json();
+        assert!(doc.get("language").is_none(), "the retired key is never written back");
     }
 
     /// The upgrade path end to end: a document in

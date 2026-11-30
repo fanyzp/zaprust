@@ -2617,6 +2617,7 @@ impl crate::state::App {
                 let message = core::crash::scrub_for_display(&message);
                 tracing::warn!("channel create failed: {message}");
                 self.channel_create_error = Some(human_error(&message));
+                self.channel_create_error_reportable = true;
             }
             BackendEvent::ChannelHistoryFetched { jid, end_of_history, .. } => {
                 let chat_id = jid_id(&jid);
@@ -3951,6 +3952,29 @@ impl crate::state::App {
                     let text = parts.join(" ");
                     self.notice =
                         Some(if failed { Notice::error(text) } else { Notice::info(text) });
+                }
+            }
+            BackendEvent::ParticipantsRefused { op, refused, .. } => {
+                // A participant change the server answered per
+                // participant: the refused half is spoken by
+                // name and reason, one line per participant,
+                // like the add-with-history refusals. The half
+                // that landed shows in the refreshed member
+                // list, which is already on its way.
+                let key = match op {
+                    backend::ParticipantOp::Add => "group.participant_refused_add",
+                    backend::ParticipantOp::Remove => "group.participant_refused_remove",
+                    backend::ParticipantOp::Promote => "group.participant_refused_promote",
+                    backend::ParticipantOp::Demote => "group.participant_refused_demote",
+                };
+                let lines: Vec<String> = refused
+                    .iter()
+                    .map(|(address, reason)| {
+                        crate::i18n::tf(key, "address", address).replace("{reason}", reason)
+                    })
+                    .collect();
+                if !lines.is_empty() {
+                    self.notice = Some(Notice::error(lines.join(" ")));
                 }
             }
             BackendEvent::MemberLabelSet { chat_jid, label } => {
@@ -9930,6 +9954,72 @@ mod burst_drain_tests {
         );
     }
 
+    /// Global search completeness: the store page is
+    /// newest-first across every chat, and the app drops the
+    /// hits of locked chats (and of chats the roster does not
+    /// hold). A locked chat owning the newest matches must
+    /// not starve the page: the search widens its fetch until
+    /// the cap of valid hits is filled or the store runs out.
+    #[test]
+    fn global_search_pages_past_locked_hits() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        const LOCKED_JID: &str = "6281111111111@s.whatsapp.net";
+        const OPEN_JID: &str = "6282222222222@s.whatsapp.net";
+        let locked_id = jid_id(LOCKED_JID);
+        let open_id = jid_id(OPEN_JID);
+        let mut locked_chat = core::model::demo_announcement_chat();
+        locked_chat.id = locked_id;
+        locked_chat.locked = true;
+        locked_chat.title = "Locked".to_owned();
+        let mut open_chat = core::model::demo_announcement_chat();
+        open_chat.id = open_id;
+        open_chat.title = "Open".to_owned();
+        app.chats = vec![locked_chat, open_chat];
+        {
+            let store = app.live.as_ref().unwrap().store.as_ref().unwrap();
+            let mut batch: Vec<(LiveMessage, i64)> = Vec::new();
+            for i in 0..150i64 {
+                batch.push((
+                    LiveMessage::text(
+                        format!("lock{i}"),
+                        LOCKED_JID,
+                        Some("Sender".to_owned()),
+                        "zebra in the locked chat",
+                        BASE_TS + 10_000 + i,
+                        false,
+                    ),
+                    0,
+                ));
+            }
+            for i in 0..3i64 {
+                batch.push((
+                    LiveMessage::text(
+                        format!("open{i}"),
+                        OPEN_JID,
+                        Some("Sender".to_owned()),
+                        "zebra in the open chat",
+                        BASE_TS + i,
+                        false,
+                    ),
+                    0,
+                ));
+            }
+            store.upsert_messages(&batch).unwrap();
+        }
+        app.search = "zebra".to_owned();
+        app.refresh_global_search();
+        assert_eq!(
+            app.global_search.hits.len(),
+            3,
+            "the open chat's hits survive a locked chat owning the newest matches"
+        );
+        assert!(
+            app.global_search.hits.iter().all(|h| h.chat_id == open_id),
+            "no locked hit is shown"
+        );
+        assert!(!app.global_search.capped, "the store was exhausted, not capped");
+    }
+
     /// A kept disappearing message the backend
     /// redelivers while the session flag map holds no entry
     /// for it (beyond the seed window, or trimmed) keeps its
@@ -12916,6 +13006,35 @@ mod chat_state_routing_tests {
         );
     }
 
+    /// A per-participant refusal is spoken: the notice names
+    /// the participant, the operation and the refusal words,
+    /// as an error (the change did not fully land). Before the
+    /// backend reported refusals at all, this event did not
+    /// exist and a refused add settled exactly like a landed
+    /// one.
+    #[test]
+    pub(super) fn a_participant_refusal_is_named_in_the_notice() {
+        let (mut app, _tx, ctx, _cmd_rx) = live_app();
+        app.apply_event(
+            &ctx,
+            BackendEvent::ParticipantsRefused {
+                chat_jid: "120363000000000002@g.us".to_owned(),
+                op: backend::ParticipantOp::Add,
+                refused: vec![(
+                    "628000111222@s.whatsapp.net".to_owned(),
+                    "their privacy settings do not allow adding them directly".to_owned(),
+                )],
+            },
+        );
+        let notice = app.notice.as_ref().expect("the refusal is spoken");
+        assert_eq!(notice.kind, crate::state::NoticeKind::Error);
+        assert_eq!(
+            notice.text,
+            "628000111222@s.whatsapp.net could not be added: \
+             their privacy settings do not allow adding them directly."
+        );
+    }
+
     /// An arrival-style chat upsert: it carries no chat-action
     /// state (mute least of all), exactly like the real
     /// backend's message-arrival upserts.
@@ -15568,7 +15687,7 @@ mod chat_state_routing_tests {
     /// same pipeline as a chat row: bytes staged for the
     /// channel's JID decode into the texture the panel
     /// paints; a chat with no JID staged resolves to no
-    /// picture and the row keeps its initial disc.
+    /// picture and the row keeps its default avatar.
     #[test]
     pub(super) fn a_channel_row_resolves_a_staged_picture() {
         let (mut app, _tx, ctx, _cmd_rx) = live_app();
@@ -17232,6 +17351,46 @@ mod chat_state_routing_tests {
         app.apply_edit(mid, "edited body");
         let row = app.conversation.iter().find(|m| m.id == mid).expect("the row stays");
         assert_eq!(row.body, "hello body", "the edit waits for the dispatch");
+    }
+
+    /// An edit on an echo whose send never settled
+    /// has nothing to edit on the server, and the composer's
+    /// local apply is view-only, so the next conversation
+    /// rebuild would silently restore the original body. The
+    /// composer path therefore never arms the edit: no
+    /// EditMessage leaves and the original body stands.
+    #[test]
+    pub(super) fn editing_an_unsettled_echo_is_refused() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        seed_chat(&mut app, &tx, &ctx);
+        let mid = seed_open_message(&mut app, true);
+        let chat_id = jid_id(CHAT_JID);
+        // The echo's send failed: it never landed.
+        {
+            let session = app.live.as_mut().unwrap();
+            let row = session
+                .messages
+                .get_mut(&chat_id)
+                .unwrap()
+                .iter_mut()
+                .find(|(_, m)| m.id == mid)
+                .unwrap();
+            row.1.delivery = Some(Delivery::Failed);
+        }
+        app.sync_conversation();
+        app.start_edit(mid);
+        assert_eq!(app.composer.editing_id, None, "an unsettled echo cannot be armed for editing");
+        // The composer send path applies an edit only for an
+        // armed target; unarmed, nothing is dispatched.
+        if let Some(edit_id) = app.composer.editing_id {
+            app.apply_edit(edit_id, "edited body");
+        }
+        let dispatched_edit = std::iter::from_fn(|| cmd_rx.try_recv().ok())
+            .any(|command| matches!(command, BackendCommand::EditMessage { .. }));
+        assert!(!dispatched_edit, "no edit leaves for a message that never landed");
+        app.sync_conversation();
+        let row = app.conversation.iter().find(|m| m.id == mid).expect("the row stays");
+        assert_eq!(row.body, "hello body", "the original body stands");
     }
 
     /// The text-message edit

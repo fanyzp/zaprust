@@ -37,6 +37,7 @@ directories = "6"
 open = "5"
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "clipboard"] }
 egui = { version = "0.37", features = ["default_fonts"] }
+unicode-segmentation = "1.13"
 # Bundled monochrome Noto Emoji: without this the emoji picker,
 # reactions and message content render as blank boxes. It stays as
 # the last-resort fallback; `color_fonts` turns on epaint's color

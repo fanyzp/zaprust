@@ -1,5 +1,5 @@
 //! Community home screen: the landing page for one WhatsApp
-//! Community. A cover, a centered identity block (avatar, name,
+//! Community. A centered identity block (avatar, name,
 //! group count, description with a Read more toggle), an
 //! Announcements section, the groups the user is in, and the
 //! other groups of the community they can still join.
@@ -137,7 +137,7 @@ fn collapsed_description(desc: &str) -> String {
     if desc.chars().count() <= DESC_COLLAPSED_CHARS {
         return desc.to_owned();
     }
-    let cut: String = desc.chars().take(DESC_COLLAPSED_CHARS).collect();
+    let cut = crate::widgets::truncate_chars(desc, DESC_COLLAPSED_CHARS);
     // Back the cut up to the last word boundary inside it, so the
     // ellipsis never lands mid-word. A single word longer than
     // the whole budget has no boundary to back up to and keeps
@@ -557,9 +557,7 @@ fn draw_community_admin_sections(
 /// content area next to the rail). `announcement` is the
 /// community's announcement chat, `groups` the groups the user
 /// is in and `other_groups` the ones they can still join, all
-/// resolved by the caller. `cover` is the cover image texture
-/// when one exists: the community's own photo in live mode,
-/// the demo photo in demo mode.
+/// resolved by the caller.
 #[allow(clippy::too_many_arguments)]
 pub fn community_home(
     ui: &mut egui::Ui,
@@ -569,7 +567,6 @@ pub fn community_home(
     groups: &[&Chat],
     other_groups: &[&Chat],
     desc_expanded: bool,
-    cover: Option<&egui::TextureHandle>,
     scroll_offset: f32,
     community_photo: Option<egui::TextureId>,
     admin: Option<CommunityAdmin<'_>>,
@@ -597,33 +594,10 @@ pub fn community_home(
                 }
             });
             ui.add_space(SP_1);
-            // Cover: full content width, about 150 px tall, rounded.
-            // The rect is allocated exactly and the texture painted
-            // into it with a center-crop UV, so the photo fills the
-            // whole width instead of sizing to its own aspect.
-            let cover_size = Vec2::new(ui.available_width(), 150.0);
-            let (cover_rect, _) = ui.allocate_exact_size(cover_size, egui::Sense::hover());
-            match cover {
-                Some(tex) => {
-                    egui::Image::new(tex)
-                        .uv(center_crop_uv(cover_size))
-                        .corner_radius(12)
-                        .paint_at(ui, cover_rect);
-                }
-                None => {
-                    // No cover photo: the plain panel tone, so
-                    // the banner area reads as empty space rather
-                    // than a block of seed color.
-                    ui.painter().rect_filled(cover_rect, CornerRadius::same(12), rgb(t.bg_panel));
-                }
-            }
-            // The identity block's avatar overlaps the cover's bottom
-            // edge by half its height (a negative advance pulls the
-            // cursor back over the cover, and the avatar paints after
-            // it, so it sits on top of the banner's edge).
-            ui.add_space(-40.0);
             // Centered identity block: avatar, name, the community
             // subtitle line and the description with its toggle.
+            // The official client shows the community's picture
+            // only as this avatar; there is no cover banner.
             ui.vertical_centered(|ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(80.0), egui::Sense::hover());
                 // The community's own picture through the shared
@@ -734,6 +708,7 @@ pub fn community_home(
                         None,
                         Some(crate::icons::Icon::Megaphone),
                         None,
+                        false,
                         &[],
                     )
                     .clicked()
@@ -766,6 +741,7 @@ pub fn community_home(
                             None,
                             None,
                             None,
+                            false,
                             &[],
                         )
                         .clicked()
@@ -870,8 +846,8 @@ impl App {
             return;
         };
         let t = self.tokens();
-        // Live mode never uses the demo photo: its cover is the
-        // seed-color fallback.
+        // Seed the shared demo photo slot in demo mode, the
+        // way the other screens that read it do.
         if !self.live_mode && self.media.photo_texture.is_none() {
             self.media.photo_texture = Some(crate::media::demo_photo(root.ctx()));
         }
@@ -951,24 +927,6 @@ impl App {
         };
         let other_groups: Vec<&Chat> = other_owned.iter().collect();
         let desc_expanded = self.community_desc_expanded == Some(community.id);
-        // The live cover is the community's own picture
-        // the same ensured photo the identity
-        // block paints, resolved through the announcement
-        // chat's JID. No photo means no cover source, and the
-        // home then paints the plain panel tone instead of a
-        // seed-color block.
-        let cover = if self.live_mode {
-            let jid = self.live.as_ref().and_then(|s| s.jids.get(&announcement.id)).cloned();
-            match jid {
-                Some(jid) => {
-                    self.ensure_avatar(root.ctx(), &jid);
-                    self.live_avatar(&jid).cloned()
-                }
-                None => None,
-            }
-        } else {
-            self.media.photo_texture.clone()
-        };
         // Live member and management data: the
         // parent group's member list is fetched once per home
         // session, the way the profile dock fetches it per
@@ -1071,7 +1029,6 @@ impl App {
                     &groups,
                     &other_groups,
                     desc_expanded,
-                    cover.as_ref(),
                     self.qa_community_scroll,
                     community_photo,
                     if self.live_mode {
@@ -1745,7 +1702,7 @@ impl App {
                                     .color(rgb(t.text_faint)),
                             );
                         }
-                        if let Some(error) = &self.community_create_error {
+                        if let Some(error) = self.community_create_error.clone() {
                             ui.add_space(SP_1);
                             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
                         }
@@ -1812,6 +1769,20 @@ mod tests {
         let desc = "a".repeat(DESC_COLLAPSED_CHARS + 40);
         let out = collapsed_description(&desc);
         assert_eq!(out, format!("{}...", "a".repeat(DESC_COLLAPSED_CHARS)));
+    }
+
+    #[test]
+    fn truncation_never_splits_a_cluster() {
+        // A ZWJ family emoji straddling the cut goes whole or
+        // not at all; the raw char take left a dangling joiner.
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let desc = format!("{}{family}{}", "a".repeat(136), "b".repeat(50));
+        assert_eq!(collapsed_description(&desc), format!("{}...", "a".repeat(136)));
+        // A flag is a regional-indicator pair: half a flag is
+        // not a flag.
+        let flag = "\u{1f1ee}\u{1f1e9}";
+        let desc = format!("{}{flag}{}", "a".repeat(139), "b".repeat(50));
+        assert_eq!(collapsed_description(&desc), format!("{}...", "a".repeat(139)));
     }
 
     #[test]

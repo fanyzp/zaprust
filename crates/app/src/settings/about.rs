@@ -91,6 +91,9 @@ impl App {
                     if failed { t.danger } else { t.text_secondary },
                 );
             }
+            if failed {
+                self.draw_error_actions(ui, &status, None, "settings: check for updates");
+            }
             divider(ui, t);
             // The check button is wide: at the minimum
             // window it would paint over the title's tail

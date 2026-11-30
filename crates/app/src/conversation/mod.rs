@@ -17,17 +17,17 @@ pub(crate) use stream::{system_pill, SystemPillKind};
 /// positions from this one measure, so the stream can never
 /// slide under the composer and the button can never overlap
 /// the stream.
-pub(crate) const COMPOSER_LIFT: f32 = 14.0;
+pub(crate) const COMPOSER_LIFT: f32 = 12.0;
 
 /// The breathing room between the last bubble and the top of
 /// the floating composer stack, reserved as the stream's
 /// bottom inset on top of the composer's own height and lift.
-pub(crate) const STREAM_COMPOSER_GAP: f32 = 12.0;
+pub(crate) const STREAM_COMPOSER_GAP: f32 = 8.0;
 
 /// The gap between the scroll-to-bottom button and the top of
 /// the floating composer stack: the button parks above the
 /// composer, never over the messages.
-pub(crate) const SCROLL_BUTTON_GAP: f32 = 10.0;
+pub(crate) const SCROLL_BUTTON_GAP: f32 = 8.0;
 
 /// The stream's bottom inset for a composer stack of height
 /// `stack_h`: the stack itself, its lift off the bottom edge,
@@ -865,7 +865,7 @@ impl App {
                 // floating layers wear glass.
                 let header_frame = egui::Frame::new()
                     .fill(rgb(t.bg_panel))
-                    .inner_margin(Margin::symmetric(12, 10))
+                    .inner_margin(Margin::symmetric(12, 8))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             // Single-pane: the way back to the
@@ -921,7 +921,7 @@ impl App {
                                 }
                             }
                             let header_photo = self.chat_avatar_photo(ui.ctx(), &chat);
-                            if header_avatar(ui, &chat, header_photo) {
+                            if header_avatar(ui, &chat, header_photo, self.is_own_chat(&chat)) {
                                 // A channel's identity surface
                                 // is its info dialog, not the
                                 // contact/group profile dock.
@@ -1324,7 +1324,11 @@ impl App {
                 msg_id: msg.id,
                 kind,
                 file_name: format!("{n:03}-{}.{ext}", kind.word()),
-                stamp: format!("{} · {}", msg.day_label(), msg.time),
+                stamp: format!(
+                    "{} · {}",
+                    crate::live::day_label_display(msg.day_label()),
+                    msg.time
+                ),
                 sender: msg.sender.clone().unwrap_or_else(|| "You".to_owned()),
                 caption,
                 state: crate::live::ZipItemState::Pending,
@@ -1571,9 +1575,14 @@ fn header_avatar(
     ui: &mut egui::Ui,
     chat: &core::model::Chat,
     photo: Option<egui::TextureId>,
+    own_account: bool,
 ) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
-    crate::widgets::paint_chat_avatar_photo(ui.painter(), rect.center(), 20.0, chat, photo);
+    if own_account {
+        crate::widgets::paint_chat_avatar_photo_own(ui.painter(), rect.center(), 20.0, chat, photo);
+    } else {
+        crate::widgets::paint_chat_avatar_photo(ui.painter(), rect.center(), 20.0, chat, photo);
+    }
     response.on_hover_text(crate::i18n::t("conversation.view_profile")).clicked()
 }
 

@@ -985,7 +985,7 @@ impl App {
         // day label the stream would file it under the previous
         // separator.
         system_msg.time = crate::live::fmt_time(now_unix() as i64);
-        system_msg.day = crate::live::fmt_day(now_unix() as i64);
+        system_msg.day = crate::live::fmt_day_canonical(now_unix() as i64);
         if self.live_mode {
             self.push_local_message(chat_id, now_unix() as i64, system_msg);
             if self.selected_chat == chat_id {

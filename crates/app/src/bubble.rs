@@ -961,7 +961,7 @@ fn human_size(size_bytes: u64) -> String {
 /// bubble of a run carries the tail at its top speaker-side
 /// corner, continuation bubbles do not, the WhatsApp run
 /// grammar. The radius is the same on every message.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct BubbleLayout {
     /// First message of its group: show the sender name (group
     /// chats, incoming messages).
@@ -977,6 +977,11 @@ pub(crate) struct BubbleLayout {
     /// Extra guests I am bringing to this message's event (the
     /// card's stepper value; only read for event messages).
     pub(crate) event_guests: i32,
+    /// The message's resolved mention spans (full display
+    /// texts, leading `@` included): the body paint longest-
+    /// matches them so a multi-word display name highlights
+    /// whole. Empty for messages without resolved mentions.
+    pub(crate) mention_spans: Vec<String>,
 }
 
 /// Width of the group sender-avatar column reserved at the left
@@ -1608,7 +1613,7 @@ pub(crate) fn message_bubble(
     let mut media_caption: Option<(String, bool)> = None;
     match &msg.kind {
         MessageKind::Text | MessageKind::System => {
-            let est = crate::markdown::measure_for(
+            let est = crate::markdown::measure_for_mentions(
                 ui,
                 msg.id,
                 body_text,
@@ -1616,8 +1621,9 @@ pub(crate) fn message_bubble(
                 text_color,
                 rgb(t.bg_panel_alt),
                 mention_color,
+                &layout.mention_spans,
             );
-            body_galley = crate::markdown::galley_leading_for(
+            body_galley = crate::markdown::galley_leading_for_mentions(
                 ui,
                 msg.id,
                 body_text,
@@ -1627,6 +1633,7 @@ pub(crate) fn message_bubble(
                 mention_color,
                 inner_max,
                 Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                &layout.mention_spans,
             );
             content_w = content_w.max(body_galley.size().x.min(est.max(body_galley.size().x)));
             if let Some(e) = &embed {
@@ -2547,7 +2554,7 @@ pub(crate) fn message_bubble(
                     paint_embed(ui, painter, e, media, x, y, inner_w, t, mine);
                     y += e.card_h + 6.0;
                 }
-                let g = crate::markdown::galley_leading_for(
+                let g = crate::markdown::galley_leading_for_mentions(
                     ui,
                     msg.id,
                     body_text,
@@ -2557,6 +2564,7 @@ pub(crate) fn message_bubble(
                     mention_color,
                     inner_w,
                     Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                    &layout.mention_spans,
                 );
                 // Cross-message selection: the
                 // highlight paints under the text, and the

@@ -11,8 +11,8 @@
 //! `PostMediaStatus`, `DeleteStatus`), and received statuses
 //! arrive with the message flow (live, and redelivered by
 //! history sync at link time) as `StatusReceived` events.
-//! There is no fetch for a status and no viewer list in the
-//! library, so the feed is exactly what arrived while linked
+//! There is no fetch for a status in the library, so the feed
+//! is exactly what arrived while linked
 //! (plus what history sync still held), kept for this session
 //! only, and a status expires out of it 24 hours after it was
 //! posted. Nothing is fabricated: an account whose contacts
@@ -308,6 +308,21 @@ impl App {
         }
     }
 
+    /// A status mute state landed from the account (the
+    /// backend's `StatusMuteChanged`): the author was muted
+    /// or unmuted on another device, or a full sync reported
+    /// the standing state. The session mirror adopts it and
+    /// nothing is sent back: the device that made the change
+    /// already wrote the app-state action this report came
+    /// from.
+    pub(crate) fn apply_status_mute_changed(&mut self, author_jid: &str, muted: bool) {
+        if muted {
+            self.updates.status_muted.insert(author_jid.to_owned());
+        } else {
+            self.updates.status_muted.remove(author_jid);
+        }
+    }
+
     /// One feed row: the author's avatar (ringed while
     /// anything of theirs is unviewed, unless the author is
     /// muted), name, and the newest status's preview with its
@@ -513,6 +528,9 @@ impl App {
         }
         self.updates.feed.retain(|e| e.status.timestamp > horizon);
         self.updates.mine.retain(|e| e.status.timestamp > horizon);
+        let surviving: std::collections::HashSet<&str> =
+            self.updates.mine.iter().map(|e| e.status.id.as_str()).collect();
+        self.updates.status_viewers.retain(|id, _| surviving.contains(id.as_str()));
     }
 
     /// Opens the viewer on one author's run. `author` is the
@@ -531,6 +549,7 @@ impl App {
             error: None,
             deleting: false,
             dispatched: None,
+            show_viewers: false,
         });
     }
 
@@ -655,6 +674,53 @@ impl App {
         self.updates.viewed.insert(status.id.clone());
     }
 
+    /// A receipt addressed to the status broadcast landed.
+    /// The broadcast's receipts carry the surface's two view
+    /// signals, and neither is answered: the reporting device
+    /// already sent the author the only receipt there is.
+    ///
+    /// A read receipt names one of my statuses and its actor
+    /// is the viewer (the library's status addressing puts
+    /// the viewer in the sender slot and the author in the
+    /// recipient slot): the viewer joins the status's
+    /// "Viewed by" list, a repeat view refreshing the time
+    /// instead of double-counting the person. A read-self
+    /// receipt is my own view from another device: the named
+    /// feed statuses count as viewed here too, so the feed
+    /// files them under Viewed and opening one does not send
+    /// the author a second receipt. Delivered and played
+    /// receipts carry no status view signal and are ignored.
+    pub(crate) fn apply_status_receipt(
+        &mut self,
+        message_ids: &[String],
+        kind: backend::ReceiptKind,
+        actor: Option<&str>,
+        at: i64,
+    ) {
+        match kind {
+            backend::ReceiptKind::ReadSelf => {
+                for id in message_ids {
+                    self.updates.viewed.insert(id.clone());
+                }
+            }
+            backend::ReceiptKind::Read => {
+                let Some(actor) = actor else { return };
+                for id in message_ids {
+                    if !self.updates.mine.iter().any(|e| &e.status.id == id) {
+                        continue;
+                    }
+                    let viewers = self.updates.status_viewers.entry(id.clone()).or_default();
+                    if let Some(slot) = viewers.iter_mut().find(|(jid, _)| jid == actor) {
+                        slot.1 = at;
+                    } else {
+                        viewers.push((actor.to_owned(), at));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// A status arrived (`StatusReceived`): someone in the
     /// audience posted, my own post was delivered back, or
     /// history sync redelivered one. Re-delivery of a status
@@ -748,6 +814,7 @@ impl App {
     /// viewer's run follows, and the notice confirms it.
     pub(crate) fn apply_status_deleted(&mut self, message_id: &str) {
         self.updates.mine.retain(|e| e.status.id != message_id);
+        self.updates.status_viewers.remove(message_id);
         if let Some(viewer) = &mut self.updates.viewer {
             viewer.deleting = false;
             viewer.error = None;
@@ -777,6 +844,7 @@ impl App {
         self.updates.feed.retain(|e| e.status.id != message_id);
         self.updates.mine.retain(|e| e.status.id != message_id);
         self.updates.viewed.remove(message_id);
+        self.updates.status_viewers.remove(message_id);
     }
 
     /// A reaction update addressed to the broadcast: it
@@ -1580,6 +1648,32 @@ impl App {
         let index = viewer.index.min(run.len() - 1);
         let entry = run[index].clone();
         let status = entry.status.clone();
+        // The shown own status's viewers, display-ready: the
+        // session name for the JID when one is known, the
+        // masked identifier otherwise (a feed row's discipline:
+        // never the raw number).
+        let status_viewers: Vec<(String, i64)> = if viewer.mine {
+            self.updates
+                .status_viewers
+                .get(&status.id)
+                .map(|viewers| {
+                    viewers
+                        .iter()
+                        .map(|(jid, at)| {
+                            let name = self
+                                .live
+                                .as_ref()
+                                .and_then(|s| s.names_resolve(jid).map(str::to_owned))
+                                .unwrap_or_else(|| crate::live::masked_identifier(jid));
+                            (name, *at)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let viewers_shown = if viewer.show_viewers { status_viewers.len().min(8) } else { 0 };
         let vid = crate::live::message_id(crate::live::STATUS_BROADCAST_JID, &status.id);
         let media = match &status.kind {
             backend::LiveMessageKind::Media { media, seconds, .. } => Some((*media, *seconds)),
@@ -1635,7 +1729,13 @@ impl App {
         let screen = ctx.content_rect();
         let stage_w = (screen.width() - 32.0).clamp(200.0, 430.0);
         let stage_x = screen.center().x - stage_w / 2.0;
-        let bottom_h = if viewer.mine { 76.0 } else { 132.0 };
+        let bottom_h = if viewer.mine {
+            // The bar grows by the viewers header and the
+            // expanded list's rows when the list is open.
+            76.0 + if viewer.show_viewers { 30.0 + viewers_shown as f32 * 22.0 } else { 0.0 }
+        } else {
+            132.0
+        };
         let header_rect = egui::Rect::from_min_size(
             Pos2::new(stage_x, screen.top() + 10.0),
             Vec2::new(stage_w, 62.0),
@@ -1867,6 +1967,7 @@ impl App {
         let mut send_reply = false;
         let mut react: Option<String> = None;
         let mut ask_delete = false;
+        let mut toggle_viewers = false;
         egui::Area::new(egui::Id::unique("status_viewer_bar"))
             .order(egui::Order::Foreground)
             .fixed_pos(Pos2::new(stage_x, screen.bottom() - bottom_h - 4.0))
@@ -1904,6 +2005,67 @@ impl App {
                             ui.add_space(SP_1);
                         }
                         if viewer.mine {
+                            // The viewers row: who has seen this
+                            // status, from the read receipts the
+                            // broadcast addresses back to the
+                            // author. The header toggles the list;
+                            // with no views yet it is the honest
+                            // empty line and inert.
+                            if status_viewers.is_empty() {
+                                ui.label(
+                                    RichText::new(crate::i18n::t("updates.no_viewers"))
+                                        .size(12.0)
+                                        .color(crate::shell::VIEWER_TEXT_SECONDARY),
+                                );
+                            } else {
+                                ui.horizontal(|ui| {
+                                    let (rect, _) =
+                                        ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                                    crate::icons::draw(
+                                        ui.painter(),
+                                        crate::icons::Icon::Eye,
+                                        rect.center(),
+                                        16.0,
+                                        crate::shell::VIEWER_TEXT,
+                                        egui::Color32::TRANSPARENT,
+                                    );
+                                    let header = format!(
+                                        "{}  {}",
+                                        crate::i18n::t("updates.viewed_by"),
+                                        status_viewers.len()
+                                    );
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new(header)
+                                                    .size(13.0)
+                                                    .color(crate::shell::VIEWER_TEXT),
+                                            )
+                                            .frame(false),
+                                        )
+                                        .clicked()
+                                    {
+                                        toggle_viewers = true;
+                                    }
+                                });
+                            }
+                            if viewer.show_viewers {
+                                for (name, at) in status_viewers.iter().take(8) {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(name)
+                                                .size(13.0)
+                                                .color(crate::shell::VIEWER_TEXT),
+                                        );
+                                        ui.label(
+                                            RichText::new(crate::live::fmt_time(*at))
+                                                .size(12.0)
+                                                .color(crate::shell::VIEWER_TEXT_SECONDARY),
+                                        );
+                                    });
+                                }
+                            }
+                            ui.add_space(SP_1);
                             if viewer.deleting {
                                 crate::widgets::loading_row(
                                     ui,
@@ -1985,12 +2147,18 @@ impl App {
             self.ui_confirm =
                 Some(crate::state::UiConfirm::DeleteStatus { message_id: status.id.clone() });
         }
+        if toggle_viewers {
+            if let Some(live_viewer) = &mut self.updates.viewer {
+                live_viewer.show_viewers = !live_viewer.show_viewers;
+            }
+        }
         if step != 0 {
             if let Some(live_viewer) = &mut self.updates.viewer {
                 let next = (index as i32 + step).clamp(0, run.len() as i32 - 1) as usize;
                 live_viewer.index = next;
                 live_viewer.dispatched = None;
                 live_viewer.error = None;
+                live_viewer.show_viewers = false;
             }
         }
         if close {

@@ -69,6 +69,8 @@
 "updates.deleting" = "Deleting..."
 "updates.delete_title" = "Delete this status?"
 "updates.delete_body" = "It is removed for everyone it was posted to."
+"updates.viewed_by" = "Viewed by"
+"updates.no_viewers" = "No views yet"
 "updates.attach_media" = "Photo or video"
 "updates.caption_hint" = "Add a caption"
 "updates.photo_failed" = "This photo could not be loaded. Tap to try again."

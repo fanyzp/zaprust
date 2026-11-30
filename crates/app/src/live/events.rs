@@ -1726,6 +1726,20 @@ impl crate::state::App {
                 }
                 self.notice = Some(Notice::error(send_failure_message(failure)));
             }
+            BackendEvent::Receipt { chat_jid, message_ids, kind, at, actor }
+                if chat_jid == STATUS_BROADCAST_JID =>
+            {
+                // A receipt addressed to the status broadcast
+                // is a status view signal, not a chat receipt:
+                // a read names a viewer of one of my statuses,
+                // a read-self is my own view from another
+                // device. Neither names a chat message, so the
+                // generic receipt path (delivery ticks, the
+                // receipt log, unread adoption) must not see
+                // them; `apply_status_receipt` files both and
+                // answers neither.
+                self.apply_status_receipt(&message_ids, kind, actor.as_deref(), at);
+            }
             BackendEvent::Receipt { chat_jid, message_ids, kind, at, actor } => {
                 // An oversized receipt applies in chunks of the
                 // per-frame event cap
@@ -2793,6 +2807,13 @@ impl crate::state::App {
                 self.pending_chat_actions.remove(&(chat_id, "mute"));
                 self.apply_mute_changed(chat_id, muted, mute_until);
                 self.note_sync_finishing_patch();
+            }
+            BackendEvent::StatusMuteChanged { author_jid, muted } => {
+                // The account's status mute state for one
+                // author, from another device or a full sync:
+                // the feed's muted mirror adopts it and nothing
+                // is sent back.
+                self.apply_status_mute_changed(&author_jid, muted);
             }
             BackendEvent::PinChanged { chat_jid, pinned } => {
                 let chat_id = jid_id(&chat_jid);
@@ -5313,6 +5334,157 @@ mod burst_drain_tests {
             notice.text,
             crate::i18n::t("notice.dispatch_failed"),
             "the standing notice is the dispatch-failed error"
+        );
+    }
+
+    /// A status viewed on the phone reports back as a
+    /// read-self receipt addressed to the broadcast (the
+    /// library's status receipt addressing folds an own-account
+    /// actor to ReadSelf). The feed must file the status as
+    /// viewed here too, and nothing is sent back: the phone
+    /// already sent the author the only receipt there is.
+    #[test]
+    fn a_status_read_self_receipt_marks_the_feed_status_viewed() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        app.read_receipts = true;
+        app.apply_status_received(viewed_status("st-phone", CHAT_JID));
+        tx.send(BackendEvent::Receipt {
+            chat_jid: crate::live::STATUS_BROADCAST_JID.to_owned(),
+            message_ids: vec!["st-phone".to_owned()],
+            kind: ReceiptKind::ReadSelf,
+            at: BASE_TS + 60,
+            actor: Some("10000000001@s.whatsapp.net".to_owned()),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(
+            app.updates.viewed.contains("st-phone"),
+            "a status viewed on the phone counts as viewed here"
+        );
+        let sent_back: Vec<BackendCommand> =
+            std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
+        assert!(
+            !sent_back.iter().any(|c| matches!(c, BackendCommand::MarkAsRead { .. })),
+            "no receipt is sent back for a self view"
+        );
+    }
+
+    /// A read receipt addressed to the broadcast names a
+    /// viewer of one of my statuses: the library's status
+    /// receipt addressing puts the viewer in the actor slot.
+    /// The viewer is recorded against the status, and nothing
+    /// is sent back.
+    #[test]
+    fn a_status_read_receipt_records_the_viewer_of_my_status() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        let mut mine = viewed_status("st-mine", "10000000001@s.whatsapp.net");
+        mine.from_me = true;
+        app.apply_status_received(mine);
+        tx.send(BackendEvent::Receipt {
+            chat_jid: crate::live::STATUS_BROADCAST_JID.to_owned(),
+            message_ids: vec!["st-mine".to_owned()],
+            kind: ReceiptKind::Read,
+            at: BASE_TS + 120,
+            actor: Some(CHAT_JID.to_owned()),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        let viewers = app.updates.status_viewers.get("st-mine").expect("the viewer is recorded");
+        assert_eq!(viewers, &vec![(CHAT_JID.to_owned(), BASE_TS + 120)]);
+        let sent_back: Vec<BackendCommand> =
+            std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
+        assert!(
+            !sent_back.iter().any(|c| matches!(c, BackendCommand::MarkAsRead { .. })),
+            "no receipt is sent back for a view report"
+        );
+    }
+
+    /// A second view by the same person refreshes their
+    /// entry's time instead of counting them twice, and a
+    /// receipt for a status I do not hold records nothing.
+    #[test]
+    fn a_repeat_status_view_refreshes_instead_of_double_counting() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        let mut mine = viewed_status("st-mine", "10000000001@s.whatsapp.net");
+        mine.from_me = true;
+        app.apply_status_received(mine);
+        for (id, at) in
+            [("st-mine", BASE_TS + 60), ("st-mine", BASE_TS + 300), ("st-other", BASE_TS + 400)]
+        {
+            tx.send(BackendEvent::Receipt {
+                chat_jid: crate::live::STATUS_BROADCAST_JID.to_owned(),
+                message_ids: vec![id.to_owned()],
+                kind: ReceiptKind::Read,
+                at,
+                actor: Some(CHAT_JID.to_owned()),
+            })
+            .unwrap();
+        }
+        drain_all(&mut app, &ctx);
+        let viewers = app.updates.status_viewers.get("st-mine").expect("the viewer is recorded");
+        assert_eq!(
+            viewers,
+            &vec![(CHAT_JID.to_owned(), BASE_TS + 300)],
+            "one entry per viewer, at their latest view"
+        );
+        assert!(
+            !app.updates.status_viewers.contains_key("st-other"),
+            "no viewer record for a status that is not mine or not held"
+        );
+    }
+
+    /// A revoked own status takes its viewers with it: the
+    /// list belongs to the post, not to the session.
+    #[test]
+    fn a_revoked_status_takes_its_viewers_with_it() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        let mut mine = viewed_status("st-mine", "10000000001@s.whatsapp.net");
+        mine.from_me = true;
+        app.apply_status_received(mine);
+        tx.send(BackendEvent::Receipt {
+            chat_jid: crate::live::STATUS_BROADCAST_JID.to_owned(),
+            message_ids: vec!["st-mine".to_owned()],
+            kind: ReceiptKind::Read,
+            at: BASE_TS + 60,
+            actor: Some(CHAT_JID.to_owned()),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(app.updates.status_viewers.contains_key("st-mine"));
+        app.apply_status_revoked("st-mine");
+        assert!(
+            !app.updates.status_viewers.contains_key("st-mine"),
+            "the viewers leave with the revoked status"
+        );
+    }
+
+    /// A status mute made on another device lands as
+    /// `StatusMuteChanged`: the author's row files under
+    /// Muted here too, an unmute files it back, and nothing
+    /// is sent back either way (the change is already the
+    /// account's state).
+    #[test]
+    fn a_status_mute_from_another_device_is_adopted() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        tx.send(BackendEvent::StatusMuteChanged { author_jid: CHAT_JID.to_owned(), muted: true })
+            .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(
+            app.updates.status_muted.contains(CHAT_JID),
+            "a phone-side mute files the author under Muted here"
+        );
+        tx.send(BackendEvent::StatusMuteChanged { author_jid: CHAT_JID.to_owned(), muted: false })
+            .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(
+            !app.updates.status_muted.contains(CHAT_JID),
+            "a phone-side unmute files the author back"
+        );
+        let sent_back: Vec<BackendCommand> =
+            std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
+        assert!(
+            !sent_back.iter().any(|c| matches!(c, BackendCommand::SetStatusMute { .. })),
+            "no status mute command is sent back for an adopted mute"
         );
     }
 

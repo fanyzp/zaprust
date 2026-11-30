@@ -937,8 +937,3 @@
 "interactive.card_body_hint" = "Teks kartu (opsional)"
 "interactive.add_card" = "Tambah kartu"
 "interactive.send" = "Kirim"
-"chats_page.writing" = "Penulisan"
-"chats_page.spell_check" = "Pemeriksa ejaan"
-"chats_page.spell_check_caption" = "Garis bawahi kata yang salah eja saat Anda mengetik, dalam bahasa Inggris dan Indonesia"
-"chats_page.spell_personal" = "Kamus pribadi"
-"chats_page.spell_personal_hint" = "Kata yang Anda pakai dan tidak ada di kamus, pisahkan dengan koma"

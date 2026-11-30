@@ -954,8 +954,3 @@
 "interactive.card_body_hint" = "Card text (optional)"
 "interactive.add_card" = "Add card"
 "interactive.send" = "Send"
-"chats_page.writing" = "Writing"
-"chats_page.spell_check" = "Spell check"
-"chats_page.spell_check_caption" = "Underline misspelled words while you type, in English and Indonesian"
-"chats_page.spell_personal" = "Personal dictionary"
-"chats_page.spell_personal_hint" = "Words you use that the dictionary does not know, separated by commas"

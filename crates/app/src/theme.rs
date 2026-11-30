@@ -33,7 +33,7 @@ pub(crate) const SP_2: f32 = 8.0;
 pub(crate) const SP_3: f32 = 12.0;
 pub(crate) const SP_4: f32 = 16.0;
 pub(crate) const SP_6: f32 = 24.0;
-pub(crate) const SP_SECTION: f32 = 20.0;
+pub(crate) const SP_SECTION: f32 = 16.0;
 /// Hairline gap inside composite controls (2 px).
 pub(crate) const SP_HALF: f32 = 2.0;
 /// Half step between SP_1 and SP_2 (6 px).
@@ -460,11 +460,11 @@ pub(crate) fn apply_visuals(ctx: &egui::Context, t: Tokens) {
         // Roomier stock controls: the (4, 1) default button padding is
         // why any button outside the shared component looked cramped.
         // Stock spacing follows the named ladder too: button padding
-        // (12, 6) and the window margin (12) are SP_3 / SP_1_5, and
+        // (12, 4) is SP_3 / SP_1, the window margin (8) is SP_2, and
         // the menu margin (6) is SP_1_5.
-        style.spacing.button_padding = egui::Vec2::new(SP_3, SP_1_5);
+        style.spacing.button_padding = egui::Vec2::new(SP_3, SP_1);
         style.spacing.item_spacing = egui::Vec2::new(8.0, 4.0);
-        style.spacing.window_margin = egui::Margin::same(SP_3 as i8);
+        style.spacing.window_margin = egui::Margin::same(SP_2 as i8);
         style.spacing.menu_margin = egui::Margin::same(SP_1_5 as i8);
         // One type scale for stock widgets instead of the egui defaults
         // (Body 13 regular everywhere): body 15 (TEXT_BODY), buttons in
@@ -478,19 +478,21 @@ pub(crate) fn apply_visuals(ctx: &egui::Context, t: Tokens) {
     });
 }
 
-/// The semibold UI family (Inter SemiBold) for names and headings,
-/// egui has no weight axis, so weights are separate families.
+/// The semibold UI family for names and headings, egui has no
+/// weight axis, so weights are separate families. Roboto has no
+/// 600 weight and WhatsApp's emphasis weight is Medium, so this
+/// family lands on Roboto Medium (Inter SemiBold behind it).
 pub(crate) fn semibold(size: f32) -> egui::FontId {
     egui::FontId::new(size, egui::FontFamily::Name("semibold".into()))
 }
 
-/// The medium UI family (Inter Medium) for emphasised labels.
+/// The medium UI family (Roboto Medium) for emphasised labels.
 pub(crate) fn medium(size: f32) -> egui::FontId {
     egui::FontId::new(size, egui::FontFamily::Name("medium".into()))
 }
 
-/// Installs the bundled fonts (Inter for the UI, markdown bold /
-/// oblique subsets) into egui. Called once from `main`. The
+/// Installs the bundled fonts (Roboto for the UI, Inter as its
+/// fallback, markdown bold / oblique subsets) into egui. Called once from `main`. The
 /// device's color emoji font is NOT part of this install: it
 /// loads lazily after the first frames (see
 /// `emoji_font::poll_lazy_install`), so its disk read never
@@ -502,17 +504,29 @@ pub(crate) fn install_fonts(ctx: &egui::Context) {
 /// Builds the app's font definitions. `device_emoji` carries
 /// the device's color emoji font bytes once the lazy load has
 /// produced them: the face is registered as the first fallback
-/// after Inter, so emoji render in the device's colors
+/// after the Latin faces, so emoji render in the device's colors
 /// everywhere the proportional family is used, ahead of egui's
 /// bundled monochrome emoji font. Without it (every first
 /// paint, and every device with no color emoji font) the
 /// monochrome fallback stands.
 pub(crate) fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
-    // Inter is the UI typeface: Regular carries the proportional
-    // family (with egui's built-ins as fallback for symbols/emoji),
-    // Medium and SemiBold are separate families (see helpers above),
-    // Bold backs the markdown family so *bold* matches the UI font.
+    // Roboto is the UI typeface (the family WhatsApp ships on
+    // Android): Regular carries the proportional family, Medium
+    // carries both emphasis families (Roboto has no 600 weight;
+    // see the helpers above), Bold backs the markdown family.
+    // Inter stays registered behind it in every family: its
+    // subset carries symbols the Roboto Latin subset does not,
+    // and egui falls back per glyph.
+    for (name, bytes) in [
+        ("roboto", &include_bytes!("../assets/fonts/roboto-Regular.ttf")[..]),
+        ("roboto-medium", &include_bytes!("../assets/fonts/roboto-Medium.ttf")[..]),
+        ("roboto-bold", &include_bytes!("../assets/fonts/roboto-Bold.ttf")[..]),
+    ] {
+        fonts
+            .font_data
+            .insert(name.to_owned(), std::sync::Arc::new(egui::FontData::from_static(bytes)));
+    }
     for (name, bytes) in [
         ("inter", &include_bytes!("../assets/fonts/inter-Regular.ttf")[..]),
         ("inter-medium", &include_bytes!("../assets/fonts/inter-Medium.ttf")[..]),
@@ -533,8 +547,8 @@ pub(crate) fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefin
         );
     }
     // Noto Sans Arabic and Hebrew subsets: fallback faces for
-    // the two scripts neither Inter nor egui's built-in fonts
-    // cover at all (without them, Arabic and Hebrew text
+    // the two scripts neither the UI faces nor egui's built-in
+    // fonts cover at all (without them, Arabic and Hebrew text
     // paints as replacement glyphs). Registered per weight so
     // the medium/semibold/bold families keep their weight for
     // those scripts too; appended last in every family, so
@@ -550,15 +564,18 @@ pub(crate) fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefin
             .insert(name.to_owned(), std::sync::Arc::new(egui::FontData::from_static(bytes)));
     }
     let prop = fonts.families.entry(egui::FontFamily::Proportional).or_default();
-    prop.insert(0, "inter".to_owned());
+    prop.insert(0, "roboto".to_owned());
+    prop.insert(1, "inter".to_owned());
     if fonts.font_data.contains_key(crate::emoji_font::FONT_NAME) {
-        prop.insert(1, crate::emoji_font::FONT_NAME.to_owned());
+        prop.insert(2, crate::emoji_font::FONT_NAME.to_owned());
     }
     prop.push("noto-arabic".to_owned());
     prop.push("noto-hebrew".to_owned());
     fonts.families.insert(
         egui::FontFamily::Name("medium".into()),
         vec![
+            "roboto-medium".to_owned(),
+            "roboto".to_owned(),
             "inter-medium".to_owned(),
             "inter".to_owned(),
             "noto-arabic".to_owned(),
@@ -568,6 +585,8 @@ pub(crate) fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefin
     fonts.families.insert(
         egui::FontFamily::Name("semibold".into()),
         vec![
+            "roboto-medium".to_owned(),
+            "roboto".to_owned(),
             "inter-semibold".to_owned(),
             "inter".to_owned(),
             "noto-arabic-bold".to_owned(),
@@ -589,6 +608,7 @@ pub(crate) fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefin
     fonts.families.insert(
         egui::FontFamily::Name("bold".into()),
         vec![
+            "roboto-bold".to_owned(),
             "inter-bold".to_owned(),
             "bold".to_owned(),
             "noto-arabic-bold".to_owned(),

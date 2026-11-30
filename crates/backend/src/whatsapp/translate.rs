@@ -297,8 +297,10 @@ pub(super) fn translate_event(
             let kind = match receipt.r#type {
                 ReceiptType::Delivered => Some(ReceiptKind::Delivered),
                 ReceiptType::Sent => Some(ReceiptKind::Sent),
-                ReceiptType::Read | ReceiptType::ReadSelf => Some(ReceiptKind::Read),
-                ReceiptType::Played | ReceiptType::PlayedSelf => Some(ReceiptKind::Played),
+                ReceiptType::Read => Some(ReceiptKind::Read),
+                ReceiptType::ReadSelf => Some(ReceiptKind::ReadSelf),
+                ReceiptType::Played => Some(ReceiptKind::Played),
+                ReceiptType::PlayedSelf => Some(ReceiptKind::PlayedSelf),
                 _ => None,
             };
             if let Some(kind) = kind {
@@ -1394,6 +1396,14 @@ fn translate_history_conversation(
         }
         return None;
     }
+    if kind_of(&chat_jid) == LiveChatKind::Broadcast {
+        // A broadcast list is not a conversation on a linked
+        // device (creating and viewing broadcast lists are on
+        // the linked-devices unsupported list): the history
+        // payload's copy of the list files no chat and none of
+        // its messages enter the archive.
+        return None;
+    }
     let kind = kind_of(&chat_jid);
     let mut messages: Vec<LiveMessage> = Vec::new();
     for entry in &conv.messages {
@@ -1619,7 +1629,38 @@ fn history_message(
             msg.event_creator = msg.sender_jid.clone();
         }
     }
+    let (forwarded, score) = super::util::forwarding_of(proto);
+    msg.forwarded = forwarded || score > 0;
+    msg.forwarding_score = score;
+    seal_view_once_content(&mut msg);
     Some(msg)
+}
+
+/// Removes every content carrier from a view-once message:
+/// the re-download references and the embedded thumbnails of
+/// its photo, video, voice, sticker and document payloads. A
+/// linked device is not meant to receive view-once content
+/// (the reference libraries surface only an unavailable
+/// placeholder for it), so the translation keeps the message's
+/// kind, body label and view-once flag, which are what the
+/// placeholder renders from, and drops everything that could
+/// fetch or paint the sealed media: no reference for the app
+/// to archive or fetch by, and no wire thumbnail for its row
+/// to paint. Non-view-once messages pass through untouched.
+fn seal_view_once_content(msg: &mut LiveMessage) {
+    if !msg.view_once {
+        return;
+    }
+    msg.photo_ref = None;
+    msg.voice_ref = None;
+    msg.video_ref = None;
+    msg.poster_ref = None;
+    msg.sticker_ref = None;
+    msg.document_ref = None;
+    msg.photo_thumbnail = None;
+    msg.video_thumbnail = None;
+    msg.sticker_thumbnail = None;
+    msg.document_thumbnail = None;
 }
 
 /// The upsert a poll creation is answered with: the
@@ -2209,6 +2250,15 @@ pub(super) fn translate_message(
         // STATUS_BROADCAST_JID. No chat, no message.
         return None;
     }
+    if kind_of(&chat_jid) == LiveChatKind::Broadcast {
+        // Broadcast lists are not supported on linked devices
+        // (the linked-devices help page lists creating and
+        // viewing them as unsupported, and the reference
+        // libraries refuse to send to them): a message addressed
+        // to a broadcast list materializes neither the list nor
+        // the message here.
+        return None;
+    }
     let kind = kind_of(&chat_jid);
     let text =
         ctx.message.text_content().map(ToOwned::to_owned).or_else(|| structured_text(&ctx.message));
@@ -2351,6 +2401,10 @@ pub(super) fn translate_message(
             msg.event_creator = Some(source.sender.to_string());
         }
     }
+    let (forwarded, score) = super::util::forwarding_of(&ctx.message);
+    msg.forwarded = forwarded || score > 0;
+    msg.forwarding_score = score;
+    seal_view_once_content(&mut msg);
     Some((chat, msg))
 }
 
@@ -2417,7 +2471,16 @@ pub(super) fn translate_newsletter_message(
     msg.view_once = view_once;
     msg.edited =
         matches!(entry.edit, whatsapp_rust::wacore::types::message::EditAttribute::AdminEdit);
-    msg.forwarded = entry.forwards_count.is_some_and(|count| count > 0);
+    msg.forwarded = false;
+    // The entry's own forward counter is NOT a forwarding
+    // score: it counts how many times viewers forwarded the
+    // post out of the channel, while the chat path's
+    // forwarding_score is the chain length the message
+    // travelled into its chat. A channel post carries no
+    // incoming chain, so neither the "Forwarded" label nor
+    // "Forwarded many times" can stand on it; the score
+    // stays zero.
+    msg.forwarding_score = 0;
     msg.reactions = entry
         .reactions
         .iter()
@@ -2439,6 +2502,7 @@ pub(super) fn translate_newsletter_message(
         carry_media_extras(&mut msg, proto);
         msg.link_preview = embedded_link_preview(proto);
     }
+    seal_view_once_content(&mut msg);
     msg
 }
 
@@ -3061,20 +3125,15 @@ fn classify_unwrapped_deep(
             false,
         );
     }
-    if let Some(live_location) = msg.live_location_message.as_option() {
-        let name = live_location
-            .caption
-            .clone()
-            .filter(|c| !c.is_empty())
-            .unwrap_or_else(|| "Live location".to_owned());
-        return (
-            LiveMessageKind::Location {
-                name,
-                latitude: live_location.degrees_latitude.unwrap_or(0.0),
-                longitude: live_location.degrees_longitude.unwrap_or(0.0),
-            },
-            false,
-        );
+    if msg.live_location_message.as_option().is_some() {
+        // Viewing a live location is on the linked-devices
+        // unsupported list, so on this device the message files
+        // as an unsupported placeholder instead of a position
+        // card: neither its coordinates nor its map snapshot
+        // (see location_thumbnail_of) are carried any further.
+        // A static location pin is a different payload and
+        // keeps its card (the Location arm above).
+        return (LiveMessageKind::Unsupported("Live location".to_owned()), false);
     }
     if let Some(array) = msg.contacts_array_message.as_option() {
         // A multi-contact share: the card shows the array's own
@@ -3845,6 +3904,93 @@ mod sticker_sync_translate_tests {
         assert!(matches!(
             rx.try_recv(),
             Ok(BackendEvent::RecentStickerRemoved { ref filehash }) if filehash == "hash-b"
+        ));
+    }
+}
+
+#[cfg(test)]
+mod receipt_translate_tests {
+    use super::translate_event;
+    use crate::{BackendEvent, EventSink, ReceiptKind};
+    use whatsapp_rust::wacore::types::events::{Event, Receipt};
+    use whatsapp_rust::wacore::types::message::MessageSource;
+    use whatsapp_rust::wacore::types::presence::ReceiptType;
+    use whatsapp_rust::wacore_binary::Jid;
+
+    fn sink() -> (EventSink, std::sync::mpsc::Receiver<BackendEvent>) {
+        let (tx, rx) = std::sync::mpsc::sync_channel(4);
+        (EventSink { tx, wake: std::sync::Arc::new(|| {}) }, rx)
+    }
+
+    fn receipt(kind: ReceiptType, from_me: bool) -> Event {
+        let chat: Jid = "6281234567890@s.whatsapp.net".parse().expect("valid jid");
+        let own: Jid = "10000000000@s.whatsapp.net".parse().expect("valid jid");
+        let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
+            .expect("valid timestamp");
+        Event::Receipt(
+            Receipt::builder()
+                .source(MessageSource {
+                    chat: chat.clone(),
+                    sender: if from_me { own } else { chat },
+                    is_from_me: from_me,
+                    ..Default::default()
+                })
+                .message_ids(vec!["m1".into()])
+                .timestamp(at)
+                .r#type(kind)
+                .offline(false)
+                .build(),
+        )
+    }
+
+    /// The library classifies a read the account holder made
+    /// on another device as ReadSelf; the boundary must keep
+    /// that kind distinct, because it is the only signal an
+    /// ordinary cross-device read sends, and the app adopts
+    /// the named messages' unread state from it alone.
+    #[test]
+    fn read_self_receipt_keeps_its_kind_across_the_boundary() {
+        let (sink, rx) = sink();
+        translate_event(
+            &receipt(ReceiptType::ReadSelf, true),
+            &sink,
+            &[],
+            &mut super::IdentityBook::default(),
+        );
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(BackendEvent::Receipt { kind: ReceiptKind::ReadSelf, .. })
+        ));
+    }
+
+    /// A partner's read receipt stays a plain Read: the two
+    /// directions must never merge, or a partner reading my
+    /// messages would clear my unread badges.
+    #[test]
+    fn partner_read_receipt_stays_a_plain_read() {
+        let (sink, rx) = sink();
+        translate_event(
+            &receipt(ReceiptType::Read, false),
+            &sink,
+            &[],
+            &mut super::IdentityBook::default(),
+        );
+        assert!(matches!(rx.try_recv(), Ok(BackendEvent::Receipt { kind: ReceiptKind::Read, .. })));
+    }
+
+    /// The played pair splits the same way as the read pair.
+    #[test]
+    fn played_self_receipt_keeps_its_kind_across_the_boundary() {
+        let (sink, rx) = sink();
+        translate_event(
+            &receipt(ReceiptType::PlayedSelf, true),
+            &sink,
+            &[],
+            &mut super::IdentityBook::default(),
+        );
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(BackendEvent::Receipt { kind: ReceiptKind::PlayedSelf, .. })
         ));
     }
 }
@@ -5011,6 +5157,119 @@ mod live_pairing_fix_tests {
         assert_eq!(stars, vec![("s1", true), ("s2", false)]);
     }
 
+    fn history_events(conv_id: &str, infos: Vec<wa::WebMessageInfo>) -> Vec<BackendEvent> {
+        let mut conv = wa::Conversation::default();
+        conv.id = conv_id.to_owned();
+        conv.messages = infos
+            .into_iter()
+            .map(|info| {
+                let mut e = wa::HistorySyncMsg::default();
+                e.message = MessageField::some(info);
+                e
+            })
+            .collect();
+        let mut sync = wa::HistorySync::default();
+        sync.conversations = vec![conv];
+        let (tx, rx) = std::sync::mpsc::sync_channel(16);
+        let sink = EventSink { tx, wake: std::sync::Arc::new(|| {}) };
+        translate_history_sync(&sync, &sink, &mut super::IdentityBook::default());
+        rx.try_iter().collect()
+    }
+
+    fn upserts(events: &[BackendEvent]) -> Vec<&crate::LiveMessage> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                BackendEvent::MessageUpsert(m) => Some(m),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn media_image() -> wa::Message {
+        let mut image = wa::message::ImageMessage::default();
+        image.direct_path = Some("/v/t62.7119-24/abc".to_owned());
+        image.media_key = Some(vec![7u8; 32]);
+        image.file_sha256 = Some(vec![8u8; 32]);
+        image.file_enc_sha256 = Some(vec![9u8; 32]);
+        image.file_length = Some(4321);
+        image.jpeg_thumbnail = Some(vec![0xFF, 0xD8, 0xFF]);
+        let mut msg = wa::Message::default();
+        msg.image_message = MessageField::some(image);
+        msg
+    }
+
+    /// A view-once photo's media reference and wire thumbnail
+    /// are sealed at translation: a linked device never holds
+    /// a fetch path or a preview for sealed content. The plain
+    /// photo beside it keeps both, so the seal is what the
+    /// assertions measure.
+    #[test]
+    fn history_view_once_photo_is_sealed() {
+        let mut wrapper = wa::message::FutureProofMessage::default();
+        wrapper.message = MessageField::some(media_image());
+        let mut sealed = wa::Message::default();
+        sealed.view_once_message = MessageField::some(wrapper);
+        let events = history_events(
+            "12345@s.whatsapp.net",
+            vec![
+                history_info("plain", false, 100, media_image()),
+                history_info("once", false, 200, sealed),
+            ],
+        );
+        let msgs = upserts(&events);
+        assert_eq!(msgs.len(), 2);
+        let plain = msgs.iter().find(|m| m.id == "plain").expect("plain upsert");
+        assert!(!plain.view_once);
+        assert!(plain.photo_ref.is_some(), "a plain photo keeps its reference");
+        assert!(plain.photo_thumbnail.is_some(), "a plain photo keeps its thumbnail");
+        let once = msgs.iter().find(|m| m.id == "once").expect("view-once upsert");
+        assert!(once.view_once);
+        assert!(once.photo_ref.is_none(), "a view-once photo carries no fetch reference");
+        assert!(once.photo_thumbnail.is_none(), "a view-once photo carries no thumbnail");
+    }
+
+    /// The forwarding chain count rides the wire context into
+    /// the translated message, beside the forwarded flag.
+    #[test]
+    fn history_forwarded_message_carries_its_score() {
+        let mut context = wa::ContextInfo::default();
+        context.is_forwarded = Some(true);
+        context.forwarding_score = Some(7);
+        let forwarded = wa::Message::text_with_context("passed along", context);
+        let mut plain = wa::Message::default();
+        plain.conversation = Some("first hand".to_owned());
+        let events = history_events(
+            "12345@s.whatsapp.net",
+            vec![
+                history_info("fwd", false, 100, forwarded),
+                history_info("plain", false, 200, plain),
+            ],
+        );
+        let msgs = upserts(&events);
+        let fwd = msgs.iter().find(|m| m.id == "fwd").expect("forwarded upsert");
+        assert!(fwd.forwarded);
+        assert_eq!(fwd.forwarding_score, 7);
+        let plain = msgs.iter().find(|m| m.id == "plain").expect("plain upsert");
+        assert!(!plain.forwarded);
+        assert_eq!(plain.forwarding_score, 0);
+    }
+
+    /// A broadcast list in a history payload files no chat and
+    /// none of its messages: broadcast lists are not
+    /// conversations on a linked device.
+    #[test]
+    fn history_broadcast_list_is_dropped() {
+        let mut text = wa::Message::default();
+        text.conversation = Some("one to many".to_owned());
+        let events = history_events("12345@broadcast", vec![history_info("b1", false, 100, text)]);
+        assert!(
+            events.iter().all(|e| !matches!(e, BackendEvent::ChatUpsert(_))),
+            "no chat upsert for a broadcast list: {events:?}"
+        );
+        assert!(upserts(&events).is_empty(), "no message upserts for a broadcast list");
+    }
+
     /// Identity resolution across every source a payload carries:
     /// a group sender keyed by LID resolves through the mapping
     /// to the saved contact name (which beats the push name), a
@@ -5922,9 +6181,12 @@ mod live_pairing_fix_tests {
         }
     }
 
-    /// A live location share is a location with its caption.
+    /// A live location share files as the unsupported
+    /// placeholder on a linked device (WhatsApp keeps live
+    /// location on the phone); a static pin still classifies
+    /// as a location.
     #[test]
-    fn live_location_becomes_a_location() {
+    fn live_location_files_as_unsupported() {
         let mut location = wa::message::LiveLocationMessage::default();
         location.degrees_latitude = Some(-0.5);
         location.degrees_longitude = Some(117.1);
@@ -5934,8 +6196,17 @@ mod live_pairing_fix_tests {
         let (kind, _) = classify_message(&msg);
         assert!(matches!(
             kind,
-            LiveMessageKind::Location { ref name, .. } if name == "on my way"
+            LiveMessageKind::Unsupported(ref label) if label == "Live location"
         ));
+
+        let mut pin = wa::message::LocationMessage::default();
+        pin.degrees_latitude = Some(-0.5);
+        pin.degrees_longitude = Some(117.1);
+        pin.name = Some("Somewhere".to_owned());
+        let mut msg = wa::Message::default();
+        msg.location_message = MessageField::some(pin);
+        let (kind, _) = classify_message(&msg);
+        assert!(matches!(kind, LiveMessageKind::Location { .. }), "got {kind:?}");
     }
 
     /// Structured kinds carry their words in their own fields:

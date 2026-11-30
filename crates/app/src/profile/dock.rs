@@ -25,6 +25,7 @@ pub(super) fn profile_header(
     title: &str,
     subtitle: &str,
     photo: Option<egui::TextureId>,
+    own_account: bool,
 ) {
     // The whole identity block centres on the dock's axis through
     // layout alone: the avatar is allocated inside a centred
@@ -37,7 +38,17 @@ pub(super) fn profile_header(
     // whenever a badge was present).
     ui.vertical_centered(|ui| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(96.0, 96.0), egui::Sense::hover());
-        paint_chat_avatar_photo(ui.painter(), rect.center(), 48.0, chat, photo);
+        if own_account {
+            crate::widgets::paint_chat_avatar_photo_own(
+                ui.painter(),
+                rect.center(),
+                48.0,
+                chat,
+                photo,
+            );
+        } else {
+            paint_chat_avatar_photo(ui.painter(), rect.center(), 48.0, chat, photo);
+        }
     });
     ui.add_space(SP_2);
     // The name row is painted on one measured line. egui has no

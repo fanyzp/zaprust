@@ -166,6 +166,7 @@ pub(super) fn business_section(
                         failed: None,
                         collections: None,
                         collections_loading: false,
+                        landed: false,
                     }
                 });
                 commands

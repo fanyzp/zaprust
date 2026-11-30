@@ -153,7 +153,7 @@ impl App {
                 // scroll offsets (content coordinates) and
                 // painted positions through it.
                 let content_top = ui.cursor().top();
-                ui.add_space(SP_2_5);
+                ui.add_space(SP_2);
                 // The older-history loading row (design
                 // standard section 22): painted only while a
                 // page request for this chat is outstanding
@@ -236,6 +236,7 @@ impl App {
                     key_by_name,
                     sender_colors,
                     display_bodies,
+                    display_spans,
                     iterations,
                     iter_of_msg,
                     msg_index_of_id,
@@ -430,7 +431,7 @@ impl App {
                     let day_break =
                         idx == 0 || msg.day_label() != self.conversation[idx - 1].day_label();
                     if day_break {
-                        day_chip(ui, t, msg.day_label());
+                        day_chip(ui, t, &crate::live::day_label_display(msg.day_label()));
                         ui.add_space(SP_2);
                     } else if idx > 0 && time_chip_between(&self.conversation[idx - 1], msg) {
                         // A centered time chip when a real pause
@@ -474,6 +475,21 @@ impl App {
                             }
                         }
                         let run_items = &self.conversation[idx..idx + run];
+                        // The album card opens a sender run when a
+                        // separator precedes it or the previous
+                        // message belongs to another sender: the
+                        // same test the single-bubble path applies
+                        // for group_first, so the card carries the
+                        // tail exactly when a bubble would.
+                        let album_key = group_key(msg, key_of(msg));
+                        let album_group_first = sep_break
+                            || match (&album_key, idx.checked_sub(1).map(|i| &self.conversation[i]))
+                            {
+                                (Some(k), Some(prev)) => {
+                                    group_key(prev, key_of(prev)).as_ref() != Some(k)
+                                }
+                                _ => true,
+                            };
                         let (alpha, rise) = crate::anim::message_entrance(
                             ui,
                             chat.id,
@@ -530,6 +546,7 @@ impl App {
                                     &self.media.textures,
                                     &self.media.video_textures,
                                     album_demo,
+                                    album_group_first,
                                 )
                             })
                             .inner;
@@ -557,6 +574,98 @@ impl App {
                             }
                         }
                         idx += run;
+                        continue;
+                    }
+                    // An unsupported message reads the same
+                    // way the official client shows it: one
+                    // quiet centered system line carrying the
+                    // not-supported notice, never a participant's
+                    // bubble with a sender header, and no
+                    // per-kind subtitle under the line (the
+                    // official client shows no such subtitle;
+                    // the payload kind stays in the chat list
+                    // preview and the export, where it already
+                    // lives as the message body).
+                    if matches!(msg.kind, core::model::MessageKind::Unsupported { .. }) {
+                        system_chip(ui, t, &crate::i18n::t("conversation.unsupported"));
+                        ui.add_space(RUN_GAP_SPACE);
+                        if windowed {
+                            let settled = (ui.cursor().top() - iter_top - iter_rise).max(0.0);
+                            self.stream_heights.insert(
+                                crate::conversation::anchor::RowKey::Row(
+                                    self.conversation[iterations[iter_idx].0].id,
+                                ),
+                                settled,
+                            );
+                            if anchor_fix.is_some_and(|(ti, _)| ti == iter_idx) {
+                                anchor_fix_rect = Some(egui::Rect::from_min_size(
+                                    egui::Pos2::new(rect.left(), iter_top),
+                                    egui::Vec2::new(rect.width(), ui.cursor().top() - iter_top),
+                                ));
+                            }
+                        }
+                        // A locate (search jump, starred jump)
+                        // can target this row: it used to ride
+                        // the bubble path, so the scroll, the
+                        // fading highlight and the search wash
+                        // apply to the notice row exactly as
+                        // they apply to a bubble.
+                        let notice_rect = egui::Rect::from_min_size(
+                            egui::Pos2::new(rect.left(), iter_top),
+                            egui::Vec2::new(rect.width(), ui.cursor().top() - iter_top),
+                        );
+                        if self.scroll_to_message == Some(msg.id) {
+                            ui.scroll_to_rect_animation(
+                                notice_rect,
+                                Some(egui::Align::Center),
+                                egui::style::ScrollAnimation::new(
+                                    2600.0,
+                                    egui::emath::Rangef::new(0.18, 0.22),
+                                ),
+                            );
+                        }
+                        if self.highlight_message == Some(msg.id) {
+                            let now_t = ui.ctx().input(|i| i.time);
+                            if self.highlight_started.is_none() {
+                                self.highlight_started = Some(now_t);
+                            }
+                            let start = self.highlight_started.unwrap_or(now_t);
+                            let progress = ((now_t - start) / 1.8) as f32;
+                            if progress < 1.0 {
+                                let alpha = ((1.0 - progress) * 70.0) as u8;
+                                let mut wash = rgb(t.accent);
+                                wash = egui::Color32::from_rgba_unmultiplied(
+                                    wash.r(),
+                                    wash.g(),
+                                    wash.b(),
+                                    alpha,
+                                );
+                                ui.painter().rect_filled(
+                                    notice_rect.expand(3.0),
+                                    CornerRadius::same(crate::bubble::BUBBLE_RADIUS + 2),
+                                    wash,
+                                );
+                                ui.ctx().request_repaint();
+                            } else {
+                                self.highlight_message = None;
+                                self.highlight_started = None;
+                            }
+                        }
+                        if self.chat_search.open && self.chat_search.current == Some(msg.id) {
+                            let mut wash = rgb(t.accent);
+                            wash = egui::Color32::from_rgba_unmultiplied(
+                                wash.r(),
+                                wash.g(),
+                                wash.b(),
+                                55,
+                            );
+                            ui.painter().rect_filled(
+                                notice_rect.expand(3.0),
+                                CornerRadius::same(crate::bubble::BUBBLE_RADIUS + 2),
+                                wash,
+                            );
+                        }
+                        idx += 1;
                         continue;
                     }
                     // System notices (group events, timer
@@ -683,7 +792,7 @@ impl App {
                     // embedded cache), the GIF flag and the
                     // view-once state of the kinds whose kind
                     // carries no flag of its own.
-                    let (sticker_animated, sticker_lottie) = self
+                    let (_, sticker_lottie) = self
                         .live
                         .as_ref()
                         .and_then(|s| s.sticker_anim.get(&msg.id).copied())
@@ -701,7 +810,10 @@ impl App {
                                 if let Some(tex) = crate::media::decode_photo(ui.ctx(), &frame) {
                                     self.media.textures.insert(msg.id, tex);
                                 } else {
-                                    self.media.thumb_decode_failed.insert((msg.id, fingerprint));
+                                    crate::state::insert_decode_negative(
+                                        &mut self.media.thumb_decode_failed,
+                                        (msg.id, fingerprint),
+                                    );
                                 }
                             }
                         }
@@ -792,8 +904,6 @@ impl App {
                             .live
                             .as_ref()
                             .is_some_and(|s| s.gif_videos.contains(&msg.id)),
-                        sticker_animated,
-                        sticker_lottie,
                         location_thumb: location_thumb_pair.map(|(id, _)| id),
                         document_thumb: document_thumb_pair.map(|(id, _)| id),
                         preview_thumb: preview_thumb_pair.map(|(id, _)| id),
@@ -863,6 +973,10 @@ impl App {
                                 group_first,
                                 avatar_column: group_incoming,
                                 show_avatar: group_incoming && group_last,
+                                mention_spans: display_spans
+                                    .get(&msg.id)
+                                    .cloned()
+                                    .unwrap_or_default(),
                                 event_guests: self
                                     .event_guests
                                     .get(&bubble_msg.id)
@@ -1448,9 +1562,9 @@ impl App {
 /// the same sender pack tight, a new run breathes, and a run
 /// carrying reaction pills keeps its own slightly tighter
 /// clearance (the pills hang below the bubble into the gap).
-const RUN_TIGHT_SPACE: f32 = 3.0;
-const RUN_GAP_SPACE: f32 = 14.0;
-const REACTED_SPACE: f32 = 13.0;
+const RUN_TIGHT_SPACE: f32 = 2.0;
+const RUN_GAP_SPACE: f32 = 12.0;
+const REACTED_SPACE: f32 = 12.0;
 
 /// Assigns sender-name colors for one conversation: palette
 /// colors go to distinct senders in first-appearance order,
@@ -1467,6 +1581,26 @@ const REACTED_SPACE: f32 = 13.0;
 /// span: a raw LID is an internal identifier and never paints.
 /// Longer user parts are replaced first, so one mention's
 /// number can never partially rewrite another's.
+/// The display text one mentioned JID substitutes to: the
+/// directory's name for the JID when it has one, else the
+/// formatted number for a phone-form JID, else a masked span
+/// for a LID. `None` for a JID form nothing can display.
+fn mention_replacement(
+    jid: &str,
+    names: &std::collections::HashMap<String, String>,
+) -> Option<String> {
+    let user = jid.split('@').next().unwrap_or(jid);
+    if user.is_empty() {
+        return None;
+    }
+    match names.get(jid) {
+        Some(name) if !name.is_empty() => Some(format!("@{name}")),
+        _ if jid.ends_with("@s.whatsapp.net") => Some(format!("@+{user}")),
+        _ if jid.ends_with("@lid") => Some("@••••••".to_owned()),
+        _ => None,
+    }
+}
+
 pub(crate) fn substitute_mentions(
     body: &str,
     mentions: &[String],
@@ -1480,15 +1614,26 @@ pub(crate) fn substitute_mentions(
         if user.is_empty() {
             continue;
         }
-        let replacement = match names.get(jid) {
-            Some(name) if !name.is_empty() => format!("@{name}"),
-            _ if jid.ends_with("@s.whatsapp.net") => format!("@+{user}"),
-            _ if jid.ends_with("@lid") => "@••••••".to_owned(),
-            _ => continue,
-        };
+        let Some(replacement) = mention_replacement(jid, names) else { continue };
         out = out.replace(&format!("@{user}"), &replacement);
     }
     out
+}
+
+/// The mention spans a message's display body carries, in
+/// the exact text [`substitute_mentions`] put there: the
+/// paint layer longest-matches these against the body, so a
+/// multi-word display name highlights as one mention instead
+/// of only its first word. Longest first, deduplicated.
+pub(crate) fn mention_display_spans(
+    mentions: &[String],
+    names: &std::collections::HashMap<String, String>,
+) -> Vec<String> {
+    let mut spans: Vec<String> =
+        mentions.iter().filter_map(|jid| mention_replacement(jid, names)).collect();
+    spans.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
+    spans.dedup();
+    spans
 }
 
 /// The stream pre-pass tables, computed once per
@@ -1505,6 +1650,7 @@ struct StreamPrepass {
     key_by_name: std::collections::HashMap<String, String>,
     sender_colors: std::collections::HashMap<String, Color32>,
     display_bodies: std::collections::HashMap<u64, String>,
+    display_spans: std::collections::HashMap<u64, Vec<String>>,
     iterations: Vec<(usize, usize)>,
     iter_of_msg: Vec<usize>,
     msg_index_of_id: std::collections::HashMap<u64, usize>,
@@ -1729,8 +1875,12 @@ impl App {
         // person's display name (the session's name directory),
         // so a mention never renders as a raw LID or number the
         // roster can name.
-        let display_bodies: std::collections::HashMap<u64, String> = {
-            let mut map = std::collections::HashMap::new();
+        let (display_bodies, display_spans): (
+            std::collections::HashMap<u64, String>,
+            std::collections::HashMap<u64, Vec<String>>,
+        ) = {
+            let mut bodies = std::collections::HashMap::new();
+            let mut spans = std::collections::HashMap::new();
             if let Some(session) = &self.live {
                 // The name directory is fed under both JID
                 // forms by the backend's identity book, so a
@@ -1741,12 +1891,21 @@ impl App {
                     if let Some(mentions) = session.message_mentions.get(&m.id) {
                         let body = substitute_mentions(&m.body, mentions, names);
                         if body != m.body {
-                            map.insert(m.id, body);
+                            bodies.insert(m.id, body);
+                        }
+                        // The spans the substituted body
+                        // carries, for the paint layer's
+                        // longest match: without them a
+                        // multi-word name highlights only on
+                        // its first word.
+                        let msg_spans = mention_display_spans(mentions, names);
+                        if !msg_spans.is_empty() {
+                            spans.insert(m.id, msg_spans);
                         }
                     }
                 }
             }
-            map
+            (bodies, spans)
         };
         // Windowing pre-pass: the paint loop's
         // iterations (one per message, an album run counting
@@ -1776,6 +1935,7 @@ impl App {
             key_by_name,
             sender_colors,
             display_bodies,
+            display_spans,
             iterations,
             iter_of_msg,
             msg_index_of_id,
@@ -1835,7 +1995,14 @@ fn time_chip_between(prev: &Message, msg: &Message) -> bool {
 /// display name in the demo), so two group members who share
 /// a display name never pack into one run.
 fn group_key(m: &Message, key: Option<String>) -> Option<(bool, Option<String>)> {
-    if m.kind == core::model::MessageKind::System {
+    // System rows and unsupported notices are not participant
+    // messages: they break a sender group instead of joining
+    // it, so the bubbles around them keep their own group
+    // header and avatar placement.
+    if matches!(
+        m.kind,
+        core::model::MessageKind::System | core::model::MessageKind::Unsupported { .. }
+    ) {
         None
     } else {
         Some((m.is_mine(), key))
@@ -1896,7 +2063,7 @@ fn iter_estimate(conversation: &[Message], first: usize, len: usize) -> f32 {
         core::model::MessageKind::ListMsg { sections, .. } => {
             90.0 + 30.0 * sections.iter().map(|s| s.rows.len()).sum::<usize>() as f32
         }
-        core::model::MessageKind::Unsupported { .. } => 68.0,
+        core::model::MessageKind::Unsupported { .. } => 46.0,
         core::model::MessageKind::Text => 68.0,
     }
 }
@@ -2162,8 +2329,8 @@ fn unread_divider_row(ui: &mut egui::Ui, t: Tokens, count: u32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        assign_sender_colors, clock_minutes, prepass_fold, presentation_engages,
-        scroll_gesture_active, substitute_mentions, time_chip_between,
+        assign_sender_colors, clock_minutes, mention_display_spans, prepass_fold,
+        presentation_engages, scroll_gesture_active, substitute_mentions, time_chip_between,
     };
     use core::model::Message;
     use core::theme::Tokens;
@@ -2208,6 +2375,53 @@ mod tests {
             substitute_mentions("ping @6281234567890", &mentions, &names),
             "ping @+6281234567890"
         );
+    }
+
+    /// The spans handed to the paint layer are exactly the
+    /// texts the substitution put into the body, longest
+    /// first: the evidence message resolves two multi-word
+    /// names (suffix and punctuation included) and one
+    /// number-form mention the directory cannot name, which
+    /// falls back to the formatted number.
+    #[test]
+    fn mention_spans_carry_full_names_and_number_fallback() {
+        let mut names = std::collections::HashMap::new();
+        names.insert("6281111111111@s.whatsapp.net".to_owned(), "Fahri Maulana - IF'26".to_owned());
+        names.insert("6282222222222@s.whatsapp.net".to_owned(), "Rizky Banyu - IF'26".to_owned());
+        let mentions = vec![
+            "6281111111111@s.whatsapp.net".to_owned(),
+            "6285196519731@s.whatsapp.net".to_owned(),
+            "6282222222222@s.whatsapp.net".to_owned(),
+        ];
+        let body = "@6281111111111 @6285196519731 @6282222222222 wokk";
+        assert_eq!(
+            substitute_mentions(body, &mentions, &names),
+            "@Fahri Maulana - IF'26 @+6285196519731 @Rizky Banyu - IF'26 wokk"
+        );
+        assert_eq!(
+            mention_display_spans(&mentions, &names),
+            vec![
+                "@Fahri Maulana - IF'26".to_owned(),
+                "@Rizky Banyu - IF'26".to_owned(),
+                "@+6285196519731".to_owned(),
+            ]
+        );
+    }
+
+    /// A number-form mention of a participant the identity
+    /// book DOES know resolves to that display name (span
+    /// included), never to the raw number: the number fallback
+    /// is only for participants the book cannot name.
+    #[test]
+    fn mention_spans_resolve_known_number_to_display_name() {
+        let mut names = std::collections::HashMap::new();
+        names.insert("6285196519731@s.whatsapp.net".to_owned(), "Evan - IF'26".to_owned());
+        let mentions = vec!["6285196519731@s.whatsapp.net".to_owned()];
+        assert_eq!(
+            substitute_mentions("@6285196519731 WOKKK", &mentions, &names),
+            "@Evan - IF'26 WOKKK"
+        );
+        assert_eq!(mention_display_spans(&mentions, &names), vec!["@Evan - IF'26".to_owned()]);
     }
 
     /// The pre-pass memo key must be stable for an unchanged

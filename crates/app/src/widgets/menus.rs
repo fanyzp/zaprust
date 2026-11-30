@@ -124,7 +124,7 @@ fn menu_item_row(
     danger: bool,
 ) -> egui::Response {
     let width = ui.available_width().max(120.0);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 36.0), menu_sense(ui));
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 32.0), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
     if let Some((icon, color)) = icon {
         crate::icons::draw(

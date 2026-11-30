@@ -2,7 +2,7 @@
 //! context menu (archiving lives here, on the left).
 
 use crate::state::App;
-use crate::theme::{rgb, SP_1, SP_2, SP_2_5};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5};
 use crate::widgets::chip;
 use core::filter::{filter_chats, ChatFilter};
 use core::model::{Chat, ChatKind};
@@ -477,7 +477,7 @@ impl App {
                         });
                     });
                 }
-                ui.add_space(SP_2_5);
+                ui.add_space(SP_2);
                 // Search owns its own row below the title: the
                 // field sizes from the full row width now that the
                 // title row no longer shares it. The pill itself
@@ -489,7 +489,7 @@ impl App {
                     &crate::i18n::t("chats.search_hint"),
                     &mut self.search,
                 );
-                ui.add_space(SP_2);
+                ui.add_space(SP_1_5);
                 // Session state row: while linked, the list says what
                 // the session is doing, so an empty or stale list
                 // never reads as silently broken. Sync progress
@@ -988,11 +988,11 @@ impl App {
                                 chat,
                                 &row_title,
                                 chat.id == self.selected_chat,
-                                chat.kind == ChatKind::Dm && self.blocked_chats.contains(&chat.id),
                                 t,
                                 state,
                                 None,
                                 photos.get(&chat.id).copied(),
+                                self.is_own_chat(chat),
                                 &tags,
                             );
                             if resp.clicked() {
@@ -1519,7 +1519,7 @@ impl App {
 /// device part names one linked device of an account, not
 /// the account itself, so two forms differing only there
 /// address the same account.
-fn strip_device_part(jid: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn strip_device_part(jid: &str) -> std::borrow::Cow<'_, str> {
     let Some((user, server)) = jid.split_once('@') else {
         return std::borrow::Cow::Borrowed(jid);
     };
@@ -1642,6 +1642,19 @@ impl App {
             chat.title.clone()
         }
     }
+
+    /// Whether this chat is the signed-in account's own chat,
+    /// under the same matching [`display_chat_title`] uses: the
+    /// surfaces that paint its avatar need it, because the own
+    /// chat wears the own account's neutral gray default avatar
+    /// rather than a contact tint pair.
+    pub(crate) fn is_own_chat(&self, chat: &Chat) -> bool {
+        let own_name = self.own_display_name();
+        let own_jids = self.own_jids();
+        let own_jids: Vec<&str> = own_jids.iter().map(String::as_str).collect();
+        let chat_jid = self.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
+        is_self_chat(chat, &own_jids, chat_jid, &own_name)
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1650,11 +1663,11 @@ pub(crate) fn chat_row(
     chat: &Chat,
     title: &str,
     selected: bool,
-    blocked: bool,
     t: Tokens,
     row_state: Option<RowState>,
     avatar_icon: Option<crate::icons::Icon>,
     photo: Option<egui::TextureId>,
+    own_account: bool,
     tags: &[crate::labels::ChatTag],
 ) -> egui::Response {
     // The row itself is the shared list-row component: it
@@ -1690,6 +1703,14 @@ pub(crate) fn chat_row(
             egui::Color32::from_rgba_unmultiplied(255, 255, 255, 235),
             disc,
         );
+    } else if own_account {
+        crate::widgets::paint_chat_avatar_photo_own(
+            painter,
+            center,
+            AVATAR_R + 1.0 * lift,
+            chat,
+            photo,
+        );
     } else {
         crate::widgets::paint_chat_avatar_photo(
             painter,
@@ -1698,17 +1719,6 @@ pub(crate) fn chat_row(
             chat,
             photo,
         );
-    }
-    // Presence slot: a small dot at the avatar's lower right for
-    // DM contacts whose subtitle says they are online right now.
-    // It reads the existing subtitle data only; nothing here
-    // invents a live presence feed. The ring is the panel colour,
-    // so the dot reads as punched out of the row.
-    if chat.kind == ChatKind::Dm && chat.subtitle == "online" {
-        let r = AVATAR_R + 1.0 * lift;
-        let dot = center + Vec2::new(r * 0.72, r * 0.72);
-        painter.circle_filled(dot, 5.5, rgb(t.bg_panel));
-        painter.circle_filled(dot, 4.0, rgb(t.badge_bg));
     }
     // Title line: the timestamp is measured first and the title
     // is handed exactly the width that remains (minus the badges
@@ -1721,25 +1731,10 @@ pub(crate) fn chat_row(
     let time_w = ui.ctx().fonts_mut(|f| {
         f.layout_no_wrap(chat.time.clone(), time_font.clone(), rgb(t.text_faint)).size().x
     });
-    // A blocked direct chat says so beside the time, in the
-    // same quiet register as the muted bell below. The row
-    // still renders and opens like any other (WhatsApp keeps
-    // blocked chats in the list); the label just stops it
-    // pretending to be a normal conversation. Its width is
-    // reserved up front so the title budget accounts for it.
-    let blocked_label = if blocked { crate::i18n::t("chats.blocked") } else { String::new() };
-    let blocked_w = if blocked {
-        ui.ctx().fonts_mut(|f| {
-            f.layout_no_wrap(blocked_label.clone(), time_font.clone(), rgb(t.text_faint)).size().x
-        }) + 8.0
-    } else {
-        0.0
-    };
     let badges_w =
         (if chat.verified { 20.0 } else { 0.0 }) + (if chat.meta_ai { 28.0 } else { 0.0 });
     let title_font = crate::theme::medium(17.0);
-    let title_budget =
-        (rect.right() - 6.0 - time_w - blocked_w - 8.0 - badges_w - text_left).max(0.0);
+    let title_budget = (rect.right() - 6.0 - time_w - 8.0 - badges_w - text_left).max(0.0);
     // The title text is the caller's resolved display title
     // (the self chat's "(You)" form in the chat list); the
     // avatar above still paints from the stored chat, so a
@@ -1772,30 +1767,19 @@ pub(crate) fn chat_row(
     }
     // Muted chats carry a small bell-off beside the time, the
     // reference wireframe's way of saying "notifications silenced"
-    // without relying on the badge's grey variant alone. The
-    // blocked label takes the far edge when present, and the
-    // bell and time shift left past it.
-    if blocked {
-        painter.text(
-            Pos2::new(rect.right() - 6.0, rect.top() + TITLE_DY),
-            egui::Align2::RIGHT_CENTER,
-            &blocked_label,
-            time_font.clone(),
-            rgb(t.text_faint),
-        );
-    }
+    // without relying on the badge's grey variant alone.
     let time_right = if chat.muted {
         crate::icons::draw(
             painter,
             crate::icons::Icon::BellOff,
-            Pos2::new(rect.right() - 11.0 - blocked_w, rect.top() + TITLE_DY),
+            Pos2::new(rect.right() - 11.0, rect.top() + TITLE_DY),
             crate::icons::SIZE_ROW,
             rgb(t.text_faint),
             rgb(t.bg_panel),
         );
-        rect.right() - 22.0 - blocked_w
+        rect.right() - 22.0
     } else {
-        rect.right() - 6.0 - blocked_w
+        rect.right() - 6.0
     };
     painter.text(
         Pos2::new(time_right, rect.top() + TITLE_DY),
@@ -1989,18 +1973,48 @@ pub(crate) fn search_snippet(body: &str, query: &str) -> String {
     let needle = query.trim().to_lowercase();
     let lower = flat.to_lowercase();
     let Some(byte_pos) = lower.find(&needle) else {
-        return flat.chars().take(90).collect();
+        return crate::widgets::truncate_chars(&flat, 90);
     };
     let chars: Vec<char> = flat.chars().collect();
     let match_at = lower[..byte_pos].chars().count();
     let match_len = needle.chars().count();
     let start = match_at.saturating_sub(24);
     let end = (match_at + match_len + 56).min(chars.len());
+    // The window edges are char counts; turn them into byte
+    // offsets and snap them outward to grapheme boundaries, so
+    // the snippet never opens on a combining mark or the tail
+    // of an emoji sequence, and never closes mid-cluster.
+    let byte_at =
+        |char_idx: usize| flat.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(flat.len());
+    let mut start_byte = crate::widgets::ceil_grapheme_boundary(&flat, byte_at(start));
+    // The same guard at the opening edge: when the match's
+    // own cluster starts before the window (the lead-in cut
+    // lands inside one long ZWJ chain that also holds the
+    // match), snapping the start forward lands past the
+    // match and the snippet would show only the ellipsis.
+    // Pull the start back to the match cluster's first byte.
+    let match_start_byte = byte_at(match_at);
+    let cluster_start = crate::widgets::floor_grapheme_boundary(&flat, match_start_byte);
+    if start_byte > cluster_start {
+        start_byte = cluster_start;
+    }
+    let mut end_byte = crate::widgets::floor_grapheme_boundary(&flat, byte_at(end));
+    // The window must never floor the match itself away: when
+    // the match's own cluster runs past the window's end (one
+    // long ZWJ chain, say), the floored end can land before
+    // the match and the snippet would show only the ellipsis.
+    // Extend the end to the match cluster's end in that case.
+    let match_end_byte = byte_at(match_at + match_len);
+    if end_byte < match_end_byte {
+        end_byte = crate::widgets::ceil_grapheme_boundary(&flat, match_end_byte - 1);
+    }
     let mut out = String::new();
     if start > 0 {
         out.push('\u{2026}');
     }
-    out.extend(&chars[start..end]);
+    if end_byte > start_byte {
+        out.push_str(&flat[start_byte..end_byte]);
+    }
     if end < chars.len() {
         out.push('\u{2026}');
     }
@@ -2012,16 +2026,25 @@ pub(crate) fn search_snippet(body: &str, query: &str) -> String {
 /// show their clock, yesterday's its word, older ones a short
 /// calendar date.
 fn hit_date(timestamp: i64) -> String {
-    match crate::live::fmt_day(timestamp).as_str() {
-        "Today" => crate::live::fmt_time(timestamp),
-        "Yesterday" => "Yesterday".to_owned(),
-        label => {
+    // The relative days are decided on the day grid itself,
+    // never by matching fmt_day's words: those follow the
+    // active locale, so an English-literal match silently
+    // dropped today's clock (and yesterday's word) for every
+    // other language.
+    let day = crate::live::local_day(timestamp);
+    let today = crate::live::local_day(crate::state::now_unix() as i64);
+    match day - today {
+        0 => crate::live::fmt_time(timestamp),
+        -1 => crate::i18n::t("time.yesterday"),
+        _ => {
+            let label = crate::live::fmt_day(timestamp);
             let mut parts = label.split_whitespace();
             match (parts.next(), parts.next(), parts.next()) {
                 (Some(d), Some(m), Some(y)) => {
-                    format!("{d} {} {y}", &m[..3.min(m.len())])
+                    let month: String = m.chars().take(3).collect();
+                    format!("{d} {month} {y}")
                 }
-                _ => label.to_owned(),
+                _ => label,
             }
         }
     }
@@ -2089,28 +2112,56 @@ impl App {
         if self.live_mode {
             let Some(session) = &self.live else { return };
             let Some(store) = &session.store else { return };
-            let Ok(found) = store.search_messages(&query, CAP + 1) else { return };
-            self.global_search.capped = found.len() > CAP;
-            for hit in found.into_iter().take(CAP) {
-                let chat_id = crate::live::jid_id(&hit.chat_jid);
-                let Some(chat) = self.chats.iter().find(|c| c.id == chat_id) else {
-                    continue;
-                };
-                // Locked chats are invisible to global search:
-                // their content sits behind the lock code, and
-                // a hit here would quote it outside the gate.
-                if chat.locked {
-                    continue;
+            // The store page is newest first across every
+            // chat, but hits are dropped below for locked
+            // chats and chats missing from the roster, so a
+            // single page of CAP + 1 can be all drops while
+            // older matches exist. Fetch widening pages until
+            // CAP hits survive the filter or the store runs
+            // out; each wider page repeats the previous one
+            // as a prefix, so only the new tail is filtered.
+            // The widest fetch is bounded, so a query that
+            // matches only dropped chats cannot walk the
+            // whole archive on every refresh.
+            const MAX_FETCH: usize = 100_001;
+            let mut hits: Vec<crate::state::GlobalHit> = Vec::new();
+            let mut seen = 0usize;
+            let mut want = CAP + 1;
+            loop {
+                let Ok(found) = store.search_messages(&query, want) else { return };
+                let total = found.len();
+                for hit in found.into_iter().skip(seen) {
+                    let chat_id = crate::live::jid_id(&hit.chat_jid);
+                    let Some(chat) = self.chats.iter().find(|c| c.id == chat_id) else {
+                        continue;
+                    };
+                    // Locked chats are invisible to global search:
+                    // their content sits behind the lock code, and
+                    // a hit here would quote it outside the gate.
+                    if chat.locked {
+                        continue;
+                    }
+                    let chat_title = self.display_chat_title(chat);
+                    hits.push(crate::state::GlobalHit {
+                        chat_id,
+                        msg_id: crate::live::message_id(&hit.chat_jid, &hit.message_id),
+                        chat_title,
+                        sender: if hit.from_me { None } else { Some(hit.sender.clone()) },
+                        snippet: search_snippet(&hit.body, &query),
+                        when: hit_date(hit.timestamp),
+                    });
+                    if hits.len() > CAP {
+                        break;
+                    }
                 }
-                let chat_title = self.display_chat_title(chat);
-                self.global_search.hits.push(crate::state::GlobalHit {
-                    chat_id,
-                    msg_id: crate::live::message_id(&hit.chat_jid, &hit.message_id),
-                    chat_title,
-                    sender: if hit.from_me { None } else { Some(hit.sender.clone()) },
-                    snippet: search_snippet(&hit.body, &query),
-                    when: hit_date(hit.timestamp),
-                });
+                seen = total;
+                if hits.len() > CAP || total < want || want >= MAX_FETCH {
+                    self.global_search.capped = hits.len() > CAP;
+                    hits.truncate(CAP);
+                    self.global_search.hits = hits;
+                    break;
+                }
+                want = (want * 10).min(MAX_FETCH);
             }
             return;
         }
@@ -2147,6 +2198,37 @@ impl App {
         self.global_search.hits = hits;
     }
 
+    /// Profile photos for the chats the current global search
+    /// hits belong to, resolved through the shared avatar
+    /// funnel ([`App::chat_avatar_photo_for`]): the same
+    /// resolution the chat list rows and the conversation
+    /// header use, so a result row wears its chat's picture
+    /// instead of always falling back to the painted form.
+    /// Keyed by chat id, one resolution per distinct hit chat.
+    /// Only the identity the funnel reads (id, kind, title) is
+    /// collected per chat, never the chat with its history.
+    pub(crate) fn search_photos(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> std::collections::HashMap<u64, egui::TextureId> {
+        let mut inputs: Vec<(u64, core::model::ChatKind, String)> = Vec::new();
+        for hit in &self.global_search.hits {
+            if inputs.iter().any(|(id, _, _)| *id == hit.chat_id) {
+                continue;
+            }
+            if let Some(chat) = self.chats.iter().find(|c| c.id == hit.chat_id) {
+                inputs.push((chat.id, chat.kind, chat.title.clone()));
+            }
+        }
+        let mut out = std::collections::HashMap::new();
+        for (id, kind, title) in &inputs {
+            if let Some(tex) = self.chat_avatar_photo_for(ctx, *id, *kind, title) {
+                out.insert(*id, tex);
+            }
+        }
+        out
+    }
+
     /// The Messages section under the chat rows while the list
     /// search carries a query (section 25): one row per match
     /// on the shared chat-row geometry (the Starred panel's
@@ -2166,6 +2248,7 @@ impl App {
             );
             return;
         }
+        let photos = self.search_photos(ui.ctx());
         let hits = std::mem::take(&mut self.global_search.hits);
         let mut open: Option<(u64, u64)> = None;
         crate::widgets::show_scroll_area(
@@ -2187,11 +2270,12 @@ impl App {
                     let rect = row.rect;
                     let painter = ui.painter();
                     if let Some(chat) = self.chats.iter().find(|c| c.id == hit.chat_id) {
-                        crate::widgets::paint_chat_avatar(
+                        crate::widgets::paint_chat_avatar_photo(
                             painter,
                             row.avatar_center(),
                             AVATAR_R,
                             chat,
+                            photos.get(&chat.id).copied(),
                         );
                     }
                     let text_left = row.text_left();
@@ -2236,14 +2320,6 @@ impl App {
             },
         );
         self.global_search.hits = hits;
-        if self.global_search.capped {
-            ui.add_space(SP_1);
-            ui.label(
-                RichText::new(crate::i18n::tf("search.more", "count", "100"))
-                    .size(12.0)
-                    .color(rgb(t.text_faint)),
-            );
-        }
         if let Some((chat_id, msg_id)) = open {
             // Opening a result follows the Starred panel's path:
             // switch chats when needed (the demo working copy
@@ -2273,8 +2349,9 @@ impl App {
 
 #[cfg(test)]
 mod search_tests {
-    use super::{chat_preview_display, preview_adds_beyond_label, search_snippet};
-    use core::model::{Chat, PreviewMedia};
+    use super::{chat_preview_display, preview_adds_beyond_label, search_snippet, App};
+    use crate::state::Args;
+    use core::model::{Chat, ChatKind, PreviewMedia};
 
     fn chat(preview: &str, sender: Option<&str>, media: Option<PreviewMedia>) -> Chat {
         let mut chat = core::model::demo_announcement_chat();
@@ -2318,6 +2395,126 @@ mod search_tests {
         assert_eq!(search_snippet("one\nlazy\ntwo", "lazy"), "one lazy two");
         // No match: the head stands in.
         assert_eq!(search_snippet("nothing here", "zzz"), "nothing here");
+    }
+
+    fn app() -> (App, egui::Context) {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = App::new(Args::for_test(), &ctx);
+        app.chats = core::model::demo_chats();
+        for chat in &mut app.chats {
+            chat.messages = core::model::demo_messages_for(chat.id);
+        }
+        (app, ctx)
+    }
+
+    /// A search hit row resolves the same portrait the chat
+    /// list paints for its chat: the identical texture, through
+    /// the shared funnel, not a second resolution that could
+    /// drift from the list's.
+    #[test]
+    fn search_rows_resolve_the_chat_list_photo() {
+        let (mut app, ctx) = app();
+        app.search = "handover".to_owned();
+        app.refresh_global_search();
+        let sarah = app
+            .chats
+            .iter()
+            .find(|c| c.title == "Sarah Miller")
+            .expect("the demo set has Sarah Miller")
+            .id;
+        assert!(
+            app.global_search.hits.iter().any(|h| h.chat_id == sarah),
+            "the demo query lands a hit in Sarah Miller's chat"
+        );
+        let list_photo = app.demo_photos(&ctx).get(&sarah).copied();
+        assert!(list_photo.is_some(), "the chat list paints Sarah's portrait");
+        let search_photos = app.search_photos(&ctx);
+        assert_eq!(
+            search_photos.get(&sarah).copied(),
+            list_photo,
+            "a search row resolves the identical texture the chat list paints"
+        );
+    }
+
+    /// A chat the list shows without a photo (a demo group)
+    /// resolves to nothing for its search rows too: the
+    /// resolver never invents a picture the list lacks.
+    #[test]
+    fn search_photos_invent_nothing_the_list_lacks() {
+        let (mut app, ctx) = app();
+        let group = app
+            .chats
+            .iter()
+            .find(|c| c.kind == ChatKind::Group)
+            .expect("the demo set has a group")
+            .clone();
+        app.global_search.hits.push(crate::state::GlobalHit {
+            chat_id: group.id,
+            msg_id: 1,
+            chat_title: group.title.clone(),
+            sender: None,
+            snippet: "x".to_owned(),
+            when: "Today".to_owned(),
+        });
+        assert!(
+            !app.demo_photos(&ctx).contains_key(&group.id),
+            "the chat list shows this group without a photo"
+        );
+        let photos = app.search_photos(&ctx);
+        assert!(
+            !photos.contains_key(&group.id),
+            "a chat the list shows without a photo resolves to nothing"
+        );
+    }
+
+    #[test]
+    fn snippet_window_keeps_a_match_spanning_the_window_end() {
+        // The match is one long ZWJ chain that runs far past
+        // the window's trailing context: flooring the window
+        // end used to land before the match, so the snippet
+        // showed only the ellipsis and hid the very text the
+        // user searched for.
+        let body = format!("👨{} tail", "\u{200d}👩".repeat(40));
+        let out = search_snippet(&body, "👨");
+        assert!(out.contains("👨\u{200d}👩"), "the matched grapheme survives: {out}");
+        assert_ne!(out, "…");
+    }
+
+    #[test]
+    fn snippet_window_never_ceils_the_match_away() {
+        // The match is the last member of one long ZWJ chain
+        // and the lead-in cut lands inside the same chain:
+        // snapping the window start forward used to land at
+        // the chain's end, past the match, so the snippet
+        // showed only the ellipsis.
+        let body = format!("{}👩", "👨\u{200d}".repeat(30));
+        let out = search_snippet(&body, "👩");
+        assert!(out.contains('👩'), "the matched grapheme survives: {out}");
+        assert_ne!(out, "…");
+    }
+
+    #[test]
+    fn snippet_head_never_splits_a_cluster() {
+        // The no-match head cut used to be a raw char take: a
+        // ZWJ sequence straddling it left the snippet ending on
+        // a dangling joiner.
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let body = format!("{}{family}{}", "a".repeat(86), "z".repeat(50));
+        let out = search_snippet(&body, "qqq");
+        assert_eq!(out, "a".repeat(86));
+    }
+
+    #[test]
+    fn snippet_window_never_opens_mid_cluster() {
+        // The lead-in cut lands inside the family emoji: the
+        // window must open on the next whole char, never on a
+        // combining mark or the tail of the sequence.
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        let body = format!("{}{family}{}needle{}", "x".repeat(10), "y".repeat(20), "z".repeat(80));
+        let out = search_snippet(&body, "needle");
+        assert!(out.starts_with("\u{2026}y"), "window opens on a whole char: {out:?}");
+        assert!(!out.contains('\u{200d}'), "no joiner survives the cut: {out:?}");
     }
 }
 
@@ -2557,5 +2754,26 @@ mod fingerprint_tests {
             app.global_search.hits.iter().all(|h| h.msg_id != msg_id),
             "a message deleted under an unchanged query leaves the hit list"
         );
+    }
+}
+
+#[cfg(test)]
+mod hit_date_tests {
+    use super::hit_date;
+
+    #[test]
+    fn hit_dates_follow_the_active_locale() {
+        let _lock = crate::i18n::LOCALE_TEST_LOCK.lock().unwrap();
+        // Regression: hit_date matched the day formatter's
+        // English words, so under Indonesian a hit from today
+        // showed the day word instead of its clock. Resolve
+        // under id, restore en, then assert.
+        let now = crate::state::now_unix() as i64;
+        crate::i18n::set_locale("id");
+        let today = hit_date(now);
+        let yesterday = hit_date(now - 86_400);
+        crate::i18n::set_locale("en");
+        assert_eq!(today, crate::live::fmt_time(now), "today's hit shows its clock");
+        assert_eq!(yesterday, "Kemarin");
     }
 }

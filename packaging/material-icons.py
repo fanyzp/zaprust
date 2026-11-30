@@ -113,6 +113,7 @@ WANTED = [
     ("BackHand", ["back_hand"]),
     ("ScreenShare", ["screen_share"]),
     ("GroupAdd", ["group_add"]),
+    ("Eye", ["visibility"]),
 ]
 
 # Variable font axes pinned for the Rounded route.

@@ -19,8 +19,8 @@ use crate::{
 #[cfg(feature = "calls")]
 use super::calls::{
     accept_incoming_call, create_call_link, handle_call_event, join_call_link, offer_call_id,
-    preview_call_link, set_call_video, start_group_call, start_outgoing_call, CallActive,
-    CallIncoming, CallJoining,
+    preview_call_link, reject_incoming_call, set_call_video, start_group_call, start_outgoing_call,
+    CallActive, CallIncoming, CallJoining,
 };
 use super::send::{
     delete_status, outgoing_contact_message, outgoing_location_message, outgoing_text_message,
@@ -32,8 +32,8 @@ use super::translate::{
     translate_event, translate_message, translate_special, translate_status,
 };
 use super::util::{
-    abort_latest, build_message_target, cap_event_secrets, cap_poll_secrets, download_proto,
-    error_words, event_response_payload, fetch_photo_by_ref, fetch_photo_bytes,
+    abort_latest, app_state_error_words, build_message_target, cap_event_secrets, cap_poll_secrets,
+    download_proto, error_words, event_response_payload, fetch_photo_by_ref, fetch_photo_bytes,
     fetch_video_file_by_ref, fetch_video_to_file, fetch_voice_by_ref, fetch_voice_bytes,
     lock_cache, parse_address, poll_vote_payload, proto_is_view_once, received_event_secret,
     received_poll_secret, selected_indices, send_failure, spawn_latest, unix_now, EventSecrets,
@@ -709,7 +709,7 @@ fn is_broadcast_list(jid: &str) -> bool {
 }
 
 /// The chat a command sends to, when the command is one of the
-/// six chat-send kinds: those are the commands the dispatch loop
+/// five chat-send kinds: those are the commands the dispatch loop
 /// routes onto per-chat send queues. Everything else returns
 /// `None` and keeps the serial dispatch path.
 fn chat_send_target(cmd: &BackendCommand) -> Option<&str> {
@@ -718,7 +718,6 @@ fn chat_send_target(cmd: &BackendCommand) -> Option<&str> {
         | BackendCommand::SendMedia { chat_jid, .. }
         | BackendCommand::SendLocation { chat_jid, .. }
         | BackendCommand::SendContact { chat_jid, .. }
-        | BackendCommand::SendInteractive { chat_jid, .. }
         | BackendCommand::SendInteractiveResponse { chat_jid, .. } => Some(chat_jid),
         _ => None,
     }
@@ -820,7 +819,6 @@ fn queued_send_identity(cmd: &BackendCommand) -> Option<(String, Option<String>)
         | BackendCommand::SendMedia { chat_jid, send_id, .. }
         | BackendCommand::SendLocation { chat_jid, send_id, .. }
         | BackendCommand::SendContact { chat_jid, send_id, .. }
-        | BackendCommand::SendInteractive { chat_jid, send_id, .. }
         | BackendCommand::SendInteractiveResponse { chat_jid, send_id, .. } => {
             Some((chat_jid.clone(), send_id.clone()))
         }
@@ -929,7 +927,7 @@ async fn execute_chat_send_guarded(
     }
 }
 
-/// Executes one chat send from a chat's send queue: the six
+/// Executes one chat send from a chat's send queue: the five
 /// send kinds, with the same behavior (same cache warm,
 /// same link preview, same 600-second media budget, same
 /// outcome events),
@@ -1132,32 +1130,6 @@ async fn execute_chat_send(
                 }
             }
         }
-        BackendCommand::SendInteractive { chat_jid, send_id, spec } => {
-            let send_id = send_id.unwrap_or_else(crate::mint_message_id);
-            match chat_jid.parse::<Jid>() {
-                Ok(jid) => {
-                    spawn_cache_warm(client, &jid);
-                    let is_group = chat_jid.ends_with("@g.us");
-                    let message = super::send::outgoing_interactive_message(&spec);
-                    match send_with_id(client, jid, message, Some(&send_id)).await {
-                        Ok(sent) => events.emit(BackendEvent::MessageSent {
-                            chat_jid: chat_jid.clone(),
-                            message_id: sent.message_id.to_string(),
-                        }),
-                        Err(e) => events.emit(BackendEvent::MessageSendFailed {
-                            chat_jid: chat_jid.clone(),
-                            message_id: send_id.clone(),
-                            failure: send_failure(&e, is_group),
-                        }),
-                    }
-                }
-                Err(e) => {
-                    events.emit(BackendEvent::Error {
-                        message: format!("Invalid chat address: {e}"),
-                    });
-                }
-            }
-        }
         BackendCommand::SendInteractiveResponse {
             chat_jid,
             send_id,
@@ -1200,7 +1172,7 @@ async fn execute_chat_send(
                 }
             }
         }
-        // The dispatch loop routes only the six send kinds here;
+        // The dispatch loop routes only the five send kinds here;
         // anything else is a routing bug, and dropping it loudly
         // in the log beats silently losing a command.
         other => {
@@ -2170,7 +2142,6 @@ pub(super) async fn run_async(
                 | BackendCommand::SendMedia { .. }
                 | BackendCommand::SendLocation { .. }
                 | BackendCommand::SendContact { .. }
-                | BackendCommand::SendInteractive { .. }
                 | BackendCommand::SendInteractiveResponse { .. } => {
                     // Chat sends never reach the handler: the
                     // dispatch loop intercepts them and runs them
@@ -3163,32 +3134,18 @@ pub(super) async fn run_async(
                 }
                 #[cfg(feature = "calls")]
                 BackendCommand::RejectCall => {
-                    let stored = lock_cache(&call_incoming).take();
-                    match stored {
-                        Some(event) => {
-                            if let Event::IncomingCall(ic) = &*event {
-                                let (call_id, chat) = offer_call_id(ic);
-                                match client.voip().reject(ic).await {
-                                    Ok(()) => events.emit(BackendEvent::CallChanged {
-                                        call_id,
-                                        chat_jid: chat,
-                                        phase: crate::CallPhase::Ended,
-                                        seconds: 0,
-                                        reason: Some("Declined".to_owned()),
-                                    }),
-                                    Err(e) => events.emit(BackendEvent::Error {
-                                        message: format!(
-                                            "Rejecting the call failed: {}",
-                                            error_words(&e)
-                                        ),
-                                    }),
-                                }
-                            }
+                    let client = client.clone();
+                    reject_incoming_call(&call_incoming, &events, move |event| async move {
+                        match &*event {
+                            Event::IncomingCall(ic) => client
+                                .voip()
+                                .reject(ic)
+                                .await
+                                .map_err(|e| error_words(&e).to_owned()),
+                            _ => Ok(()),
                         }
-                        None => events.emit(BackendEvent::Error {
-                            message: "There is no incoming call to reject.".to_owned(),
-                        }),
-                    }
+                    })
+                    .await;
                 }
                 #[cfg(feature = "calls")]
                 BackendCommand::EndCall => {
@@ -3884,7 +3841,7 @@ pub(super) async fn run_async(
                             {
                                 fail(format!(
                                     "Marking the chat as unread failed: {}",
-                                    error_words(&e)
+                                    app_state_error_words(&e)
                                 ));
                             }
                         }
@@ -3905,7 +3862,7 @@ pub(super) async fn run_async(
                             {
                                 fail(format!(
                                     "Marking the chat as read failed: {}",
-                                    error_words(&e)
+                                    app_state_error_words(&e)
                                 ));
                             }
                         }
@@ -4129,11 +4086,34 @@ pub(super) async fn run_async(
                     match parsed {
                         (Ok(parent), Ok(parts)) => {
                             match client.community().remove_participants(parent, &parts).await {
-                                Ok(_) => {
+                                Ok(changes) => {
+                                    // Per-participant answers,
+                                    // like the group change: the
+                                    // removed event names only
+                                    // who actually left, and the
+                                    // refused half is reported
+                                    // by name instead of being
+                                    // claimed as removed.
+                                    let removed: Vec<String> = changes
+                                        .iter()
+                                        .filter(|change| change.is_ok())
+                                        .map(|change| change.jid.to_string())
+                                        .collect();
                                     events.emit(BackendEvent::CommunityParticipantsRemoved {
                                         community_jid: community_jid.clone(),
-                                        participants: parts.iter().map(|j| j.to_string()).collect(),
+                                        participants: removed,
                                     });
+                                    let refused = super::groups::participant_refusals(
+                                        ParticipantOp::Remove,
+                                        &changes,
+                                    );
+                                    if !refused.is_empty() {
+                                        events.emit(BackendEvent::ParticipantsRefused {
+                                            chat_jid: community_jid.clone(),
+                                            op: ParticipantOp::Remove,
+                                            refused,
+                                        });
+                                    }
                                     emit_group_members(&client, &events, &community_jid).await;
                                 }
                                 Err(e) => events.emit(BackendEvent::Error {
@@ -4227,26 +4207,43 @@ pub(super) async fn run_async(
                         (Ok(jid), Ok(parts)) => {
                             let groups = client.groups();
                             let result = match op {
-                                ParticipantOp::Add => {
-                                    groups.add_participants(jid, &parts).await.map(|_| ())
-                                }
+                                ParticipantOp::Add => groups.add_participants(jid, &parts).await,
                                 ParticipantOp::Remove => {
-                                    groups.remove_participants(jid, &parts).await.map(|_| ())
+                                    groups.remove_participants(jid, &parts).await
                                 }
                                 ParticipantOp::Promote => {
-                                    groups.promote_participants(jid, &parts).await.map(|_| ())
+                                    groups.promote_participants(jid, &parts).await
                                 }
                                 ParticipantOp::Demote => {
-                                    groups.demote_participants(jid, &parts).await.map(|_| ())
+                                    groups.demote_participants(jid, &parts).await
                                 }
                             };
-                            if let Err(e) = result {
-                                events.emit(BackendEvent::Error {
+                            match result {
+                                Ok(changes) => {
+                                    // The server answers per
+                                    // participant: a refusal for
+                                    // one does not fail the rest,
+                                    // and the refused half is
+                                    // reported by name, like the
+                                    // add-with-history outcome.
+                                    // The member refresh the app
+                                    // already runs shows the half
+                                    // that landed.
+                                    let refused = super::groups::participant_refusals(op, &changes);
+                                    if !refused.is_empty() {
+                                        events.emit(BackendEvent::ParticipantsRefused {
+                                            chat_jid: chat_jid.clone(),
+                                            op,
+                                            refused,
+                                        });
+                                    }
+                                }
+                                Err(e) => events.emit(BackendEvent::Error {
                                     message: format!(
                                         "That group change failed: {}",
                                         error_words(&e)
                                     ),
-                                });
+                                }),
                             }
                         }
                         (Err(e), _) => events.emit(BackendEvent::Error {

@@ -1849,6 +1849,26 @@ mod channel_tests {
         );
     }
 
+    /// A settings document written by a build that still had
+    /// the spell check toggle and the personal dictionary
+    /// loads cleanly: the loader applies the keys it knows,
+    /// ignores the retired ones, and the next save no longer
+    /// writes them.
+    #[test]
+    pub(super) fn retired_spell_keys_in_a_stored_document_are_ignored() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        let doc = serde_json::json!({
+            "spell_check": false,
+            "spell_personal": ["zaprust", "folk"],
+            "enter_sends": false,
+        });
+        app.apply_settings_document(&doc);
+        assert!(!app.enter_sends, "the keys this build knows still apply");
+        let saved = app.settings_json();
+        assert!(saved.get("spell_check").is_none(), "the retired key is not written again");
+        assert!(saved.get("spell_personal").is_none(), "the retired key is not written again");
+    }
+
     /// Mirror paging: with the archive holding 450
     /// rows and the mirror only the newest 50 (the retained
     /// window after a trim), each load_older call prepends one

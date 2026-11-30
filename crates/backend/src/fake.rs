@@ -65,6 +65,19 @@ fn lock_fixture_enabled() -> bool {
     std::env::var_os("ZAPRUST_FAKE_LOCKED").is_some()
 }
 
+/// Whether the status-views fixture is scripted: view
+/// receipts for the scripted statuses (two viewers for my
+/// own status, and my own phone-side view of Mike's), as the
+/// real backend delivers them from the broadcast's receipt
+/// addressing, plus a phone-side mute of Emma's statuses as
+/// app-state sync delivers it. Gated like the lock fixture
+/// so the standard
+/// fixtures (and every screenshot pair built on them) are
+/// unchanged unless a capture asks for them.
+fn status_views_fixture_enabled() -> bool {
+    std::env::var_os("ZAPRUST_FAKE_STATUS_VIEWS").is_some()
+}
+
 /// JID of the scripted locked DM (lock-fixture gate only).
 pub const FAKE_LOCKED_DM_JID: &str = "10000000031@s.whatsapp.net";
 /// JID of the scripted blocked promo DM (lock-fixture gate
@@ -468,72 +481,6 @@ fn default_members() -> Vec<crate::GroupMemberRow> {
             Some("Design".to_owned()),
         ),
     ]
-}
-
-/// The short kind name the command log records for an
-/// interactive send.
-fn spec_log_name(spec: &crate::InteractiveSpec) -> &'static str {
-    match spec {
-        crate::InteractiveSpec::Buttons { .. } => "buttons",
-        crate::InteractiveSpec::List { .. } => "list",
-        crate::InteractiveSpec::Carousel { .. } => "carousel",
-    }
-}
-
-/// The echo body and kind an interactive send produces in the
-/// fake: the same shapes the live builder puts on the wire,
-/// with the same positional choice ids.
-fn interactive_echo_parts(spec: &crate::InteractiveSpec) -> (String, crate::LiveMessageKind) {
-    match spec {
-        crate::InteractiveSpec::Buttons { text, footer, buttons } => (
-            text.clone(),
-            crate::LiveMessageKind::Buttons {
-                footer: footer.clone(),
-                buttons: buttons
-                    .iter()
-                    .enumerate()
-                    .map(|(index, label)| crate::LiveButton {
-                        id: (index + 1).to_string(),
-                        text: label.clone(),
-                        action: None,
-                    })
-                    .collect(),
-            },
-        ),
-        crate::InteractiveSpec::List { title, description, button_label, sections } => {
-            let mut next_row = 0usize;
-            let sections = sections
-                .iter()
-                .map(|(section_title, rows)| crate::LiveListSection {
-                    title: section_title.clone(),
-                    rows: rows
-                        .iter()
-                        .map(|(row_title, row_description)| {
-                            next_row += 1;
-                            crate::LiveListRow {
-                                id: next_row.to_string(),
-                                title: row_title.clone(),
-                                description: row_description.clone(),
-                            }
-                        })
-                        .collect(),
-                })
-                .collect();
-            (
-                title.clone(),
-                crate::LiveMessageKind::ListMsg {
-                    description: description.clone(),
-                    button_label: button_label.clone(),
-                    footer: String::new(),
-                    sections,
-                },
-            )
-        }
-        crate::InteractiveSpec::Carousel { body, cards } => (
-            body.clone(),
-            crate::LiveMessageKind::Carousel { body: body.clone(), cards: cards.clone() },
-        ),
-    }
 }
 
 /// The scripted chats, in display order.
@@ -3122,50 +3069,6 @@ impl Backend for FakeBackend {
                         events.emit(BackendEvent::MessageUpsert(reply));
                     }
                 }
-                BackendCommand::SendInteractive { chat_jid, send_id, spec } => {
-                    let send_id =
-                        send_id.unwrap_or_else(|| format!("fake-sent-{}", sent_counter + 1));
-                    if let Some(log) = &command_log {
-                        log.lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .push(format!("send_interactive:{chat_jid}:{}", spec_log_name(&spec)));
-                    }
-                    if take_failure("SendInteractive") {
-                        // The real backend answers a failed chat
-                        // send with the structured event, never a
-                        // worded Error, so the fake does the same:
-                        // demo and tests exercise the real path.
-                        events.emit(BackendEvent::MessageSendFailed {
-                            chat_jid: chat_jid.clone(),
-                            message_id: send_id.clone(),
-                            failure: crate::SendFailure {
-                                kind: crate::SendFailureKind::Offline,
-                                stage: crate::SendFailureStage::Other,
-                            },
-                        });
-                    } else {
-                        sent_counter += 1;
-                        let id = send_id;
-                        let ts = 1_700_000_300 + i64::try_from(sent_counter).unwrap_or(0);
-                        let (body, kind) = interactive_echo_parts(&spec);
-                        let mut echo =
-                            LiveMessage::text(id.clone(), chat_jid.clone(), None, body, ts, true);
-                        echo.kind = kind;
-                        events.emit(BackendEvent::MessageSent {
-                            chat_jid: chat_jid.clone(),
-                            message_id: id.clone(),
-                        });
-                        events.emit(BackendEvent::MessageUpsert(echo));
-                        events.emit(BackendEvent::Receipt {
-                            chat_jid: chat_jid.clone(),
-                            message_ids: vec![id.clone()],
-                            kind: crate::ReceiptKind::Delivered,
-                            at: ts,
-                            actor: None,
-                        });
-                        defer_read_receipt(events.clone(), chat_jid, id, ts);
-                    }
-                }
                 BackendCommand::SendInteractiveResponse {
                     chat_jid,
                     send_id,
@@ -3184,8 +3087,9 @@ impl Backend for FakeBackend {
                     let send_id =
                         send_id.unwrap_or_else(|| format!("fake-sent-{}", sent_counter + 1));
                     if take_failure("SendInteractiveResponse") {
-                        // Same structured failure as the sibling
-                        // interactive send above.
+                        // The real backend answers a failed send
+                        // with the structured event, never a
+                        // worded Error, so the fake does the same.
                         events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
                             message_id: send_id.clone(),
@@ -5407,6 +5311,13 @@ impl Backend for FakeBackend {
                             ),
                         );
                     }
+                    // Scripted refusal, the group-change
+                    // convention: an address carrying "refused"
+                    // is refused per participant while the rest
+                    // are removed, like the real backend's
+                    // per-participant answers.
+                    let (effective, refused): (Vec<&String>, Vec<&String>) =
+                        participants.iter().partition(|p| !p.contains("refused"));
                     // Removal covers the parent group and every
                     // linked subgroup, like the real backend.
                     let affected: Vec<String> = chat_state
@@ -5419,13 +5330,23 @@ impl Backend for FakeBackend {
                         .collect();
                     for jid in &affected {
                         if let Some(members) = group_state.get_mut(jid) {
-                            members.retain(|(j, _, _, _)| !participants.contains(j));
+                            members.retain(|(j, _, _, _)| !effective.contains(&j));
                         }
                     }
                     events.emit(BackendEvent::CommunityParticipantsRemoved {
                         community_jid: community_jid.clone(),
-                        participants: participants.clone(),
+                        participants: effective.iter().map(|p| (*p).clone()).collect(),
                     });
+                    if !refused.is_empty() {
+                        events.emit(BackendEvent::ParticipantsRefused {
+                            chat_jid: community_jid.clone(),
+                            op: crate::ParticipantOp::Remove,
+                            refused: refused
+                                .iter()
+                                .map(|p| ((*p).clone(), "not on WhatsApp".to_owned()))
+                                .collect(),
+                        });
+                    }
                     let members = group_state
                         .entry(community_jid.clone())
                         .or_insert_with(default_members)
@@ -5463,40 +5384,59 @@ impl Backend for FakeBackend {
                             ),
                         );
                     }
+                    // Scripted refusal, the add-with-history
+                    // convention: an address carrying "refused"
+                    // is refused per participant (not on
+                    // WhatsApp) while the rest of the change
+                    // lands, like the real backend's
+                    // per-participant answers.
+                    let (effective, refused): (Vec<&String>, Vec<&String>) =
+                        participants.iter().partition(|p| !p.contains("refused"));
                     let members =
                         group_state.entry(chat_jid.clone()).or_insert_with(default_members);
                     match op {
                         crate::ParticipantOp::Add => {
-                            for p in &participants {
-                                if !members.iter().any(|(j, _, _, _)| j == p) {
-                                    members.push((p.clone(), String::new(), false, None));
+                            for p in &effective {
+                                if !members.iter().any(|(j, _, _, _)| j == *p) {
+                                    members.push(((*p).clone(), String::new(), false, None));
                                 }
                             }
                         }
                         crate::ParticipantOp::Remove => {
-                            members.retain(|(j, _, _, _)| !participants.contains(j));
+                            members.retain(|(j, _, _, _)| !effective.contains(&j));
                         }
                         crate::ParticipantOp::Promote => {
                             for m in members.iter_mut() {
-                                if participants.contains(&m.0) {
+                                if effective.contains(&&m.0) {
                                     m.2 = true;
                                 }
                             }
                         }
                         crate::ParticipantOp::Demote => {
                             for m in members.iter_mut() {
-                                if participants.contains(&m.0) {
+                                if effective.contains(&&m.0) {
                                     m.2 = false;
                                 }
                             }
                         }
                     }
+                    let members = members.clone();
                     events.emit(BackendEvent::GroupMembers {
                         own_label: own_label_state.get(&chat_jid).cloned(),
-                        chat_jid,
-                        members: members.clone(),
+                        chat_jid: chat_jid.clone(),
+                        members,
                         own_admin: true,
                     });
+                    if !refused.is_empty() {
+                        events.emit(BackendEvent::ParticipantsRefused {
+                            chat_jid,
+                            op,
+                            refused: refused
+                                .iter()
+                                .map(|p| ((*p).clone(), "not on WhatsApp".to_owned()))
+                                .collect(),
+                        });
+                    }
                 }
                 BackendCommand::AddGroupParticipantsWithHistory {
                     chat_jid,
@@ -7100,6 +7040,37 @@ fn emit_linked_script(
     for status in scripted_statuses() {
         events.emit(BackendEvent::StatusReceived { status: Box::new(status) });
     }
+    if status_views_fixture_enabled() {
+        // The scripted views of my own status, as the real
+        // backend delivers them: a read receipt addressed to
+        // the broadcast, its actor the viewer.
+        for (actor, at) in
+            [(FAKE_DM_JID, 1_700_000_300), ("10000000007@s.whatsapp.net", 1_700_000_360)]
+        {
+            events.emit(BackendEvent::Receipt {
+                chat_jid: "status@broadcast".to_owned(),
+                message_ids: vec!["fake-status-mine-1".to_owned()],
+                kind: crate::ReceiptKind::Read,
+                at,
+                actor: Some(actor.to_owned()),
+            });
+        }
+        // My own view of Mike's status, made on the phone:
+        // the broadcast's read-self receipt.
+        events.emit(BackendEvent::Receipt {
+            chat_jid: "status@broadcast".to_owned(),
+            message_ids: vec!["fake-status-mike-1".to_owned()],
+            kind: crate::ReceiptKind::ReadSelf,
+            at: 1_700_000_420,
+            actor: Some(FAKE_OWN_JID.to_owned()),
+        });
+        // Emma's statuses muted on the phone: the account's
+        // status mute state as app-state sync delivers it.
+        events.emit(BackendEvent::StatusMuteChanged {
+            author_jid: "10000000007@s.whatsapp.net".to_owned(),
+            muted: true,
+        });
+    }
     // The scripted promo message is deleted for everyone; the
     // app shows the placeholder.
     events.emit(BackendEvent::MessageRevoked {
@@ -7261,8 +7232,8 @@ mod tests {
 
     /// The fake scripts the whole group and interactive
     /// surface: add-with-history and its retry, member
-    /// labels, reports to admins, and interactive sends
-    /// and answers.
+    /// labels, reports to admins, and interactive
+    /// answers.
     #[test]
     fn group_long_tail_surface_is_scripted() {
         let ch = start(FakeBackend::auto());
@@ -7420,28 +7391,7 @@ mod tests {
         assert_eq!(reports.len(), 2, "seeded plus new: {reports:?}");
         assert!(reports.iter().any(|r| r.message_id == "fake-carousel-1"));
         assert!(reports.iter().any(|r| r.message_id == "fake-loc-1"));
-        // Interactive sends echo with their kind; an answer
-        // echoes as its chosen text.
-        ch.commands
-            .send(BackendCommand::SendInteractive {
-                chat_jid: FAKE_GROUP_JID.to_owned(),
-                send_id: None,
-                spec: crate::InteractiveSpec::Buttons {
-                    text: "Lunch?".to_owned(),
-                    footer: String::new(),
-                    buttons: vec!["Yes".to_owned(), "No".to_owned()],
-                },
-            })
-            .unwrap();
-        let events = collect_until(&ch, &|e| matches!(e, BackendEvent::MessageUpsert(_)));
-        assert!(
-            events.iter().any(|e| matches!(
-                e,
-                BackendEvent::MessageUpsert(m)
-                    if matches!(m.kind, crate::LiveMessageKind::Buttons { .. }) && m.body == "Lunch?"
-            )),
-            "the buttons echo carries its kind: {events:?}"
-        );
+        // An interactive answer echoes as its chosen text.
         ch.commands
             .send(BackendCommand::SendInteractiveResponse {
                 chat_jid: FAKE_GROUP_JID.to_owned(),
@@ -7462,6 +7412,51 @@ mod tests {
             )),
             "the answer echoes as its text: {events:?}"
         );
+        ch.commands.send(BackendCommand::Shutdown).unwrap();
+    }
+
+    /// A plain participant change with a scripted refusal:
+    /// the refused address is reported by name in a
+    /// ParticipantsRefused event and never joins the member
+    /// list, while the accepted address lands. The fake's
+    /// mirror of the real backend's per-participant answers.
+    #[test]
+    fn participant_change_reports_a_scripted_refusal() {
+        let ch = start(FakeBackend::auto());
+        ch.commands
+            .send(BackendCommand::GroupParticipants {
+                chat_jid: FAKE_GROUP_JID.to_owned(),
+                participants: vec![
+                    "10000000030@s.whatsapp.net".to_owned(),
+                    "refused-10000000031@s.whatsapp.net".to_owned(),
+                ],
+                op: crate::ParticipantOp::Add,
+            })
+            .unwrap();
+        let events = collect_until(&ch, &|e| matches!(e, BackendEvent::ParticipantsRefused { .. }));
+        let (op, refused) = events
+            .iter()
+            .find_map(|e| match e {
+                BackendEvent::ParticipantsRefused { op, refused, .. } => {
+                    Some((*op, refused.clone()))
+                }
+                _ => None,
+            })
+            .expect("the refusal is reported");
+        assert_eq!(op, crate::ParticipantOp::Add);
+        assert_eq!(
+            refused,
+            vec![("refused-10000000031@s.whatsapp.net".to_owned(), "not on WhatsApp".to_owned())]
+        );
+        let members = events
+            .iter()
+            .find_map(|e| match e {
+                BackendEvent::GroupMembers { members, .. } => Some(members.clone()),
+                _ => None,
+            })
+            .expect("the member list still lands");
+        assert!(members.iter().any(|(j, ..)| j == "10000000030@s.whatsapp.net"));
+        assert!(!members.iter().any(|(j, ..)| j.contains("refused")));
         ch.commands.send(BackendCommand::Shutdown).unwrap();
     }
 

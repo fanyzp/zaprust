@@ -1514,6 +1514,15 @@ pub(crate) struct CatalogState {
     pub(crate) collections: Option<Vec<backend::LiveCollection>>,
     /// A collections fetch is in flight.
     pub(crate) collections_loading: bool,
+    /// A first page has landed for this entry: the
+    /// landed/missing distinction the collections side
+    /// gets from its `Option`. Without it, a first page
+    /// whose fetch died with its session (its loading
+    /// flag released at the boundary, no failure
+    /// recorded, no products, no cursor) is
+    /// indistinguishable from a landed empty catalog,
+    /// and no opener would ever ask for it again.
+    pub(crate) landed: bool,
 }
 
 impl CatalogState {
@@ -1522,7 +1531,12 @@ impl CatalogState {
     /// first page is retried on reopen (the
     /// entry creation made the failure record permanent,
     /// and an opener that only fetches for a missing entry
-    /// could never retry it), and collections that never
+    /// could never retry it), a first page that never
+    /// landed at all is asked for on the same reasoning
+    /// (its fetch died with a session end, which releases
+    /// the loading flag and records no failure, so only
+    /// the landed mark tells it apart from a landed empty
+    /// catalog), and collections that never
     /// landed are asked for unless a fetch is already in
     /// flight (a failed fetch and one stranded
     /// by a session end both leave collections missing, and
@@ -1532,7 +1546,8 @@ impl CatalogState {
     /// page's failure is not in the plan: its retry is the
     /// load-more row, which follows the surviving cursor.
     pub(crate) fn fetch_plan(&self) -> (bool, bool) {
-        let catalog = self.failed.is_some() && self.products.is_empty();
+        let catalog =
+            !self.loading && (!self.landed || (self.failed.is_some() && self.products.is_empty()));
         let collections = self.collections.is_none() && !self.collections_loading;
         (catalog, collections)
     }

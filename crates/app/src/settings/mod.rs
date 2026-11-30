@@ -413,13 +413,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "author fanyzp pembuat",
     },
     SettingEntry {
-        id: "about.contributors",
-        tab: "About",
-        title_en: "Contributors",
-        title_id: "Contributors",
-        keywords: "solo project kontributor",
-    },
-    SettingEntry {
         id: "about.report_bug",
         tab: "About",
         title_en: "Report a bug",
@@ -1957,6 +1950,57 @@ mod tests {
         assert!(
             result_ids("pengecualian").contains(&("Privacy & Security", "privacy.status_privacy"))
         );
+    }
+
+    #[test]
+    fn removed_contributors_row_is_not_searchable() {
+        // The About page dropped its Contributors row (it
+        // repeated the Repository link), but the registry
+        // entry stayed behind: search offered a result whose
+        // activation switched the page and armed a highlight
+        // for a row that does not exist. The entry is gone;
+        // the queries that used to find it, in both
+        // languages, must not surface it.
+        for query in ["contributors", "kontributor", "solo project"] {
+            assert!(
+                !result_ids(query).iter().any(|(_, id)| *id == "about.contributors"),
+                "the removed row must not surface for {query:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_registry_entry_is_painted_by_a_page() {
+        // The registry's contract (see SettingEntry): entries
+        // exist only for rows the pages actually render, and
+        // a search activation highlights the row through the
+        // id the page paints. An entry no page paints is a
+        // dead result: the jump switches the page and arms a
+        // highlight nothing ever shows or consumes. The
+        // painted ids live in the page sources (the Shortcuts
+        // page paints the ids from the SHORTCUTS table, so
+        // that file is part of the corpus).
+        let corpus = concat!(
+            include_str!("about.rs"),
+            include_str!("appearance.rs"),
+            include_str!("blocked.rs"),
+            include_str!("business.rs"),
+            include_str!("chats.rs"),
+            include_str!("features.rs"),
+            include_str!("notifications.rs"),
+            include_str!("privacy.rs"),
+            include_str!("shortcuts.rs"),
+            include_str!("storage.rs"),
+            include_str!("../shortcuts.rs"),
+        );
+        for entry in SETTINGS_REGISTRY {
+            let quoted = format!("\"{}\"", entry.id);
+            assert!(
+                corpus.contains(&quoted),
+                "registry entry {} is painted by no settings page",
+                entry.id
+            );
+        }
     }
 
     #[test]

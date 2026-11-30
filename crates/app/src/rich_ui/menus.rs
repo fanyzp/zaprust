@@ -945,20 +945,6 @@ impl App {
                             && crate::widgets::menu_item_icon(
                                 ui,
                                 t,
-                                Some(crate::icons::Icon::Blocks),
-                                &crate::i18n::t("attach.interactive"),
-                                None,
-                            )
-                            .clicked()
-                        {
-                            self.composer.interactive_draft =
-                                Some(crate::state::InteractiveDraft::new());
-                            close = true;
-                        }
-                        if !in_channel
-                            && crate::widgets::menu_item_icon(
-                                ui,
-                                t,
                                 Some(crate::icons::Icon::CalendarMonth),
                                 &crate::i18n::t("attach.event"),
                                 None,

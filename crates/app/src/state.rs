@@ -1849,8 +1849,6 @@ pub(crate) struct ComposerState {
     pub(crate) rich_menu_open: bool,
     /// The poll builder draft, when open.
     pub(crate) poll_draft: Option<PollDraft>,
-    /// The interactive message builder draft, when open.
-    pub(crate) interactive_draft: Option<InteractiveDraft>,
     /// The event builder draft, when open (attach menu).
     pub(crate) event_draft: Option<EventDraft>,
     /// Files staged in the composer (attach menu), sent together.
@@ -2952,107 +2950,6 @@ pub(crate) struct App {
     pub(crate) update: UpdateState,
 }
 
-/// The shape an interactive message draft takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum InteractiveShape {
-    Buttons,
-    List,
-    Carousel,
-}
-
-/// One list section in an interactive draft: a title and its
-/// rows as (title, description) pairs.
-#[derive(Debug, Clone)]
-pub(crate) struct InteractiveSectionDraft {
-    pub(crate) title: String,
-    pub(crate) rows: Vec<(String, String)>,
-}
-
-/// One carousel card in an interactive draft.
-#[derive(Debug, Clone)]
-pub(crate) struct InteractiveCardDraft {
-    pub(crate) title: String,
-    pub(crate) body: String,
-    pub(crate) buttons: Vec<String>,
-}
-
-/// An interactive message under construction in the composer
-/// menu. One draft type for the three shapes; the
-/// fields a shape does not use stay empty. Caps mirror the
-/// renderer and the wire builders: 3 buttons, 5 sections of
-/// 10 rows, 2 cards of 2 buttons.
-#[derive(Debug, Clone)]
-pub(crate) struct InteractiveDraft {
-    pub(crate) shape: InteractiveShape,
-    /// Buttons text / list title / carousel body.
-    pub(crate) text: String,
-    /// Buttons shape: the footer line.
-    pub(crate) footer: String,
-    /// Buttons shape: the button labels.
-    pub(crate) buttons: Vec<String>,
-    /// List shape: the description under the title.
-    pub(crate) description: String,
-    /// List shape: the label heading the rows.
-    pub(crate) button_label: String,
-    /// List shape: the sections.
-    pub(crate) sections: Vec<InteractiveSectionDraft>,
-    /// Carousel shape: the cards.
-    pub(crate) cards: Vec<InteractiveCardDraft>,
-}
-
-impl InteractiveDraft {
-    pub(crate) fn new() -> Self {
-        Self {
-            shape: InteractiveShape::Buttons,
-            text: String::new(),
-            footer: String::new(),
-            buttons: vec![String::new()],
-            description: String::new(),
-            button_label: String::new(),
-            sections: vec![InteractiveSectionDraft {
-                title: String::new(),
-                rows: vec![(String::new(), String::new())],
-            }],
-            cards: vec![InteractiveCardDraft {
-                title: String::new(),
-                body: String::new(),
-                buttons: vec![String::new()],
-            }],
-        }
-    }
-
-    /// Whether the draft can be sent: every required field
-    /// filled, every offered choice labeled. The builder's
-    /// Send button enables exactly on this, so a click can
-    /// never produce an invalid message.
-    pub(crate) fn valid(&self) -> bool {
-        if self.text.trim().is_empty() {
-            return false;
-        }
-        match self.shape {
-            InteractiveShape::Buttons => {
-                !self.buttons.is_empty() && self.buttons.iter().all(|b| !b.trim().is_empty())
-            }
-            InteractiveShape::List => {
-                !self.button_label.trim().is_empty()
-                    && !self.sections.is_empty()
-                    && self.sections.iter().all(|section| {
-                        !section.rows.is_empty()
-                            && section.rows.iter().all(|(title, _)| !title.trim().is_empty())
-                    })
-            }
-            InteractiveShape::Carousel => {
-                !self.cards.is_empty()
-                    && self.cards.iter().all(|card| {
-                        !card.title.trim().is_empty()
-                            && !card.buttons.is_empty()
-                            && card.buttons.iter().all(|b| !b.trim().is_empty())
-                    })
-            }
-        }
-    }
-}
-
 /// A poll under construction in the composer menu.
 #[derive(Debug, Clone)]
 pub(crate) struct PollDraft {
@@ -3355,7 +3252,6 @@ impl App {
                 stack_h: 84.0,
                 rich_menu_open: false,
                 poll_draft: None,
-                interactive_draft: None,
                 event_draft: None,
                 staged: Vec::new(),
                 staged_caption: String::new(),

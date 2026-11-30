@@ -2127,11 +2127,6 @@ pub(crate) struct App {
     /// The settings row a search activation just jumped to: it
     /// highlights briefly and the highlight fades (settings.rs).
     pub(crate) settings_highlight: Option<crate::settings::SettingHighlight>,
-    /// Whether the Appearance page's Advanced disclosure (the
-    /// saturation and contrast calibration sliders) is open.
-    /// Session state only, collapsed by default; the sliders'
-    /// values persist as before, this flag never does.
-    pub(crate) appearance_advanced_open: bool,
     /// The user's font-size preference (Settings, Appearance):
     /// a percent of the designed UI size, persisted in
     /// settings.json. The shell composes it with the layout
@@ -2334,8 +2329,9 @@ pub(crate) struct App {
     /// The egui context, kept so the account modal can start live
     /// mode (the backend wake hook needs it) after startup.
     pub(crate) egui_ctx: Option<egui::Context>,
-    /// Appearance fine-tuning (Settings > Appearance sliders),
-    /// applied over the active theme's tokens via
+    /// Appearance fine-tuning from the --saturation and
+    /// --contrast launch flags (QA captures only), applied over
+    /// the active theme's tokens via
     /// `core::theme::Tokens::adjust`. Defaults are 1.0 / 1.0.
     pub(crate) saturation: f32,
     /// See `saturation`.
@@ -3356,7 +3352,6 @@ impl App {
             },
             settings_search: args.settings_search.clone().unwrap_or_default(),
             settings_highlight: None,
-            appearance_advanced_open: false,
             qa_scroll_top: args.scroll_top,
             qa_scroll_to: args.scroll_to,
             qa_community_scroll: args.community_scroll,

@@ -59,20 +59,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "dark light auto mode gelap terang nord monokai gray whatsapp preset palette",
     },
     SettingEntry {
-        id: "appearance.saturation",
-        tab: "Appearance",
-        title_en: "Saturation",
-        title_id: "Saturasi",
-        keywords: "color intensity slider warna",
-    },
-    SettingEntry {
-        id: "appearance.contrast",
-        tab: "Appearance",
-        title_en: "Contrast",
-        title_id: "Kontras",
-        keywords: "color slider warna",
-    },
-    SettingEntry {
         id: "appearance.font_size",
         tab: "Appearance",
         title_en: "Font size",
@@ -1326,15 +1312,6 @@ fn row_with(
     resp.response.rect
 }
 
-/// The calibration slider's rail width inside its field:
-/// the field minus the value box's reserve, floored only at
-/// a usable minimum. The old floor of 80 px made rail plus
-/// value box wider than the field at the minimum window,
-/// so the value painted past the card and the scroll
-/// viewport clipped it.
-pub(super) fn slider_rail_width(field_w: f32) -> f32 {
-    (field_w - 72.0).max(24.0)
-}
 
 /// Whether a two-button control of the given width must
 /// stack under its row's label: side by side it paints
@@ -1819,18 +1796,6 @@ mod tests {
     }
 
     #[test]
-    fn slider_rail_width_keeps_rail_and_value_inside_the_field() {
-        // The minimum window's field is 112 wide: the rail
-        // takes what the value reserve leaves, so rail plus
-        // value box stay inside the field.
-        assert_eq!(slider_rail_width(112.0), 40.0);
-        // Roomy fields keep the established rail exactly.
-        assert_eq!(slider_rail_width(472.0), 400.0);
-        // A degenerate field still yields a usable rail.
-        assert_eq!(slider_rail_width(60.0), 24.0);
-    }
-
-    #[test]
     fn single_control_row_stacks_when_the_control_reaches_the_title() {
         // The About version-check row at the minimum
         // window: title 101.4 + gap 8 + button 134 over a
@@ -2109,25 +2074,6 @@ mod tests {
         assert!(result_ids("results per search").contains(&("Features", "features.gif_limit")));
         assert!(settings_search_results("results per fetch").is_empty());
         assert!(result_ids("pencarian").contains(&("Features", "features.gif_limit")));
-    }
-
-    #[test]
-    fn advanced_disclosure_starts_collapsed_and_holds_the_sliders() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let app = App::new(Args::parse(), &ctx);
-        assert!(!app.appearance_advanced_open, "the disclosure is collapsed by default");
-        // Only the two calibration sliders live under it;
-        // every other Appearance row stays on the page surface.
-        assert!(super::appearance::advanced_contains("appearance.saturation"));
-        assert!(super::appearance::advanced_contains("appearance.contrast"));
-        assert!(!super::appearance::advanced_contains("appearance.theme"));
-        assert!(!super::appearance::advanced_contains("appearance.motion"));
-        // And both sliders stay searchable while collapsed:
-        // the registry entries are the index, the page opens
-        // the disclosure when a jump targets them.
-        assert!(result_ids("saturation").contains(&("Appearance", "appearance.saturation")));
-        assert!(result_ids("contrast").contains(&("Appearance", "appearance.contrast")));
     }
 
     #[test]

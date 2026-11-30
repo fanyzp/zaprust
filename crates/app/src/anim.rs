@@ -194,6 +194,36 @@ struct StreamSeen {
     seen: HashSet<u64>,
 }
 
+/// Cap on the seen set: past this many rendered ids the record
+/// re-primes instead of growing for the life of the chat. The
+/// next frame is treated as history (nothing on it animates,
+/// exactly like a chat's first frame), then fresh arrivals
+/// animate again, so the cap costs no visible behavior.
+const STREAM_SEEN_CAP: usize = 4_096;
+
+impl StreamSeen {
+    /// Records one rendered message and returns whether it is a
+    /// fresh arrival (not rendered on earlier frames of this
+    /// chat, after the priming frame).
+    fn observe(&mut self, chat_id: u64, msg_id: u64) -> bool {
+        if self.chat != chat_id || !self.primed {
+            self.seen.insert(msg_id);
+            if self.seen.len() > STREAM_SEEN_CAP {
+                self.seen.clear();
+                self.seen.insert(msg_id);
+            }
+            return false;
+        }
+        let fresh = self.seen.insert(msg_id);
+        if self.seen.len() > STREAM_SEEN_CAP {
+            self.seen.clear();
+            self.primed = false;
+            self.seen.insert(msg_id);
+        }
+        fresh
+    }
+}
+
 fn stream_id() -> Id {
     Id::unique("anim_stream_seen")
 }
@@ -238,15 +268,7 @@ pub(crate) fn message_entrance(
     near_end: bool,
     enabled: bool,
 ) -> (f32, f32) {
-    let fresh = ui.data_mut(|d| {
-        let s = d.get_temp_mut_or_default::<StreamSeen>(stream_id());
-        if s.chat != chat_id || !s.primed {
-            s.seen.insert(msg_id);
-            false
-        } else {
-            s.seen.insert(msg_id)
-        }
-    });
+    let fresh = ui.data_mut(|d| d.get_temp_mut_or_default::<StreamSeen>(stream_id()).observe(chat_id, msg_id));
     if !fresh || !near_end || !enabled {
         return (1.0, 0.0);
     }
@@ -689,7 +711,42 @@ pub(crate) fn typing_dots(ui: &mut egui::Ui, color: Color32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{activation_params, activation_scale, bump, ease_out, PopRun};
+    use super::{activation_params, activation_scale, bump, ease_out, PopRun, StreamSeen, STREAM_SEEN_CAP};
+
+    #[test]
+    fn stream_seen_stays_bounded_in_a_long_chat() {
+        let mut s = StreamSeen { chat: 7, primed: true, seen: std::collections::HashSet::new() };
+        // A long session in one chat: 100k distinct messages
+        // rendered one by one. Before the cap the set grew to
+        // the full 100k entries and never shrank until the user
+        // switched chats.
+        for id in 0..100_000u64 {
+            s.observe(7, id);
+            if !s.primed {
+                // The frame after a cap reset re-primes, like
+                // end_message_stream does at a frame boundary.
+                s.primed = true;
+            }
+        }
+        assert!(s.seen.len() <= STREAM_SEEN_CAP, "seen set bounded, got {}", s.seen.len());
+    }
+
+    #[test]
+    fn stream_seen_freshness_survives_a_cap_reset() {
+        let mut s = StreamSeen { chat: 7, primed: true, seen: std::collections::HashSet::new() };
+        assert!(s.observe(7, 1), "first sight after priming is fresh");
+        assert!(!s.observe(7, 1), "second sight is not fresh");
+        // Fill past the cap; the reset re-primes, so the message
+        // that crossed the cap does not animate on its next frame.
+        for id in 2..(STREAM_SEEN_CAP as u64 + 2) {
+            s.observe(7, id);
+        }
+        assert!(!s.primed, "cap reset re-primes");
+        assert!(!s.observe(7, STREAM_SEEN_CAP as u64 + 1), "no spurious entrance after reset");
+        s.primed = true;
+        assert!(s.observe(7, 999_999), "a genuine arrival still animates after re-priming");
+        assert!(!s.observe(8, 5), "a chat switch primes silently");
+    }
     use crate::motion::MotionSetting;
 
     #[test]

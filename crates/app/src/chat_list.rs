@@ -1000,7 +1000,6 @@ impl App {
                                 chat,
                                 &row_title,
                                 chat.id == self.selected_chat,
-                                chat.kind == ChatKind::Dm && self.blocked_chats.contains(&chat.id),
                                 t,
                                 state,
                                 None,
@@ -1678,7 +1677,6 @@ pub(crate) fn chat_row(
     chat: &Chat,
     title: &str,
     selected: bool,
-    blocked: bool,
     t: Tokens,
     row_state: Option<RowState>,
     avatar_icon: Option<crate::icons::Icon>,
@@ -1727,17 +1725,6 @@ pub(crate) fn chat_row(
             photo,
         );
     }
-    // Presence slot: a small dot at the avatar's lower right for
-    // DM contacts whose subtitle says they are online right now.
-    // It reads the existing subtitle data only; nothing here
-    // invents a live presence feed. The ring is the panel colour,
-    // so the dot reads as punched out of the row.
-    if chat.kind == ChatKind::Dm && chat.subtitle == "online" {
-        let r = AVATAR_R + 1.0 * lift;
-        let dot = center + Vec2::new(r * 0.72, r * 0.72);
-        painter.circle_filled(dot, 5.5, rgb(t.bg_panel));
-        painter.circle_filled(dot, 4.0, rgb(t.badge_bg));
-    }
     // Title line: the timestamp is measured first and the title
     // is handed exactly the width that remains (minus the badges
     // that follow it), so the two can never collide however
@@ -1748,26 +1735,11 @@ pub(crate) fn chat_row(
     let time_w = ui.ctx().fonts_mut(|f| {
         f.layout_no_wrap(chat.time.clone(), time_font.clone(), rgb(t.text_faint)).size().x
     });
-    // A blocked direct chat says so beside the time, in the
-    // same quiet register as the muted bell below. The row
-    // still renders and opens like any other (WhatsApp keeps
-    // blocked chats in the list); the label just stops it
-    // pretending to be a normal conversation. Its width is
-    // reserved up front so the title budget accounts for it.
-    let blocked_label = if blocked { crate::i18n::t("chats.blocked") } else { String::new() };
-    let blocked_w = if blocked {
-        ui.ctx().fonts_mut(|f| {
-            f.layout_no_wrap(blocked_label.clone(), time_font.clone(), rgb(t.text_faint)).size().x
-        }) + 8.0
-    } else {
-        0.0
-    };
     let badges_w =
         (if chat.verified { 20.0 } else { 0.0 }) + (if chat.meta_ai { 28.0 } else { 0.0 });
     let title_font =
         if chat.unread > 0 { crate::theme::semibold(15.0) } else { crate::theme::medium(15.0) };
-    let title_budget =
-        (rect.right() - 6.0 - time_w - blocked_w - 8.0 - badges_w - text_left).max(0.0);
+    let title_budget = (rect.right() - 6.0 - time_w - 8.0 - badges_w - text_left).max(0.0);
     // The title text is the caller's resolved display title
     // (the self chat's "(You)" form in the chat list); the
     // avatar above still paints from the stored chat, so a
@@ -1800,30 +1772,19 @@ pub(crate) fn chat_row(
     }
     // Muted chats carry a small bell-off beside the time, the
     // reference wireframe's way of saying "notifications silenced"
-    // without relying on the badge's grey variant alone. The
-    // blocked label takes the far edge when present, and the
-    // bell and time shift left past it.
-    if blocked {
-        painter.text(
-            Pos2::new(rect.right() - 6.0, rect.top() + TITLE_DY),
-            egui::Align2::RIGHT_CENTER,
-            &blocked_label,
-            time_font.clone(),
-            rgb(t.text_faint),
-        );
-    }
+    // without relying on the badge's grey variant alone.
     let time_right = if chat.muted {
         crate::icons::draw(
             painter,
             crate::icons::Icon::BellOff,
-            Pos2::new(rect.right() - 11.0 - blocked_w, rect.top() + TITLE_DY),
+            Pos2::new(rect.right() - 11.0, rect.top() + TITLE_DY),
             crate::icons::SIZE_ROW,
             rgb(t.text_faint),
             rgb(t.bg_panel),
         );
-        rect.right() - 22.0 - blocked_w
+        rect.right() - 22.0
     } else {
-        rect.right() - 6.0 - blocked_w
+        rect.right() - 6.0
     };
     painter.text(
         Pos2::new(time_right, rect.top() + TITLE_DY),

@@ -217,7 +217,7 @@ pub(super) async fn fetch_avatar(client: &Client, jid_str: &str, community: bool
     let target = if is_group && community {
         // A community parent's picture lives under its own
         // target; asking the Group target for it answers for
-        // the announcement group instead (P2-05).
+        // the announcement group instead.
         ProfilePictureTarget::Community(&target_jid)
     } else if is_group {
         ProfilePictureTarget::Group(&target_jid)

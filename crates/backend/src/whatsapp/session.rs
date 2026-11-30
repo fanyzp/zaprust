@@ -117,7 +117,7 @@ fn history_page_outcome(
 /// protocol carries no name for a requester, so the display name
 /// is empty: the app resolves a label from its own data or masks
 /// the identifier. The raw phone number or LID must never be
-/// substituted as the name (privacy finding D5).
+/// substituted as the name.
 fn request_rows(list: &[whatsapp_rust::MembershipRequest]) -> Vec<(String, String)> {
     list.iter().map(|r| (r.jid.to_string(), String::new())).collect()
 }
@@ -243,7 +243,7 @@ fn emit_mapping_learned(sink: &crate::EventSink, lid_jid: &str, pn_jid: &str) {
 /// session's own book already knew) and re-runs the heal for
 /// that person's direct chat, outside the once-per-run attempts
 /// set: the mapping is exactly the evidence the earlier attempt
-/// was missing (qc1634 claim 3, Break A).
+/// was missing.
 fn on_mapping_learned(
     client: std::sync::Arc<whatsapp_rust::Client>,
     sink: crate::EventSink,
@@ -387,7 +387,7 @@ async fn heal_one(
         crate::LiveChatKind::Broadcast => {
             // A broadcast list has no contact or metadata name
             // to heal: its translated title already reads
-            // "Broadcast list", never the raw id (P2-06).
+            // "Broadcast list", never the raw id.
             true
         }
     }
@@ -522,7 +522,7 @@ async fn emit_community_structure(
 
 /// The member rows a `GroupMembers` answer carries: address,
 /// server-rendered name, admin flag, and the member's own
-/// label in this group when they have set one (row 65).
+/// label in this group when they have set one.
 fn member_rows(meta: &whatsapp_rust::GroupMetadata) -> Vec<crate::GroupMemberRow> {
     meta.participants
         .iter()
@@ -909,9 +909,9 @@ async fn execute_chat_send_guarded(
 }
 
 /// Executes one chat send from a chat's send queue: the six
-/// send kinds that used to run as arms of the serial dispatch
-/// handler, unchanged in behavior (same cache warm, same link
-/// preview, same 600-second media budget, same outcome events),
+/// send kinds, with the same behavior (same cache warm,
+/// same link preview, same 600-second media budget, same
+/// outcome events),
 /// except that each send now goes out under a known protocol
 /// ID: the caller-minted `send_id` when the command carried
 /// one, otherwise an ID minted here in the same format, so the
@@ -1212,7 +1212,7 @@ pub(super) async fn run_async(
     // never queue behind a write, and memory-mapped reads. The store
     // defaults are tuned for many small per-session stores instead.
     // Device 1 is the account this database has always held.
-    // The session store is encrypted at rest (SEC-F01): the
+    // The session store is encrypted at rest: the
     // library's connection init hook exists for exactly this, it
     // runs `PRAGMA key` before any other statement on every pooled
     // connection, and the schema read proves the key before the
@@ -1220,8 +1220,8 @@ pub(super) async fn run_async(
     // of SQLite, so the pragma actually encrypts; the plaintext
     // database of an older build is converted by the app before
     // this runs (see `store::encrypt_file_in_place`).
-    // The same hook switches on secure_delete (privacy audit
-    // A2), so protocol state the library deletes (consumed
+    // The same hook switches on secure_delete, so protocol
+    // state the library deletes (consumed
     // prekeys, replaced sessions) is zeroed as its pages are
     // freed instead of lingering in the file. That is as far as
     // this repo's control reaches: the library owns the pooled
@@ -1265,7 +1265,7 @@ pub(super) async fn run_async(
         std::collections::VecDeque::new(),
     )));
     let cache_for_messages = proto_cache.clone();
-    // Prepared group history shares kept for a retry (row 64):
+    // Prepared group history shares kept for a retry:
     // the library's retry token is opaque and session-bound,
     // so it lives here and never crosses the contract.
     let history_retries = super::groups::new_history_retries();
@@ -1671,9 +1671,8 @@ pub(super) async fn run_async(
                     let key = (ctx.info.source.chat.to_string(), ctx.info.id.to_string());
                     let mut guard = lock_cache(&cache);
                     // True FIFO eviction: the order queue tracks
-                    // insertion, so the cap drops the OLDEST entries
-                    // (clearing everything used to drop recent
-                    // messages' forward/download payloads too).
+                    // insertion, so the cap drops the OLDEST entries,
+                    // never the recent ones.
                     if guard.0.len() > 1000 {
                         for _ in 0..100 {
                             if let Some(old) = guard.1.pop_front() {
@@ -1773,9 +1772,8 @@ pub(super) async fn run_async(
                     // A chat whose live upsert still carries its
                     // raw identifier as the title is reported to
                     // the healer: live traffic creates chats
-                    // outside the history path the healer used to
-                    // depend on, and the attempts set keeps the
-                    // report to once per run per chat.
+                    // outside the history path, and the attempts set
+                    // keeps the report to once per run per chat.
                     if super::translate::title_is_unresolved(&chat.title, &chat.jid) {
                         heal_unresolved_titles(
                             ctx.client.clone(),
@@ -5759,7 +5757,7 @@ pub(super) async fn run_async(
                     // logout is reported below, but the user's
                     // intent and the local teardown stand): the
                     // caller wipes the account directory once the
-                    // session has fully ended (privacy audit A8).
+                    // session has fully ended.
                     logged_out.store(true, std::sync::atomic::Ordering::SeqCst);
                     if let Some(problem) = logout_problem(&report.deregistration) {
                         events.emit(BackendEvent::Error { message: problem });
@@ -5858,8 +5856,8 @@ pub(super) async fn run_async(
 /// without this, the encrypted session store (the device
 /// identity keys and protocol state) would sit in
 /// `accounts/<id>/` forever, an identity a later local attacker
-/// or a copied directory could still pick up (privacy audit
-/// A8). The chat archive is a separate, deliberate local store
+/// or a copied directory could still pick up. The chat
+/// archive is a separate, deliberate local store
 /// at the data-dir root and is NOT removed: logging out ends
 /// the link, it does not erase the user's saved chats, which
 /// stay readable (and deletable) as a local archive.
@@ -5896,7 +5894,7 @@ mod tests {
             .block_on(future);
     }
 
-    /// The post-logout wipe (privacy audit A8): the account's
+    /// The post-logout wipe: the account's
     /// session directory, device identity included, is removed,
     /// and the chat archive at the data-dir root, a separate
     /// local store the logout does not own, is untouched.

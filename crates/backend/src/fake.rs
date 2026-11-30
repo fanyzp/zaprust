@@ -100,7 +100,6 @@ pub const FAKE_BIZ_JID: &str = "10000000035@s.whatsapp.net";
 /// Label ids of the scripted synced labels (business-fixture
 /// gate only).
 pub const FAKE_LABEL_URGENT_ID: &str = "fake-label-urgent";
-/// Second scripted label id.
 pub const FAKE_LABEL_VIP_ID: &str = "fake-label-vip";
 /// Order id of the scripted order message (business-fixture
 /// gate only).
@@ -158,9 +157,7 @@ pub const FAKE_STRESS_NAME: &str =
 /// JIDs of the scripted group call's other members and of the
 /// waiting-room guest.
 pub const FAKE_MEMBER2_JID: &str = "10000000004@s.whatsapp.net";
-/// Third scripted group member.
 pub const FAKE_MEMBER3_JID: &str = "10000000007@s.whatsapp.net";
-/// The waiting-room guest's JID.
 pub const FAKE_GUEST_JID: &str = "10000000013@s.whatsapp.net";
 
 /// JID of the Dexter Morgan demo DM: an easter egg in the
@@ -271,7 +268,7 @@ impl Default for FakeBackend {
 /// One second of silence as a real Ogg/Opus stream (the same
 /// encoding WhatsApp voice notes use), served by the demo
 /// script's voice fetches so the playback path can be
-/// rehearsed end to end in demo (P2-44). Generated once with
+/// rehearsed end to end in demo. Generated once with
 /// ffmpeg's libopus from a silent source; it decodes with the
 /// app's own player (its decode-of-silence test pins the
 /// format contract).
@@ -456,7 +453,7 @@ fn fake_invite_code(chat_jid: &str, generation: u32) -> String {
 
 /// The scripted group's default member rows: (jid, name,
 /// admin, member label). Emma carries a label so the member
-/// label surface (row 65) is visible in demo mode.
+/// label surface is visible in demo mode.
 fn default_members() -> Vec<crate::GroupMemberRow> {
     vec![
         ("10000000001@s.whatsapp.net".to_owned(), "Sarah Miller".to_owned(), true, None),
@@ -1008,7 +1005,7 @@ pub fn scripted_channel_history() -> Vec<LiveMessage> {
 /// A real 1-second H.264 MP4 (128x96, 10 fps), generated with
 /// ffmpeg's testsrc: the same generated fixture the app crate's
 /// player tests demux, copied so the fake can serve video bytes
-/// and downloads (P2-44) that actually decode and play.
+/// and downloads that actually decode and play.
 const FIXTURE_MP4: &[u8] = include_bytes!("testdata/tiny.mp4");
 
 /// The scripted status feed: one text, one photo and one video
@@ -2503,7 +2500,7 @@ pub(crate) fn scripted_group_messages() -> Vec<LiveMessage> {
         ("10000000007@s.whatsapp.net".to_owned(), crate::EventRsvp::Going),
         (FAKE_DM_JID.to_owned(), crate::EventRsvp::Maybe),
     ];
-    // Received interactive samples (row 19): a buttons
+    // Received interactive samples: a buttons
     // message from Sarah and a list message from Mike, so the
     // answer surfaces are exercisable in demo mode.
     let mut buttons_msg = LiveMessage::text(
@@ -2794,11 +2791,9 @@ pub fn demo_script() -> Vec<DemoStep> {
     ]
 }
 
-/// Defers a Read receipt for a fake send (P2-46): a send is
+/// Defers a Read receipt for a fake send: a send is
 /// acknowledged Delivered at once, but Read is a separate,
-/// later stage, exactly as on the wire. The fake used to emit
-/// both in the same instant, which flattered send proof in
-/// demo and made the delivered state unobservable.
+/// later stage, exactly as on the wire.
 fn defer_read_receipt(events: EventSink, chat_jid: String, message_id: String, at: i64) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(1_500));
@@ -2881,7 +2876,7 @@ impl Backend for FakeBackend {
         // (announce, locked) modes per group; both start off.
         let mut mode_state: std::collections::HashMap<String, (bool, bool)> =
             std::collections::HashMap::new();
-        // Reports to admins per group (row 65), seeded with one
+        // Reports to admins per group, seeded with one
         // report of a scripted group message so the admin view
         // has content before anything is reported in the demo.
         let mut reported_state: std::collections::HashMap<
@@ -2894,12 +2889,12 @@ impl Backend for FakeBackend {
                 reporters: vec!["Emma Wilson".to_owned()],
             }],
         )]);
-        // The scripted account's own member label per group
-        // (row 65), set through SetOwnMemberLabel.
+        // The scripted account's own member label per group,
+        // set through SetOwnMemberLabel.
         let mut own_label_state: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
-        // A history share whose send failed retryably (row
-        // 64): the eligible message count kept per group until
+        // A history share whose send failed retryably:
+        // the eligible message count kept per group until
         // the retry is spent, mirroring the live token.
         let mut history_retry_state: std::collections::HashMap<String, usize> =
             std::collections::HashMap::new();
@@ -3085,7 +3080,7 @@ impl Backend for FakeBackend {
                         message_id: id.clone(),
                     });
                     events.emit(BackendEvent::MessageUpsert(echo));
-                    // Receipt stages are separate (P2-46):
+                    // Receipt stages are separate:
                     // Delivered now, Read deferred.
                     events.emit(BackendEvent::Receipt {
                         chat_jid: chat_jid.clone(),
@@ -4755,7 +4750,7 @@ impl Backend for FakeBackend {
                     }
                     // The contract the real backend honors: a
                     // subscription is answered with the contact's
-                    // current presence. Generalized (P2-49):
+                    // current presence. Generalized:
                     // every scripted DM in the roster answers,
                     // not only the one scripted DM: contacts the
                     // script marks online answer online, the
@@ -5823,14 +5818,14 @@ impl Backend for FakeBackend {
                             message: "That invite link does not carry a code.".to_owned(),
                         });
                     } else if code.contains("approval") {
-                        // Scripted approval shape (P2-47): the
+                        // Scripted approval shape: the
                         // same outcome the live backend reports
                         // for an approval-gated group, so the
                         // pending state can be rehearsed. No chat
                         // row appears.
                         events.emit(BackendEvent::JoinRequestPending);
                     } else if code.contains("invalid") || code.contains("revoked") {
-                        // Scripted refusal shape (P2-47).
+                        // Scripted refusal shape.
                         events.emit(BackendEvent::Error {
                             message:
                                 "Joining that group failed: the invite link is invalid or revoked."
@@ -5884,7 +5879,7 @@ impl Backend for FakeBackend {
                             message: "That file is not available in the demo.".to_owned(),
                         });
                     } else {
-                        // The demo download (P2-44): the fixture
+                        // The demo download: the fixture
                         // bytes for the message's kind, written
                         // under the downloads folder with the
                         // shared stem rule, answered with
@@ -5944,7 +5939,7 @@ impl Backend for FakeBackend {
                     }
                 }
                 // In the demo script the media fetches serve
-                // fixture bytes (P2-44), the way the sticker
+                // fixture bytes, the way the sticker
                 // fetch already did: media QA (fetch state,
                 // decode, display, playback) can be rehearsed
                 // without a live account. The waiting fake
@@ -7199,10 +7194,10 @@ mod tests {
         ch.commands.send(BackendCommand::Shutdown).unwrap();
     }
 
-    /// Rows 64, 65 and 19: the fake scripts the whole new
-    /// group and interactive surface: add-with-history and
-    /// its retry, member labels, reports to admins, and
-    /// interactive sends and answers.
+    /// The fake scripts the whole group and interactive
+    /// surface: add-with-history and its retry, member
+    /// labels, reports to admins, and interactive sends
+    /// and answers.
     #[test]
     fn group_long_tail_surface_is_scripted() {
         let ch = start(FakeBackend::auto());
@@ -7405,10 +7400,9 @@ mod tests {
         ch.commands.send(BackendCommand::Shutdown).unwrap();
     }
 
-    /// Failure injection for the two arms the v1.6.23
-    /// verification found missing it (its D2): StartGroupCall
-    /// answers an injected failure with the same generic error
-    /// the live backend uses, starts no call, and succeeds on
+    /// Failure injection for StartGroupCall: it answers an
+    /// injected failure with the same generic error the
+    /// live backend uses, starts no call, and succeeds on
     /// the next attempt.
     #[test]
     fn injected_start_group_call_failure_then_success() {
@@ -7457,9 +7451,9 @@ mod tests {
         ch.commands.send(BackendCommand::Shutdown).unwrap();
     }
 
-    /// The second D2 arm: an injected RetryGroupHistoryShare
-    /// failure answers the retryable failure and keeps the
-    /// prepared share, so the next retry still lands it.
+    /// An injected RetryGroupHistoryShare failure answers
+    /// the retryable failure and keeps the prepared share,
+    /// so the next retry still lands it.
     #[test]
     fn injected_history_retry_failure_keeps_the_share() {
         let fake = FakeBackend { fail_next: vec!["RetryGroupHistoryShare"], ..FakeBackend::auto() };
@@ -7819,7 +7813,7 @@ mod tests {
         ch.commands.send(BackendCommand::Shutdown).unwrap();
     }
 
-    /// P7: an event round trip on the fake: create lands as a
+    /// An event round trip on the fake: create lands as a
     /// message, my RSVP echoes back as an event response, an
     /// edit (here a cancellation) lands as an edit event.
     #[test]
@@ -8223,7 +8217,7 @@ mod tests {
         ch.commands.send(BackendCommand::Shutdown).unwrap();
     }
 
-    /// Community management (parity P6): linking the scripted
+    /// Community management: linking the scripted
     /// unlinked group files it under the community (and an
     /// unknown group is refused with its code), creating a
     /// subgroup answers with a parented roster entry, removing

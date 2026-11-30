@@ -271,7 +271,6 @@ fn capture_thread(
         }
     }
 }
-/// None when the byte count does not match the frame shape.
 /// Builds the call encoder: OpenH264, Constrained Baseline
 /// (the WhatsApp video profile), 640x480 at 15 fps and
 /// 900 kbps, a keyframe at least every 45 frames, skip-frame

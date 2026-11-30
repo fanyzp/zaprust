@@ -274,8 +274,7 @@ fn event_response_on(
 /// Cap for the poll-secret cache, mirroring the proto cache's
 /// bound. Secrets are a session convenience: evicting one only
 /// means that poll answers with the honest "cannot vote" error, so
-/// arbitrary eviction past the cap is safe (v0.25 perf review:
-/// this map used to grow without bound).
+/// arbitrary eviction past the cap is safe.
 pub(super) const POLL_SECRETS_CAP: usize = 1000;
 
 pub(super) fn cap_poll_secrets(secrets: &PollSecrets) {
@@ -300,11 +299,11 @@ pub(super) fn received_poll_secret(
 ) -> Option<(Vec<u8>, Vec<String>)> {
     // Every poll creation field the classifier accepts: the
     // newer versions are the same struct in later slots and
-    // carry their creation secret in the same context info
-    // (item 135). The fields are read from the unwrapped
-    // base message, so a wrapped creation (ephemeral,
-    // device-sent, the v4 future-proof envelope) yields its
-    // poll like the classifier sees it (item 172).
+    // carry their creation secret in the same context info.
+    // The fields are read from the unwrapped base message,
+    // so a wrapped creation (ephemeral, device-sent, the v4
+    // future-proof envelope) yields its poll like the
+    // classifier sees it.
     let base = unwrapped_creation_base(msg);
     let poll = base
         .poll_creation_message
@@ -543,8 +542,8 @@ pub(super) fn proto_is_view_once(proto: &whatsapp_rust::prelude::wa::Message) ->
 /// Hard cap on one media download, in plaintext bytes. WhatsApp
 /// allows documents up to about 2 GB and the declared length is
 /// sender-controlled, so without a cap one hostile or accidental
-/// giant file could fill the disk (and, in the old buffered design,
-/// the RAM) of the machine running ZapRust. 512 MiB sits far above
+/// giant file could fill the disk and the RAM of the machine
+/// running ZapRust. 512 MiB sits far above
 /// anything WhatsApp itself produces in practice (its videos are
 /// recompressed to tens of megabytes) while keeping a single save
 /// bounded.
@@ -605,7 +604,7 @@ fn media_part<'p>(
     None
 }
 
-/// The backend boundary's error whitelist (audit P2-34): a raw
+/// The backend boundary's error whitelist: a raw
 /// library error never crosses into an event message. This
 /// classifier maps a raw error to one of a fixed set of
 /// category fragments; the call site keeps its own action
@@ -655,11 +654,9 @@ pub(super) fn error_words<E: std::fmt::Display + ?Sized>(error: &E) -> &'static 
 
 /// Classifies a typed library send error into the structured
 /// failure the app localizes ([`crate::SendFailure`]), logging
-/// the raw error with its stage. This replaces the
-/// `error_words` whitelist on the send path: the whitelist
-/// turned every error into one fixed English sentence, so the
-/// app could neither localize the failure nor tell a timeout
-/// in the preparatory queries from a refused write. The
+/// the raw error with its stage. A typed classification
+/// lets the app localize the failure and tell a timeout in
+/// the preparatory queries from a refused write. The
 /// library's `SendError` is typed, so the classification
 /// matches variants, not words; only the internal catch-all
 /// variants fall back to reading the error text, and only
@@ -2521,8 +2518,7 @@ mod tests {
         assert!(poll_vote_payload(&msg).is_none(), "a vote without ciphertext is nothing");
     }
 
-    /// Cycle 20 adjudication, verdict-backend item 215:
-    /// poll votes and event responses inside standard
+    /// Poll votes and event responses inside standard
     /// wrappers extract like unwrapped ones. The session
     /// handler keys decryption and its early return on
     /// these two extractors alone, so a wrapped vote or
@@ -2706,8 +2702,7 @@ mod tests {
     }
 
     /// The text fallback proves only the two kinds its words
-    /// can prove; a refusal-shaped text stays Other, where
-    /// the old whitelist invented a verdict.
+    /// can prove; a refusal-shaped text stays Other.
     #[test]
     fn send_failure_text_fallback_proves_only_timeout_and_offline() {
         use crate::{SendFailure, SendFailureKind as Kind, SendFailureStage as Stage};

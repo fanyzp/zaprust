@@ -62,7 +62,7 @@ impl Backend for WhatsappBackend {
         // Set by the session when it ends in a logout (the
         // Disconnect command, or the library reporting the
         // device was unlinked): the account's session directory
-        // must not outlive the link (privacy audit A8).
+        // must not outlive the link.
         let logged_out = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let result = runtime.block_on(run_async(config, commands, events, logged_out.clone()));
         // The session is over; bound the runtime teardown itself

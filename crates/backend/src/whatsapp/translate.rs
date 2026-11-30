@@ -72,7 +72,7 @@ pub(super) fn translate_special(
     };
     let msg = &ctx.message;
     {
-        // Non-content payloads (P2-04): sender-key distribution
+        // Non-content payloads: sender-key distribution
         // and limit-sharing records are protocol housekeeping,
         // not chat content. When one of them is the message's
         // ONLY payload (no text, media, contact, location, poll
@@ -185,7 +185,7 @@ pub(super) fn translate_special(
             }
             Some(Type::GROUP_MEMBER_LABEL_CHANGE) => {
                 // A member set or cleared their label in this
-                // group (row 65): state, never a bubble. The
+                // group: state, never a bubble. The
                 // label rides the protocol payload; an empty
                 // one is a clear.
                 let label = protocol
@@ -598,7 +598,7 @@ pub(super) fn translate_event(
         Event::OfflineSyncInterrupted(_) => {
             // The library contract is explicit: the drain did
             // not finish and the client is not caught up. This
-            // is never a completion (QC1614-A0-5 W1).
+            // is never a completion.
             sink.emit(BackendEvent::SyncInterrupted);
         }
         Event::PictureUpdate(update) => {
@@ -666,10 +666,8 @@ pub(super) fn translate_event(
             sink.emit(BackendEvent::FavoritesSync { chat_jids });
         }
         Event::FavoriteStickerUpdate(update) => {
-            // Favorite-sticker sync (total audit P1-01): the
-            // events are public variants on the bus this match
-            // already consumes; the earlier register claim that
-            // they were crate-private dispatch was wrong.
+            // Favorite-sticker sync: the events are public
+            // variants on the bus this match already consumes.
             sink.emit(BackendEvent::StickerFavoriteChanged {
                 filehash: update.filehash.clone(),
                 favorite: update.action.is_favorite.unwrap_or(false),
@@ -965,7 +963,7 @@ impl IdentityBook {
             // other). The pairing is an identity fact, so it
             // is learned whether or not the record carries a
             // name; only the saved name below is name-gated.
-            // Keys are stored bare (item 91): a history record
+            // Keys are stored bare: a history record
             // may carry a device-suffixed JID, and lookups
             // normalize the query, not the stored key, so a
             // suffixed key would be unreachable and would leak
@@ -1308,7 +1306,7 @@ impl IdentityBook {
     /// this message itself carries, then the formatted phone
     /// number, and the masked identifier only when nothing
     /// better exists in any source: the raw digits are never a
-    /// display name (qc1634 claim 3).
+    /// display name.
     pub(super) fn sender_label(&self, sender_jid: &str, own_push: &str) -> String {
         if let Some(name) = self.name_for(sender_jid) {
             return name;
@@ -1418,7 +1416,7 @@ fn translate_history_conversation(
     }
     messages.sort_by_key(|m| m.timestamp);
     let last = messages.last();
-    // Title resolution, in the owner's order of preference: the
+    // Title resolution, in order of preference: the
     // conversation's own name (a group subject or a saved contact
     // name), then the payload's saved/push names for this JID in
     // either form, then (for a direct chat) the last sender's
@@ -1445,7 +1443,7 @@ fn translate_history_conversation(
         .or_else(|| match kind {
             LiveChatKind::Dm => book.phone_for(&chat_jid),
             // A broadcast list has no contact name to heal and
-            // its raw id is never a title (P2-06).
+            // its raw id is never a title.
             LiveChatKind::Broadcast => Some("Broadcast list".to_owned()),
             _ => None,
         })
@@ -1738,7 +1736,7 @@ pub(super) fn forward_upsert(
     // by the forwarder: the history path derives the
     // creator from the envelope's sender, which a
     // synthetic from_me envelope never names, so name
-    // the account itself (item 114). The creation secret
+    // the account itself. The creation secret
     // is the send pipeline's own: it splices a fresh one
     // onto the wire encoding and, by its documented
     // contract, does not report it in the send result,
@@ -1863,8 +1861,8 @@ pub(super) fn structured_text(msg: &whatsapp_rust::prelude::wa::Message) -> Opti
     let base = msg.get_base_message();
     let clean = |s: Option<String>| s.filter(|t| !t.trim().is_empty());
     // A channel comment's words live in its inner message
-    // (audit P0-09): recover them from there, the same
-    // descent the classifier makes.
+    // recover them from there, the same descent the
+    // classifier makes.
     if let Some(inner) = base.comment_message.as_option().and_then(|c| c.message.as_option()) {
         if let Some(text) = clean(inner.text_content().map(ToOwned::to_owned)) {
             return Some(text);
@@ -1895,9 +1893,9 @@ pub(super) fn structured_text(msg: &whatsapp_rust::prelude::wa::Message) -> Opti
         }
     }
     // An AI rich response carries its words in its
-    // submessages' text parts (audit P0-09): joined, they
-    // are the response's body. A response with no text
-    // parts keeps its typed label in the fallthrough.
+    // submessages' text parts: joined, they are the
+    // response's body. A response with no text parts
+    // keeps its typed label in the fallthrough.
     if let Some(rich) = base.rich_response_message.as_option() {
         let joined = rich
             .submessages
@@ -2120,7 +2118,7 @@ pub(super) fn unhandled_label(msg: &whatsapp_rust::prelude::wa::Message) -> Stri
         || base.send_payment_message.as_option().is_some()
     {
         // The payment family is parity-excluded by design; an
-        // honest typed placeholder is its end state (P2-02).
+        // honest typed placeholder is its end state.
         "Payment"
     } else if base.request_payment_message.as_option().is_some() {
         "Payment request"
@@ -2136,7 +2134,7 @@ pub(super) fn unhandled_label(msg: &whatsapp_rust::prelude::wa::Message) -> Stri
         "Invoice"
     } else if base.conditional_reveal_message.as_option().is_some() {
         // Rare and status-surface kinds get their own typed
-        // labels instead of the generic fallthrough (P2-03).
+        // labels instead of the generic fallthrough.
         "Conditionally revealed message"
     } else if base.status_mention_message.as_option().is_some()
         || base.group_status_mention_message.as_option().is_some()
@@ -2173,12 +2171,12 @@ pub(super) fn unhandled_label(msg: &whatsapp_rust::prelude::wa::Message) -> Stri
 /// formatted phone number), so live traffic shows the same names
 /// the history path resolved; the raw identifier is the last
 /// resort only.
-/// The phone number inside a vCard (P2-10): the value after
+/// The phone number inside a vCard: the value after
 /// the LAST colon of the first TEL line, with a `tel:` URI
 /// scheme stripped. Param-heavy lines
-/// (`TEL;VALUE=uri:tel:+62...`, `TEL;waid=123:+62...`) used to
-/// yield the literal word "tel" or the parameter text as the
-/// phone; taking the final segment reads every common shape.
+/// (`TEL;VALUE=uri:tel:+62...`, `TEL;waid=123:+62...`) would
+/// otherwise yield the literal word "tel" or the parameter
+/// text as the phone; the final segment reads every common shape.
 fn vcard_phone(card: &str) -> Option<String> {
     card.lines().find_map(|line| {
         let line = line.trim();
@@ -2190,7 +2188,7 @@ fn vcard_phone(card: &str) -> Option<String> {
 }
 
 /// The display name inside a vCard's FN line, for cards whose
-/// message carries no display name of its own (P2-10).
+/// message carries no display name of its own.
 fn vcard_fn_name(card: &str) -> Option<String> {
     card.lines().find_map(|line| {
         let line = line.trim();
@@ -2864,8 +2862,7 @@ fn classify_unwrapped_deep(
         // its `message` field (the library's comments feature
         // builds exactly this shape): classify the body, not
         // the envelope, so a comment renders as the text or
-        // media it actually is instead of a kind label
-        // (audit P0-09).
+        // media it actually is instead of a kind label.
         if let Some(inner) = msg.comment_message.as_option().and_then(|c| c.message.as_option()) {
             return classify_unwrapped_deep(inner.get_base_message(), depth + 1);
         }
@@ -2874,7 +2871,7 @@ fn classify_unwrapped_deep(
         // the library decrypts the comments it can upstream
         // and delivers those as plain comments. It keeps its
         // truthful label here instead of falling through to
-        // the Text fallback (audit P0-09).
+        // the Text fallback.
         if msg.enc_comment_message.as_option().is_some() {
             return (LiveMessageKind::Other("Channel comment".to_owned()), false);
         }
@@ -2958,7 +2955,7 @@ fn classify_unwrapped_deep(
     }
     if let Some(buttons_message) = msg.buttons_message.as_option() {
         // A buttons message is its own kind, not text wearing
-        // structure (row 19): the bubble renders the buttons,
+        // structure: the bubble renders the buttons,
         // and an answer names the picked button's wire id.
         // Buttons without a label carry nothing to pick and
         // are dropped, like the carousel's nameless flow
@@ -2988,7 +2985,7 @@ fn classify_unwrapped_deep(
         );
     }
     if let Some(list_message) = msg.list_message.as_option() {
-        // A list message is its own kind (row 19): title in
+        // A list message is its own kind: title in
         // the body, sections of pickable rows below it.
         let sections = list_message
             .sections
@@ -3117,9 +3114,9 @@ fn classify_unwrapped_deep(
     }
     if let Some(event) = msg.event_message.as_option() {
         // An event renders as its own card kind, with the
-        // payload's fields carried whole (row 49): before this
-        // arm existed, a received event collapsed to a generic
-        // summary line carrying only its name.
+        // payload's fields carried whole: a generic summary
+        // line carrying only its name would lose the rest of
+        // the payload's fields.
         return (event_fields(event).into_kind(), false);
     }
     if let Some(invite) = msg.group_invite_message.as_option() {
@@ -3441,7 +3438,7 @@ pub(super) fn user_part(jid: &str) -> String {
 /// person `user:device@server` when a specific device is
 /// addressed, but identity (names, numbers, pairings) belongs
 /// to the bare `user@server` form, so every display and
-/// lookup path normalizes through here (item 63).
+/// lookup path normalizes through here.
 pub(super) fn bare_jid(jid: &str) -> String {
     let (user, server) = match jid.split_once('@') {
         Some((user, server)) => (user, Some(server)),
@@ -3459,8 +3456,7 @@ pub(super) fn bare_jid(jid: &str) -> String {
 /// the bullet separator, a `+` only for phone-number JIDs. This
 /// is the last-resort display for a person or chat whose name
 /// and number are not knowable: enough to tell rows apart,
-/// never the raw identifier itself (qc1634 claim 3, the
-/// owner's masked-fallback decision). A user part that is not
+/// never the raw identifier itself. A user part that is not
 /// a long digit string is not a phone-like identifier and is
 /// returned unchanged.
 pub(super) fn masked_user_part(jid: &str) -> String {
@@ -3486,7 +3482,7 @@ pub(super) fn title_is_unresolved(title: &str, chat_jid: &str) -> bool {
 
 /// The last-resort title for a chat nothing could name. A
 /// person's chat shows the masked identifier, never the raw
-/// number or LID (the owner's masked-fallback decision). A
+/// number or LID. A
 /// group or channel id is an opaque identifier, not a phone
 /// number and not personal data: masking it would dress it up
 /// as a number, so the raw id stays, and `title_is_unresolved`
@@ -3503,7 +3499,7 @@ pub(super) fn last_resort_title(chat_jid: &str, kind: &LiveChatKind) -> String {
 /// Empty when the server provided neither. The raw phone number
 /// or LID is never substituted here: the app resolves a label
 /// from its own data or masks the identifier, because a bare
-/// number must not be the rendered name (privacy finding D5).
+/// number must not be the rendered name.
 pub(super) fn participant_name(p: &whatsapp_rust::GroupParticipant) -> String {
     if let Some(details) = &p.details {
         if let Some(name) = &details.display_name {
@@ -3736,7 +3732,7 @@ mod embedded_link_preview_tests {
 
     /// Every category the library returns survives translation,
     /// including the ones the Privacy page has no row for and the
-    /// value spellings only they use (audit finding D6). An
+    /// value spellings only they use. An
     /// unknown category or value is carried under its wire
     /// spelling instead of being dropped.
     #[test]
@@ -3775,7 +3771,7 @@ mod qr_expiry_translate_tests {
     use crate::{BackendEvent, EventSink};
     use whatsapp_rust::wacore::types::events::{Event, PairingQrCodesExhausted};
 
-    /// Item 107: the library's rotation budget ending used to
+    /// The library's rotation budget ending must not
     /// fall into the catch-all arm and vanish, leaving the last
     /// expired code on screen forever. It must surface as
     /// `BackendEvent::QrExpired` so the app can retire the code.
@@ -3804,7 +3800,7 @@ mod sticker_sync_translate_tests {
         (EventSink { tx, wake: std::sync::Arc::new(|| {}) }, rx)
     }
 
-    /// P1-01: a favorite-sticker sync from another device
+    /// A favorite-sticker sync from another device
     /// crosses the boundary as a typed backend event carrying
     /// the filehash and the direction.
     #[test]
@@ -3876,7 +3872,7 @@ mod saved_contacts_translate_tests {
             .collect()
     }
 
-    /// H-2 (qc1644 review 2): a history payload's inline
+    /// A history payload's inline
     /// contacts are the account's address book: the saved set
     /// is reported whole, one entry per person under the
     /// phone-number JID (the same person also arrives under
@@ -3902,7 +3898,7 @@ mod saved_contacts_translate_tests {
         ];
         // The payload's mappings table also carries Bima's
         // pair; the contact record's own two fields carry it
-        // too (qc1648), and either source ties the forms to
+        // too, and either source ties the forms to
         // one person.
         sync.phone_number_to_lid_mappings = vec![{
             let mut m = wa::PhoneNumberToLIDMapping::default();
@@ -3937,7 +3933,7 @@ mod saved_contacts_translate_tests {
         assert!(saved_reports(&events).is_empty(), "an unchanged set is not re-reported");
     }
 
-    /// H-2 (qc1644 review 2): a contact update naming a new
+    /// A contact update naming a new
     /// saved contact reports the new set through the event
     /// funnel, under the phone-number JID when the action
     /// carries both forms.
@@ -3971,7 +3967,7 @@ mod saved_contacts_translate_tests {
         );
     }
 
-    /// M-1 (qc1646 review 4): a mapping learned AFTER the
+    /// A mapping learned AFTER the
     /// saved set was reported re-reports the set with the new
     /// form edge. The contact is saved under both JID forms
     /// by a history payload that carries no mapping, so the
@@ -3983,9 +3979,9 @@ mod saved_contacts_translate_tests {
     /// with the LID as the phone entry's alternate form.
     ///
     /// The unmapped twin state is built from two separate
-    /// single-form records: since qc1648 (review 6 M-1) one
-    /// record carrying both forms teaches the pair itself,
-    /// so it can no longer stand as the pre-mapping state.
+    /// single-form records: one record carrying both forms
+    /// teaches the pair itself, so it cannot stand as the
+    /// pre-mapping state.
     #[test]
     fn mapping_learned_by_an_unchanged_name_update_re_reports_the_saved_set() {
         let mut sync = wa::HistorySync::default();
@@ -4051,16 +4047,16 @@ mod saved_contacts_translate_tests {
         );
     }
 
-    /// M-1 (qc1647 review 6): one history inline contact
+    /// One history inline contact
     /// carrying BOTH JID forms, with no mappings-table entry
     /// at all, is one saved person from the moment of
     /// absorption: the contact record's own two fields are
     /// the pairing evidence, so the report carries one merged
     /// entry with the LID as the phone entry's alternate, and
     /// the canonical key resolves both forms to the phone
-    /// form. Before the fix the same payload reported two
-    /// entries with no alternates, and an except-mode status
-    /// exception naming one form missed the person under the
+    /// form. Reporting the same payload as two entries
+    /// with no alternates would make an except-mode status
+    /// exception naming one form miss the person under the
     /// other.
     #[test]
     fn history_inline_contact_with_both_forms_is_one_saved_person_without_a_mappings_entry() {
@@ -4104,7 +4100,7 @@ mod saved_contacts_translate_tests {
         assert!(saved_reports(&events).is_empty(), "an unchanged set is not re-reported");
     }
 
-    /// L-2 (qc1647 review 6): a contact update carrying both
+    /// A contact update carrying both
     /// JID forms but NO name teaches the book the pairing
     /// anyway: the pair is an identity fact, only the saved
     /// name is name-gated. The contact below is saved under
@@ -4181,7 +4177,7 @@ mod saved_contacts_translate_tests {
         );
     }
 
-    /// M-1 (qc1646 review 4): a mappings-only history payload
+    /// A mappings-only history payload
     /// (no inline contacts at all) that teaches the form pair
     /// of a contact the book already holds re-reports the set
     /// with the new alternate form, through the absorb path.
@@ -4228,7 +4224,7 @@ mod saved_contacts_translate_tests {
         );
     }
 
-    /// M-1 (qc1646 review 4): the report discipline stays
+    /// The report discipline stays
     /// bounded by the saved set. A mappings-only payload
     /// naming a person the book does NOT hold changes nothing
     /// the report carries, so it emits nothing, and neither
@@ -4266,15 +4262,15 @@ mod saved_contacts_translate_tests {
         assert!(saved_reports(&events).is_empty(), "its replay is not reported either");
     }
 
-    /// M-1 (qc1648 review 7): a contact changes numbers: the
+    /// A contact changes numbers: the
     /// LID is stable, the phone number changes, and a live
     /// mapping source teaches the new pair. The pairing maps
     /// must stay inverses: the old number's reverse edge is
     /// retired, the saved entry follows the person to the new
     /// number, and the re-report carries exactly ONE entry
-    /// (the new number, the LID as its alternate). Before the
-    /// fix the insert-only learning left the old number's
-    /// edge standing, so the set reported the person twice,
+    /// (the new number, the LID as its alternate). An
+    /// insert-only learning would leave the old number's
+    /// edge standing, so the set would report the person twice,
     /// once per number, each entry claiming the same LID.
     #[test]
     fn repoint_through_note_mapping_keeps_one_saved_entry_under_the_new_number() {
@@ -4342,7 +4338,7 @@ mod saved_contacts_translate_tests {
         assert!(saved_reports(&events).is_empty(), "a settled pairing does not re-report");
     }
 
-    /// M-1 (qc1648 review 7): the same number change arriving
+    /// The same number change arriving
     /// as a later history payload whose mappings table alone
     /// carries the new pair. Absorb learns through the same
     /// path, so the old number's edge is retired and the
@@ -4394,7 +4390,7 @@ mod saved_contacts_translate_tests {
         assert!(saved_reports(&events).is_empty(), "a replay of the re-point reports nothing");
     }
 
-    /// M-1 (qc1648 review 7): the number change arriving as a
+    /// The number change arriving as a
     /// later payload's contact record, carrying both forms at
     /// the new number. The absorbed record's own pairing
     /// re-points the book, and the set still lands on one
@@ -4438,14 +4434,13 @@ mod saved_contacts_translate_tests {
         assert_eq!(book.name_for("6281234567890@s.whatsapp.net"), None);
     }
 
-    /// M-1 companion (qc1648 review 7): forgetting a
+    /// Forgetting a
     /// re-pointed contact removes the person completely. The
     /// removal resolves through the current counterpart, and
     /// because the re-point already moved the saved entry off
     /// the old number, no ghost entry under the old number
-    /// survives the forget (before the fix, forgetting
-    /// resolved through the stale counterpart and the old
-    /// number's entry stayed behind).
+    /// survives the forget (forgetting through the stale
+    /// counterpart would leave the old number's entry behind).
     #[test]
     fn forgetting_a_repointed_contact_leaves_no_ghost_entry() {
         let mut sync = wa::HistorySync::default();
@@ -4500,7 +4495,7 @@ mod saved_contacts_translate_tests {
         assert_eq!(book.name_for("6281234567890@s.whatsapp.net"), None);
     }
 
-    /// M-1 companion (qc1648 review 7): the revision
+    /// The revision
     /// discipline survives re-points. A re-point for a person
     /// the address book does not hold changes nothing the
     /// report carries, through either funnel (a live mapping
@@ -4553,7 +4548,7 @@ mod saved_contacts_translate_tests {
         );
     }
 
-    /// L-1 (qc1648 review 7): a corrupt contact record (or
+    /// A corrupt contact record (or
     /// mappings entry) naming one JID as both of a contact's
     /// forms teaches no pairing: the JID must not become its
     /// own counterpart and stand as its own alternate form.
@@ -4636,7 +4631,7 @@ mod saved_contacts_translate_tests {
         book
     }
 
-    /// H-1 (qc1645 review 3): the canonical key names the form
+    /// The canonical key names the form
     /// the saved set uses, whichever form the JID arrives in:
     /// a person saved under both forms keys under the phone
     /// number from either side, a person saved only under
@@ -4671,7 +4666,7 @@ mod saved_contacts_translate_tests {
         );
     }
 
-    /// M-1 (qc1645 review 3): a contact removal synced from
+    /// A contact removal synced from
     /// another device forgets the saved contact under BOTH
     /// JID forms, even though the removal event names only
     /// one: the shrunken set is re-reported (here, empty), and
@@ -4722,7 +4717,7 @@ mod saved_contacts_translate_tests {
         assert_eq!(book.name_for("21750217740322@lid"), None);
     }
 
-    /// M-1 (qc1645 review 3): a removal naming a contact the
+    /// A removal naming a contact the
     /// book never saved changes nothing, so nothing is
     /// re-reported: the revision discipline matches the growth
     /// paths.
@@ -4757,11 +4752,9 @@ mod presence_translate_tests {
         "6281234567890@s.whatsapp.net".parse().expect("valid jid")
     }
 
-    /// Item 111: a subscribed contact's availability report must
-    /// cross the boundary with its online flag and last-seen
-    /// instant intact; before this arm existed the event fell
-    /// into the catch-all and the header had nothing real to
-    /// show.
+    /// A subscribed contact's availability report crosses
+    /// the boundary with its online flag and last-seen
+    /// instant intact, so the header has real data to show.
     #[test]
     fn presence_available_maps_to_online_without_last_seen() {
         let (tx, rx) = std::sync::mpsc::sync_channel(4);
@@ -4827,10 +4820,10 @@ mod live_pairing_fix_tests {
         msg
     }
 
-    /// The owner's first live run: every message he had sent from
-    /// his phone arrived device-sent wrapped and rendered as a
-    /// literal placeholder text bubble, because the classifier
-    /// inspected the wrapper instead of the base message.
+    /// Messages sent from the phone arrive device-sent
+    /// wrapped: the classifier must inspect the base message,
+    /// not the wrapper, or they render as literal placeholder
+    /// text bubbles.
     #[test]
     fn device_sent_photo_classifies_as_media() {
         let (kind, view_once) = classify_message(&wrap_device_sent(image_proto(None)));
@@ -4932,7 +4925,7 @@ mod live_pairing_fix_tests {
     /// the phone had starred before linking is starred in the
     /// archive whichever sync lands first; a message without
     /// the flag arrives unstarred.
-    /// QC1614-A0-1: history translation reads the wire's
+    /// History translation also reads the wire's
     /// per-message status for outgoing messages, so a fresh
     /// link restores the ticks the peer already earned.
     #[test]
@@ -5143,10 +5136,7 @@ mod live_pairing_fix_tests {
     /// A 1:1 history payload names no participant: the author
     /// of an incoming message is the conversation's other party
     /// (the key's remote JID), resolved through the book like
-    /// any other sender. Regressed on the owner's real account
-    /// in v1.6.11: the author collapsed to None, which the app
-    /// reads as "mine", so incoming DM history rendered as the
-    /// owner's own outgoing messages.
+    /// any other sender.
     #[test]
     fn history_dm_messages_name_the_peer_as_author() {
         let dm_info = |id: &str, from_me: bool, ts: u64, body: &str| {
@@ -5249,8 +5239,7 @@ mod live_pairing_fix_tests {
     /// the formatted number as its displayed title but is
     /// reported unresolved, so the heal pass can still bring a
     /// saved name learned later; a chat with a name-grade title
-    /// is settled. Regressed in v1.6.11: the number counted as
-    /// a resolution, so saved contacts stayed titled by number.
+    /// is settled.
     #[test]
     fn history_number_titled_dm_stays_unresolved() {
         let mut number_only = wa::Conversation::default();
@@ -5342,9 +5331,9 @@ mod live_pairing_fix_tests {
         assert_eq!(rescued.call_id, "sync-id");
     }
 
-    /// Defect round (23 Nov 2026): a PTV (round video note) is
-    /// a VideoMessage in its own slot; before the arm existed
-    /// it fell through to the fake text "Message".
+    /// A PTV (round video note) is a VideoMessage in its own
+    /// slot; classified any other way it would fall through
+    /// to the fake text "Message".
     #[test]
     fn ptv_classifies_as_video() {
         let mut video = wa::message::VideoMessage::default();
@@ -5358,9 +5347,9 @@ mod live_pairing_fix_tests {
     }
 
     /// An order message classifies as the Order kind with
-    /// its capability (id and token) retained: before this
-    /// arm existed the payload fell through to Text and the
-    /// order-details fetch had nothing to authorize with.
+    /// its capability (id and token) retained, which the
+    /// order-details fetch needs to authorize with; a Text
+    /// classification would lose it.
     #[test]
     fn order_message_classifies_with_its_capability() {
         let mut order = wa::message::OrderMessage::default();
@@ -5544,7 +5533,7 @@ mod live_pairing_fix_tests {
         }
     }
 
-    /// Item 135: the creation-secret extractor covers every
+    /// The creation-secret extractor covers every
     /// poll version the classifier accepts, so a v2, v5 or
     /// v6 poll can be voted on and its votes decrypted.
     #[test]
@@ -5579,8 +5568,7 @@ mod live_pairing_fix_tests {
         }
     }
 
-    /// Cycle 18 adjudication, verdict-backend claim 1:
-    /// wrapped poll and event creations keep their creation
+    /// Wrapped poll and event creations keep their creation
     /// secrets. The classifier unwraps before classifying,
     /// so a poll or event inside an ephemeral, device-sent
     /// or future-proof wrapper renders as a poll or event;
@@ -5678,8 +5666,7 @@ mod live_pairing_fix_tests {
         assert_eq!(msg.poll_creator.as_deref(), Some(sender));
     }
 
-    /// Cycle 20 adjudication, verdict-backend item 214: a
-    /// creation secret carried on the middle layer of a
+    /// A creation secret carried on the middle layer of a
     /// device-sent over ephemeral stack is extracted. The
     /// classifier peels both standard wrappers in one base
     /// walk, so the poll and the event classify; the secret
@@ -5750,8 +5737,7 @@ mod live_pairing_fix_tests {
         assert_eq!(super::super::util::received_event_secret(&outer_event), Some(vec![7u8; 32]));
     }
 
-    /// Cycle 19 adjudication, verdict-backend claim 1: the
-    /// classifier also descends into the question and
+    /// The classifier also descends into the question and
     /// group-mention future-proof envelopes and into a
     /// channel comment, so creations carried there must keep
     /// their secrets too.
@@ -5835,7 +5821,7 @@ mod live_pairing_fix_tests {
         assert!(matches!(kind, LiveMessageKind::Media { media: MediaKind::Sticker, .. }));
     }
 
-    /// P7: an event message classifies as the typed event kind
+    /// An event message classifies as the typed event kind
     /// with every display field carried, and its text summary
     /// names the event.
     #[test]
@@ -6124,8 +6110,8 @@ mod live_pairing_fix_tests {
         assert_eq!(cards[0].body, "Red, size 42");
     }
 
-    /// The fallthrough audit: a table of payloads no arm
-    /// claims, each asserted to carry its own truthful label.
+    /// A table of payloads no arm claims, each asserted to
+    /// carry its own truthful label.
     /// Only a payload with nothing recognizable at all keeps
     /// the neutral word.
     #[test]
@@ -6156,7 +6142,7 @@ mod live_pairing_fix_tests {
         assert_eq!(unhandled_label(&wa::Message::default()), "Message");
     }
 
-    /// P0-09: a channel comment's body lives in its inner
+    /// A channel comment's body lives in its inner
     /// message. The classifier and the text recovery both
     /// descend into it, so a comment on a channel post
     /// renders as its own words instead of the plain
@@ -6199,7 +6185,7 @@ mod live_pairing_fix_tests {
         );
     }
 
-    /// P0-09: an AI rich response carries its words in its
+    /// An AI rich response carries its words in its
     /// submessages' text parts; recovered and joined, they
     /// are the message's body. A response with no text
     /// parts recovers nothing and keeps its typed label.
@@ -6450,18 +6436,17 @@ mod live_pairing_fix_tests {
         assert_eq!(book.dm_title(lid, None), "+6281234567890");
         // Nothing known at all: the masked identifier is the
         // last resort; the raw digits are never a display name
-        // (qc1634 claim 3, the owner's masked-fallback rule).
         let book = super::IdentityBook::default();
         assert_eq!(book.sender_label(lid, ""), "123 ••• 2345");
         assert_eq!(book.author_label(lid), "123 ••• 2345");
         assert_eq!(book.dm_title(lid, None), "123 ••• 2345");
     }
 
-    /// Item 63 (owner report): a JID carrying a device
+    /// A JID carrying a device
     /// suffix (user:device@server) resolves exactly like
     /// the bare JID: the name learned for the bare form,
     /// else the formatted bare phone, never the suffixed
-    /// string the owner saw heading a quote.
+    /// string heading a quote.
     #[test]
     fn device_suffixed_jids_resolve_like_the_bare_jid() {
         let pn = "6281234567890@s.whatsapp.net";
@@ -6475,7 +6460,7 @@ mod live_pairing_fix_tests {
         assert_eq!(book.sender_label(suffixed, ""), "+6281234567890");
     }
 
-    /// Item 91: identities a history payload carries under
+    /// Identities a history payload carries under
     /// device-suffixed JIDs are stored bare, so they resolve
     /// under the bare JID and the saved report carries the
     /// bare form, never the suffixed key.
@@ -6643,7 +6628,7 @@ mod creation_upsert_tests {
 
     #[test]
     fn a_forwarded_poll_upsert_carries_its_secret_and_creator() {
-        // Item 114: a forwarded poll is a new creation
+        // A forwarded poll is a new creation
         // owned by the forwarder. When the proto carries
         // its secret, the upsert carries it; the creator
         // is the account itself, named by the caller,

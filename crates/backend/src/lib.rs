@@ -68,7 +68,7 @@ pub struct BackendConfig {
     /// Account slot, e.g. `"default"`. The session store lives under
     /// `accounts/<account_id>/` inside `data_dir`.
     pub account_id: String,
-    /// SQLCipher key for the session store (SEC-F01), the same key
+    /// SQLCipher key for the session store, the same key
     /// that encrypts the chat archive. Held by the app, which loads
     /// it from the OS keyring; the fake backend ignores it.
     pub db_key: [u8; 32],
@@ -176,7 +176,7 @@ fn adopt_legacy_dir(new_dir: &std::path::Path, legacy: &std::path::Path) {
 /// deliberately leaves the original in place, so a first run that
 /// goes wrong loses nothing. But the leftover is a complete second
 /// copy of the user's data, and any database in it predates the
-/// SQLCipher conversion (SEC-F01): never adopted copies stay in
+/// SQLCipher conversion: never adopted copies stay in
 /// plaintext forever, outside the current directory's lifecycle,
 /// permission hardening, and pruning. Callers invoke this only
 /// after the current directory's archive has opened successfully,
@@ -249,7 +249,7 @@ pub fn downloaded_media_stem(chat_jid: &str, message_id: &str) -> String {
 /// A saved download is the decrypted media in plaintext, in a
 /// file of its own: deleting, clearing or expiring the message
 /// in the archive must take the file with it, or the deletion
-/// is only cosmetic (privacy audit A3). The file is identified
+/// is only cosmetic. The file is identified
 /// by the naming rule in [`downloaded_media_stem`]; the
 /// extension is whatever the media carried, so any file whose
 /// name is the stem plus an extension goes. Best-effort:
@@ -272,7 +272,7 @@ pub fn remove_download_for_message(
 }
 
 /// Removes every downloaded media file belonging to a chat,
-/// for when the whole chat is deleted (privacy audit A3). The
+/// for when the whole chat is deleted. The
 /// chat prefix is the JID's user part plus the separator dash,
 /// so a different chat whose user part merely starts with the
 /// same digits is not matched. Best-effort: returns how many
@@ -1729,7 +1729,7 @@ pub enum BackendCommand {
         op: ParticipantOp,
     },
     /// Add participants to a group and share recent history
-    /// with the ones who were added (row 64). The added
+    /// with the ones who were added. The added
     /// participants are the share's audience: the bundle goes
     /// to them and to this account's other devices only.
     /// Answered with a [`BackendEvent::GroupHistoryReported`]
@@ -1747,7 +1747,7 @@ pub enum BackendCommand {
         history: Vec<HistoryMessageRecord>,
     },
     /// Resume a group history share whose prepared bundle the
-    /// backend kept after a retryable failure (row 64). The
+    /// backend kept after a retryable failure. The
     /// members are NOT added again. Answered with a
     /// [`BackendEvent::GroupHistoryReported`] event whose add
     /// lists are empty.
@@ -1756,7 +1756,7 @@ pub enum BackendCommand {
         chat_jid: String,
     },
     /// Set or clear this account's own member label in a
-    /// group (row 65). An empty label clears it. Answered
+    /// group. An empty label clears it. Answered
     /// with [`BackendEvent::MemberLabelSet`], or
     /// [`BackendEvent::MemberLabelFailed`] when the send
     /// failed.
@@ -1766,7 +1766,7 @@ pub enum BackendCommand {
         /// The label text (empty clears).
         label: String,
     },
-    /// Report one message to the group's own admins (row 65).
+    /// Report one message to the group's own admins.
     /// This is not a spam report to WhatsApp. Answered with
     /// [`BackendEvent::MessageReportedToAdmins`], or
     /// [`BackendEvent::ReportToAdminsFailed`] when the report
@@ -1778,7 +1778,7 @@ pub enum BackendCommand {
         message_id: String,
     },
     /// Fetch the messages reported to a group's admins
-    /// (row 65, the admin side). Answered with a
+    /// (the admin side). Answered with a
     /// [`BackendEvent::ReportedMessages`] event, or
     /// [`BackendEvent::ReportedMessagesFailed`].
     FetchReportedMessages {
@@ -1786,7 +1786,7 @@ pub enum BackendCommand {
         chat_jid: String,
     },
     /// Send an interactive message (buttons, list, or
-    /// carousel) built from raw protos (row 19). The local
+    /// carousel) built from raw protos. The local
     /// echo the app created is confirmed by the usual
     /// `MessageSent` event; a failure surfaces as a
     /// [`BackendEvent::MessageSendFailed`] event, like the
@@ -1801,7 +1801,7 @@ pub enum BackendCommand {
         spec: InteractiveSpec,
     },
     /// Answer a received buttons or list message by naming
-    /// the chosen button or row (row 19). The answer rides
+    /// the chosen button or row. The answer rides
     /// the wire's response proto quoting the original
     /// message; locally it echoes as a text message carrying
     /// the chosen label, which is also how answers from other
@@ -2056,7 +2056,7 @@ pub enum BackendCommand {
         jid: String,
         /// The JID is a community parent group: its picture is
         /// served under the library's Community target, not the
-        /// Group target every other @g.us uses (P2-05).
+        /// Group target every other @g.us uses.
         community: bool,
     },
     /// Ask for one identity's certified business name (the
@@ -2601,7 +2601,7 @@ pub struct LiveListSection {
 }
 
 /// One archived plain-text message the app offers as group
-/// history when adding members (row 64). The app builds these
+/// history when adding members. The app builds these
 /// from its own archive; the live backend rebuilds the wire
 /// records from them and the library applies its own
 /// eligibility policy (acknowledged plain text, inside the
@@ -2662,7 +2662,7 @@ pub enum HistoryShareReport {
     },
 }
 
-/// What an interactive message send builds (row 19). The live
+/// What an interactive message send builds. The live
 /// backend turns the spec into the wire proto; the app builds
 /// the same shapes from a received message's kind when it
 /// echoes, so a sent message renders exactly like a received
@@ -2703,7 +2703,7 @@ pub enum InteractiveSpec {
 }
 
 /// One message reported to a group's admins, as the admin
-/// fetch reports it (row 65). The reporting device may not
+/// fetch reports it. The reporting device may not
 /// hold the named message; the entry names it by id either
 /// way.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2910,7 +2910,7 @@ pub enum LiveChatKind {
     /// A broadcast list (`<id>@broadcast`): a one-to-many
     /// list the account sends to. Not a DM: its title is never
     /// the raw list id, no contact/LID healing applies to it,
-    /// and its preview names the message's author (P2-06).
+    /// and its preview names the message's author.
     Broadcast,
 }
 
@@ -3685,7 +3685,7 @@ pub struct LiveChannelCounters {
 /// One group member row as the backends report it:
 /// address, display name, admin flag, and the member
 /// label the member set for themselves in this group
-/// (row 65), when they set one.
+/// when they set one.
 pub type GroupMemberRow = (String, String, bool, Option<String>);
 
 /// One saved contact in a [`BackendEvent::SavedContacts`]
@@ -4746,8 +4746,7 @@ pub enum BackendEvent {
     /// toggles optimistically and confirms them from this
     /// event; a failure answers with
     /// [`BackendEvent::CallAudioFailed`] and the app reverts
-    /// the flip (P2-33). Before, the speaker toggle had no
-    /// outcome event at all.
+    /// the flip.
     CallAudioState {
         /// The confirmed microphone mute state, when this
         /// event answers the mute toggle.
@@ -4764,7 +4763,7 @@ pub enum BackendEvent {
     /// [`BackendEvent::ReactionFailed`] is: the app must roll
     /// exactly one optimistic change back (the toggle's
     /// backup pair), and an unrelated generic error must
-    /// never trip that revert (VRF-04).
+    /// never trip that revert.
     CallAudioFailed {
         /// The toggle whose command failed.
         control: CallAudioControl,
@@ -5091,7 +5090,7 @@ pub enum BackendEvent {
         /// none; the host then resolves a label from its own
         /// data or masks the identifier. It is never the raw
         /// phone number or LID. The member label is the
-        /// participant's own label in this group (row 65), or
+        /// participant's own label in this group, or
         /// `None` when they have not set one.
         members: Vec<GroupMemberRow>,
         /// Whether this account is itself an admin of the
@@ -5101,13 +5100,13 @@ pub enum BackendEvent {
         /// the admin-only message actions in the UI.
         own_admin: bool,
         /// The account's own member label in this group, read
-        /// off its own participant row (row 65): the app
+        /// off its own participant row: the app
         /// cannot pick its own row out of the list, so the
         /// backend names the value. `None` when unset.
         own_label: Option<String>,
     },
     /// The outcome of an add-with-history or a history-share
-    /// retry (row 64). The add outcome and the share outcome
+    /// retry. The add outcome and the share outcome
     /// are separate fields because a share can fail after the
     /// members were added, and the app must say exactly that.
     GroupHistoryReported {
@@ -5137,7 +5136,7 @@ pub enum BackendEvent {
         message: String,
     },
     /// A group member's label changed, reported from the
-    /// member-label protocol message in the group (row 65).
+    /// member-label protocol message in the group.
     /// `label` is `None` when the member cleared it.
     MemberLabelChanged {
         /// Group JID.
@@ -5168,7 +5167,7 @@ pub enum BackendEvent {
         message: String,
     },
     /// The messages reported to a group's admins, answering
-    /// `FetchReportedMessages` (row 65).
+    /// `FetchReportedMessages`.
     ReportedMessages {
         /// Group JID.
         chat_jid: String,
@@ -6370,9 +6369,9 @@ mod tests {
 
     #[test]
     fn command_sent_after_crash_reaches_the_restarted_run() {
-        // Regression (Round 3): per-attempt drainers raced after a
-        // crash; the stale one popped the re-issued Connect command
-        // and dropped it on a dead channel, hanging live start.
+        // A stale per-attempt drainer must not pop the re-issued
+        // Connect command and drop it on a dead channel, which
+        // would hang live start.
         let runs = Arc::new(AtomicUsize::new(0));
         let runs2 = runs.clone();
         let channels = spawn_backend(
@@ -6408,7 +6407,7 @@ mod tests {
             events: EventSink,
         ) -> Result<(), String> {
             // Simulate a slow-starting worker: commands sent during
-            // this window used to be dropped by the supervisor pump.
+            // this window are queued by the supervisor pump.
             std::thread::sleep(Duration::from_millis(300));
             match commands.recv_timeout(Duration::from_secs(5)) {
                 Ok(BackendCommand::ConnectQr) => {
@@ -6495,9 +6494,7 @@ mod tests {
 
     #[test]
     fn commands_fail_visibly_after_the_supervisor_gives_up() {
-        // Regression (F5): after the final crash the detached pump
-        // kept queueing commands into the capped queue, where they
-        // were silently dropped. The supervisor must shut the queue
+        // The supervisor must shut the queue
         // down on give-up so the outer channel closes and sends
         // start failing instead.
         let channels = spawn_backend(
@@ -6644,10 +6641,8 @@ mod tests {
 
     #[test]
     fn commands_fail_visibly_after_startup_failures_give_up() {
-        // The silent-death regression this fix exists for: before it,
-        // a startup failure returned cleanly, the supervisor exited,
-        // and UI commands queued forever into a channel nobody
-        // drained. After the give-up the sends must fail instead.
+        // After the give-up the sends must fail instead of queueing
+        // forever into a channel nobody drains.
         let channels = spawn_backend(
             || Box::new(AlwaysStartupFailBackend) as Box<dyn Backend>,
             test_config(),
@@ -6801,8 +6796,7 @@ mod tests {
 
     /// A message holding both a saved download and a cached
     /// playback file loses both in one removal: the two
-    /// folder sweeps must not short-circuit each other
-    /// (qc1660).
+    /// folder sweeps must not short-circuit each other.
     #[test]
     fn download_removal_for_a_message_takes_its_cache_file_too() {
         let root = TempTree::new("dl-both");

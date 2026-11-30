@@ -667,7 +667,7 @@ pub(super) fn parse_open_graph(html: &str, page_url: &str) -> Option<OpenGraph> 
 /// hop, so the connection goes to the addresses that were
 /// checked instead of whatever a second DNS resolution at
 /// connect time would answer (the DNS-rebinding window
-/// `core::net` documents, SEC-F05). The agent carrying this
+/// `core::net` documents). The agent carrying this
 /// resolver is built for a single request and discarded, so
 /// answering regardless of the queried name cannot steer a
 /// different host's connection: there is no other request. The
@@ -986,8 +986,8 @@ pub(super) fn sticker_message(
     message
 }
 
-/// Builds an interactive message proto from the neutral spec
-/// (row 19). The library ships no typed builders for these
+/// Builds an interactive message proto from the neutral spec.
+/// The library ships no typed builders for these
 /// shapes at the pinned revision, so the protos are assembled
 /// field by field, mirroring what the receive classifier
 /// reads back: a sent message and a received one classify to
@@ -1113,8 +1113,8 @@ pub(super) fn outgoing_interactive_message(spec: &crate::InteractiveSpec) -> wa:
     message
 }
 
-/// Builds the answer to a received buttons or list message
-/// (row 19): the wire's response proto quoting the original
+/// Builds the answer to a received buttons or list message:
+/// the wire's response proto quoting the original
 /// through its context info, the same shape the receive
 /// classifier reads back as a text message carrying the
 /// chosen label.
@@ -1164,7 +1164,7 @@ mod link_preview_tests {
 
     #[test]
     fn pinned_agent_builds_only_for_validated_targets() {
-        // SEC-F05: agent construction itself needs no network;
+        // Agent construction itself needs no network;
         // a public literal validates and builds a pinned agent,
         // while non-public targets never reach construction
         // because validated_target refuses them first.

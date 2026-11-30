@@ -127,8 +127,8 @@ fn main() {
     // same one the app's --debug log file uses): sharing terminal
     // output is the natural way to debug a pairing failure, so
     // library lines pass through the crash-report redaction before
-    // they reach the terminal instead of bypassing it (privacy
-    // audit C5). The harness's own PAIR_CODE print further down
+    // they reach the terminal instead of bypassing it. The
+    // harness's own PAIR_CODE print further down
     // stays plaintext on purpose: the operator pairs with it on
     // their own terminal.
     let _ = tracing_log::LogTracer::init();
@@ -284,7 +284,7 @@ mod tests {
         }
     }
 
-    /// Privacy audit C5: the writer the harness puts under its
+    /// The writer the harness puts under its
     /// stderr subscriber is the app's ScrubWriter, so a library
     /// log line carrying a phone number or a secret shape is
     /// scrubbed before it can be shared as terminal output.

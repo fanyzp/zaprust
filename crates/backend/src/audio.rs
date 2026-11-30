@@ -155,8 +155,7 @@ impl CallAudio {
 /// devices before giving up. Generous on purpose: an audio
 /// server waking from suspend can take seconds to answer, and a
 /// false timeout would kill a call that was about to work. The
-/// point is the hard bound, not the exact value: the failure it
-/// replaces was an infinite wait.
+/// point is the hard bound, not the exact value.
 const AUDIO_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Waits for the audio thread's readiness report, with a hard
@@ -166,7 +165,7 @@ const AUDIO_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 /// here would pin a runtime worker for the whole device open,
 /// and a hung audio stack (a device unplugged mid-open, an
 /// audio server stalled after suspend/resume) sends nothing at
-/// all, which used to wedge the session loop permanently, with
+/// all, which would wedge the session loop permanently, with
 /// no panic for the supervisor to catch and no Shutdown ever
 /// processed.
 ///

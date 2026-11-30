@@ -1,8 +1,8 @@
 //! Channel (newsletter) commands for the live session: the
 //! directory and follow graph, history catch-up, reactions,
 //! polls, admin edits, and the info payload. Every command
-//! answers with its typed success/failure event pair (design
-//! standard section 27); the raw library error is classified
+//! answers with its typed success/failure event pair; the
+//! raw library error is classified
 //! at this boundary by `error_words`, like every other
 //! backend surface.
 

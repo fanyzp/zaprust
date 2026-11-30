@@ -109,11 +109,12 @@ pub(super) fn handle_call_event(
             CallAction::Terminate { call_id, .. } => {
                 // Clear the ringing offer only if it is this
                 // call's, decided and done under one lock hold
-                // (release_slot_if). The old take, check, restore
+                // (release_slot_if). A take, check, restore would
                 // read the slot as empty in between: a new offer
-                // landing in that window was stored and announced,
-                // then overwritten by the restore, and an Accept
-                // peeking in the window saw no call at all.
+                // landing in that window would be stored and
+                // announced, then overwritten by the restore, and
+                // an Accept peeking in the window would see no
+                // call at all.
                 if release_slot_if(slot, |e| is_offer_for(e, call_id)).is_some() {
                     sink.emit(BackendEvent::CallChanged {
                         call_id: call_id.clone(),
@@ -1199,11 +1200,11 @@ mod tests {
 
     /// A Terminate for a different call must leave the ringing
     /// offer in the slot, untouched and peekable, and announce
-    /// nothing. The old take, check, restore emptied the slot
+    /// nothing. A take, check, restore would empty the slot
     /// for the duration of the check, so an Accept peeking in
-    /// that window reported "no incoming call" for a call that
-    /// was still ringing, and a new offer stored in the window
-    /// was overwritten by the restore.
+    /// that window would report "no incoming call" for a call
+    /// that was still ringing, and a new offer stored in the
+    /// window would be overwritten by the restore.
     #[test]
     fn terminate_for_another_call_keeps_the_ringing_offer() {
         let slot = ringing_slot("call-a");

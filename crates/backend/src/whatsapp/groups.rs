@@ -1,6 +1,6 @@
 //! Group extras over the library's group facade: sharing
-//! recent history with new members (row 64), the account's
-//! own member label and the admin report surface (row 65).
+//! recent history with new members, the account's own
+//! member label and the admin report surface.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -286,7 +286,7 @@ pub(super) async fn retry_history_share(
     }
 }
 
-/// The own-member-label command (row 65).
+/// The own-member-label command.
 pub(super) async fn set_own_member_label(
     client: &whatsapp_rust::Client,
     events: &EventSink,
@@ -311,7 +311,7 @@ pub(super) async fn set_own_member_label(
     }
 }
 
-/// The report-to-admins command (row 65).
+/// The report-to-admins command.
 pub(super) async fn report_message_to_admins(
     client: &whatsapp_rust::Client,
     events: &EventSink,
@@ -339,7 +339,7 @@ pub(super) async fn report_message_to_admins(
     }
 }
 
-/// The admin side of row 65: fetch the outstanding reports.
+/// The admin side: fetch the outstanding reports.
 pub(super) async fn fetch_reported_messages(
     client: &whatsapp_rust::Client,
     events: &EventSink,

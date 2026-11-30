@@ -17,6 +17,15 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+# build.rs embeds packaging/windows/zaprust.ico into the
+# executable's icon resource on Windows targets. Not target-gated:
+# a build script is compiled for the host, so a target-gated
+# build-dependency is absent whenever the target is not Windows
+# and the script could not name the crate at all. The script
+# itself checks the target at runtime and stays inert elsewhere.
+[build-dependencies]
+winresource = "0.1"
+
 [dependencies]
 core = { path = "../core", features = ["keyring-store"] }
 backend = { path = "../backend", features = ["calls"] }
@@ -37,10 +46,6 @@ egui = { version = "0.37", features = ["default_fonts"] }
 epaint = { version = "0.37", features = ["monochrome_emoji_fonts", "color_fonts"] }
 
 serde_json = "1"
-# Pure-Rust Hunspell engine for the composer's spell checker
-# (row 128), over the bundled en_US and id_ID dictionaries in
-# assets/dicts/ (see the NOTICE file there for their licenses).
-spellbook = "0.4.2"
 # Channel live-update counters key poll tallies by the
 # SHA-256 of the option name (the protocol's option hash);
 # the app matches them back to the options it renders.

@@ -629,12 +629,6 @@ pub(crate) struct MediaCtx {
     /// This video is a GIF: it loops in the viewer and its tile
     /// wears the GIF badge.
     pub(crate) video_gif: bool,
-    /// This sticker is animated: its tile wears the badge when
-    /// it can only present a still frame.
-    pub(crate) sticker_animated: bool,
-    /// This sticker is a Lottie animation: its tile presents
-    /// the payload's static frame with the Lottie badge.
-    pub(crate) sticker_lottie: bool,
     /// This location's decoded map snapshot, when the payload
     /// embedded one.
     pub(crate) location_thumb: Option<egui::TextureId>,
@@ -772,9 +766,8 @@ fn doc_sub_line(size_bytes: u64, page_count: Option<u32>, view_once: bool, opene
 }
 
 /// Paints a small state badge at a tile's bottom-left corner
-/// (a GIF's badge, an animated or Lottie sticker's): a dark
-/// chip with light text, the way the reference paints state
-/// over media.
+/// (a GIF video's badge): a dark chip with light text, the
+/// way the reference paints state over media.
 fn paint_tile_badge(ui: &egui::Ui, painter: &egui::Painter, tile: Rect, label: &str, t: Tokens) {
     let g = layout_text(ui, label, FontId::proportional(10.0), rgb(t.text_primary), 80.0);
     let chip = Rect::from_min_size(
@@ -2550,16 +2543,6 @@ pub(crate) fn message_bubble(
                             Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
                             Color32::WHITE,
                         );
-                    }
-                    // An animated sticker presented as a still
-                    // says so: the badge is the honest statement
-                    // that the real thing moves. A Lottie
-                    // sticker's frame is a still by construction
-                    // and wears its own badge.
-                    if media.sticker_lottie {
-                        paint_tile_badge(ui, painter, rect, "Lottie", t);
-                    } else if media.sticker_animated {
-                        paint_tile_badge(ui, painter, rect, "Animated", t);
                     }
                 } else if media.sticker_tile == crate::media::PhotoTile::Loading {
                     let spinner_rect = Rect::from_center_size(rect.center(), Vec2::splat(20.0));

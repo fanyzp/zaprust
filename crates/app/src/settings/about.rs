@@ -91,22 +91,6 @@ impl App {
                     if failed { t.danger } else { t.text_secondary },
                 );
             }
-            if let (UpdatePhase::Available, Some(r)) = (&self.update.phase, &self.update.release) {
-                let notes = r.notes.trim();
-                if !notes.is_empty() {
-                    divider(ui, t);
-                    let summary: String = notes.chars().take(400).collect();
-                    row_with_wrapped_text(
-                        ui,
-                        t,
-                        "What is new",
-                        "",
-                        &summary,
-                        12.0,
-                        t.text_secondary,
-                    );
-                }
-            }
             divider(ui, t);
             // The check button is wide: at the minimum
             // window it would paint over the title's tail

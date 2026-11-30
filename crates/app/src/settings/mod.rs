@@ -59,20 +59,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "dark light auto mode gelap terang nord monokai gray whatsapp preset palette",
     },
     SettingEntry {
-        id: "appearance.saturation",
-        tab: "Appearance",
-        title_en: "Saturation",
-        title_id: "Saturasi",
-        keywords: "color intensity slider warna",
-    },
-    SettingEntry {
-        id: "appearance.contrast",
-        tab: "Appearance",
-        title_en: "Contrast",
-        title_id: "Kontras",
-        keywords: "color slider warna",
-    },
-    SettingEntry {
         id: "appearance.font_size",
         tab: "Appearance",
         title_en: "Font size",
@@ -106,13 +92,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Enter sends",
         title_id: "Enter sends",
         keywords: "ctrl enter keyboard kirim",
-    },
-    SettingEntry {
-        id: "chats.spell_check",
-        tab: "Chats",
-        title_en: "Spell check",
-        title_id: "Pemeriksa ejaan",
-        keywords: "spelling dictionary underline misspelled ejaan kamus garis bawah salah eja",
     },
     SettingEntry {
         id: "chats.keep_archived",
@@ -155,13 +134,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Read receipts",
         title_id: "Read receipts",
         keywords: "blue ticks centang biru dibaca",
-    },
-    SettingEntry {
-        id: "privacy.typing",
-        tab: "Privacy & Security",
-        title_en: "Typing indicators",
-        title_id: "Typing indicators",
-        keywords: "typing presence mengetik",
     },
     SettingEntry {
         id: "privacy.link_previews",
@@ -411,13 +383,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Created by",
         title_id: "Created by",
         keywords: "author fanyzp pembuat",
-    },
-    SettingEntry {
-        id: "about.contributors",
-        tab: "About",
-        title_en: "Contributors",
-        title_id: "Contributors",
-        keywords: "solo project kontributor",
     },
     SettingEntry {
         id: "about.report_bug",
@@ -1386,16 +1351,6 @@ fn row_with(
     resp.response.rect
 }
 
-/// The calibration slider's rail width inside its field:
-/// the field minus the value box's reserve, floored only at
-/// a usable minimum. The old floor of 80 px made rail plus
-/// value box wider than the field at the minimum window,
-/// so the value painted past the card and the scroll
-/// viewport clipped it.
-pub(super) fn slider_rail_width(field_w: f32) -> f32 {
-    (field_w - 72.0).max(24.0)
-}
-
 /// Whether a two-button control of the given width must
 /// stack under its row's label: side by side it paints
 /// left from the row's right edge, and a control wider
@@ -1879,18 +1834,6 @@ mod tests {
     }
 
     #[test]
-    fn slider_rail_width_keeps_rail_and_value_inside_the_field() {
-        // The minimum window's field is 112 wide: the rail
-        // takes what the value reserve leaves, so rail plus
-        // value box stay inside the field.
-        assert_eq!(slider_rail_width(112.0), 40.0);
-        // Roomy fields keep the established rail exactly.
-        assert_eq!(slider_rail_width(472.0), 400.0);
-        // A degenerate field still yields a usable rail.
-        assert_eq!(slider_rail_width(60.0), 24.0);
-    }
-
-    #[test]
     fn single_control_row_stacks_when_the_control_reaches_the_title() {
         // The About version-check row at the minimum
         // window: title 101.4 + gap 8 + button 134 over a
@@ -2006,6 +1949,57 @@ mod tests {
     }
 
     #[test]
+    fn removed_contributors_row_is_not_searchable() {
+        // The About page dropped its Contributors row (it
+        // repeated the Repository link), but the registry
+        // entry stayed behind: search offered a result whose
+        // activation switched the page and armed a highlight
+        // for a row that does not exist. The entry is gone;
+        // the queries that used to find it, in both
+        // languages, must not surface it.
+        for query in ["contributors", "kontributor", "solo project"] {
+            assert!(
+                !result_ids(query).iter().any(|(_, id)| *id == "about.contributors"),
+                "the removed row must not surface for {query:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_registry_entry_is_painted_by_a_page() {
+        // The registry's contract (see SettingEntry): entries
+        // exist only for rows the pages actually render, and
+        // a search activation highlights the row through the
+        // id the page paints. An entry no page paints is a
+        // dead result: the jump switches the page and arms a
+        // highlight nothing ever shows or consumes. The
+        // painted ids live in the page sources (the Shortcuts
+        // page paints the ids from the SHORTCUTS table, so
+        // that file is part of the corpus).
+        let corpus = concat!(
+            include_str!("about.rs"),
+            include_str!("appearance.rs"),
+            include_str!("blocked.rs"),
+            include_str!("business.rs"),
+            include_str!("chats.rs"),
+            include_str!("features.rs"),
+            include_str!("notifications.rs"),
+            include_str!("privacy.rs"),
+            include_str!("shortcuts.rs"),
+            include_str!("storage.rs"),
+            include_str!("../shortcuts.rs"),
+        );
+        for entry in SETTINGS_REGISTRY {
+            let quoted = format!("\"{}\"", entry.id);
+            assert!(
+                corpus.contains(&quoted),
+                "registry entry {} is painted by no settings page",
+                entry.id
+            );
+        }
+    }
+
+    #[test]
     fn removed_feature_switches_are_not_searchable() {
         // The Features switch rows are gone (the features
         // are built in), so their registry entries went
@@ -2118,25 +2112,6 @@ mod tests {
         assert!(result_ids("results per search").contains(&("Features", "features.gif_limit")));
         assert!(settings_search_results("results per fetch").is_empty());
         assert!(result_ids("pencarian").contains(&("Features", "features.gif_limit")));
-    }
-
-    #[test]
-    fn advanced_disclosure_starts_collapsed_and_holds_the_sliders() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let app = App::new(Args::parse(), &ctx);
-        assert!(!app.appearance_advanced_open, "the disclosure is collapsed by default");
-        // Only the two calibration sliders live under it;
-        // every other Appearance row stays on the page surface.
-        assert!(super::appearance::advanced_contains("appearance.saturation"));
-        assert!(super::appearance::advanced_contains("appearance.contrast"));
-        assert!(!super::appearance::advanced_contains("appearance.theme"));
-        assert!(!super::appearance::advanced_contains("appearance.motion"));
-        // And both sliders stay searchable while collapsed:
-        // the registry entries are the index, the page opens
-        // the disclosure when a jump targets them.
-        assert!(result_ids("saturation").contains(&("Appearance", "appearance.saturation")));
-        assert!(result_ids("contrast").contains(&("Appearance", "appearance.contrast")));
     }
 
     #[test]

@@ -238,7 +238,10 @@ impl crate::state::App {
                     self.media.live_avatar_textures.insert(jid.to_owned(), tex);
                     return;
                 }
-                self.media.avatar_decode_failed.insert((jid.to_owned(), fingerprint));
+                crate::state::insert_decode_negative(
+                    &mut self.media.avatar_decode_failed,
+                    (jid.to_owned(), fingerprint),
+                );
             }
         }
         // The request guards run first: the community
@@ -747,7 +750,10 @@ impl crate::state::App {
             return None;
         }
         let Some(handle) = crate::media::decode_photo(ctx, &bytes) else {
-            media.thumb_decode_failed.insert((msg_id, fingerprint));
+            crate::state::insert_decode_negative(
+                &mut media.thumb_decode_failed,
+                (msg_id, fingerprint),
+            );
             return None;
         };
         let size = handle.size_vec2();
@@ -776,7 +782,10 @@ impl crate::state::App {
             return None;
         }
         let Some(handle) = crate::media::decode_photo(ctx, &bytes) else {
-            media.thumb_decode_failed.insert((msg_id, fingerprint));
+            crate::state::insert_decode_negative(
+                &mut media.thumb_decode_failed,
+                (msg_id, fingerprint),
+            );
             return None;
         };
         let size = handle.size_vec2();
@@ -809,7 +818,10 @@ impl crate::state::App {
             return None;
         }
         let Some(handle) = crate::media::decode_photo(ctx, bytes) else {
-            media.thumb_decode_failed.insert((msg_id, fingerprint));
+            crate::state::insert_decode_negative(
+                &mut media.thumb_decode_failed,
+                (msg_id, fingerprint),
+            );
             return None;
         };
         let size = handle.size_vec2();

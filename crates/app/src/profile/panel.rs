@@ -118,6 +118,7 @@ impl App {
                                 failed: None,
                                 collections: None,
                                 collections_loading: false,
+                                landed: false,
                             }
                         });
                     }
@@ -1718,6 +1719,7 @@ impl App {
                             failed: None,
                             collections: None,
                             collections_loading: false,
+                            landed: false,
                         }
                     });
                     state.collections_loading = true;

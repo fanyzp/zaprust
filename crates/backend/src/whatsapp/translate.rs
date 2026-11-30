@@ -1564,7 +1564,8 @@ fn history_message(
         // then the formatted phone number: a saved name must
         // never be downgraded by a push name the same payload
         // happens to carry.
-        let own_push_name = info.push_name.clone().filter(|n| !n.trim().is_empty());
+        let own_push_name =
+            info.push_name.clone().filter(|n| !n.trim().is_empty() && !is_masked_phone_title(n));
         let resolved = sender_jid
             .as_deref()
             .and_then(|jid| book.name_for(jid))
@@ -2597,7 +2598,8 @@ fn history_status(
     let author_name = if from_me {
         None
     } else {
-        let own_push_name = info.push_name.clone().filter(|n| !n.trim().is_empty());
+        let own_push_name =
+            info.push_name.clone().filter(|n| !n.trim().is_empty() && !is_masked_phone_title(n));
         Some(
             book.name_for(&author_jid)
                 .or(own_push_name)
@@ -6728,6 +6730,44 @@ mod live_pairing_fix_tests {
             super::history_message("6281234567890@s.whatsapp.net", &info, &book, &mut resolved)
                 .expect("the message translates");
         assert_eq!(msg.sender.as_deref(), Some("Saved Sarah"));
+    }
+
+    /// A history payload whose push name is the server-masked
+    /// phone form carries no name at all: the sender label
+    /// falls back like an empty push name, and the mask is
+    /// never recorded as a resolved sender name (which would
+    /// rename the sender to the mask across the archive).
+    #[test]
+    fn history_sender_skips_a_server_masked_push_name() {
+        let book = super::IdentityBook::default();
+        let mut info = wa::WebMessageInfo::default();
+        let mut key = wa::MessageKey::default();
+        key.id = Some("h2".to_owned());
+        key.from_me = Some(false);
+        key.participant = Some("6281234567890@s.whatsapp.net".to_owned());
+        info.key = MessageField::some(key);
+        info.push_name = Some(
+            "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}90"
+                .to_owned(),
+        );
+        info.message_timestamp = Some(1_700_000_000);
+        let mut inner = wa::Message::default();
+        inner.conversation = Some("hello".to_owned());
+        info.message = MessageField::some(inner);
+        let mut resolved = Vec::new();
+        let msg =
+            super::history_message("6281234567890@s.whatsapp.net", &info, &book, &mut resolved)
+                .expect("the message translates");
+        assert_eq!(
+            msg.sender.as_deref(),
+            Some("+6281234567890"),
+            "the label is the formatted number, never the server mask"
+        );
+        assert_eq!(
+            resolved,
+            vec![("6281234567890@s.whatsapp.net".to_owned(), "+6281234567890".to_owned())],
+            "the number is the recorded sender name, never the mask"
+        );
     }
 
     /// A payload no classifier arm claims and no text

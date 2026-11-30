@@ -1126,9 +1126,17 @@ impl App {
         // The group rows' photos, resolved through the
         // shared funnel before the home paints (the paint
         // pass borrows the row data while the resolver needs
-        // the app mutably).
-        let row_chats: Vec<&Chat> =
-            groups_owned.iter().chain(other_owned.iter()).chain(candidates_owned.iter()).collect();
+        // the app mutably). Link candidates resolve only
+        // while the picker is open: their rows paint nowhere
+        // else, so resolving them earlier would enqueue
+        // avatar fetches for rows nobody can see.
+        let visible_candidates: &[Chat] =
+            if self.community_link_picker_open { &candidates_owned } else { &[] };
+        let row_chats: Vec<&Chat> = groups_owned
+            .iter()
+            .chain(other_owned.iter())
+            .chain(visible_candidates.iter())
+            .collect();
         let group_photos = self.community_group_photos(&ctx, &row_chats);
         let mut intents = CommunityIntents::default();
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_panel))).show(

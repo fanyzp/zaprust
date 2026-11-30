@@ -20,7 +20,7 @@
 //! with the same public API instead: `open_first` always
 //! errors, and calls stay receive-only there, exactly like a
 //! machine with no camera at all. A native Windows capture
-//! backend is a later round, not this one. macOS keeps the
+//! backend does not exist yet. macOS keeps the
 //! V4L2 code as it compiles today (it finds no device node
 //! and reports no camera).
 
@@ -395,8 +395,8 @@ impl Camera {
 /// receive-only.
 #[cfg(target_os = "windows")]
 impl Camera {
-    /// Camera capture is not available on Windows yet; a
-    /// native capture backend is a later round.
+    /// Camera capture is not available on Windows yet; no
+    /// native capture backend exists for it.
     ///
     /// # Errors
     /// Always: this platform has no capture backend.

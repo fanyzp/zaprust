@@ -4631,12 +4631,11 @@ mod tests {
     /// Tray residence is on by default.
     /// A document without the key must not turn it off (the
     /// constructor default and the loader fallback agree), a
-    /// stored false keeps winning (stamped or not: the stored
-    /// value is the setting's own record), and the round trip
-    /// preserves the choice. The same document also pins two
-    /// removals: settings_json writes no "seed" and no
-    /// "features" key, and a document still carrying them
-    /// loads without effect.
+    /// stamped stored false keeps winning (an unstamped one is
+    /// ambient), and the round trip preserves the
+    /// choice. The same document also pins two removals:
+    /// settings_json writes no "seed" and no "features" key,
+    /// and a document still carrying them loads without effect.
     #[test]
     fn tray_residence_defaults_on_and_stored_false_wins() {
         let ctx = egui::Context::default();
@@ -4657,15 +4656,13 @@ mod tests {
         let mut fresh = reload_from_document(&serde_json::json!({}));
         assert!(fresh.tray_residence, "a missing key must not turn tray residence off");
 
-        // A stored false wins, stamped or not: the stored
-        // value is the setting's own record, and discarding
-        // the unstamped form silently re-armed hide-on-close
-        // on upgrade for documents written before the stamp.
+        // An UNSTAMPED false is not a choice:
+        // pre-stamp builds emitted the key unconditionally
+        // from a default-off constructor, so it reads as
+        // unset and the on default applies. The stamped form
+        // of the same value is a real choice and wins.
         fresh.apply_settings_document(&serde_json::json!({ "tray_residence": false }));
-        assert!(
-            !fresh.tray_residence,
-            "an unstamped stored false is honored like any stored value"
-        );
+        assert!(fresh.tray_residence, "an unstamped stored false is ambient, not a choice");
         fresh.apply_settings_document(&serde_json::json!({
             "doc_version": crate::extras::SETTINGS_DOC_VERSION,
             "tray_residence": false,
@@ -4699,31 +4696,26 @@ mod tests {
     /// The upgrade path end to end: a document in
     /// the shape a 1.0.1 install actually carries (no format
     /// stamp, tray_residence false emitted by the old
-    /// default-off serializer) loads with tray residence OFF,
-    /// the value it carries, and the first save this build
-    /// makes stamps the document and writes the same value
-    /// back, so the state is stable from then on. A document
-    /// stamped by this build with a deliberate false stays
-    /// off.
+    /// default-off serializer) loads with tray residence ON,
+    /// and the first save this build makes stamps the
+    /// document and writes the migrated value, so the state
+    /// is stable from then on. A document stamped by this
+    /// build with a deliberate false stays off.
     #[test]
-    fn tray_residence_pre_stamp_document_keeps_its_stored_value() {
+    fn tray_residence_pre_stamp_document_migrates_to_on_and_stays() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let app = reload_from_document(&serde_json::json!({ "tray_residence": false }));
-        assert!(!app.tray_residence, "the pre-stamp stored false is honored, not migrated away");
+        assert!(app.tray_residence, "the ambient pre-stamp false migrates to the on default");
         let doc = app.settings_json();
         assert_eq!(
             doc["doc_version"].as_u64(),
             Some(crate::extras::SETTINGS_DOC_VERSION),
             "the next save stamps the document"
         );
-        assert_eq!(
-            doc["tray_residence"],
-            serde_json::json!(false),
-            "and writes the stored value back"
-        );
+        assert_eq!(doc["tray_residence"], serde_json::json!(true), "and writes the migrated value");
         let mut reloaded = reload_from_document(&doc);
-        assert!(!reloaded.tray_residence, "the honored state is stable across the next load");
+        assert!(reloaded.tray_residence, "the migrated state is stable across the next load");
 
         reloaded.apply_settings_document(&serde_json::json!({
             "doc_version": crate::extras::SETTINGS_DOC_VERSION,

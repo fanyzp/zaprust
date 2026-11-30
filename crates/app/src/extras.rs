@@ -305,16 +305,23 @@ impl App {
         if self.app_lock_enabled {
             self.app_locked_now = true;
         }
-        // Tray residence is on by default, but a stored
-        // value is the setting's own record and wins
-        // whenever it is present, stamped or not: builds
-        // before the format stamp emitted the key from a
-        // default-off constructor, and treating their stored
-        // false as ambient silently re-armed hide-on-close
-        // on upgrade for everyone carrying such a document,
-        // including anyone who had turned the feature off.
-        // The default applies only when the key is absent.
-        self.tray_residence = v["tray_residence"].as_bool().unwrap_or(true);
+        // Tray residence is on by default: the constructor
+        // default is true, so the
+        // loader fallback must agree; a settings file written
+        // without this key must not silently turn it off. A
+        // stored false is honored only from a stamped
+        // document: builds before the stamp
+        // emitted the key unconditionally from a default-off
+        // constructor and rewrote the document on ordinary
+        // settings changes, so an unstamped false is the old
+        // default persisted by accident, not a choice, and it
+        // reads as unset. A stamped false is a choice this
+        // build's user actually made, and it keeps winning.
+        let stamped = v["doc_version"].as_u64().is_some_and(|n| n >= SETTINGS_DOC_VERSION);
+        self.tray_residence = match v["tray_residence"].as_bool() {
+            Some(stored) if stamped => stored,
+            _ => true,
+        };
         // Legacy blocked-contact copy: older builds
         // persisted the blocked set here, as
         // chat ids; the set's home is now the encrypted

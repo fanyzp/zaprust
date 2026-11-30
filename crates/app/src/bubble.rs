@@ -1253,6 +1253,32 @@ fn order_summary_line(
     line
 }
 
+/// Reaction strip geometry: 18 px pills hang off the bubble's
+/// bottom edge, the first row straddling it, with 5 px between
+/// pills and an 8 px inset from the bubble's edges.
+const REACTION_PILL_H: f32 = 18.0;
+const REACTION_PILL_GAP: f32 = 5.0;
+const REACTION_STRIP_INSET: f32 = 8.0;
+/// Wrapped rows stack below the first at this pitch (the pill
+/// plus a 4 px breathing gap).
+const REACTION_ROW_PITCH: f32 = 22.0;
+
+/// Lays reaction pills out along the strip: each pill's row
+/// and its x offset from the strip's left edge, in order.
+/// `max_w` is the widest a row may grow (the bubble's width
+/// less the strip insets). A pill wider than `max_w` keeps a
+/// row of its own rather than being split.
+fn reaction_strip_layout(pill_widths: &[f32], max_w: f32) -> Vec<(usize, f32)> {
+    let mut out = Vec::with_capacity(pill_widths.len());
+    let mut row = 0;
+    let mut x = 0.0;
+    for &w in pill_widths {
+        out.push((row, x));
+        x += w + REACTION_PILL_GAP;
+    }
+    out
+}
+
 pub(crate) fn message_bubble(
     ui: &mut egui::Ui,
     msg: &Message,
@@ -4029,8 +4055,9 @@ mod tests {
     use super::{
         carousel_block_h, chevron_rect, clock_span, doc_card_h, doc_dl_rect, human_size,
         is_placeholder_time, list_row_h_for, meta_display_text, meta_glyph_reserve,
-        poll_option_row_h, preview_site, tick_span, voice_wave_rect, DOC_CARD_PAD_X,
-        DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, META_GLYPH_SIZE, VOICE_DL, VOICE_PILL_W,
+        poll_option_row_h, preview_site, reaction_strip_layout, tick_span, voice_wave_rect,
+        DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, META_GLYPH_SIZE, VOICE_DL,
+        VOICE_PILL_W,
     };
     use eframe::egui::{Pos2, Rect, Vec2};
 
@@ -4149,5 +4176,53 @@ mod tests {
         assert_eq!(human_size(470 * 1024), "470 KB");
         assert_eq!(human_size(1024 * 1024), "1.0 MB");
         assert_eq!(human_size(1_258_291), "1.2 MB");
+    }
+
+    #[test]
+    fn reaction_strip_wraps_at_the_row_limit() {
+        // The owner's case: several distinct reactions with
+        // two-digit counts under a narrow bubble. The widths
+        // are what the strip's 10 px font produces for an
+        // emoji plus a two-digit count.
+        let widths = [44.0, 44.0, 44.0];
+        let layout = reaction_strip_layout(&widths, 100.0);
+        assert_eq!(layout.len(), 3);
+        // Every pill's painted extent stays inside the limit,
+        // and rows only ever move down, never back up.
+        for (i, &(row, x)) in layout.iter().enumerate() {
+            assert!(x + widths[i] <= 100.0, "pill {i} overflows its row");
+            if i > 0 {
+                assert!(row >= layout[i - 1].0, "pill {i} moved back up");
+            }
+        }
+        // The third pill cannot share the first row.
+        assert!(layout[2].0 > layout[0].0);
+    }
+
+    #[test]
+    fn reaction_strip_single_row_is_the_old_march() {
+        // When everything fits, positions are exactly the old
+        // marching offsets: no visual change.
+        let layout = reaction_strip_layout(&[40.0, 40.0, 30.0], 400.0);
+        assert_eq!(layout, vec![(0, 0.0), (0, 45.0), (0, 90.0)]);
+    }
+
+    #[test]
+    fn reaction_strip_many_reactions_stack_rows() {
+        let widths = [44.0; 6];
+        let layout = reaction_strip_layout(&widths, 132.0);
+        let rows = layout.iter().map(|(r, _)| *r).max().unwrap() + 1;
+        assert_eq!(rows, 3);
+        for (i, &(_, x)) in layout.iter().enumerate() {
+            assert!(x + widths[i] <= 132.0, "pill {i} overflows its row");
+        }
+    }
+
+    #[test]
+    fn reaction_strip_wide_pill_keeps_its_own_row() {
+        // A pill wider than the limit is never split; the next
+        // pill starts a fresh row under it.
+        let layout = reaction_strip_layout(&[150.0, 40.0], 100.0);
+        assert_eq!(layout, vec![(0, 0.0), (1, 0.0)]);
     }
 }

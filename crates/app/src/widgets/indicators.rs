@@ -59,6 +59,15 @@ pub(crate) fn ellipsize_fit(text: &str, fits: impl Fn(&str) -> bool) -> String {
 /// cluster, and over a ZWJ joiner itself. No segmentation
 /// crate: the continuation classes are small and stable.
 pub(crate) fn floor_grapheme_boundary(text: &str, mut end: usize) -> usize {
+    // A byte offset inside a multi-byte char floors to that
+    // char's start first; the walk below reasons per char and
+    // would otherwise mistake the offset for the text's end.
+    if end > text.len() {
+        end = text.len();
+    }
+    if !text.is_char_boundary(end) {
+        end = text.char_indices().map(|(i, _)| i).filter(|&i| i < end).last().unwrap_or(0);
+    }
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     let pos = chars.iter().position(|(i, _)| *i == end).unwrap_or(chars.len());
     let mut cut = pos;
@@ -119,6 +128,16 @@ fn is_regional_indicator(c: char) -> bool {
 /// starts on a combining mark, a joiner, or the second half
 /// of a flag.
 pub(crate) fn ceil_grapheme_boundary(text: &str, mut start: usize) -> usize {
+    // A byte offset inside a multi-byte char raises to that
+    // char's end first; the walk below steps whole chars and
+    // cannot start mid-char.
+    if start < text.len() && !text.is_char_boundary(start) {
+        start = text
+            .char_indices()
+            .map(|(i, _)| i)
+            .find(|&i| i > start)
+            .unwrap_or(text.len());
+    }
     while start < text.len() && floor_grapheme_boundary(text, start) != start {
         match text[start..].chars().next() {
             Some(c) => start += c.len_utf8(),
@@ -139,6 +158,19 @@ pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
     let Some((end, _)) = text.char_indices().nth(max_chars) else {
         return text.to_owned();
     };
+    // Combining marks ride on the last char inside the
+    // budget: a cut landing right before them would strip a
+    // mark from a letter the budget already paid for, so the
+    // end first extends over any marks that follow before
+    // the floor below drops any cluster still split.
+    let mut end = end;
+    while end < text.len() {
+        let c = text[end..].chars().next().unwrap();
+        if !is_combining(c) {
+            break;
+        }
+        end += c.len_utf8();
+    }
     text[..floor_grapheme_boundary(text, end)].to_owned()
 }
 

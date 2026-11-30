@@ -2219,7 +2219,7 @@ mod time_format_tests {
     fn fmt_time_renders_the_local_wall_clock() {
         // 2026-11-30 08:28:00 UTC.
         let ts = 1_796_027_280;
-        assert_eq!(fmt_time_in_zone(ts, zone("Asia/Makassar")), "15:28");
+        assert_eq!(fmt_time_in_zone(ts, zone("Asia/Makassar")), "16:28");
         assert_eq!(fmt_time_in_zone(ts, zone("UTC")), "08:28");
     }
 

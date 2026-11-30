@@ -3,6 +3,19 @@
 use super::*;
 
 impl App {
+    /// Re-reads the local sticker packs from disk into
+    /// the picker's cache. Called when the picker opens
+    /// and after a pack is created, filled, or deleted;
+    /// the draw path itself never lists the packs, so an
+    /// open picker costs no filesystem work per frame.
+    pub(crate) fn refresh_sticker_packs(&mut self) {
+        let root = crate::extras::feature_state_dir().join("stickers");
+        let _ = stickers::ensure_default_pack(&root);
+        if let Ok(packs) = stickers::list_packs(&root) {
+            self.picker.sticker_packs = packs;
+        }
+    }
+
     pub(crate) fn draw_picker(&mut self, ctx: &egui::Context) {
         // Motion: the picker fades/rises in when it opens and
         // plays the same run back, shorter, when it closes.
@@ -14,6 +27,10 @@ impl App {
             // scan: stickers received since the last opening
             // join the synced sections' resolution table.
             self.picker.synced_sticker_refs = None;
+            // The local pack list is re-read here, once per
+            // opening (and after a pack changes), not on
+            // every frame the picker is drawn.
+            self.refresh_sticker_packs();
         }
         if !self.picker.open && self.anim.picker_was_open {
             self.anim.picker = Some(self.fresh_anim(crate::motion::dur::EXIT, ctx));
@@ -36,13 +53,11 @@ impl App {
         } else {
             0.0
         };
-        // Refresh sticker packs each time the picker is drawn (cheap:
-        // a directory listing of small PNG packs).
-        let root = crate::extras::feature_state_dir().join("stickers");
-        let _ = stickers::ensure_default_pack(&root);
-        if let Ok(packs) = stickers::list_packs(&root) {
-            self.picker.sticker_packs = packs;
-        }
+        // The pack list is refreshed when the picker
+        // opens and after a pack changes (see
+        // `refresh_sticker_packs`), never per frame: the
+        // listing walks every pack directory on disk,
+        // which made the whole picker feel sticky.
         let screen = ctx.content_rect();
         let t = self.tokens;
         // Fake-frost underlay behind the panel: the panel's outer
@@ -609,7 +624,10 @@ impl App {
             {
                 let name = self.picker.sticker_new_pack.clone();
                 match stickers::create_pack(&root, &name) {
-                    Ok(_) => self.picker.sticker_new_pack.clear(),
+                    Ok(_) => {
+                        self.picker.sticker_new_pack.clear();
+                        self.refresh_sticker_packs();
+                    }
                     Err(e) => self.notice = Some(Notice::error(e)),
                 }
             }
@@ -627,7 +645,10 @@ impl App {
                 if let Some(first) = packs.first() {
                     let text = self.picker.sticker_new_text.clone();
                     match stickers::add_text_sticker(&first.dir, &text) {
-                        Ok(_) => self.picker.sticker_new_text.clear(),
+                        Ok(_) => {
+                            self.picker.sticker_new_text.clear();
+                            self.refresh_sticker_packs();
+                        }
                         Err(e) => self.notice = Some(Notice::error(e)),
                     }
                 } else {
@@ -1184,6 +1205,30 @@ mod tests {
         assert_eq!(app.conversation.len(), before + 1);
         let sent = app.conversation.last().expect("the sticker is filed");
         assert!(matches!(sent.kind, MessageKind::Sticker), "got {:?}", sent.kind);
+    }
+
+    /// The pack list follows the disk when it is
+    /// refreshed (picker open, pack changes) instead of
+    /// being re-listed on every drawn frame.
+    #[test]
+    fn refresh_sticker_packs_reflects_the_disk() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let root = crate::extras::feature_state_dir().join("stickers");
+        let name = format!("refresh-probe-{}", std::process::id());
+        let pack = stickers::create_pack(&root, &name).expect("the probe pack is created");
+        app.refresh_sticker_packs();
+        assert!(
+            app.picker.sticker_packs.iter().any(|p| p.name == name),
+            "a refresh lists the pack that exists on disk"
+        );
+        stickers::delete_pack(&pack.dir).expect("the probe pack is removed");
+        app.refresh_sticker_packs();
+        assert!(
+            !app.picker.sticker_packs.iter().any(|p| p.name == name),
+            "a refresh after the delete no longer lists it"
+        );
     }
 
     #[test]

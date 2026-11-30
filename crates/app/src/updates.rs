@@ -711,7 +711,11 @@ impl App {
                     }
                     let viewers = self.updates.status_viewers.entry(id.clone()).or_default();
                     if let Some(slot) = viewers.iter_mut().find(|(jid, _)| jid == actor) {
-                        slot.1 = at;
+                        // A replayed receipt (history sync
+                        // redelivery) can carry an older view
+                        // time than the one already recorded:
+                        // the latest time stands.
+                        slot.1 = slot.1.max(at);
                     } else {
                         viewers.push((actor.to_owned(), at));
                     }
@@ -2050,20 +2054,29 @@ impl App {
                                 });
                             }
                             if viewer.show_viewers {
-                                for (name, at) in status_viewers.iter().take(8) {
-                                    ui.horizontal(|ui| {
-                                        ui.label(
-                                            RichText::new(name)
-                                                .size(13.0)
-                                                .color(crate::shell::VIEWER_TEXT),
-                                        );
-                                        ui.label(
-                                            RichText::new(crate::live::fmt_time(*at))
-                                                .size(12.0)
-                                                .color(crate::shell::VIEWER_TEXT_SECONDARY),
-                                        );
+                                // The list scrolls inside the
+                                // bar's bounded growth, so every
+                                // recorded viewer stays reachable
+                                // however long the list gets.
+                                egui::ScrollArea::vertical()
+                                    .max_height(viewers_shown as f32 * 22.0)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        for (name, at) in status_viewers.iter() {
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    RichText::new(name)
+                                                        .size(13.0)
+                                                        .color(crate::shell::VIEWER_TEXT),
+                                                );
+                                                ui.label(
+                                                    RichText::new(crate::live::fmt_time(*at))
+                                                        .size(12.0)
+                                                        .color(crate::shell::VIEWER_TEXT_SECONDARY),
+                                                );
+                                            });
+                                        }
                                     });
-                                }
                             }
                             ui.add_space(SP_1);
                             if viewer.deleting {

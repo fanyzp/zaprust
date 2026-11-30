@@ -5400,17 +5400,22 @@ mod burst_drain_tests {
     }
 
     /// A second view by the same person refreshes their
-    /// entry's time instead of counting them twice, and a
-    /// receipt for a status I do not hold records nothing.
+    /// entry's time instead of counting them twice, a
+    /// replayed receipt carrying an older time does not move
+    /// the entry backward, and a receipt for a status I do
+    /// not hold records nothing.
     #[test]
     fn a_repeat_status_view_refreshes_instead_of_double_counting() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         let mut mine = viewed_status("st-mine", "10000000001@s.whatsapp.net");
         mine.from_me = true;
         app.apply_status_received(mine);
-        for (id, at) in
-            [("st-mine", BASE_TS + 60), ("st-mine", BASE_TS + 300), ("st-other", BASE_TS + 400)]
-        {
+        for (id, at) in [
+            ("st-mine", BASE_TS + 60),
+            ("st-mine", BASE_TS + 300),
+            ("st-mine", BASE_TS + 120),
+            ("st-other", BASE_TS + 400),
+        ] {
             tx.send(BackendEvent::Receipt {
                 chat_jid: crate::live::STATUS_BROADCAST_JID.to_owned(),
                 message_ids: vec![id.to_owned()],

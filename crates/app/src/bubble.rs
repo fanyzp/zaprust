@@ -616,6 +616,12 @@ pub(crate) struct MediaCtx {
     pub(crate) quoted_color: Option<Color32>,
     /// This view-once photo was already opened (receipt state).
     pub(crate) view_once_opened: bool,
+    /// This view-once message arrived on the live path, where
+    /// WhatsApp does not serve view-once content to linked
+    /// devices: the bubble is an unavailable placeholder (no
+    /// thumbnail, no open action) instead of the openable
+    /// view-once row the demo fixtures paint.
+    pub(crate) view_once_unavailable: bool,
     /// A save-to-disk download of this message's media is in
     /// flight: its download chip spins instead of offering the
     /// download again.
@@ -623,12 +629,6 @@ pub(crate) struct MediaCtx {
     /// This video is a GIF: it loops in the viewer and its tile
     /// wears the GIF badge.
     pub(crate) video_gif: bool,
-    /// This sticker is animated: its tile wears the badge when
-    /// it can only present a still frame.
-    pub(crate) sticker_animated: bool,
-    /// This sticker is a Lottie animation: its tile presents
-    /// the payload's static frame with the Lottie badge.
-    pub(crate) sticker_lottie: bool,
     /// This location's decoded map snapshot, when the payload
     /// embedded one.
     pub(crate) location_thumb: Option<egui::TextureId>,
@@ -679,11 +679,21 @@ const VOICE_H: f32 = 48.0;
 const VOICE_PILL_W: f32 = 42.0;
 const VOICE_PILL_H: f32 = 22.0;
 
+/// The lane the hover chevron owns at the bubble's top-right
+/// corner, reserved out of the voice row's right side: the
+/// chevron's zone starts 30 px left of the bubble's right edge
+/// and the content ends 9 px short of it, so the row's own
+/// controls (the speed pill, the download chip) stop 24 px
+/// short of the content's right edge, which puts their right
+/// edge 3 px clear of the zone, and never sit under the
+/// chevron, whose click would otherwise steal theirs.
+const CHEVRON_LANE: f32 = 24.0;
+
 /// The speed pill's rect for a voice bubble whose content origin is
 /// `(x, y)` with inner width `inner_w`.
 fn voice_pill_rect(x: f32, y: f32, inner_w: f32) -> Rect {
     Rect::from_min_size(
-        Pos2::new(x + inner_w - VOICE_PILL_W, y + 5.0),
+        Pos2::new(x + inner_w - CHEVRON_LANE - VOICE_PILL_W, y + 5.0),
         Vec2::new(VOICE_PILL_W, VOICE_PILL_H),
     )
 }
@@ -699,9 +709,9 @@ fn voice_pill_rect(x: f32, y: f32, inner_w: f32) -> Rect {
 /// covers the bars (centred on `y + 16`) with a little slack.
 fn voice_wave_rect(x: f32, y: f32, inner_w: f32, session: bool, download: bool) -> Rect {
     let reserve = if session {
-        VOICE_PILL_W + 8.0
+        VOICE_PILL_W + 8.0 + CHEVRON_LANE
     } else if download {
-        VOICE_DL + 8.0
+        VOICE_DL + 8.0 + CHEVRON_LANE
     } else {
         0.0
     };
@@ -723,7 +733,10 @@ fn voice_seek_fraction(wave: Rect, px: f32) -> f32 {
 const VOICE_DL: f32 = 26.0;
 
 fn voice_dl_rect(x: f32, y: f32, inner_w: f32) -> Rect {
-    Rect::from_min_size(Pos2::new(x + inner_w - VOICE_DL - 2.0, y + 2.0), Vec2::splat(VOICE_DL))
+    Rect::from_min_size(
+        Pos2::new(x + inner_w - CHEVRON_LANE - VOICE_DL - 2.0, y + 2.0),
+        Vec2::splat(VOICE_DL),
+    )
 }
 
 /// Document card geometry, shared by the measure, paint and
@@ -766,9 +779,8 @@ fn doc_sub_line(size_bytes: u64, page_count: Option<u32>, view_once: bool, opene
 }
 
 /// Paints a small state badge at a tile's bottom-left corner
-/// (a GIF's badge, an animated or Lottie sticker's): a dark
-/// chip with light text, the way the reference paints state
-/// over media.
+/// (a GIF video's badge): a dark chip with light text, the
+/// way the reference paints state over media.
 fn paint_tile_badge(ui: &egui::Ui, painter: &egui::Painter, tile: Rect, label: &str, t: Tokens) {
     let g = layout_text(ui, label, FontId::proportional(10.0), rgb(t.text_primary), 80.0);
     let chip = Rect::from_min_size(
@@ -806,7 +818,12 @@ fn paint_view_once_row(
     tex: Option<egui::TextureId>,
     label: &str,
     opened: bool,
+    unavailable: bool,
 ) {
+    // The unavailable placeholder never paints the wire
+    // thumbnail: on a linked device the sealed content stays
+    // on the phone, thumbnail included.
+    let tex = if unavailable { None } else { tex };
     let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(VIEW_ONCE_THUMB));
     painter.rect_filled(thumb, CornerRadius::same(8), inner_card_fill(t, mine));
     if let Some(tex) = tex {
@@ -823,7 +840,7 @@ fn paint_view_once_row(
             Color32::from_rgba_unmultiplied(bubble.0, bubble.1, bubble.2, 150),
         );
     }
-    let icon_color = if opened { rgb(t.text_faint) } else { rgb(t.accent) };
+    let icon_color = if opened || unavailable { rgb(t.text_faint) } else { rgb(t.accent) };
     let center = Pos2::new(x + VIEW_ONCE_THUMB + 18.0, y + VIEW_ONCE_THUMB / 2.0);
     crate::icons::draw(
         painter,
@@ -837,7 +854,16 @@ fn paint_view_once_row(
     let text_x = x + VIEW_ONCE_THUMB + 30.0;
     let g = layout_text(ui, label, FontId::proportional(15.0), label_color, inner_w - (text_x - x));
     painter.galley(Pos2::new(text_x, y + 8.0), g, label_color);
-    if !opened {
+    if unavailable {
+        let g = layout_text(
+            ui,
+            &crate::i18n::t("view_once.unavailable"),
+            FontId::proportional(10.0),
+            rgb(t.text_faint),
+            inner_w - (text_x - x),
+        );
+        painter.galley(Pos2::new(text_x, y + 29.0), g, rgb(t.text_faint));
+    } else if !opened {
         let g = layout_text(
             ui,
             "View once",
@@ -1087,11 +1113,85 @@ fn sender_seed(name: &str) -> u8 {
 
 /// The hover chevron's rect: a 24 px square fully inside the
 /// bubble's top-right corner, with a 6 px margin from the right
-/// edge and 4 px from the top, so its disc never straddles the
-/// bubble edge. Shared by the paint and hit-test passes so the
-/// button is exactly where it is drawn.
+/// edge and 4 px from the top, so the button never straddles
+/// the bubble edge. Shared by the paint and hit-test passes so
+/// the button is exactly where it is drawn.
 fn chevron_rect(rect: Rect) -> Rect {
     Rect::from_min_size(Pos2::new(rect.right() - 30.0, rect.top() + 4.0), Vec2::splat(24.0))
+}
+
+/// How far the chevron's corner fade reaches from the bubble's
+/// top-right corner: 48 px left along the top edge, 32 px down
+/// the right edge. The fade is the bubble's own fill, solid at
+/// the corner and clear at those reaches, so whatever the
+/// bubble carries at its corner (a long first line, a quote
+/// card, a photo) dissolves under the chevron instead of being
+/// cut by a hard disc of panel colour, the official client's
+/// treatment. It is a legibility cue in the same sanctioned
+/// category as the strip edge fades, never a surface fill.
+const CHEVRON_FADE_W: f32 = 48.0;
+const CHEVRON_FADE_H: f32 = 32.0;
+
+/// The corner fade's alpha at `dx` px left of the bubble's
+/// right edge and `dy` px below its top: full at the corner,
+/// clear at the fade's reaches, the two ramps multiplied.
+fn chevron_fade_alpha(dx: f32, dy: f32) -> f32 {
+    (1.0 - (dx / CHEVRON_FADE_W).clamp(0.0, 1.0)) * (1.0 - (dy / CHEVRON_FADE_H).clamp(0.0, 1.0))
+}
+
+/// Paints the chevron's corner fade over the bubble `rect`:
+/// a mesh fan from an interior hub to a boundary that follows
+/// the bubble's top edge, its rounded corner (arc of
+/// `corner_radius` px; 0 for a square corner, as on an album
+/// tile away from the card's corner) and its right edge, each
+/// vertex carrying the fade alpha for its position, all scaled
+/// by the hover factor `f`.
+fn paint_chevron_fade(
+    painter: &egui::Painter,
+    rect: Rect,
+    fill: Color32,
+    corner_radius: f32,
+    f: f32,
+) {
+    let right = rect.right();
+    let top = rect.top();
+    // The patch never reaches past the bubble's own edges: on
+    // a bubble narrower or shorter than the fade's reaches the
+    // patch clamps to the bubble and the ramp rescales with it.
+    let fw = CHEVRON_FADE_W.min(rect.width());
+    let fh = CHEVRON_FADE_H.min(rect.height());
+    let color = |dx: f32, dy: f32| {
+        let a = chevron_fade_alpha(dx / fw * CHEVRON_FADE_W, dy / fh * CHEVRON_FADE_H) * f;
+        Color32::from_rgba_unmultiplied(fill.r(), fill.g(), fill.b(), (255.0 * a) as u8)
+    };
+    let mut boundary: Vec<Pos2> =
+        vec![Pos2::new(right - fw, top), Pos2::new(right - corner_radius, top)];
+    if corner_radius > 0.0 {
+        // The arc between the top edge and the right edge,
+        // centred one radius in from both.
+        let c = Pos2::new(right - corner_radius, top + corner_radius);
+        for step in 1..4 {
+            let ang = (step as f32 / 4.0) * std::f32::consts::FRAC_PI_2;
+            boundary
+                .push(Pos2::new(c.x + corner_radius * ang.sin(), c.y - corner_radius * ang.cos()));
+        }
+        boundary.push(Pos2::new(right, top + corner_radius));
+    } else {
+        boundary.push(Pos2::new(right, top));
+    }
+    boundary.push(Pos2::new(right, top + fh));
+    boundary.push(Pos2::new(right - fw, top + fh));
+    let hub = Pos2::new(right - fw * 0.5, top + fh * 0.5);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(hub, color(fw * 0.5, fh * 0.5));
+    for p in &boundary {
+        mesh.colored_vertex(*p, color(right - p.x, p.y - top));
+    }
+    for i in 0..boundary.len() {
+        let next = (i + 1) % boundary.len();
+        mesh.indices.extend([0, (i + 1) as u32, (next + 1) as u32]);
+    }
+    painter.add(egui::Shape::mesh(mesh));
 }
 
 /// `c` at `f` of its own alpha (the chevron's fade-in).
@@ -1257,12 +1357,13 @@ pub(crate) fn message_bubble(
     }
 
     let mine = msg.is_mine();
-    let pad_x = 9.0;
-    // Vertical rhythm on the shared 4 px scale: bubbles breathe
-    // a little more than the old 6/7 padding, which read cramped
-    // next to other chat apps.
-    let pad_top = 8.0;
-    let pad_bottom = 8.0;
+    let pad_x = 8.0;
+    // Vertical rhythm on the shared 4 px scale: the compact
+    // pass (owner, 1 Dec 2026) takes the bubble padding back
+    // to 6 px top and bottom; the earlier 8 px read airy next
+    // to the tightened stream gaps.
+    let pad_top = 6.0;
+    let pad_bottom = 6.0;
     // The group avatar column comes off the row before the
     // bubble's own width share is measured, so an indented run
     // never pushes the bubble past the usual cap.
@@ -1510,6 +1611,16 @@ pub(crate) fn message_bubble(
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
             content_w = content_w.max(170.0);
             kind_h = 34.0;
+        }
+        MessageKind::Voice { .. }
+            if media.view_once && media.view_once_unavailable && !media.view_once_opened =>
+        {
+            // A view-once voice note on the live path is the
+            // unavailable placeholder row, not a player:
+            // view-once content stays on the phone.
+            body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
+            content_w = content_w.max(222.0);
+            kind_h = VIEW_ONCE_THUMB;
         }
         MessageKind::Voice { .. } => {
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
@@ -1789,11 +1900,13 @@ pub(crate) fn message_bubble(
                 + 6.0
                 + list_block_h(ui, sections, button_label, footer, wrap_w, text_color, secondary);
         }
-        MessageKind::Unsupported { label } => {
-            // The not-supported line is the bubble's text; the
-            // payload label rides under it as a secondary line
-            // when it names something more specific than the
-            // line itself already says.
+        MessageKind::Unsupported { .. } => {
+            // The not-supported line is the whole text, in the
+            // official client's form: one line, no per-kind
+            // subtitle under it. (The conversation stream
+            // renders this kind as a centered system row; this
+            // arm covers any other surface that still paints
+            // it as a bubble.)
             body_galley = layout_text(
                 ui,
                 &crate::i18n::t("conversation.unsupported"),
@@ -1803,12 +1916,6 @@ pub(crate) fn message_bubble(
             );
             content_w = content_w.max(body_galley.size().x);
             kind_h = body_galley.size().y;
-            if !label.is_empty() {
-                let label_g =
-                    layout_text(ui, label, FontId::proportional(12.0), secondary, inner_max);
-                content_w = content_w.max(label_g.size().x);
-                kind_h += 2.0 + label_g.size().y;
-            }
         }
     }
 
@@ -1890,6 +1997,16 @@ pub(crate) fn message_bubble(
             }
             if action.is_none() {
                 action = match msg.kind {
+                    MessageKind::Voice { .. }
+                        if media.view_once
+                            && media.view_once_unavailable
+                            && !media.view_once_opened =>
+                    {
+                        // The unavailable placeholder is not a
+                        // player: no playback, seek, or save on
+                        // the live path.
+                        None
+                    }
                     MessageKind::Voice { .. } => {
                         // A click on the speed pill cycles the rate; a
                         // click on the waveform seeks; a click on the
@@ -1957,7 +2074,7 @@ pub(crate) fn message_bubble(
                     }
                     MessageKind::Image { view_once: true, .. }
                     | MessageKind::Video { view_once: true, .. }
-                        if !media.view_once_opened =>
+                        if !media.view_once_opened && !media.view_once_unavailable =>
                     {
                         Some(BubbleAction::OpenViewOnce(msg.id))
                     }
@@ -2279,13 +2396,9 @@ pub(crate) fn message_bubble(
                 (Some(_), Some(tex)) => {
                     crate::widgets::paint_photo_avatar(painter, center, 13.0, tex)
                 }
-                (Some(name), None) => crate::widgets::paint_initials_avatar(
-                    painter,
-                    center,
-                    13.0,
-                    name,
-                    sender_seed(name),
-                ),
+                (Some(name), None) => {
+                    crate::widgets::paint_avatar(painter, center, 13.0, false, sender_seed(name))
+                }
                 (None, _) => crate::widgets::paint_avatar(painter, center, 13.0, false, 0),
             }
         }
@@ -2398,6 +2511,7 @@ pub(crate) fn message_bubble(
                     media.photo_thumb.or(media.photo),
                     if opened { "Opened" } else { "Photo" },
                     opened,
+                    media.view_once_unavailable && !opened,
                 );
             }
             MessageKind::Image { caption, view_once: false } => {
@@ -2510,16 +2624,6 @@ pub(crate) fn message_bubble(
                             Color32::WHITE,
                         );
                     }
-                    // An animated sticker presented as a still
-                    // says so: the badge is the honest statement
-                    // that the real thing moves. A Lottie
-                    // sticker's frame is a still by construction
-                    // and wears its own badge.
-                    if media.sticker_lottie {
-                        paint_tile_badge(ui, painter, rect, "Lottie", t);
-                    } else if media.sticker_animated {
-                        paint_tile_badge(ui, painter, rect, "Animated", t);
-                    }
                 } else if media.sticker_tile == crate::media::PhotoTile::Loading {
                     let spinner_rect = Rect::from_center_size(rect.center(), Vec2::splat(20.0));
                     let mut slot = ui.new_child(
@@ -2568,6 +2672,7 @@ pub(crate) fn message_bubble(
                         media.video_thumb,
                         if opened { "Opened" } else { "Video" },
                         opened,
+                        media.view_once_unavailable && !opened,
                     );
                 } else {
                     let tile_h = photo_tile_h(media.video_aspect, inner_w);
@@ -2641,6 +2746,23 @@ pub(crate) fn message_bubble(
             }
             MessageKind::Voice { .. } if media.view_once && media.view_once_opened => {
                 paint_opened_receipt(ui, painter, x, y, inner_w, t);
+            }
+            MessageKind::Voice { .. }
+                if media.view_once && media.view_once_unavailable && !media.view_once_opened =>
+            {
+                paint_view_once_row(
+                    ui,
+                    painter,
+                    x,
+                    y,
+                    inner_w,
+                    t,
+                    mine,
+                    None,
+                    "Voice message",
+                    false,
+                    true,
+                );
             }
             MessageKind::Voice { secs, waveform } => {
                 // WhatsApp layout: a round play button on the left,
@@ -3394,13 +3516,16 @@ pub(crate) fn message_bubble(
                 painter.galley(Pos2::new(x + 34.0, row_y + 2.0 + title_h), g, secondary);
             }
             MessageKind::Contact { name, phone } => {
-                // Render-only contact card: initial disc + name + number.
+                // Render-only contact card: the contact's default
+                // avatar + name + number.
                 let cy = y + 21.0;
-                painter.circle_filled(Pos2::new(x + 15.0, cy), 13.0, rgb(t.accent));
-                let initial = name.chars().next().unwrap_or('?').to_uppercase().to_string();
-                let g =
-                    layout_text(ui, &initial, FontId::proportional(12.0), rgb(t.bg_panel), 26.0);
-                painter.galley(Pos2::new(x + 10.0, cy - 8.0), g, rgb(t.bg_panel));
+                crate::widgets::paint_avatar(
+                    painter,
+                    Pos2::new(x + 15.0, cy),
+                    13.0,
+                    false,
+                    sender_seed(name),
+                );
                 let g = layout_text(ui, name, body_font.clone(), text_color, inner_w - 40.0);
                 let name_h = g.size().y;
                 painter.galley(Pos2::new(x + 36.0, y + 2.0), g, text_color);
@@ -3724,11 +3849,11 @@ pub(crate) fn message_bubble(
                     painter.galley(Pos2::new(x, cy + 2.0), g, rgb(t.text_faint));
                 }
             }
-            MessageKind::Unsupported { label } => {
-                // The explicit not-supported line, in the
+            MessageKind::Unsupported { .. } => {
+                // The explicit not-supported line alone, in the
                 // secondary color because it is the client's
-                // notice, not the sender's words; the payload
-                // label under it names what actually arrived.
+                // notice, not the sender's words. No per-kind
+                // subtitle: the official client shows none.
                 let g = layout_text(
                     ui,
                     &crate::i18n::t("conversation.unsupported"),
@@ -3736,18 +3861,7 @@ pub(crate) fn message_bubble(
                     secondary,
                     inner_w,
                 );
-                let line_h = g.size().y;
                 painter.galley(Pos2::new(x, y), g, secondary);
-                if !label.is_empty() {
-                    let g = layout_text(
-                        ui,
-                        label,
-                        FontId::proportional(12.0),
-                        rgb(t.text_faint),
-                        inner_w,
-                    );
-                    painter.galley(Pos2::new(x, y + line_h + 2.0), g, rgb(t.text_faint));
-                }
             }
         }
 
@@ -3809,24 +3923,27 @@ pub(crate) fn message_bubble(
             }
         }
 
-        // Hover chevron: a small disc that fades in at the
-        // bubble's top-right corner while the pointer is over
-        // the bubble; clicking it opens the context menu (the
+        // Hover chevron: the glyph fades in at the bubble's
+        // top-right corner while the pointer is over the
+        // bubble; clicking it opens the context menu (the
         // dispatch sits with the click handling above). The
         // chevron is the icon font's glyph, the same one the
-        // scroll-to-bottom button draws.
+        // scroll-to-bottom button draws. It carries no disc:
+        // the corner fade in the bubble's own fill dissolves
+        // whatever sits at the corner under it, and the glyph
+        // itself paints in the primary text colour, so it
+        // stays legible over text, cards and photos alike.
         let chev = crate::anim::hover_factor(ui, ("bubble_chevron", msg.id), response.hovered());
         if chev > 0.01 {
             let cr = chevron_rect(rect);
-            let center = cr.center();
-            painter.circle_filled(center, 12.0, faded(rgb(t.bg_panel_alt), chev * 0.95));
+            paint_chevron_fade(painter, rect, bubble_color, f32::from(BUBBLE_RADIUS), chev);
             crate::icons::draw(
                 painter,
                 crate::icons::Icon::ChevronDown,
-                center,
+                cr.center(),
                 crate::icons::SIZE_ROW,
-                faded(rgb(t.text_secondary), chev),
-                faded(rgb(t.bg_panel_alt), chev),
+                faded(rgb(t.text_primary), chev),
+                bubble_color,
             );
             if response.interact_pointer_pos().is_some_and(|p| cr.contains(p)) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -3983,8 +4100,35 @@ pub(crate) fn message_album(
         let resp = ui
             .interact(rect, egui::Id::unique(("album_tile", item.id)), egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
+        // The tile wears the same hover chevron as a bubble,
+        // in its own top-right corner: the corner fade and
+        // glyph a single photo gets, anchored on the tile (the
+        // grid's top-right tile shares the card's rounded
+        // corner, the rest are square). The chevron opens this
+        // item's context menu, as a secondary click on the
+        // tile does too; a primary click anywhere else on the
+        // tile opens the photo.
+        let chev = crate::anim::hover_factor(ui, ("album_chevron", item.id), resp.hovered());
+        if chev > 0.01 {
+            let corner = if i == 1 || shown == 1 { f32::from(BUBBLE_RADIUS) } else { 0.0 };
+            paint_chevron_fade(painter, rect, bubble_color, corner, chev);
+            crate::icons::draw(
+                painter,
+                crate::icons::Icon::ChevronDown,
+                chevron_rect(rect).center(),
+                crate::icons::SIZE_ROW,
+                faded(rgb(t.text_primary), chev),
+                bubble_color,
+            );
+        }
         if resp.clicked() {
-            actions.push(BubbleAction::OpenPhoto(item.id));
+            if resp.interact_pointer_pos().is_some_and(|p| chevron_rect(rect).contains(p)) {
+                actions.push(BubbleAction::ContextMenu(item.id));
+            } else {
+                actions.push(BubbleAction::OpenPhoto(item.id));
+            }
+        } else if resp.secondary_clicked() {
+            actions.push(BubbleAction::ContextMenu(item.id));
         }
     }
     if let (Some((caption_id, caption_text)), Some(g)) = (&caption, &caption_galley) {
@@ -4005,11 +4149,13 @@ pub(crate) fn message_album(
 #[cfg(test)]
 mod tests {
     use super::{
-        album_grid, carousel_block_h, chevron_rect, clock_span, doc_card_h, doc_dl_rect,
-        human_size, is_placeholder_time, list_row_h_for, meta_display_text, meta_glyph_reserve,
-        poll_option_row_h, preview_site, tick_span, voice_wave_rect, ALBUM_GAP, ALBUM_TILE_H,
-        ALBUM_TILE_W, BUBBLE_SHARE, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H,
-        MAX_BUBBLE_W, META_GLYPH_SIZE, VOICE_DL, VOICE_PILL_W,
+        album_grid, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, doc_card_h,
+        doc_dl_rect, human_size, is_placeholder_time, list_row_h_for, meta_display_text,
+        meta_glyph_reserve, poll_option_row_h, preview_site, tick_span, voice_dl_rect,
+        voice_pill_rect, voice_wave_rect, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W, BUBBLE_SHARE,
+        CHEVRON_FADE_H, CHEVRON_FADE_W, CHEVRON_LANE, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H,
+        DOC_THUMB_H, MAX_BUBBLE_W, META_GLYPH_SIZE, VOICE_DL, VOICE_PILL_W,
+>>>>>>> origin/beta
     };
     use eframe::egui::{Pos2, Rect, Vec2};
 
@@ -4140,8 +4286,9 @@ mod tests {
         assert!(chev.top() >= bubble.top());
         assert!(chev.right() <= bubble.right());
         assert!(chev.bottom() <= bubble.bottom());
-        // The disc painted on the rect (radius 12 around its
-        // centre) also stays inside, with margin to spare.
+        // The zone also keeps its margins to the bubble's
+        // right and top edges, so the glyph never crowds the
+        // corner arc.
         assert!(bubble.right() - chev.right() >= 6.0);
         assert!(chev.top() - bubble.top() >= 4.0);
     }
@@ -4151,9 +4298,41 @@ mod tests {
         let plain = voice_wave_rect(0.0, 0.0, 264.0, false, false);
         assert_eq!(plain.right(), 264.0);
         let with_dl = voice_wave_rect(0.0, 0.0, 264.0, false, true);
-        assert_eq!(with_dl.right(), 264.0 - VOICE_DL - 8.0);
+        assert_eq!(with_dl.right(), 264.0 - VOICE_DL - 8.0 - CHEVRON_LANE);
         let with_pill = voice_wave_rect(0.0, 0.0, 264.0, true, false);
-        assert_eq!(with_pill.right(), 264.0 - VOICE_PILL_W - 8.0);
+        assert_eq!(with_pill.right(), 264.0 - VOICE_PILL_W - 8.0 - CHEVRON_LANE);
+    }
+
+    #[test]
+    fn voice_controls_clear_the_chevron_zone() {
+        // A plain voice bubble: content origin 9 px in from the
+        // bubble's left edge and 8 px below its top, inner width
+        // the bubble's width less both side paddings. The speed
+        // pill and the download chip must end at or left of the
+        // chevron zone's left edge, so neither control ever sits
+        // under the chevron whose click opens the menu.
+        let bubble = Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(282.0, 88.0));
+        let inner_w = bubble.width() - 18.0;
+        let zone = chevron_rect(bubble);
+        let pill = voice_pill_rect(bubble.left() + 9.0, bubble.top() + 8.0, inner_w);
+        assert!(pill.right() <= zone.left(), "pill {pill:?} vs zone {zone:?}");
+        let chip = voice_dl_rect(bubble.left() + 9.0, bubble.top() + 8.0, inner_w);
+        assert!(chip.right() <= zone.left(), "chip {chip:?} vs zone {zone:?}");
+    }
+
+    #[test]
+    fn chevron_fade_is_solid_at_the_corner_and_clear_at_its_reaches() {
+        assert_eq!(chevron_fade_alpha(0.0, 0.0), 1.0);
+        assert_eq!(chevron_fade_alpha(CHEVRON_FADE_W, 0.0), 0.0);
+        assert_eq!(chevron_fade_alpha(0.0, CHEVRON_FADE_H), 0.0);
+        assert_eq!(chevron_fade_alpha(CHEVRON_FADE_W, CHEVRON_FADE_H), 0.0);
+        // Halfway along both ramps the two halves multiply.
+        assert!(
+            (chevron_fade_alpha(CHEVRON_FADE_W / 2.0, CHEVRON_FADE_H / 2.0) - 0.25).abs() < 1e-6
+        );
+        // The ramp only ever falls as either distance grows.
+        assert!(chevron_fade_alpha(10.0, 8.0) > chevron_fade_alpha(20.0, 8.0));
+        assert!(chevron_fade_alpha(10.0, 8.0) > chevron_fade_alpha(10.0, 16.0));
     }
 
     #[test]

@@ -839,6 +839,15 @@ impl crate::state::App {
             // Updates feed round owns received statuses.
             return false;
         }
+        if live.chat_jid.ends_with("@broadcast") {
+            // A broadcast list message is not a conversation
+            // message either (the backend drops these at
+            // translation; the same rule at the app boundary):
+            // broadcast lists are not openable conversations
+            // on a linked device, so nothing files, archives,
+            // or notifies for one.
+            return false;
+        }
         let chat_id = jid_id(&live.chat_jid);
         // The chat's activity stamp before this upsert records
         // the message's own: the chat list sorts on the stamp,
@@ -1106,6 +1115,21 @@ impl crate::state::App {
                             }
                             *new_mine = old_mine.clone();
                         }
+                    }
+                }
+            }
+            // Reactions merge like polls: a re-delivered
+            // creation (history sync, a receipt-driven
+            // re-upsert) carries no reactions, because
+            // reactions arrive as their own updates, so letting
+            // its empty summary replace the row would erase
+            // every reaction the mirror has collected. A copy
+            // that states a summary (a channel aggregate) wins;
+            // silence keeps the known counts.
+            if converted.reactions.is_empty() {
+                if let Some((_, old)) = existing_pos.and_then(|pos| entry.get(pos)) {
+                    if !old.reactions.is_empty() {
+                        converted.reactions = old.reactions.clone();
                     }
                 }
             }
@@ -1411,6 +1435,22 @@ impl crate::state::App {
                         .sender_jid
                         .as_deref()
                         .is_some_and(|j| self.blocked_chats.contains(&jid_id(j)));
+                // Whether the message mentions the account
+                // holder: the wire's mentioned JIDs against the
+                // account's own JIDs, device parts aside. It is
+                // the one exception WhatsApp keeps to its rule
+                // that archived chats do not notify, so the
+                // planner needs it beside the archived flag
+                // (the keep-archived step above has already run,
+                // so the flag read here is the settled one).
+                let own_jids = self.own_jids();
+                let mentions_me = !own_jids.is_empty()
+                    && live.mentions.iter().any(|mentioned| {
+                        own_jids.iter().any(|own| {
+                            crate::chat_list::strip_device_part(own)
+                                == crate::chat_list::strip_device_part(mentioned)
+                        })
+                    });
                 self.pending_notifications.push(crate::notify::NotifyRequest {
                     chat_id,
                     title: chat.title.clone(),
@@ -1418,6 +1458,8 @@ impl crate::state::App {
                     muted: chat.muted,
                     blocked,
                     locked: chat.locked,
+                    archived: chat.archived,
+                    mentions_me,
                     sender: live.sender.clone(),
                     // The queued body is the only text the popup
                     // planner can ever show, so a view-once
@@ -1943,12 +1985,12 @@ impl crate::state::App {
     }
 
     /// Sends a composing/paused chat-state for the selected live
-    /// chat, only when the typing-indicators toggle is ON and the
-    /// state actually changed (no per-keystroke spam). Tracked per
+    /// chat, only in live mode and only when the state actually
+    /// changed (no per-keystroke spam). Tracked per
     /// chat: switching chats mid-composing pauses the old chat
     /// instead of orphaning its indicator.
     pub(crate) fn set_typing(&mut self, typing: bool) {
-        if !should_send_typing(self.typing_indicators, self.live_mode) {
+        if !self.live_mode {
             return;
         }
         let chat_id = self.selected_chat;
@@ -1970,24 +2012,6 @@ impl crate::state::App {
         if let Some(jid) = self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()) {
             self.send_backend(BackendCommand::SetTyping { chat_jid: jid, typing });
         }
-    }
-
-    /// Applies a typing-indicators toggle change from the
-    /// Privacy page. Turning the toggle off must also retract a
-    /// composing state already sent: the peer would otherwise
-    /// keep seeing "typing..." until it times out server-side,
-    /// from a client whose user just said indicators are off.
-    /// The retraction goes through [`App::send_typing_to`], which
-    /// does not consult the toggle: the gate in
-    /// [`App::set_typing`] would swallow it.
-    pub(crate) fn set_typing_indicators(&mut self, on: bool) {
-        self.typing_indicators = on;
-        if !on {
-            if let Some(chat_id) = self.typing_sent_for.take() {
-                self.send_typing_to(chat_id, false);
-            }
-        }
-        self.persist_settings();
     }
 }
 
@@ -2785,6 +2809,45 @@ mod reaction_tests {
         assert_eq!(sender_jid.as_deref(), Some(ALICE_JID), "the author is named");
         assert!(!from_me);
         assert_eq!(emoji, "👍");
+    }
+
+    /// A history-sync redelivery of a message that already
+    /// carries reactions must not erase them: a message payload
+    /// never carries the reactions (they arrive as their own
+    /// updates), so the redelivered copy's empty reaction list
+    /// is silence, not a removal. The mirror and the archive
+    /// both keep the counts the reaction updates established.
+    #[test]
+    pub(super) fn sync_redelivery_keeps_reactions() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        let mid = open_message(&mut app, &tx, &ctx, alice_group_message());
+        let chat_id = jid_id(GROUP_JID);
+        tx.send(BackendEvent::ReactionUpdate {
+            chat_jid: GROUP_JID.to_owned(),
+            message_id: "g1".to_owned(),
+            actor: "Alice".to_owned(),
+            emoji: "👍".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(mirror_reactions(&app, chat_id, mid), vec![("👍".to_owned(), 1)]);
+        let mut again = alice_group_message();
+        again.from_history = true;
+        tx.send(BackendEvent::MessageUpsert(again)).unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(
+            mirror_reactions(&app, chat_id, mid),
+            vec![("👍".to_owned(), 1)],
+            "the mirror keeps the reactions across a sync redelivery"
+        );
+        let stored =
+            app.live.as_ref().unwrap().store.as_ref().unwrap().messages(GROUP_JID).unwrap();
+        let row = stored.iter().find(|(m, _)| m.id == "g1").expect("the message is archived");
+        assert_eq!(
+            row.0.reactions,
+            vec![("👍".to_owned(), 1)],
+            "the archive keeps the reactions across a sync redelivery"
+        );
     }
 
     /// Reacting to my own group message needs no sender: the

@@ -1,15 +1,23 @@
 //! The chat doodle background: a tileable field of small
 //! outline glyphs (food, animals, objects, symbols,
-//! weather, travel, music, faces) laid out the way chat
-//! wallpapers lay them out: one glyph per cell of an even
-//! grid, every glyph normalized to the same footprint,
-//! upright or a few degrees off, with tiny circles, dots,
-//! plus and cross marks sprinkled in the gaps between
-//! cells. Drawn in the theme's doodle token so the whole
-//! field sits only a few percent away from the chat
-//! background. Painted by the message stream under the
-//! bubbles when the Appearance setting is on. The glyphs
-//! are our own simple line drawings of everyday subjects.
+//! weather, travel, music, faces) scattered the way chat
+//! wallpapers scatter them: centers start one per cell,
+//! take a jitter of up to half a cell on both axes, then
+//! settle through a separation relaxation, so no row or
+//! column survives and the field has neither clumps nor
+//! voids. Every glyph is normalized to a shared footprint
+//! and then scaled by a per-glyph weight that equalizes
+//! how much ink it lays down, over a wide scale band,
+//! and rotated freely: most glyphs land within about
+//! sixty degrees of upright and a tail lands anywhere.
+//! Tiny circles, dots, plus and cross marks fill the
+//! gaps. The kinds are dealt from a shuffled bag, so no
+//! kind repeats on a fixed rhythm. Drawn in the theme's
+//! doodle token so the whole field sits only a few
+//! percent away from the chat background. Painted by the
+//! message stream under the bubbles when the Appearance
+//! setting is on. The glyphs are our own simple line
+//! drawings of everyday subjects.
 
 use egui::{Color32, Painter, Pos2, Rect, Stroke};
 
@@ -18,14 +26,36 @@ use egui::{Color32, Painter, Pos2, Rect, Stroke};
 const TILE: f32 = 660.0;
 const STROKE_W: f32 = 1.3;
 
-/// The layout grid: one glyph stamp per cell.
+/// The layout grid: glyph centers start one per cell
+/// before the jitter and relaxation scatter them.
 const GRID: usize = 12;
 const CELL: f32 = TILE / GRID as f32;
 
+/// The closest two glyph centers may settle, in pixels.
+/// The relaxation pushes any pair nearer than this
+/// apart, so the scattered field keeps an even density.
+const MIN_SEP: f32 = 40.0;
+
+/// Glyph centers stay at least this far inside the tile
+/// edge. It exceeds the largest drawn glyph radius, so
+/// every glyph still sits fully inside the tile and the
+/// field repeats without seams even after the scatter.
+const MARGIN: f32 = 30.0;
+
 /// Every glyph is normalized so its largest dimension
-/// lands on this shared footprint, so the whole field
-/// reads at one size.
-const FOOTPRINT: f32 = 38.0;
+/// lands on this shared footprint before its ink weight
+/// is applied. The footprint is about three fifths of
+/// the cell pitch, the proportion the reference
+/// wallpaper keeps between a glyph and the space
+/// around it.
+const FOOTPRINT: f32 = 33.0;
+
+/// The smallest footprint a glyph may draw at. The
+/// scale draw clamps to it so the lightest glyphs
+/// (Plus, weight 0.55) stay inside the shared
+/// footprint band by construction instead of only
+/// when the draw happens to land high.
+const MIN_FOOTPRINT: f32 = 18.0;
 
 /// One stamp in the tile: its center, scale, rotation in
 /// radians, and which drawing to stamp.
@@ -38,7 +68,7 @@ struct Stamp {
     kind: Glyph,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Glyph {
     Star,
     Smiley,
@@ -239,53 +269,350 @@ fn extent(kind: Glyph) -> f32 {
     }
 }
 
-/// The scale a stamp is actually drawn at: glyphs are
-/// normalized onto the shared footprint, micro-fillers
-/// draw at their literal scale.
-fn eff_scale(stamp: &Stamp) -> f32 {
-    match stamp.kind {
-        Glyph::TinyCircle | Glyph::TinyDot | Glyph::TinyPlus | Glyph::TinyCross => stamp.scale,
-        kind => stamp.scale * FOOTPRINT / extent(kind),
+/// Per-glyph ink weight. Normalizing on the largest
+/// dimension alone leaves glyphs with very different
+/// amounts of line work: measured from the drawing
+/// primitives, a snowflake lays down about nine times
+/// the ink of a squiggle at the same footprint, and a
+/// plain ring (a tiny natural extent blown up to the
+/// full footprint) reads larger than everything around
+/// it. Each weight scales its glyph toward the field's
+/// median ink, by the square root of the ink ratio,
+/// clamped so no glyph is distorted past recognition.
+/// Plus is the one deliberate exception: two strokes
+/// with a tiny natural extent make it a filler-class
+/// mark, so it is held near half size instead of being
+/// inflated into a full-size sign.
+const fn weight(kind: Glyph) -> f32 {
+    match kind {
+        Glyph::Star => 1.05,
+        Glyph::Smiley => 0.91,
+        Glyph::Music => 1.06,
+        Glyph::Camera => 0.82,
+        Glyph::Heart => 1.28,
+        Glyph::Plane => 0.99,
+        Glyph::Flower => 0.78,
+        Glyph::Bolt => 1.19,
+        Glyph::Squiggle => 1.28,
+        Glyph::Ring => 0.78,
+        Glyph::Sun => 1.18,
+        Glyph::Moon => 1.05,
+        Glyph::Cloud => 1.21,
+        Glyph::Umbrella => 1.00,
+        Glyph::Coffee => 0.95,
+        Glyph::Cat => 0.80,
+        Glyph::Fish => 1.00,
+        Glyph::Anchor => 1.00,
+        Glyph::Bell => 1.04,
+        Glyph::Book => 0.89,
+        Glyph::Gift => 0.78,
+        Glyph::Key => 1.22,
+        Glyph::Envelope => 0.93,
+        Glyph::Phone => 1.07,
+        Glyph::Headphones => 1.15,
+        Glyph::Rocket => 1.02,
+        Glyph::Balloon => 1.23,
+        Glyph::IceCream => 0.98,
+        Glyph::Pizza => 1.09,
+        Glyph::Cherries => 0.98,
+        Glyph::Leaf => 1.15,
+        Glyph::Mountain => 1.11,
+        Glyph::Wave => 1.28,
+        Glyph::Snowflake => 0.78,
+        Glyph::Crown => 0.90,
+        Glyph::Diamond => 0.81,
+        Glyph::Trophy => 1.02,
+        Glyph::Kite => 1.05,
+        Glyph::House => 0.82,
+        Glyph::Tent => 0.90,
+        Glyph::Raindrop => 1.21,
+        Glyph::Glasses => 1.25,
+        Glyph::Clock => 0.92,
+        Glyph::Scissors => 1.00,
+        Glyph::Pencil => 0.95,
+        Glyph::Paperclip => 0.93,
+        Glyph::Bulb => 1.17,
+        Glyph::Globe => 0.78,
+        Glyph::Pin => 1.01,
+        Glyph::Chat => 0.93,
+        Glyph::Plus => 0.55,
+        Glyph::Note => 1.14,
+        Glyph::TinyCircle | Glyph::TinyDot | Glyph::TinyPlus | Glyph::TinyCross => 1.0,
     }
 }
 
-const STAMP_COUNT: usize = 2 * GRID * GRID;
+/// The scale a stamp is actually drawn at: glyphs are
+/// normalized onto the shared footprint and adjusted
+/// by their ink weight, micro-fillers draw at their
+/// literal scale.
+fn eff_scale(stamp: &Stamp) -> f32 {
+    match stamp.kind {
+        Glyph::TinyCircle | Glyph::TinyDot | Glyph::TinyPlus | Glyph::TinyCross => stamp.scale,
+        kind => stamp.scale * weight(kind) * FOOTPRINT / extent(kind),
+    }
+}
 
-/// Builds the field: one glyph per grid cell, centered in
-/// its cell with a few pixels of jitter, a tight scale
-/// band, and at most a few degrees of rotation on a
-/// minority of stamps; then one micro-filler per cell
-/// corner, in the gaps between cells.
+/// Glyph stamps plus two micro-filler layers. The
+/// second filler layer only fills about half the cells,
+/// so the array is sized for the worst case and unused
+/// slots keep scale 0, which the painter skips.
+const STAMP_COUNT: usize = 3 * GRID * GRID;
+
+/// Toroidal distance squared between two points in the
+/// tile, in pixels: the tile wraps, so a point near one
+/// edge is close to a point near the opposite edge.
+const fn dist2(ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let mut dx = ax - bx;
+    if dx < 0.0 {
+        dx = -dx;
+    }
+    if dx > TILE / 2.0 {
+        dx = TILE - dx;
+    }
+    let mut dy = ay - by;
+    if dy < 0.0 {
+        dy = -dy;
+    }
+    if dy > TILE / 2.0 {
+        dy = TILE - dy;
+    }
+    dx * dx + dy * dy
+}
+
+/// Whether putting `kind` at stamp position `at` would
+/// place it within the minimum separation of another
+/// stamp of the same kind, ignoring the two slots a
+/// swap is about to exchange. Kinds are compared by
+/// discriminant: derived `PartialEq` is not callable
+/// in a const context.
+const fn conflicts(
+    bag: &[Glyph; GRID * GRID],
+    xs: &[f32; GRID * GRID],
+    ys: &[f32; GRID * GRID],
+    kind: Glyph,
+    at: usize,
+    skip_a: usize,
+    skip_b: usize,
+) -> bool {
+    const MIN_SEP2: f32 = 118.0 * 118.0;
+    let mut j = 0;
+    while j < GRID * GRID {
+        if j != at
+            && j != skip_a
+            && j != skip_b
+            && bag[j] as u8 == kind as u8
+            && dist2(xs[j], ys[j], xs[at], ys[at]) < MIN_SEP2
+        {
+            return true;
+        }
+        j += 1;
+    }
+    false
+}
+
+/// Clamps a glyph center into the margin band.
+const fn clamp_pos(v: f32) -> f32 {
+    if v < MARGIN {
+        MARGIN
+    } else if v > TILE - MARGIN {
+        TILE - MARGIN
+    } else {
+        v
+    }
+}
+
+/// One relaxation sweep over the glyph centers: every
+/// pair closer than MIN_SEP (measured toroidally, so
+/// the seam counts like any other gap) pushes apart
+/// along the line between them, and centers re-clamp
+/// into the margin band after each move. The push
+/// factor uses the squared-distance ratio, which tracks
+/// the exact factor near the target distance, and is
+/// capped so a near-coincident pair cannot fling its
+/// glyphs across the tile in a single pass. Returns
+/// the largest push factor applied, so the caller can
+/// stop once every violation is within a hair of the
+/// target instead of sweeping forever.
+const fn relax(xs: &mut [f32; GRID * GRID], ys: &mut [f32; GRID * GRID]) -> f32 {
+    let mut max_k = 0.0f32;
+    let mut i = 0;
+    while i < GRID * GRID {
+        let mut j = i + 1;
+        while j < GRID * GRID {
+            let mut dx = xs[j] - xs[i];
+            if dx > TILE / 2.0 {
+                dx -= TILE;
+            }
+            if dx < -TILE / 2.0 {
+                dx += TILE;
+            }
+            let mut dy = ys[j] - ys[i];
+            if dy > TILE / 2.0 {
+                dy -= TILE;
+            }
+            if dy < -TILE / 2.0 {
+                dy += TILE;
+            }
+            let mut d2 = dx * dx + dy * dy;
+            if d2 < 4.0 {
+                // Near-coincident: separate along a fixed
+                // axis chosen by the pair's parity.
+                if (i + j) % 2 == 0 {
+                    dx = MIN_SEP * 0.5;
+                    dy = 0.0;
+                } else {
+                    dx = 0.0;
+                    dy = MIN_SEP * 0.5;
+                }
+                d2 = MIN_SEP * MIN_SEP * 0.25;
+            }
+            if d2 < MIN_SEP * MIN_SEP {
+                let mut k = 0.22 * (MIN_SEP * MIN_SEP / d2 - 1.0);
+                if k > 0.6 {
+                    k = 0.6;
+                }
+                if k > max_k {
+                    max_k = k;
+                }
+                xs[i] = clamp_pos(xs[i] - dx * k);
+                ys[i] = clamp_pos(ys[i] - dy * k);
+                xs[j] = clamp_pos(xs[j] + dx * k);
+                ys[j] = clamp_pos(ys[j] + dy * k);
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    max_k
+}
+
+/// Builds the field. Glyph kinds are dealt from a bag
+/// holding two full sets of the 52 kinds plus 40 more,
+/// shuffled whole, then repaired so no kind sits within
+/// two cells of itself; dealing from a bag kills the
+/// fixed rhythm a repeating sequence would stamp across
+/// the field. Glyph centers start one per cell, take a
+/// uniform jitter of up to half a cell on both axes so
+/// no row or column survives, then settle through the
+/// relaxation until no two sit closer than MIN_SEP.
+/// Rotations are drawn wide and scales range over a
+/// wide band. One micro-filler lands at a random spot
+/// in each cell and about half the cells get a second,
+/// smaller one at another random spot, so the gaps fill
+/// the way the reference wallpaper fills them instead
+/// of forming a second lattice.
 const fn build_stamps() -> [Stamp; STAMP_COUNT] {
     let mut rng = Rng(0x5EED_1234_ABCD_0001);
-    // Shuffle the kinds so a repeat never sits next to
-    // the same kind.
-    let mut kinds = KINDS;
+    // The bag: two full sets of kinds in order, with the
+    // last 40 slots replaced by the head of a shuffled
+    // set, so every kind appears two or three times per
+    // tile with no fixed order.
+    let mut bag = [Glyph::Ring; GRID * GRID];
+    let mut i = 0;
+    while i < GRID * GRID {
+        bag[i] = KINDS[i % KINDS.len()];
+        i += 1;
+    }
+    let mut extra = KINDS;
     let mut i = KINDS.len() - 1;
     while i > 0 {
         let j = (rng.next() % (i as u64 + 1)) as usize;
-        kinds.swap(i, j);
+        extra.swap(i, j);
         i -= 1;
     }
-    let blank = Stamp { x: 0.0, y: 0.0, scale: 1.0, rot: 0.0, kind: Glyph::Ring };
-    let mut out = [blank; STAMP_COUNT];
+    let mut i = 0;
+    while i < 40 {
+        bag[2 * KINDS.len() + i] = extra[i];
+        i += 1;
+    }
+    // Shuffle the whole bag.
+    let mut i = GRID * GRID - 1;
+    while i > 0 {
+        let j = (rng.next() % (i as u64 + 1)) as usize;
+        bag.swap(i, j);
+        i -= 1;
+    }
+    // Glyph centers: one per cell, then a uniform
+    // jitter of up to half a cell on both axes breaks
+    // every row and column, and the relaxation settles
+    // the scatter so it keeps an even density.
+    let mut xs = [0.0f32; GRID * GRID];
+    let mut ys = [0.0f32; GRID * GRID];
     let mut idx = 0;
     let mut row = 0;
     while row < GRID {
         let mut col = 0;
         while col < GRID {
-            let rot = if rng.frac() < 0.35 { rng.signed() * 0.12 } else { 0.0 };
-            out[idx] = Stamp {
-                x: col as f32 * CELL + CELL / 2.0 + rng.signed() * 5.0,
-                y: row as f32 * CELL + CELL / 2.0 + rng.signed() * 5.0,
-                scale: 0.92 + rng.frac() * 0.13,
-                rot,
-                kind: kinds[idx % KINDS.len()],
-            };
+            xs[idx] = clamp_pos(col as f32 * CELL + CELL / 2.0 + rng.signed() * (CELL / 2.0));
+            ys[idx] = clamp_pos(row as f32 * CELL + CELL / 2.0 + rng.signed() * (CELL / 2.0));
             idx += 1;
             col += 1;
         }
         row += 1;
+    }
+    let mut pass = 0;
+    while pass < 64 {
+        if relax(&mut xs, &mut ys) < 0.008 {
+            break;
+        }
+        pass += 1;
+    }
+    // Repair: a kind that landed within two cells of
+    // itself swaps with another slot whose kind fits
+    // here and which this kind fits in turn, both
+    // checked against every other stamp, so a swap
+    // never creates a new repeat. Any slot can be the
+    // partner, including earlier ones and the slots
+    // across the tile seam.
+    let mut pass = 0;
+    while pass < 16 {
+        let mut changed = false;
+        let mut i = 0;
+        while i < GRID * GRID {
+            if conflicts(&bag, &xs, &ys, bag[i], i, i, i) {
+                let mut step = 1;
+                while step < GRID * GRID {
+                    let k = (i + step) % (GRID * GRID);
+                    if bag[k] as u8 != bag[i] as u8
+                        && !conflicts(&bag, &xs, &ys, bag[k], i, i, k)
+                        && !conflicts(&bag, &xs, &ys, bag[i], k, i, k)
+                    {
+                        bag.swap(i, k);
+                        changed = true;
+                        break;
+                    }
+                    step += 1;
+                }
+            }
+            i += 1;
+        }
+        if !changed {
+            break;
+        }
+        pass += 1;
+    }
+    let blank = Stamp { x: 0.0, y: 0.0, scale: 0.0, rot: 0.0, kind: Glyph::TinyDot };
+    let mut out = [blank; STAMP_COUNT];
+    let mut idx = 0;
+    while idx < GRID * GRID {
+        // Rotations spread wide: three quarters of
+        // glyphs land anywhere within about sixty five
+        // degrees of upright, and the remaining quarter
+        // lands anywhere at all, some near upside down,
+        // the way the reference scatters them.
+        let rot = if rng.frac() < 0.75 {
+            rng.signed() * 1.15
+        } else {
+            rng.signed() * std::f32::consts::PI
+        };
+        let kind = bag[idx];
+        // The wide scale range would let the lightest
+        // glyphs fall under the footprint band; lift
+        // their scale floor so the band holds for
+        // every glyph, not just the lucky draws.
+        let scale = (0.80 + rng.frac() * 0.50).max(MIN_FOOTPRINT / (FOOTPRINT * weight(kind)));
+        out[idx] = Stamp { x: xs[idx], y: ys[idx], scale, rot, kind };
+        idx += 1;
     }
     const FILLERS: [Glyph; 4] =
         [Glyph::TinyCircle, Glyph::TinyDot, Glyph::TinyPlus, Glyph::TinyCross];
@@ -294,16 +621,39 @@ const fn build_stamps() -> [Stamp; STAMP_COUNT] {
         let mut fx = 0;
         while fx < GRID {
             out[idx] = Stamp {
-                x: fx as f32 * CELL,
-                y: fy as f32 * CELL,
-                scale: 0.55 + rng.frac() * 0.5,
-                rot: 0.0,
+                x: fx as f32 * CELL + rng.frac() * CELL,
+                y: fy as f32 * CELL + rng.frac() * CELL,
+                scale: 0.40 + rng.frac() * 0.38,
+                rot: rng.signed() * 1.2,
                 kind: FILLERS[(rng.next() % 4) as usize],
             };
             idx += 1;
             fx += 1;
         }
         fy += 1;
+    }
+    // A second, smaller filler at another random spot
+    // in about three fifths of the cells, weighted
+    // toward the smallest marks.
+    const SPOT_FILLERS: [Glyph; 4] =
+        [Glyph::TinyDot, Glyph::TinyCircle, Glyph::TinyDot, Glyph::TinyPlus];
+    let mut cy = 0;
+    while cy < GRID {
+        let mut cx = 0;
+        while cx < GRID {
+            if rng.frac() < 0.6 {
+                out[idx] = Stamp {
+                    x: cx as f32 * CELL + rng.frac() * CELL,
+                    y: cy as f32 * CELL + rng.frac() * CELL,
+                    scale: 0.35 + rng.frac() * 0.30,
+                    rot: rng.signed() * 1.2,
+                    kind: SPOT_FILLERS[(rng.next() % 4) as usize],
+                };
+                idx += 1;
+            }
+            cx += 1;
+        }
+        cy += 1;
     }
     out
 }
@@ -333,7 +683,9 @@ pub(crate) fn paint(painter: &Painter, rect: Rect, color: Color32) {
         while tx < rect.right() {
             let origin = Pos2::new(tx, ty);
             for stamp in STAMPS {
-                draw_glyph(&painter, stamp, origin, stroke, color);
+                if stamp.scale > 0.0 {
+                    draw_glyph(&painter, stamp, origin, stroke, color);
+                }
             }
             tx += TILE;
         }
@@ -1639,6 +1991,225 @@ fn draw_glyph(painter: &Painter, stamp: &Stamp, origin: Pos2, stroke: Stroke, co
                 stroke,
                 false,
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn is_filler(kind: Glyph) -> bool {
+        matches!(kind, Glyph::TinyCircle | Glyph::TinyDot | Glyph::TinyPlus | Glyph::TinyCross)
+    }
+
+    fn live() -> Vec<&'static Stamp> {
+        STAMPS.iter().filter(|s| s.scale > 0.0).collect()
+    }
+
+    /// The shipped field once dealt kinds from one shuffled
+    /// sequence repeated over the grid, so every stamp's
+    /// successor 52 cells later (four rows down, four
+    /// columns over) was the same kind: a fixed diagonal
+    /// rhythm of repeats. The bag deal plus the separation
+    /// repair must keep any kind at least two cells away
+    /// from itself.
+    #[test]
+    fn glyph_kinds_never_repeat_close_by() {
+        let glyphs: Vec<&Stamp> = live().into_iter().filter(|s| !is_filler(s.kind)).collect();
+        assert_eq!(glyphs.len(), GRID * GRID);
+        for a in 0..glyphs.len() {
+            for b in a + 1..glyphs.len() {
+                if glyphs[a].kind == glyphs[b].kind {
+                    assert!(
+                        dist2(glyphs[a].x, glyphs[a].y, glyphs[b].x, glyphs[b].y) >= 105.0 * 105.0,
+                        "a kind repeats closer than 105 px"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The shipped fillers sat exactly on the cell corners,
+    /// a second visible lattice. The field must carry the
+    /// denser two-layer filler count, scattered off the
+    /// lattice.
+    #[test]
+    fn fillers_are_denser_and_off_the_lattice() {
+        let fillers: Vec<&Stamp> = live().into_iter().filter(|s| is_filler(s.kind)).collect();
+        assert!(fillers.len() >= 190, "expected the denser filler layers, got {}", fillers.len());
+        let on_lattice = fillers
+            .iter()
+            .filter(|s| {
+                let fx = (s.x / CELL).fract().abs();
+                let fy = (s.y / CELL).fract().abs();
+                (fx < 0.01 || fx > 0.99) && (fy < 0.01 || fy > 0.99)
+            })
+            .count();
+        assert!(
+            on_lattice < fillers.len() / 10,
+            "fillers still sit on the corner lattice: {on_lattice} of {}",
+            fillers.len()
+        );
+    }
+
+    /// After footprint normalization and ink weighting,
+    /// every glyph's drawn footprint stays in one band.
+    /// The band is wider than a uniform field would use,
+    /// because scales now range widely; Plus still sits
+    /// at the bottom by design (see `weight`) and the
+    /// heaviest glyphs stay under the top.
+    #[test]
+    fn glyph_footprints_stay_in_one_band() {
+        for s in live().into_iter().filter(|s| !is_filler(s.kind)) {
+            let fp = FOOTPRINT * weight(s.kind) * s.scale;
+            assert!((18.0..=56.0).contains(&fp), "footprint {fp} out of band");
+        }
+    }
+
+    /// The builder is a pure function of its fixed seed:
+    /// two builds produce the identical field, so the
+    /// tile renders the same on every run and machine.
+    #[test]
+    fn field_is_deterministic() {
+        let a = build_stamps();
+        let b = build_stamps();
+        for (x, y) in a.iter().zip(b.iter()) {
+            assert_eq!(x.kind as u8, y.kind as u8);
+            assert_eq!((x.x, x.y, x.scale, x.rot), (y.x, y.y, y.scale, y.rot));
+        }
+    }
+
+    /// The tidy field sat on its cell centers. After the
+    /// half-cell jitter the average drift from the home
+    /// centers must be a large fraction of the cell, and
+    /// the share of glyphs whose coordinates still fall
+    /// in the narrow band around the old center lines
+    /// must stay far below the lattice value of one (a
+    /// fully random scatter would give about 0.18; the
+    /// one-per-cell coverage keeps some correlation).
+    /// A handful of glyphs may sit near their home
+    /// center where the margin clamp pins an edge cell's
+    /// outward jitter back onto the band.
+    #[test]
+    fn glyphs_leave_the_lattice() {
+        let glyphs: Vec<&Stamp> = live().into_iter().filter(|s| !is_filler(s.kind)).collect();
+        let mut near_center = 0;
+        let mut drift = 0.0f32;
+        let mut band_x = 0;
+        let mut band_y = 0;
+        for (idx, s) in glyphs.iter().enumerate() {
+            let cx = (idx % GRID) as f32 * CELL + CELL / 2.0;
+            let cy = (idx / GRID) as f32 * CELL + CELL / 2.0;
+            let d = ((s.x - cx) * (s.x - cx) + (s.y - cy) * (s.y - cy)).sqrt();
+            if d < 2.0 {
+                near_center += 1;
+            }
+            drift += d;
+            if (22.5..=32.5).contains(&(s.x % CELL)) {
+                band_x += 1;
+            }
+            if (22.5..=32.5).contains(&(s.y % CELL)) {
+                band_y += 1;
+            }
+        }
+        assert!(near_center <= 8, "{near_center} glyphs still sit on their cell centers");
+        let mean = drift / glyphs.len() as f32;
+        assert!(mean > 12.0, "mean drift from cell centers only {mean}");
+        let n = glyphs.len() as f32;
+        assert!(band_x as f32 / n < 0.40, "x coordinates still hug the center lines");
+        assert!(band_y as f32 / n < 0.40, "y coordinates still hug the center lines");
+    }
+
+    /// Rotations spread the way the reference spreads
+    /// them: most glyphs visibly tilted, a real tail
+    /// past sixty degrees, and at least one glyph near
+    /// upside down.
+    #[test]
+    fn glyph_rotations_spread_wide() {
+        let glyphs: Vec<&Stamp> = live().into_iter().filter(|s| !is_filler(s.kind)).collect();
+        let n = glyphs.len() as f32;
+        let tilted = glyphs.iter().filter(|s| s.rot.abs() > 0.25).count() as f32 / n;
+        let steep = glyphs.iter().filter(|s| s.rot.abs() > 1.15).count() as f32 / n;
+        let max = glyphs.iter().fold(0.0f32, |m, s| m.max(s.rot.abs()));
+        assert!(tilted > 0.65, "only {tilted} of glyphs visibly tilted");
+        assert!(steep > 0.10, "only {steep} of glyphs past sixty five degrees");
+        assert!(max > 2.0, "steepest glyph only {max} rad");
+    }
+
+    /// The relaxation's promise: no two glyph centers
+    /// settle closer than the separation target (a hair
+    /// of slack for the stopping tolerance), measured
+    /// toroidally so the seam counts like any other gap.
+    #[test]
+    fn glyph_centers_keep_their_separation() {
+        let glyphs: Vec<&Stamp> = live().into_iter().filter(|s| !is_filler(s.kind)).collect();
+        let mut min = f32::MAX;
+        for a in 0..glyphs.len() {
+            for b in a + 1..glyphs.len() {
+                let d = dist2(glyphs[a].x, glyphs[a].y, glyphs[b].x, glyphs[b].y).sqrt();
+                if d < min {
+                    min = d;
+                }
+            }
+        }
+        assert!(min >= 38.0, "closest glyph centers {min} px apart");
+    }
+
+    /// Even density: a 4 by 4 cut of the tile holds
+    /// roughly a sixteenth of the glyphs in every block,
+    /// and no sampled point in the tile is far from the
+    /// nearest glyph, so the scatter has neither clumps
+    /// nor voids.
+    #[test]
+    fn glyph_density_has_no_clumps_or_voids() {
+        let glyphs: Vec<&Stamp> = live().into_iter().filter(|s| !is_filler(s.kind)).collect();
+        let block = TILE / 4.0;
+        for by in 0..4 {
+            for bx in 0..4 {
+                let count = glyphs
+                    .iter()
+                    .filter(|s| {
+                        s.x >= bx as f32 * block
+                            && s.x < (bx + 1) as f32 * block
+                            && s.y >= by as f32 * block
+                            && s.y < (by + 1) as f32 * block
+                    })
+                    .count();
+                assert!((3..=16).contains(&count), "block {bx},{by} holds {count} glyphs");
+            }
+        }
+        let mut worst = 0.0f32;
+        let mut sy = 11.0;
+        while sy < TILE {
+            let mut sx = 11.0;
+            while sx < TILE {
+                let mut best = f32::MAX;
+                for s in &glyphs {
+                    let d = dist2(sx, sy, s.x, s.y);
+                    if d < best {
+                        best = d;
+                    }
+                }
+                if best.sqrt() > worst {
+                    worst = best.sqrt();
+                }
+                sx += 22.0;
+            }
+            sy += 22.0;
+        }
+        assert!(worst <= 95.0, "a spot sits {worst} px from the nearest glyph");
+    }
+
+    /// Every glyph, at its widest drawn radius, still
+    /// sits fully inside the tile, so the repeated field
+    /// shows no seam.
+    #[test]
+    fn glyphs_stay_inside_the_tile() {
+        for s in live().into_iter().filter(|s| !is_filler(s.kind)) {
+            let r = FOOTPRINT * weight(s.kind) * s.scale / 2.0 + STROKE_W;
+            assert!(s.x - r >= -1.0 && s.x + r <= TILE + 1.0, "glyph crosses the tile edge in x");
+            assert!(s.y - r >= -1.0 && s.y + r <= TILE + 1.0, "glyph crosses the tile edge in y");
         }
     }
 }

@@ -1,5 +1,11 @@
 # Bundled fonts
 
+`roboto-Regular.ttf`, `roboto-Medium.ttf` and `roboto-Bold.ttf` are
+builds of **Roboto** (© Google LLC, https://github.com/googlefonts/roboto),
+licensed under the Apache License 2.0 (full text: `ROBOTO-LICENSE.txt`
+in this folder). Latin subsets as served by Google Fonts. Roboto is
+the app's UI typeface, the family WhatsApp uses on Android.
+
 `bold.ttf` and `oblique.ttf` are builds of
 **Liberation Sans Bold** and **Liberation Sans Italic**
 (© 2007–2012 Red Hat, Inc.), licensed under the SIL Open Font License
@@ -12,7 +18,8 @@ package.
 Project Authors, https://github.com/rsms/inter), licensed under the
 SIL Open Font License 1.1 (full text: `INTER-LICENSE.txt` in this
 folder). Subsetted to Latin + common punctuation with fontTools.
-Inter is the app's UI typeface.
+Inter is the fallback face behind Roboto in every family: it
+carries symbols the Roboto Latin subset does not.
 
 `noto-arabic-Regular.ttf` and `noto-arabic-Bold.ttf` are subset
 builds of **Noto Sans Arabic** (© The Noto Sans Arabic Project

@@ -2198,6 +2198,37 @@ impl App {
         self.global_search.hits = hits;
     }
 
+    /// Profile photos for the chats the current global search
+    /// hits belong to, resolved through the shared avatar
+    /// funnel ([`App::chat_avatar_photo_for`]): the same
+    /// resolution the chat list rows and the conversation
+    /// header use, so a result row wears its chat's picture
+    /// instead of always falling back to the painted form.
+    /// Keyed by chat id, one resolution per distinct hit chat.
+    /// Only the identity the funnel reads (id, kind, title) is
+    /// collected per chat, never the chat with its history.
+    pub(crate) fn search_photos(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> std::collections::HashMap<u64, egui::TextureId> {
+        let mut inputs: Vec<(u64, core::model::ChatKind, String)> = Vec::new();
+        for hit in &self.global_search.hits {
+            if inputs.iter().any(|(id, _, _)| *id == hit.chat_id) {
+                continue;
+            }
+            if let Some(chat) = self.chats.iter().find(|c| c.id == hit.chat_id) {
+                inputs.push((chat.id, chat.kind, chat.title.clone()));
+            }
+        }
+        let mut out = std::collections::HashMap::new();
+        for (id, kind, title) in &inputs {
+            if let Some(tex) = self.chat_avatar_photo_for(ctx, *id, *kind, title) {
+                out.insert(*id, tex);
+            }
+        }
+        out
+    }
+
     /// The Messages section under the chat rows while the list
     /// search carries a query (section 25): one row per match
     /// on the shared chat-row geometry (the Starred panel's
@@ -2217,6 +2248,7 @@ impl App {
             );
             return;
         }
+        let photos = self.search_photos(ui.ctx());
         let hits = std::mem::take(&mut self.global_search.hits);
         let mut open: Option<(u64, u64)> = None;
         crate::widgets::show_scroll_area(
@@ -2238,11 +2270,12 @@ impl App {
                     let rect = row.rect;
                     let painter = ui.painter();
                     if let Some(chat) = self.chats.iter().find(|c| c.id == hit.chat_id) {
-                        crate::widgets::paint_chat_avatar(
+                        crate::widgets::paint_chat_avatar_photo(
                             painter,
                             row.avatar_center(),
                             AVATAR_R,
                             chat,
+                            photos.get(&chat.id).copied(),
                         );
                     }
                     let text_left = row.text_left();
@@ -2316,8 +2349,9 @@ impl App {
 
 #[cfg(test)]
 mod search_tests {
-    use super::{chat_preview_display, preview_adds_beyond_label, search_snippet};
-    use core::model::{Chat, PreviewMedia};
+    use super::{chat_preview_display, preview_adds_beyond_label, search_snippet, App};
+    use crate::state::Args;
+    use core::model::{Chat, ChatKind, PreviewMedia};
 
     fn chat(preview: &str, sender: Option<&str>, media: Option<PreviewMedia>) -> Chat {
         let mut chat = core::model::demo_announcement_chat();
@@ -2361,6 +2395,77 @@ mod search_tests {
         assert_eq!(search_snippet("one\nlazy\ntwo", "lazy"), "one lazy two");
         // No match: the head stands in.
         assert_eq!(search_snippet("nothing here", "zzz"), "nothing here");
+    }
+
+    fn app() -> (App, egui::Context) {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = App::new(Args::for_test(), &ctx);
+        app.chats = core::model::demo_chats();
+        for chat in &mut app.chats {
+            chat.messages = core::model::demo_messages_for(chat.id);
+        }
+        (app, ctx)
+    }
+
+    /// A search hit row resolves the same portrait the chat
+    /// list paints for its chat: the identical texture, through
+    /// the shared funnel, not a second resolution that could
+    /// drift from the list's.
+    #[test]
+    fn search_rows_resolve_the_chat_list_photo() {
+        let (mut app, ctx) = app();
+        app.search = "handover".to_owned();
+        app.refresh_global_search();
+        let sarah = app
+            .chats
+            .iter()
+            .find(|c| c.title == "Sarah Miller")
+            .expect("the demo set has Sarah Miller")
+            .id;
+        assert!(
+            app.global_search.hits.iter().any(|h| h.chat_id == sarah),
+            "the demo query lands a hit in Sarah Miller's chat"
+        );
+        let list_photo = app.demo_photos(&ctx).get(&sarah).copied();
+        assert!(list_photo.is_some(), "the chat list paints Sarah's portrait");
+        let search_photos = app.search_photos(&ctx);
+        assert_eq!(
+            search_photos.get(&sarah).copied(),
+            list_photo,
+            "a search row resolves the identical texture the chat list paints"
+        );
+    }
+
+    /// A chat the list shows without a photo (a demo group)
+    /// resolves to nothing for its search rows too: the
+    /// resolver never invents a picture the list lacks.
+    #[test]
+    fn search_photos_invent_nothing_the_list_lacks() {
+        let (mut app, ctx) = app();
+        let group = app
+            .chats
+            .iter()
+            .find(|c| c.kind == ChatKind::Group)
+            .expect("the demo set has a group")
+            .clone();
+        app.global_search.hits.push(crate::state::GlobalHit {
+            chat_id: group.id,
+            msg_id: 1,
+            chat_title: group.title.clone(),
+            sender: None,
+            snippet: "x".to_owned(),
+            when: "Today".to_owned(),
+        });
+        assert!(
+            !app.demo_photos(&ctx).contains_key(&group.id),
+            "the chat list shows this group without a photo"
+        );
+        let photos = app.search_photos(&ctx);
+        assert!(
+            !photos.contains_key(&group.id),
+            "a chat the list shows without a photo resolves to nothing"
+        );
     }
 
     #[test]

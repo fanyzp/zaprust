@@ -330,16 +330,32 @@ impl crate::state::App {
         ctx: &egui::Context,
         chat: &core::model::Chat,
     ) -> Option<egui::TextureId> {
+        self.chat_avatar_photo_for(ctx, chat.id, chat.kind, &chat.title)
+    }
+
+    /// The same resolution as [`App::chat_avatar_photo`] for a
+    /// surface that holds only a chat's identity: the funnel
+    /// reads nothing beyond the id, the kind and the title, so
+    /// a caller with no `Chat` at hand (the global search rows)
+    /// resolves the identical photo without cloning the chat
+    /// and its message history.
+    pub(crate) fn chat_avatar_photo_for(
+        &mut self,
+        ctx: &egui::Context,
+        id: u64,
+        kind: core::model::ChatKind,
+        title: &str,
+    ) -> Option<egui::TextureId> {
         if self.live.is_some() {
-            let jid = self.live.as_ref().and_then(|s| s.jids.get(&chat.id)).cloned();
+            let jid = self.live.as_ref().and_then(|s| s.jids.get(&id)).cloned();
             if let Some(jid) = jid {
                 self.ensure_avatar(ctx, &jid);
                 return self.live_avatar(&jid).map(|tex| tex.id());
             }
             return None;
         }
-        if chat.kind == core::model::ChatKind::Dm {
-            return self.demo_avatar(ctx, &chat.title);
+        if kind == core::model::ChatKind::Dm {
+            return self.demo_avatar(ctx, title);
         }
         None
     }

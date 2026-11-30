@@ -1399,7 +1399,13 @@ impl crate::state::App {
         Some(QuotedRef {
             message_id,
             sender_jid,
-            excerpt: excerpt.chars().take(200).collect(),
+            // The excerpt is resolved at send time, not read
+            // from the snapshot parked when the reply was
+            // armed: a target edited since then quotes its
+            // edited text, and a target deleted for everyone
+            // since then quotes its tombstone placeholder,
+            // never the wiped body (see `quote_excerpt_now`).
+            excerpt: self.quote_excerpt_now(*id, excerpt),
             remote_jid: None,
         })
     }

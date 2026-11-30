@@ -1985,8 +1985,6 @@ pub(crate) struct ComposerState {
     pub(crate) rich_menu_open: bool,
     /// The poll builder draft, when open.
     pub(crate) poll_draft: Option<PollDraft>,
-    /// The interactive message builder draft, when open.
-    pub(crate) interactive_draft: Option<InteractiveDraft>,
     /// The event builder draft, when open (attach menu).
     pub(crate) event_draft: Option<EventDraft>,
     /// Files staged in the composer (attach menu), sent together.
@@ -3139,107 +3137,6 @@ pub(crate) struct App {
     pub(crate) update: UpdateState,
 }
 
-/// The shape an interactive message draft takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum InteractiveShape {
-    Buttons,
-    List,
-    Carousel,
-}
-
-/// One list section in an interactive draft: a title and its
-/// rows as (title, description) pairs.
-#[derive(Debug, Clone)]
-pub(crate) struct InteractiveSectionDraft {
-    pub(crate) title: String,
-    pub(crate) rows: Vec<(String, String)>,
-}
-
-/// One carousel card in an interactive draft.
-#[derive(Debug, Clone)]
-pub(crate) struct InteractiveCardDraft {
-    pub(crate) title: String,
-    pub(crate) body: String,
-    pub(crate) buttons: Vec<String>,
-}
-
-/// An interactive message under construction in the composer
-/// menu. One draft type for the three shapes; the
-/// fields a shape does not use stay empty. Caps mirror the
-/// renderer and the wire builders: 3 buttons, 5 sections of
-/// 10 rows, 2 cards of 2 buttons.
-#[derive(Debug, Clone)]
-pub(crate) struct InteractiveDraft {
-    pub(crate) shape: InteractiveShape,
-    /// Buttons text / list title / carousel body.
-    pub(crate) text: String,
-    /// Buttons shape: the footer line.
-    pub(crate) footer: String,
-    /// Buttons shape: the button labels.
-    pub(crate) buttons: Vec<String>,
-    /// List shape: the description under the title.
-    pub(crate) description: String,
-    /// List shape: the label heading the rows.
-    pub(crate) button_label: String,
-    /// List shape: the sections.
-    pub(crate) sections: Vec<InteractiveSectionDraft>,
-    /// Carousel shape: the cards.
-    pub(crate) cards: Vec<InteractiveCardDraft>,
-}
-
-impl InteractiveDraft {
-    pub(crate) fn new() -> Self {
-        Self {
-            shape: InteractiveShape::Buttons,
-            text: String::new(),
-            footer: String::new(),
-            buttons: vec![String::new()],
-            description: String::new(),
-            button_label: String::new(),
-            sections: vec![InteractiveSectionDraft {
-                title: String::new(),
-                rows: vec![(String::new(), String::new())],
-            }],
-            cards: vec![InteractiveCardDraft {
-                title: String::new(),
-                body: String::new(),
-                buttons: vec![String::new()],
-            }],
-        }
-    }
-
-    /// Whether the draft can be sent: every required field
-    /// filled, every offered choice labeled. The builder's
-    /// Send button enables exactly on this, so a click can
-    /// never produce an invalid message.
-    pub(crate) fn valid(&self) -> bool {
-        if self.text.trim().is_empty() {
-            return false;
-        }
-        match self.shape {
-            InteractiveShape::Buttons => {
-                !self.buttons.is_empty() && self.buttons.iter().all(|b| !b.trim().is_empty())
-            }
-            InteractiveShape::List => {
-                !self.button_label.trim().is_empty()
-                    && !self.sections.is_empty()
-                    && self.sections.iter().all(|section| {
-                        !section.rows.is_empty()
-                            && section.rows.iter().all(|(title, _)| !title.trim().is_empty())
-                    })
-            }
-            InteractiveShape::Carousel => {
-                !self.cards.is_empty()
-                    && self.cards.iter().all(|card| {
-                        !card.title.trim().is_empty()
-                            && !card.buttons.is_empty()
-                            && card.buttons.iter().all(|b| !b.trim().is_empty())
-                    })
-            }
-        }
-    }
-}
-
 /// A poll under construction in the composer menu.
 #[derive(Debug, Clone)]
 pub(crate) struct PollDraft {
@@ -3542,7 +3439,6 @@ impl App {
                 stack_h: 84.0,
                 rich_menu_open: false,
                 poll_draft: None,
-                interactive_draft: None,
                 event_draft: None,
                 staged: Vec::new(),
                 staged_caption: String::new(),
@@ -4103,6 +3999,34 @@ impl App {
     /// wrong chat even if the per-chat parking is bypassed.
     pub(crate) fn in_open_conversation(&self, msg_id: u64) -> bool {
         self.conversation.iter().any(|m| m.id == msg_id)
+    }
+
+    /// The excerpt a quote of `msg_id` must carry if it is
+    /// used now: the target's CURRENT body in the open
+    /// conversation, not the snapshot parked in
+    /// `composer.reply_to` when the reply was armed. A message
+    /// edited since the reply was armed quotes its edited
+    /// text, and a message deleted for everyone since then
+    /// quotes the placeholder its tombstone carries, never
+    /// the wiped text itself: the parked snapshot would
+    /// smuggle a deleted body onto the wire inside the quote
+    /// (and into the local echo), defeating the deletion for
+    /// every recipient. A target outside the open
+    /// conversation keeps the parked snapshot; the send paths
+    /// apply their own boundary checks to it.
+    pub(crate) fn quote_excerpt_now(&self, msg_id: u64, snapshot: &str) -> String {
+        match self.conversation.iter().find(|m| m.id == msg_id) {
+            // A deleted row quotes its tombstone, never its
+            // body: the revoke normally replaces the body with
+            // the placeholder, but a late edit landing after
+            // the revoke can write text back into the row
+            // without clearing the flag, and that text was
+            // wiped on purpose. The words are the ones the
+            // bubble itself paints for such a row.
+            Some(m) if m.deleted && !m.deleted_by_sender => "This message was deleted".to_owned(),
+            Some(m) => m.body.chars().take(80).collect(),
+            None => snapshot.to_owned(),
+        }
     }
 
     /// Moves the composer state between chats: everything the
@@ -5308,6 +5232,81 @@ mod tests {
         assert!(app.live_quote_for_reply().is_none(), "a foreign quote must not resolve");
     }
 
+    /// The wire quote is resolved at send time: a target
+    /// edited after the reply was armed quotes its edited
+    /// text, not the snapshot the composer parked at arm time.
+    #[test]
+    fn live_quote_for_reply_uses_the_current_body_after_an_edit() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.protocol_ids.insert(2001, "proto-2001".to_owned());
+        // The reply was armed against the pre-edit text.
+        app.composer.reply_to =
+            Some((2001, "Sarah Miller".to_owned(), "original wording".to_owned()));
+        // The author edits the message while the reply sits
+        // armed in the composer.
+        if let Some(msg) = app.conversation.iter_mut().find(|m| m.id == 2001) {
+            msg.body = "edited wording".to_owned();
+            msg.edited = true;
+        }
+        let quoted = app.live_quote_for_reply().expect("an in-chat target must resolve");
+        assert_eq!(quoted.excerpt, "edited wording", "the quote carries the current body");
+    }
+
+    /// A target deleted for everyone after the reply was
+    /// armed quotes its tombstone placeholder, never the
+    /// wiped text: the parked snapshot must not smuggle a
+    /// deleted body onto the wire inside the quote.
+    #[test]
+    fn live_quote_for_reply_never_quotes_deleted_text() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.protocol_ids.insert(2001, "proto-2001".to_owned());
+        app.composer.reply_to =
+            Some((2001, "Sarah Miller".to_owned(), "the secret wording".to_owned()));
+        // The revoke lands while the reply sits armed: the
+        // mirror replaces the body with the placeholder,
+        // exactly as `apply_revoke` does.
+        if let Some(msg) = app.conversation.iter_mut().find(|m| m.id == 2001) {
+            msg.deleted = true;
+            msg.body = "This message was deleted".to_owned();
+        }
+        let quoted = app.live_quote_for_reply().expect("an in-chat target must resolve");
+        assert_eq!(quoted.excerpt, "This message was deleted");
+        assert!(
+            !quoted.excerpt.contains("secret"),
+            "deleted text must never ride inside a quote: {}",
+            quoted.excerpt
+        );
+    }
+
+    /// The deleted-row guard does not rely on the revoke
+    /// having replaced the body: a late edit landing after
+    /// the revoke can write text back into a row whose
+    /// deletion flag stands, and the quote must still carry
+    /// the tombstone, never that text.
+    #[test]
+    fn live_quote_for_reply_never_quotes_a_deleted_row_body() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.protocol_ids.insert(2001, "proto-2001".to_owned());
+        app.composer.reply_to =
+            Some((2001, "Sarah Miller".to_owned(), "the secret wording".to_owned()));
+        if let Some(msg) = app.conversation.iter_mut().find(|m| m.id == 2001) {
+            msg.deleted = true;
+            // The body still holds the wiped text, as a late
+            // edit after the revoke would leave it.
+            msg.body = "the secret wording".to_owned();
+        }
+        let quoted = app.live_quote_for_reply().expect("an in-chat target must resolve");
+        assert_eq!(quoted.excerpt, "This message was deleted");
+        assert!(
+            !quoted.excerpt.contains("secret"),
+            "a deleted row's body must never ride inside a quote: {}",
+            quoted.excerpt
+        );
+    }
+
     /// The staged-send backstop: a stage whose owning chat is
     /// not the open one (a switch that never parked) is refused
     /// and dropped, never delivered into the open chat.
@@ -5639,6 +5638,27 @@ mod tests {
     /// Single-pane pane selection: a fresh app shows the list
     /// (nothing is open over it); selecting a chat is what opens
     /// the conversation pane, which is also how the --select-chat
+    /// Edit arms only on a settled message: an echo
+    /// still Sending, or one whose send Failed, has no server
+    /// copy to edit, so start_edit leaves the composer
+    /// untouched; once the same message is Delivered the edit
+    /// arms normally.
+    #[test]
+    fn start_edit_refuses_an_unsettled_echo() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        for delivery in [core::model::Delivery::Sending, core::model::Delivery::Failed] {
+            app.conversation.iter_mut().find(|m| m.id == 2001).unwrap().delivery = Some(delivery);
+            app.start_edit(2001);
+            assert_eq!(app.composer.editing_id, None, "no edit arms on an unsettled echo");
+            assert!(app.composer.draft.is_empty(), "the draft is untouched");
+        }
+        app.conversation.iter_mut().find(|m| m.id == 2001).unwrap().delivery =
+            Some(core::model::Delivery::Delivered);
+        app.start_edit(2001);
+        assert_eq!(app.composer.editing_id, Some(2001), "a settled message edits normally");
+    }
+
     /// QA flag lands on the conversation at narrow widths.
     #[test]
     fn selecting_a_chat_opens_the_conversation_pane() {

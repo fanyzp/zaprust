@@ -383,7 +383,17 @@ impl App {
                                     });
                                     ui.add_space(SP_HALF);
                                 }
-                                if let Some((_, qsender, qbody)) = self.composer.reply_to.clone() {
+                                if let Some((qid, qsender, qsnapshot)) =
+                                    self.composer.reply_to.clone()
+                                {
+                                    // The bar shows the quote as
+                                    // it stands now, not as it was
+                                    // when the reply was armed: an
+                                    // edited target shows its
+                                    // edited text, a deleted one
+                                    // its placeholder (see
+                                    // `quote_excerpt_now`).
+                                    let qbody = self.quote_excerpt_now(qid, &qsnapshot);
                                     // The reply bar is an inner
                                     // card inside the pill (the
                                     // depth rule: the
@@ -1045,6 +1055,16 @@ impl App {
                                     // on the wire (extendedText context),
                                     // not just on the local echo.
                                     let quoted = self.live_quote_for_reply();
+                                    // The echo carries the same
+                                    // excerpt the wire just took
+                                    // (resolved at send time by
+                                    // `live_quote_for_reply`), so
+                                    // the local quote cannot show
+                                    // text the sent quote does
+                                    // not, most importantly a body
+                                    // deleted since the reply was
+                                    // armed.
+                                    let wire_excerpt = quoted.as_ref().map(|q| q.excerpt.clone());
                                     self.send_live_text(&body, quoted);
                                     // Attach the quote
                                     // context to the local
@@ -1054,7 +1074,7 @@ impl App {
                                         if reply_in_chat {
                                             if let Some(echo) = self.conversation.last_mut() {
                                                 echo.quoted_sender = Some(qs);
-                                                echo.quoted_body = Some(qb);
+                                                echo.quoted_body = Some(wire_excerpt.unwrap_or(qb));
                                             }
                                         }
                                     }
@@ -1074,10 +1094,17 @@ impl App {
                                             stamp.clone(),
                                         )
                                     };
-                                    if let Some((_, qs, qb)) = self.composer.reply_to.take() {
+                                    if let Some((qid, qs, qb)) = self.composer.reply_to.take() {
                                         if reply_in_chat {
                                             msg.quoted_sender = Some(qs);
-                                            msg.quoted_body = Some(qb);
+                                            // Resolved at send time
+                                            // like the live quote, so
+                                            // a target edited or
+                                            // deleted since the reply
+                                            // was armed is not quoted
+                                            // with its stale text.
+                                            msg.quoted_body =
+                                                Some(self.quote_excerpt_now(qid, &qb));
                                         }
                                     }
                                     self.conversation.push(msg.clone());

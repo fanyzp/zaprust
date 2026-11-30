@@ -513,6 +513,19 @@ impl App {
         }
         self.updates.feed.retain(|e| e.status.timestamp > horizon);
         self.updates.mine.retain(|e| e.status.timestamp > horizon);
+        // The maps keyed by status protocol ID must not
+        // outlive the statuses they describe: a pruned status
+        // takes its viewed mark and its reaction actors with
+        // it, or both maps grow by every status ever received.
+        let live: std::collections::HashSet<&str> = self
+            .updates
+            .feed
+            .iter()
+            .chain(self.updates.mine.iter())
+            .map(|e| e.status.id.as_str())
+            .collect();
+        self.updates.viewed.retain(|id| live.contains(id.as_str()));
+        self.updates.reaction_actors.retain(|id, _| live.contains(id.as_str()));
     }
 
     /// Opens the viewer on one author's run. `author` is the
@@ -2237,6 +2250,42 @@ mod tests {
         assert!(!app.updates.viewed.contains("s1"));
         app.apply_status_revoked("m1");
         assert!(app.updates.mine.is_empty());
+    }
+
+    #[test]
+    fn prune_drops_the_maps_of_pruned_statuses() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.apply_status_received(status("old", SARAH, "Sarah", "expired", 1_000, false));
+        app.apply_status_received(status("new", SARAH, "Sarah", "fresh", 91_000, false));
+        app.updates.viewed.insert("old".to_owned());
+        app.updates.viewed.insert("new".to_owned());
+        app.updates.reaction_actors.insert(
+            "old".to_owned(),
+            std::collections::HashMap::from([(
+                "628333@s.whatsapp.net".to_owned(),
+                "❤️".to_owned(),
+            )]),
+        );
+        app.updates.reaction_actors.insert(
+            "new".to_owned(),
+            std::collections::HashMap::from([(
+                "628333@s.whatsapp.net".to_owned(),
+                "👍".to_owned(),
+            )]),
+        );
+        app.prune_statuses();
+        assert_eq!(app.updates.feed.len(), 1);
+        assert!(
+            !app.updates.viewed.contains("old"),
+            "a pruned status takes its viewed mark with it"
+        );
+        assert!(
+            !app.updates.reaction_actors.contains_key("old"),
+            "a pruned status takes its reaction actors with it"
+        );
+        assert!(app.updates.viewed.contains("new"));
+        assert!(app.updates.reaction_actors.contains_key("new"));
     }
 
     #[test]

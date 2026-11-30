@@ -2031,7 +2031,16 @@ pub(crate) fn search_snippet(body: &str, query: &str) -> String {
     let byte_at =
         |char_idx: usize| flat.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(flat.len());
     let start_byte = crate::widgets::ceil_grapheme_boundary(&flat, byte_at(start));
-    let end_byte = crate::widgets::floor_grapheme_boundary(&flat, byte_at(end));
+    let mut end_byte = crate::widgets::floor_grapheme_boundary(&flat, byte_at(end));
+    // The window must never floor the match itself away: when
+    // the match's own cluster runs past the window's end (one
+    // long ZWJ chain, say), the floored end can land before
+    // the match and the snippet would show only the ellipsis.
+    // Extend the end to the match cluster's end in that case.
+    let match_end_byte = byte_at(match_at + match_len);
+    if end_byte < match_end_byte {
+        end_byte = crate::widgets::ceil_grapheme_boundary(&flat, match_end_byte - 1);
+    }
     let mut out = String::new();
     if start > 0 {
         out.push('\u{2026}');
@@ -2368,6 +2377,19 @@ mod search_tests {
     }
 
     #[test]
+    fn snippet_window_keeps_a_match_spanning_the_window_end() {
+        // The match is one long ZWJ chain that runs far past
+        // the window's trailing context: flooring the window
+        // end used to land before the match, so the snippet
+        // showed only the ellipsis and hid the very text the
+        // user searched for.
+        let body = format!("👨{} tail", "\u{200d}👩".repeat(40));
+        let out = search_snippet(&body, "👨");
+        assert!(out.contains("👨\u{200d}👩"), "the matched grapheme survives: {out}");
+        assert_ne!(out, "…");
+    }
+
+    #[test]
     fn snippet_head_never_splits_a_cluster() {
         // The no-match head cut used to be a raw char take: a
         // ZWJ sequence straddling it left the snippet ending on
@@ -2636,6 +2658,7 @@ mod hit_date_tests {
 
     #[test]
     fn hit_dates_follow_the_active_locale() {
+        let _lock = crate::i18n::LOCALE_TEST_LOCK.lock().unwrap();
         // Regression: hit_date matched the day formatter's
         // English words, so under Indonesian a hit from today
         // showed the day word instead of its clock. Resolve

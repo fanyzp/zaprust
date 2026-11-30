@@ -1153,7 +1153,13 @@ fn chevron_fade_alpha(dx: f32, dy: f32) -> f32 {
 /// tile away from the card's corner) and its right edge, each
 /// vertex carrying the fade alpha for its position, all scaled
 /// by the hover factor `f`.
-fn paint_chevron_fade(painter: &egui::Painter, rect: Rect, fill: Color32, corner_radius: f32, f: f32) {
+fn paint_chevron_fade(
+    painter: &egui::Painter,
+    rect: Rect,
+    fill: Color32,
+    corner_radius: f32,
+    f: f32,
+) {
     let right = rect.right();
     let top = rect.top();
     // The patch never reaches past the bubble's own edges: on
@@ -1165,20 +1171,16 @@ fn paint_chevron_fade(painter: &egui::Painter, rect: Rect, fill: Color32, corner
         let a = chevron_fade_alpha(dx / fw * CHEVRON_FADE_W, dy / fh * CHEVRON_FADE_H) * f;
         Color32::from_rgba_unmultiplied(fill.r(), fill.g(), fill.b(), (255.0 * a) as u8)
     };
-    let mut boundary: Vec<Pos2> = vec![
-        Pos2::new(right - fw, top),
-        Pos2::new(right - corner_radius, top),
-    ];
+    let mut boundary: Vec<Pos2> =
+        vec![Pos2::new(right - fw, top), Pos2::new(right - corner_radius, top)];
     if corner_radius > 0.0 {
         // The arc between the top edge and the right edge,
         // centred one radius in from both.
         let c = Pos2::new(right - corner_radius, top + corner_radius);
         for step in 1..4 {
             let ang = (step as f32 / 4.0) * std::f32::consts::FRAC_PI_2;
-            boundary.push(Pos2::new(
-                c.x + corner_radius * ang.sin(),
-                c.y - corner_radius * ang.cos(),
-            ));
+            boundary
+                .push(Pos2::new(c.x + corner_radius * ang.sin(), c.y - corner_radius * ang.cos()));
         }
         boundary.push(Pos2::new(right, top + corner_radius));
     } else {
@@ -4275,7 +4277,9 @@ mod tests {
         assert_eq!(chevron_fade_alpha(0.0, CHEVRON_FADE_H), 0.0);
         assert_eq!(chevron_fade_alpha(CHEVRON_FADE_W, CHEVRON_FADE_H), 0.0);
         // Halfway along both ramps the two halves multiply.
-        assert!((chevron_fade_alpha(CHEVRON_FADE_W / 2.0, CHEVRON_FADE_H / 2.0) - 0.25).abs() < 1e-6);
+        assert!(
+            (chevron_fade_alpha(CHEVRON_FADE_W / 2.0, CHEVRON_FADE_H / 2.0) - 0.25).abs() < 1e-6
+        );
         // The ramp only ever falls as either distance grows.
         assert!(chevron_fade_alpha(10.0, 8.0) > chevron_fade_alpha(20.0, 8.0));
         assert!(chevron_fade_alpha(10.0, 8.0) > chevron_fade_alpha(10.0, 16.0));

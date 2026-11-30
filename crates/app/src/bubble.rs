@@ -188,7 +188,7 @@ pub(crate) enum BubbleAction {
     OpenOrder(u64),
     /// Vote for poll option `usize` in the poll message `u64`.
     Vote(u64, usize),
-    /// Answer an interactive message (row 19): the message
+    /// Answer an interactive message: the message
     /// id, whether the choice came from a list's rows rather
     /// than buttons, and the choice's wire id and display
     /// text.
@@ -212,7 +212,7 @@ pub(crate) enum BubbleAction {
     ContextMenu(u64),
 }
 
-/// Interactive message geometry (row 19), shared by the
+/// Interactive message geometry, shared by the
 /// measure, paint and hit-test passes so the three can never
 /// disagree: a choice chip is 30 px tall with a 4 px gap, a
 /// list row is 26 px (36 with a description line) and a
@@ -520,7 +520,7 @@ pub(crate) fn photo_tile_h(aspect: Option<f32>, w: f32) -> f32 {
 }
 
 /// Tile height when a photo's aspect is unknown: the
-/// long-standing 300 by 200 card proportion's height (P2-26).
+/// long-standing 300 by 200 card proportion's height.
 const PHOTO_TILE_FALLBACK_H: f32 = 200.0;
 
 /// The cover-crop UV window for painting a texture of size
@@ -1135,7 +1135,7 @@ fn paint_embed(
         // Full form: a wide image band across the card's top,
         // the text block below it. The band's backing is the
         // card's own fill, never a panel token: one inner card,
-        // one parent (audit I11).
+        // one parent.
         let img = Rect::from_min_size(Pos2::new(x, y), Vec2::new(inner_w, EMBED_WIDE_IMG_H));
         painter.rect_filled(
             img,
@@ -1274,8 +1274,8 @@ pub(crate) fn message_bubble(
     let small_font = FontId::proportional(10.0);
     let text_color = rgb(t.text_primary);
     let secondary = rgb(t.text_secondary);
-    // Mention color is the read-tick token in both modes
-    // (P2-19): the token already carries the mode-appropriate
+    // Mention color is the read-tick token in both modes.
+    // The token already carries the mode-appropriate
     // blue, so no hard-coded light-mode value remains here.
     let mention_color = rgb(t.tick_read);
 
@@ -2009,7 +2009,7 @@ pub(crate) fn message_bubble(
                     }
                     MessageKind::Buttons { ref buttons, .. } if !mine => {
                         // A tap on a choice chip answers the
-                        // message (row 19); the chip geometry is
+                        // message; the chip geometry is
                         // the shared interactive layout above.
                         response.interact_pointer_pos().and_then(|pos| {
                             if pos.x < rect.left() + pad_x || pos.x > rect.right() - pad_x {
@@ -2062,8 +2062,8 @@ pub(crate) fn message_bubble(
                         ref sections,
                         ..
                     } if !mine => {
-                        // A tap on a row answers with that row
-                        // (row 19): walk the same stacked
+                        // A tap on a row answers with that row:
+                        // walk the same stacked
                         // geometry the paint pass lays out. The
                         // walk computes a hit instead of
                         // returning early: a return inside this
@@ -2360,7 +2360,7 @@ pub(crate) fn message_bubble(
                     inner_w,
                     Some(crate::theme::TEXT_BODY * BODY_LEADING),
                 );
-                // Cross-message selection (row 129): the
+                // Cross-message selection: the
                 // highlight paints under the text, and the
                 // galley registers for the stream's hit tests.
                 let highlights = crate::conversation::selection::highlights_for(ui, msg.id);
@@ -2935,7 +2935,7 @@ pub(crate) fn message_bubble(
                     );
                     // The chip's steps derive from the card
                     // fill it rests on, never from a panel
-                    // token (audit I2).
+                    // token.
                     let dl_base = core::theme::pressed_step(core::theme::pressed_step(if mine {
                         t.bubble_out
                     } else {
@@ -3043,7 +3043,7 @@ pub(crate) fn message_bubble(
                     );
                     // The chip's steps derive from the card
                     // fill it rests on, never from a panel
-                    // token (audit I2).
+                    // token.
                     let dl_base = core::theme::pressed_step(core::theme::pressed_step(if mine {
                         t.bubble_out
                     } else {
@@ -3081,7 +3081,7 @@ pub(crate) fn message_bubble(
                 let mut oy = y + body_galley.size().y + 8.0;
                 // u64: the backend clamps each option count
                 // to u32::MAX on its own, so a plain u32 sum
-                // of two wire-max options overflows (item 88).
+                // of two wire-max options overflows.
                 let total: u64 = options.iter().map(|o| u64::from(o.1)).sum::<u64>().max(1);
                 for (opt_idx, (label, votes)) in options.iter().enumerate() {
                     painter.rect_stroke(
@@ -3374,7 +3374,7 @@ pub(crate) fn message_bubble(
                 // The pin disc is an inner element of this
                 // bubble, so it takes the bubble's own inner
                 // step like the document disc, not a panel
-                // token (audit I1 and I11).
+                // token.
                 painter.circle_filled(Pos2::new(x + 15.0, cy), 13.0, inner_card_fill(t, mine));
                 crate::icons::draw(
                     painter,
@@ -3481,8 +3481,7 @@ pub(crate) fn message_bubble(
                     // The card is the bubble's ONE inner card:
                     // its fill is the bubble's own pressed step
                     // and it carries no border stroke, so depth
-                    // comes from the fill step alone (audit I3
-                    // and I11).
+                    // comes from the fill step alone.
                     painter.rect_filled(
                         card_rect,
                         CornerRadius::same(INNER_CARD_RADIUS),
@@ -3573,8 +3572,8 @@ pub(crate) fn message_bubble(
                         Vec2::new(inner_w, INTERACTIVE_CHIP_H),
                     );
                     // One inner card, fill only: inner cards
-                    // take no border stroke in either direction
-                    // (audit I3); the fill step is the depth.
+                    // take no border stroke in either direction;
+                    // the fill step is the depth.
                     painter.rect_filled(chip, CornerRadius::same(8), inner_card_fill(t, mine));
                     let label_color = if mine { secondary } else { rgb(t.accent) };
                     // One line per chip, ellipsized to the
@@ -3612,7 +3611,7 @@ pub(crate) fn message_bubble(
             }
             MessageKind::ListMsg { description, button_label, footer, sections } => {
                 // Title, description, then the sections of
-                // rows (row 19). On a received message the
+                // rows. On a received message the
                 // rows are the answer control; on my own they
                 // are static text.
                 let g = layout_text(ui, body_text, body_font.clone(), text_color, inner_w);
@@ -3700,7 +3699,7 @@ pub(crate) fn message_bubble(
                         // The row card paints in both directions:
                         // the same content never floats on the
                         // bubble in one direction and sits on a
-                        // card in the other (audit I9).
+                        // card in the other.
                         let row_rect = Rect::from_min_size(Pos2::new(x, cy), Vec2::new(inner_w, h));
                         painter.rect_filled(
                             row_rect,
@@ -3942,7 +3941,7 @@ pub(crate) fn message_album(
             );
         }
         // No hairline between tiles: resting surfaces carry no
-        // frame stroke (audit I3); the 2 px grid gap separates
+        // frame stroke; the 2 px grid gap separates
         // the tiles on its own.
         let resp = ui
             .interact(rect, egui::Id::unique(("album_tile", item.id)), egui::Sense::click())

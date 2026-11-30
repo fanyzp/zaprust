@@ -7,7 +7,7 @@ use core::model::{Chat, Message};
 use core::theme::{ThemeId, Tokens};
 use eframe::egui::{self};
 
-/// The QA treatment overrides (qc1654 Item W): hidden flags
+/// The QA treatment overrides: hidden flags
 /// that restamp the surface-vitality treatment for one run so
 /// candidate captures can sweep emboss strength, ladder
 /// separation, and neutral warmth. All unset is the shipped
@@ -43,7 +43,7 @@ impl TreatmentOverride {
 /// Resolves the active token source to a token set: a named
 /// preset's table when `preset` names a shipped preset, else
 /// the built-in scheme for `dark`, generated from the canonical
-/// seed constant (qc1654 Item K: there is no user seed). An
+/// seed constant (there is no user seed). An
 /// unknown preset id falls back to the built-in scheme, the
 /// same graceful degradation the settings load applies. The
 /// calibration adjust and the app's glow stamp apply to both
@@ -110,7 +110,7 @@ pub(crate) struct Args {
     saturation: f32,
     contrast: f32,
     preset: Option<String>,
-    /// QA hooks for the qc1654 Item W candidate captures
+    /// QA hooks for the candidate captures
     /// (--emboss / --ladder / --warmth): restamp the surface
     /// treatment for this run only; nothing persists.
     treatment_override: TreatmentOverride,
@@ -559,7 +559,7 @@ pub(crate) enum LayoutMode {
     Portrait,
 }
 
-/// The shell's width budget (qc1654 Claim J extension): the
+/// The shell's width budget: the
 /// rail takes a fixed 60, the list panel is bounded between
 /// its minimum and maximum, and the conversation column has
 /// a minimum of 550, the narrowest column that still holds
@@ -732,7 +732,7 @@ pub(crate) enum UiConfirm {
     /// following again needs the invite link, so it confirms
     /// like the other destructive actions.
     UnfollowChannel { chat_id: u64, name: String },
-    /// Cancel one of my events (P7 row 50): every member sees
+    /// Cancel one of my events: every member sees
     /// the event as canceled, and this client cannot un-cancel
     /// it, so it confirms like the other destructive actions.
     /// Carries the event's chat, message and name.
@@ -779,13 +779,12 @@ pub(crate) enum UiConfirm {
     /// Delete one message for everyone (design standard
     /// section 24): the revoke cannot be undone, so the
     /// context menu's delete row parks it here and only the
-    /// modal's confirm button performs it (qc1656 MEDIUM-2).
+    /// modal's confirm button performs it.
     DeleteMessageEveryone { msg_id: u64 },
     /// Delete one message for me only (design standard
     /// section 24): the message leaves this account on every
     /// device and this client cannot restore it, so it
-    /// confirms like the other destructive actions
-    /// (qc1656 MEDIUM-2).
+    /// confirms like the other destructive actions.
     DeleteMessageForMe { msg_id: u64 },
     /// Log out: unlink this device from the account. Confirming
     /// sends the backend's disconnect command; the local chats
@@ -1043,7 +1042,7 @@ pub(crate) struct UpdatesState {
     /// the 24-hour prune read time as the anchor plus elapsed
     /// real time, so a scripted timeline in test mode ages in
     /// its own era instead of the wall clock emptying the
-    /// feed at once (the guarded-clock pattern, P1-53).
+    /// feed at once (the guarded-clock pattern).
     pub(crate) clock_anchor: Option<(i64, std::time::Instant)>,
 }
 
@@ -1277,13 +1276,13 @@ pub(crate) struct MemberRow {
     pub(crate) label: String,
     pub(crate) detail: Option<String>,
     pub(crate) admin: bool,
-    /// The member's own label in this group (row 65), shown
+    /// The member's own label in this group, shown
     /// as a chip on the row; `None` when they have not set
     /// one.
     pub(crate) member_label: Option<String>,
 }
 
-/// One reported message in the admin dock section (row 65):
+/// One reported message in the admin dock section:
 /// the report as the backend answered it, with the archived
 /// body filled in when this device holds the message.
 #[derive(Clone)]
@@ -1315,7 +1314,7 @@ pub(crate) struct GroupsState {
     pub(crate) invite_link: Option<(u64, String)>,
     /// The add-participant address awaiting its outcome
     /// (chat id, address as sent): the input keeps the text
-    /// until the refreshed member list lands (P2-37), so a
+    /// until the refreshed member list lands, so a
     /// failed add never eats what the user typed.
     pub(crate) participant_add_awaiting: Option<(u64, String)>,
     /// Per-group membership approval state as last reported by
@@ -1332,7 +1331,7 @@ pub(crate) struct GroupsState {
     pub(crate) join_link_open: bool,
     pub(crate) join_link_input: String,
     pub(crate) join_link_error: Option<String>,
-    /// The account's own member label per group (row 65), as
+    /// The account's own member label per group, as
     /// the backend last reported it (its own participant row
     /// or a confirmed set). Drives the label editor's draft.
     pub(crate) own_member_labels: std::collections::HashMap<u64, String>,
@@ -1344,15 +1343,15 @@ pub(crate) struct GroupsState {
     /// A SetOwnMemberLabel command is in flight for this
     /// chat; its outcome event clears the flag and speaks.
     pub(crate) member_label_pending: Option<u64>,
-    /// The add-participant "share recent messages" switch
-    /// (row 64): when on, an add carries the group's recent
+    /// The add-participant "share recent messages" switch:
+    /// when on, an add carries the group's recent
     /// eligible history to the new members.
     pub(crate) share_history: bool,
-    /// The chat whose last history share failed retryably
-    /// (row 64): the dock offers the retry while this is set.
+    /// The chat whose last history share failed retryably:
+    /// the dock offers the retry while this is set.
     pub(crate) history_retry_chat: Option<u64>,
-    /// Reported messages for the group whose dock is open
-    /// (row 65): (chat id, rows). Admin-only section.
+    /// Reported messages for the group whose dock is open:
+    /// (chat id, rows). Admin-only section.
     pub(crate) reported: Option<(u64, Vec<ReportedRow>)>,
     /// Chats whose reported list was already requested this
     /// panel session.
@@ -1395,7 +1394,7 @@ pub(crate) struct NewChatState {
     pub(crate) error: Option<String>,
 }
 
-/// A cross-message text selection (row 129): the anchor and
+/// A cross-message text selection: the anchor and
 /// focus as (message id, character index into the message's
 /// painted body text). Either direction is stored as made;
 /// stream order normalizes it at highlight and copy time.
@@ -1482,19 +1481,19 @@ pub(crate) struct CatalogState {
     pub(crate) failed: Option<String>,
     /// Collections, once fetched (`None` until then).
     pub(crate) collections: Option<Vec<backend::LiveCollection>>,
-    /// A collections fetch is in flight (item 259).
+    /// A collections fetch is in flight.
     pub(crate) collections_loading: bool,
 }
 
 impl CatalogState {
     /// Which fetches opening the catalog must dispatch for
     /// this state, as (catalog page, collections): a failed
-    /// first page is retried on reopen (item 105: item 93's
+    /// first page is retried on reopen (the
     /// entry creation made the failure record permanent,
     /// and an opener that only fetches for a missing entry
     /// could never retry it), and collections that never
     /// landed are asked for unless a fetch is already in
-    /// flight (item 259: a failed fetch and one stranded
+    /// flight (a failed fetch and one stranded
     /// by a session end both leave collections missing, and
     /// only the in-flight flag tells them apart from a
     /// landed answer; a landed empty answer is
@@ -1513,7 +1512,7 @@ impl CatalogState {
     /// survive an empty view too: a page of only hidden
     /// products lands empty with its cursor alive, and an
     /// empty branch that returns first strands the rest
-    /// of the catalog (item 132).
+    /// of the catalog.
     pub(crate) fn offers_next_page(&self) -> bool {
         self.after.is_some() && !self.loading
     }
@@ -1850,8 +1849,7 @@ pub(crate) struct ComposerState {
     pub(crate) rich_menu_open: bool,
     /// The poll builder draft, when open.
     pub(crate) poll_draft: Option<PollDraft>,
-    /// The interactive message builder draft, when open
-    /// (row 19).
+    /// The interactive message builder draft, when open.
     pub(crate) interactive_draft: Option<InteractiveDraft>,
     /// The event builder draft, when open (attach menu).
     pub(crate) event_draft: Option<EventDraft>,
@@ -1953,7 +1951,7 @@ pub(crate) struct GlobalSearch {
     /// The query the cached hits belong to.
     pub(crate) query: String,
     /// The stamp of the inputs the cached hits were
-    /// computed from (item 154): the archive's content
+    /// computed from: the archive's content
     /// revision and the roster's lock/title fold in live
     /// mode, the per-chat message folds in demo mode. A
     /// matching query with a moved stamp recomputes.
@@ -1986,8 +1984,7 @@ pub(crate) struct ChatSearch {
     /// A changed key recomputes the matches; an unchanged one
     /// reuses them. The fold covers body and the deleted flag,
     /// the fields the matcher reads that an in-place edit or
-    /// revoke changes without moving any other key part
-    /// (item 92).
+    /// revoke changes without moving any other key part.
     pub(crate) cache_key: (String, usize, u64, u64, u64),
     /// Matching message ids in conversation order.
     pub(crate) matches: Vec<u64>,
@@ -2142,10 +2139,10 @@ pub(crate) struct App {
     /// [`effective_pixels_per_point`]).
     pub(crate) zoom_percent: u32,
     pub(crate) enter_sends: bool,
-    /// Composer spell checking (row 128): underline
+    /// Composer spell checking: underline
     /// misspellings in the draft. Persisted in settings.json.
     pub(crate) spell_check: bool,
-    /// The personal dictionary (row 128): words the user
+    /// The personal dictionary: words the user
     /// added, persisted in settings.json.
     pub(crate) spell_personal: Vec<String>,
     /// The personal dictionary as edited in Settings: one
@@ -2191,8 +2188,7 @@ pub(crate) struct App {
     /// directly follow the previous one is a reopen (the
     /// visit ended while Settings was closed), which is
     /// what releases the own business profile's failed-fetch
-    /// latch when Settings reopens straight onto Business
-    /// (item 196).
+    /// latch when Settings reopens straight onto Business.
     pub(crate) settings_painted_frame: Option<u64>,
     pub(crate) pair_mode: PairMode,
     /// The full international number the pairing request
@@ -2261,11 +2257,11 @@ pub(crate) struct App {
     /// (the pass is throttled to once per second).
     pub(crate) last_expiry_scan: u64,
     /// When the expiry pass last ran its full reconciliation
-    /// scan over the live mirror (qc1644): the ephemeral
+    /// scan over the live mirror: the ephemeral
     /// index drives the per-second sweep, and the full scan
     /// remains as a correctness net at most once a minute.
     pub(crate) last_expiry_reconcile: u64,
-    /// The expiry clock's anchor (P1-53): the wall second the
+    /// The expiry clock's anchor: the wall second the
     /// monotonic anchor was taken at, with the instant it was
     /// taken. Expiry and mute lifting read time through this
     /// anchor, never from the raw wall clock, so a forward
@@ -2295,14 +2291,14 @@ pub(crate) struct App {
     /// and the backend's outcome events arbitrate what the
     /// stored session is actually worth.
     pub(crate) stored_session: bool,
-    /// The session-restore gate (qc1636 Step 4b): armed at
+    /// The session-restore gate: armed at
     /// startup when a stored session exists, holding the first
     /// paint on the restoring spinner until the backend's
     /// outcome events arbitrate (linked, logged out, failed) or
     /// the bounded timeout yields to the connect flow. `None`
     /// whenever the gate is not holding the paint.
     pub(crate) restore_gate: Option<std::time::Instant>,
-    /// The deferred startup archive load (qc1636 Step 7, H7):
+    /// The deferred startup archive load:
     /// the worker reading the archive into a snapshot, while
     /// the first paint and the backend link proceed. While it
     /// is in flight the session's store is with the worker and
@@ -2320,7 +2316,7 @@ pub(crate) struct App {
     /// deferred load fails, the store that went to the load
     /// worker never comes back; these are what let the failure
     /// path open a fresh store on the same file so the
-    /// session's archive writes land again (qc1642 fix 3).
+    /// session's archive writes land again.
     /// `None` when no archive opened this run.
     pub(crate) archive_reopen: Option<(std::path::PathBuf, [u8; 32])>,
     /// Transient user-facing notice (backend errors, feature
@@ -2345,12 +2341,12 @@ pub(crate) struct App {
     /// See `saturation`.
     pub(crate) contrast: f32,
     /// The active named theme preset's id, when one is active.
-    /// Token sources are named themes only (qc1654 Item K):
+    /// Token sources are named themes only:
     /// the built-in schemes are fixed palettes generated from
     /// the canonical seed constant, and a preset's accent is
     /// part of its own pinned palette.
     pub(crate) theme_preset: Option<String>,
-    /// This run's QA treatment overrides (qc1654 Item W);
+    /// This run's QA treatment overrides;
     /// all unset outside candidate captures.
     pub(crate) treatment_override: TreatmentOverride,
     /// The central credential store (keyring or file backend,
@@ -2421,7 +2417,7 @@ pub(crate) struct App {
     /// inverse of `sender_jids`, kept in step by
     /// `note_sender_jid` / `drop_sender_jid`, so a sender rename
     /// rewrites exactly that sender's labels instead of scanning
-    /// every mirrored message (qc1634 H4).
+    /// every mirrored message.
     pub(crate) sender_msgs: std::collections::HashMap<String, std::collections::HashSet<u64>>,
     /// Chat ID → protocol IDs of unread incoming messages (live).
     pub(crate) unread_live: std::collections::HashMap<u64, Vec<String>>,
@@ -2462,8 +2458,8 @@ pub(crate) struct App {
     pub(crate) business: BusinessState,
     /// Contacts blocked from this client (live: also sent to the
     /// backend; demo: local state with an honest caption).
-    /// Persisted in the encrypted archive store (privacy audit
-    /// A6; older builds kept it in the settings file, whose copy
+    /// Persisted in the encrypted archive store (older builds
+    /// kept it in the settings file, whose copy
     /// is migrated on the first live start), and replaced by the
     /// backend's connect-time Blocklist event when a live session
     /// reports the server's list: the persisted copy only covers
@@ -2742,7 +2738,7 @@ pub(crate) struct App {
     /// Recent-sticker removals as (filehash, cutoff) pairs:
     /// a removal suppresses the sticker's archived
     /// occurrences at or before its cutoff; a later
-    /// occurrence revives it (qc1656 MEDIUM-3).
+    /// occurrence revives it.
     pub(crate) synced_recent_sticker_removals: std::collections::HashMap<String, i64>,
     /// The community whose description is expanded on its home,
     /// if any.
@@ -2766,13 +2762,13 @@ pub(crate) struct App {
     /// egui time the locate highlight started, stamped by the
     /// stream on its first highlighted frame.
     pub(crate) highlight_started: Option<f64>,
-    /// P2-67 windowing: settled row heights of the open
+    /// Settled row heights of the open
     /// conversation, keyed by row (see
     /// `conversation::anchor`). Measured rows replace their
     /// estimates as they render; the map is dropped when the
     /// open chat changes.
     pub(crate) stream_heights: std::collections::HashMap<crate::conversation::anchor::RowKey, f32>,
-    /// P2-67 windowing: the scroll anchor captured at the end
+    /// The scroll anchor captured at the end
     /// of the last stream draw (row key + intra-row offset),
     /// the scroll offset it was captured at, and the chat it
     /// belongs to. A frame whose model moved rows above the
@@ -2877,8 +2873,8 @@ pub(crate) struct App {
     /// and LiveChat parent fields); the Communities panel
     /// derives from it, never from name heuristics.
     pub(crate) chat_parents: std::collections::HashMap<u64, u64>,
-    /// Memoized chat-list filter result (P2-68, rekeyed in
-    /// qc1644): the key it was computed under (the live
+    /// Memoized chat-list filter result: the key it was
+    /// computed under (the live
     /// session's roster generation, or the roster fingerprint
     /// in demo mode), and the visible chats' indices into
     /// `chats`. Recomputed only when the key moves, so a
@@ -2886,7 +2882,7 @@ pub(crate) struct App {
     /// per-chat lowercase allocations) and allocates no
     /// result Vec.
     pub(crate) filter_memo: std::cell::RefCell<Option<crate::chat_list::FilterMemo>>,
-    /// The Starred panel's memoized view (qc1654 Claim G):
+    /// The Starred panel's memoized view:
     /// the built starred view, its flat entries and the
     /// query-filtered row indices, recomputed only when the
     /// starred set, the open chat's working copy or the query
@@ -2920,8 +2916,7 @@ pub(crate) struct App {
     /// Data & Storage page sizes (archive bytes, account bytes,
     /// total bytes), measured once when the page opens and
     /// dropped when another settings page is shown: walking the
-    /// whole data dir is far too expensive to repeat per repaint
-    /// (audit finding 13).
+    /// whole data dir is far too expensive to repeat per repaint.
     pub(crate) storage_sizes: Option<(u64, u64, u64)>,
     /// In-flight staged album send: a worker thread reads the
     /// staged files off the UI thread and `poll_staged_send`
@@ -2929,7 +2924,7 @@ pub(crate) struct App {
     pub(crate) staged_send: Option<StagedSendState>,
     /// Message whose context menu is open (secondary click), if any.
     pub(crate) bubble_menu: Option<u64>,
-    /// The cross-message text selection (row 129), and the
+    /// The cross-message text selection, and the
     /// chat it was made in (a chat switch clears it).
     pub(crate) text_selection: Option<TextSelection>,
     pub(crate) selection_chat: Option<u64>,
@@ -2941,7 +2936,7 @@ pub(crate) struct App {
     /// The chat a composing chat-state was sent to and not yet
     /// paused, if any (typing-indicator de-duplication). Per-chat:
     /// a single global flag orphaned the composing state on the old
-    /// chat and suppressed it on the new one (logic review F16).
+    /// chat and suppressed it on the new one.
     pub(crate) typing_sent_for: Option<u64>,
     /// Debug mode state (see debug_ui.rs): the trace ring, its clock and the inspector toggles.
     pub(crate) debug: DebugState,
@@ -2951,7 +2946,7 @@ pub(crate) struct App {
     pub(crate) update: UpdateState,
 }
 
-/// The shape an interactive message draft takes (row 19).
+/// The shape an interactive message draft takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum InteractiveShape {
     Buttons,
@@ -2976,7 +2971,7 @@ pub(crate) struct InteractiveCardDraft {
 }
 
 /// An interactive message under construction in the composer
-/// menu (row 19). One draft type for the three shapes; the
+/// menu. One draft type for the three shapes; the
 /// fields a shape does not use stay empty. Caps mirror the
 /// renderer and the wire builders: 3 buttons, 5 sections of
 /// 10 rows, 2 cards of 2 buttons.
@@ -3168,8 +3163,7 @@ pub(crate) fn today_string() -> String {
 impl App {
     pub(crate) fn new(args: Args, egui_ctx: &egui::Context) -> Self {
         // In live mode the demo dataset is discarded the moment
-        // start_live runs, so building it was pure startup waste
-        // (v0.25 perf review).
+        // start_live runs, so building it was pure startup waste.
         let (chats, conversation) = if args.live {
             (Vec::new(), Vec::new())
         } else {
@@ -3754,7 +3748,7 @@ impl App {
                 // Connected event then moves to Chats on its own
                 // (see live.rs). An explicit --screen always wins.
                 app.screen = Screen::Connect;
-                // Session-restore gate (qc1636 Step 4b): with a
+                // Session-restore gate: with a
                 // stored session, the link screen's pairing
                 // composition must never paint, not even for one
                 // frame: the shell holds the first paint on the
@@ -4070,8 +4064,8 @@ impl App {
 
     /// Runs feature code with panic containment: if the feature
     /// panics, a notice is shown instead of the panic taking the
-    /// whole app down. Features are built in with no switch
-    /// (qc1654 Item P), so containment only drops the value and
+    /// whole app down. Features are built in with no switch,
+    /// so containment only drops the value and
     /// reports; the feature stays available for the next call.
     ///
     /// `AssertUnwindSafe` is sound here because the closure only reads
@@ -4353,7 +4347,7 @@ mod tests {
 
     /// Crash safety at app level: a panicking feature callback is
     /// contained, a notice is set, and the app keeps running.
-    /// Features are built in with no switch (qc1654 Item P), so
+    /// Features are built in with no switch, so
     /// the guard drops the value and reports, nothing more.
     #[test]
     fn panicking_feature_callback_is_contained_not_fatal() {
@@ -4554,7 +4548,7 @@ mod tests {
         fresh
     }
 
-    /// Board item 121: the theme choice persisted nowhere, so
+    /// The theme choice persisted nowhere, so
     /// a restart reopened on the constructor's theme. The
     /// Appearance radio's own statements (set, apply, persist)
     /// must put the choice in the document, and the load path
@@ -4590,7 +4584,7 @@ mod tests {
         );
     }
 
-    /// qc1641: the active preset persists beside the theme
+    /// The active preset persists beside the theme
     /// choice, resolves through the preset table on load, and a
     /// stale preset name degrades to no-preset instead of
     /// breaking the load.
@@ -4634,12 +4628,12 @@ mod tests {
         );
     }
 
-    /// qc1654 Item P addendum: tray residence is on by default.
+    /// Tray residence is on by default.
     /// A document without the key must not turn it off (the
     /// constructor default and the loader fallback agree), a
     /// stamped stored false keeps winning (an unstamped one is
-    /// ambient, qc1655 M-2), and the round trip preserves the
-    /// choice. The same document pins the qc1654 removals:
+    /// ambient), and the round trip preserves the
+    /// choice. The same document also pins two removals:
     /// settings_json writes no "seed" and no "features" key,
     /// and a document still carrying them loads without effect.
     #[test]
@@ -4662,7 +4656,7 @@ mod tests {
         let mut fresh = reload_from_document(&serde_json::json!({}));
         assert!(fresh.tray_residence, "a missing key must not turn tray residence off");
 
-        // An UNSTAMPED false is not a choice (qc1655 M-2):
+        // An UNSTAMPED false is not a choice:
         // pre-stamp builds emitted the key unconditionally
         // from a default-off constructor, so it reads as
         // unset and the on default applies. The stamped form
@@ -4699,7 +4693,7 @@ mod tests {
         assert_eq!(reloaded.base_tokens(), Tokens::dark().adjust(1.0, 1.0).with_glow(false));
     }
 
-    /// qc1655 M-2, the upgrade path end to end: a document in
+    /// The upgrade path end to end: a document in
     /// the shape a 1.0.1 install actually carries (no format
     /// stamp, tray_residence false emitted by the old
     /// default-off serializer) loads with tray residence ON,
@@ -4730,7 +4724,7 @@ mod tests {
         assert!(!reloaded.tray_residence, "a stamped false from this build's era stays off");
     }
 
-    /// Board item 121: saturation and contrast were loaded and
+    /// Saturation and contrast were loaded and
     /// written by other paths but never saved at change time,
     /// so slider adjustments reset on restart. The fine-tuning
     /// block's own statements (mutate, apply, persist) must
@@ -4758,7 +4752,7 @@ mod tests {
         assert_eq!(fresh.contrast, 1.1_f32);
     }
 
-    /// Board item 121: the Chats page toggles (Enter sends,
+    /// The Chats page toggles (Enter sends,
     /// Keep chats archived) flipped state that no document
     /// carried, so both reset on restart. The page's own
     /// compare-set-persist statements must round-trip both.
@@ -4780,7 +4774,7 @@ mod tests {
         assert!(!fresh.keep_archived, "Keep chats archived survives the restart");
     }
 
-    /// Board item 121: composer drafts were session-only. A
+    /// Composer drafts were session-only. A
     /// draft parked by a chat switch must reach the settings
     /// document under its chat id and come back parked on a
     /// fresh load.
@@ -4810,7 +4804,7 @@ mod tests {
         );
     }
 
-    /// Board item 121: the open chat's draft is part of the
+    /// The open chat's draft is part of the
     /// persisted set (under the selected chat's id), and the
     /// settings load moves it back into the composer, so
     /// typing, closing the app and reopening restores the text
@@ -5013,7 +5007,7 @@ mod tests {
         }
     }
 
-    /// The composer scoping guarantee (audit finding: composer
+    /// The composer scoping guarantee (composer
     /// state leaked across chats): everything composed in one
     /// chat parks on switch and restores on return, on the
     /// centralized selection path every panel switch uses.
@@ -5245,7 +5239,7 @@ mod tests {
         assert_eq!(layout_mode_for_size(SINGLE_PANE_BREAKPOINT, 600.0), LayoutMode::TwoPane);
     }
 
-    /// qc1654 Claim J extension: at the threshold width the
+    /// At the threshold width the
     /// conversation pane renders. The mode is two-pane, the
     /// list yields to exactly its minimum, and the
     /// conversation keeps exactly its minimum; one point
@@ -5351,7 +5345,7 @@ mod tests {
         assert_eq!(Screen::parse("status"), Some(Screen::Updates));
     }
 
-    /// qc1654 Claim G: the Starred panel's memo key is stable
+    /// The Starred panel's memo key is stable
     /// while its inputs stand, and moves when the starred set
     /// or the query moves, so the built view is reused across
     /// frames and rebuilt exactly on a real change.

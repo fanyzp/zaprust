@@ -79,8 +79,7 @@ pub(crate) struct WaitingRoomUi {
 /// One kind of in-call control send that can still be
 /// answered by a failure event. The failure events name
 /// the command that failed, and the app rolls back only
-/// the pending entry of that kind (cycle 19, items
-/// 199-202; cycle 20, items 216-220).
+/// the pending entry of that kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CallControlKind {
     Reaction,
@@ -108,7 +107,7 @@ pub(crate) enum CallFailOutcome<T> {
 /// hand toggles register as one kind, but each half
 /// carries its own backup queue and settles on its own
 /// confirmation, so one half's failure or settlement
-/// never touches the other (item 217, cycle 21).
+/// never touches the other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CallMediaHalf {
     Video,
@@ -128,7 +127,7 @@ pub(crate) struct CallUi {
     /// One pre-flip muted value per unsettled mute send,
     /// oldest first: the backend answers each send in
     /// order, so a failure or a confirmation accounts
-    /// for the oldest entry (cycle 21).
+    /// for the oldest entry.
     pub mute_queue: Vec<bool>,
     /// The speaker twin of [`CallUi::mute_queue`].
     pub speaker_queue: Vec<bool>,
@@ -161,7 +160,7 @@ pub(crate) struct CallUi {
     /// by a phase change (or an error). While set, the action
     /// buttons ignore further clicks: a double-click used to send a
     /// second command the backend correctly rejected, surfacing a
-    /// scary error during a healthy call (logic review F18).
+    /// scary error during a healthy call.
     pub action_pending: bool,
     /// A group or call-link call: the roster strip and the
     /// group controls (hand, add people) apply.
@@ -178,7 +177,7 @@ pub(crate) struct CallUi {
     /// and clicking it again clears it.
     pub my_reaction: Option<String>,
     /// One pre-send reaction per unsettled reaction
-    /// send, oldest first (cycle 21).
+    /// send, oldest first.
     pub reaction_queue: Vec<Option<String>>,
     /// The waiting room, when the backend reports one for
     /// this call.
@@ -186,12 +185,12 @@ pub(crate) struct CallUi {
     /// One target JID per unsettled admit/deny send,
     /// oldest first: a failure releases only the oldest
     /// send's user, and a snapshot settles only the
-    /// users it accounts for (item 218, cycle 21).
+    /// users it accounts for.
     pub waiting_queue: Vec<String>,
     /// My hand is raised.
     pub hand_raised: bool,
     /// One pre-flip video value per unsettled video
-    /// send, oldest first (cycle 21).
+    /// send, oldest first.
     pub video_queue: Vec<bool>,
     /// The hand twin of [`CallUi::video_queue`]: only a
     /// roster snapshot carrying the self participant with
@@ -199,7 +198,7 @@ pub(crate) struct CallUi {
     pub hand_queue: Vec<bool>,
     /// The approval value the in-flight approval toggle
     /// sent: a waiting-room snapshot settles the toggle
-    /// only when it reports this value (item 218).
+    /// only when it reports this value.
     pub approval_sent: Option<bool>,
     /// The participant the in-flight invite named: a
     /// roster snapshot carrying them settles the invite.
@@ -394,7 +393,7 @@ impl CallUi {
 
     /// The value the oldest unsettled video send set:
     /// a CallVideoState settles the video half only
-    /// when it carries this value (cycle 21).
+    /// when it carries this value.
     pub(crate) fn oldest_video_target(&self) -> Option<bool> {
         self.video_queue.first().map(|backup| !*backup)
     }
@@ -446,7 +445,7 @@ impl CallUi {
     /// Settles one waiting user's admit/deny send: a
     /// snapshot accounts for the user it carries or no
     /// longer lists, whichever send of theirs it
-    /// answers (item 218, cycle 21).
+    /// answers.
     pub(crate) fn settle_waiting_user(&mut self, jid: &str) {
         if let Some(index) = self.waiting_queue.iter().position(|queued| same_call_jid(queued, jid))
         {
@@ -567,7 +566,7 @@ fn call_sections_height(call: &CallUi) -> f32 {
     }
     // Waiting room: heading, one row per waiting user, and
     // the approval switch row. An ended call has no waiting
-    // room to act on (item 83).
+    // room to act on.
     if call.phase != CallUiPhase::Ended {
         if let Some(waiting) = &call.waiting {
             if waiting.is_admin {
@@ -854,7 +853,7 @@ impl App {
         match self.live_jid(self.selected_chat) {
             Some(jid) => {
                 // The flag arms only when the start actually
-                // left (item 224): adoption reads it, and a
+                // left: adoption reads it, and a
                 // dead channel would otherwise paint a later
                 // voice call as a video call.
                 let cmd = if group {
@@ -887,7 +886,7 @@ impl App {
             return;
         }
         // The outgoing flags arm only when the join actually
-        // left (item 184): adoption reads them, and a dead
+        // left: adoption reads them, and a dead
         // channel would otherwise adopt a later Connecting
         // phase for a real chat as a link call.
         if self.send_backend_outcome(BackendCommand::JoinCallLink { link: url.to_owned(), video }) {
@@ -928,7 +927,7 @@ impl App {
     /// command (see the field's note).
     pub(crate) fn accept_active_call(&mut self) {
         // The pending latch arms only when the command
-        // actually left (item 144): it clears only in the
+        // actually left: it clears only in the
         // call's phase events, which a dead channel can
         // never produce, and while it stands the overlay
         // refuses every action.
@@ -1066,8 +1065,7 @@ impl App {
             // confirming the send, in send order. A snapshot
             // that disagrees, or lacks the self participant,
             // leaves the queue untouched; a backup is never
-            // rewritten from optimistic values (item 201,
-            // cycle 21).
+            // rewritten from optimistic values.
             let confirmed = call.oldest_hand_target().is_some_and(|target| {
                 participants
                     .iter()
@@ -1077,12 +1075,12 @@ impl App {
             // The snapshot settles only the hand half, and
             // only while a hand flip is unsettled: the hand
             // state it carries says nothing about a pending
-            // video flip (item 217).
+            // video flip.
             if confirmed {
                 call.settle_media_send(CallMediaHalf::Hand);
             }
             // A snapshot carrying the invited participant
-            // settles the invite (item 220).
+            // settles the invite.
             if let Some(invited) = call.invite_pending_jid.clone() {
                 if participants.iter().any(|p| same_call_jid(&invited, &p.jid)) {
                     call.invite_pending_jid = None;
@@ -1092,7 +1090,7 @@ impl App {
             // A snapshot carrying a queued waiting user as
             // a participant accounts for that user's admit:
             // their entry settles, every other user's
-            // stands (item 218, cycle 21).
+            // stands.
             for pending in call.waiting_queue.clone() {
                 if participants.iter().any(|p| same_call_jid(&pending, &p.jid)) {
                     call.settle_waiting_user(&pending);
@@ -1123,8 +1121,7 @@ impl App {
             // when it accounts for the pending user: the
             // user has left the waiting list. A snapshot
             // still listing them answers nothing, so the
-            // latch stands and the kind stays unsettled
-            // (item 218).
+            // latch stands and the kind stays unsettled.
             if call.control_pending.contains(&CallControlKind::WaitingAdmit) {
                 for pending in call.waiting_queue.clone() {
                     if !waiting.users.iter().any(|u| u.jid == pending) {
@@ -1155,8 +1152,8 @@ impl App {
             // A local state that matches the oldest
             // unsettled video send's target confirms that
             // send, in send order: only the video half
-            // settles, never a pending hand flip (item
-            // 217, cycle 21). The assignment below is
+            // settles, never a pending hand flip. The
+            // assignment below is
             // unconditional either way: the report is the
             // backend's truth, settled or not.
             if call.oldest_video_target() == Some(local_on) {
@@ -1173,9 +1170,9 @@ impl App {
 
     /// A control failed: the event names the command, and
     /// the oldest unsettled send of that kind accounts for
-    /// it, the same discipline as the audio toggles (P2-33).
+    /// it, the same discipline as the audio toggles.
     /// That send restores its backup only when no newer
-    /// send of its kind is still unsettled (cycle 21). The
+    /// send of its kind is still unsettled. The
     /// notice itself is the caller's job.
     pub(crate) fn on_call_control_failed(&mut self, control: backend::CallControl) {
         if let Some(call) = &mut self.calls.active {
@@ -1204,7 +1201,7 @@ impl App {
                     // No waiting-room snapshot follows this
                     // answer, so the oldest send's latch
                     // releases here; a newer user's in-flight
-                    // admit keeps its own (item 167, cycle 21).
+                    // admit keeps its own.
                     let _ = call.pop_waiting_send();
                 }
                 backend::CallControl::Invite => {
@@ -1212,7 +1209,7 @@ impl App {
                         // The invite changes no local state
                         // either: its failure restores nothing
                         // and must not spend another kind's
-                        // rollback (item 220).
+                        // rollback.
                         call.invite_pending_jid = None;
                     }
                 }
@@ -1221,8 +1218,7 @@ impl App {
                     // accounts for the failure, and it
                     // restores only when it is the half's
                     // last unsettled send: the hand half
-                    // stays armed for its own answer (item
-                    // 217, cycle 21).
+                    // stays armed for its own answer.
                     if let Some(CallFailOutcome::Restore(video_local)) =
                         call.fail_media_send(CallMediaHalf::Video)
                     {
@@ -1244,8 +1240,7 @@ impl App {
     /// and only that half's oldest unsettled send accounts
     /// for it, restoring its backup only when it is the
     /// half's last unsettled send. A half the backend
-    /// already confirmed is never rolled back (item 219,
-    /// cycle 21).
+    /// already confirmed is never rolled back.
     pub(crate) fn on_call_audio_failed(&mut self, control: backend::CallAudioControl) {
         if let Some(call) = &mut self.calls.active {
             match control {
@@ -1270,7 +1265,7 @@ impl App {
     /// Backend confirms the call's audio state: each carried
     /// field is authoritative, applied as-is, and settles
     /// that half's oldest unsettled send whether it matches
-    /// the optimistic value or overrules it (cycle 21).
+    /// the optimistic value or overrules it.
     pub(crate) fn on_call_audio_state(&mut self, muted: Option<bool>, speaker: Option<bool>) {
         if let Some(call) = &mut self.calls.active {
             if let Some(muted) = muted {
@@ -1401,7 +1396,7 @@ impl App {
 /// Pops the oldest entry of one half's backup queue as
 /// failed: the last entry restores its backup, an entry
 /// with a newer send behind it drops and splices its
-/// backup into that next entry (cycle 21).
+/// backup into that next entry.
 fn fail_bool_send(queue: &mut Vec<bool>) -> Option<CallFailOutcome<bool>> {
     if queue.is_empty() {
         return None;
@@ -1524,10 +1519,10 @@ fn call_action(
 impl App {
     /// The camera toggle: flips optimistically with a
     /// per-send backup queued, the same discipline as the
-    /// audio toggles (P2-33, cycle 21).
+    /// audio toggles.
     pub(crate) fn toggle_call_video(&mut self) {
         // The flip and its backup arm only when the command
-        // actually left (item 170): the flips settle only on
+        // actually left: the flips settle only on
         // backend events, which a dead channel never produces.
         let Some(on) = self.calls.active.as_ref().map(|call| !call.video_local) else {
             return;
@@ -1558,7 +1553,7 @@ impl App {
     /// Sends (or clears) my reaction.
     pub(crate) fn send_call_reaction(&mut self, emoji: &str) {
         // The chosen reaction changes only when the command
-        // actually left (item 168); the backup taken here is
+        // actually left; the backup taken here is
         // what a CallControlFailed answer restores.
         let Some(next) = self.calls.active.as_ref().map(|call| {
             if call.my_reaction.as_deref() == Some(emoji) {
@@ -1577,7 +1572,7 @@ impl App {
                 // event confirms a reaction, so a failure
                 // answers the oldest queued send in order
                 // and restores only when no newer send is
-                // still unsettled (item 199, cycle 21).
+                // still unsettled.
                 call.reaction_queue.push(call.my_reaction.clone());
                 call.my_reaction = next;
                 call.note_control_send(CallControlKind::Reaction);
@@ -1588,8 +1583,8 @@ impl App {
     /// Admits one waiting user (the pending latch clears when
     /// the next waiting-room snapshot lands).
     pub(crate) fn admit_waiting_user(&mut self, jid: &str) {
-        // The latch arms only when the command actually left
-        // (item 167): it clears on a waiting-room snapshot or
+        // The latch arms only when the command actually left:
+        // it clears on a waiting-room snapshot or
         // a CallControlFailed answer, and a dead channel
         // produces neither.
         if self.send_backend_outcome(BackendCommand::AdmitWaitingUser { jid: jid.to_owned() }) {
@@ -1633,7 +1628,7 @@ impl App {
     /// picker, but only once the invite has actually left:
     /// a dead channel keeps the picker open, and the send
     /// registers an attribution-only kind so its backend
-    /// rejection is spent on itself (item 220).
+    /// rejection is spent on itself.
     pub(crate) fn invite_call_participant(&mut self, jid: &str) {
         let invite = BackendCommand::InviteCallParticipant { jid: jid.to_owned() };
         if self.send_backend_outcome(invite) {
@@ -1796,8 +1791,7 @@ impl App {
                                     // card's chrome: a portrait
                                     // frame's natural height
                                     // otherwise spans the card
-                                    // past both window edges
-                                    // (item 71).
+                                    // past both window edges.
                                     let height = height.min(
                                         (window.height() - stage_chrome_height(&call, sections_on))
                                             .max(0.0),
@@ -1834,10 +1828,10 @@ impl App {
                                     // paints only when the
                                     // stage can contain it:
                                     // centered on a stage the
-                                    // item 71 cap shrank below
+                                    // cap shrank below
                                     // its fixed size, it would
                                     // paint above the stage,
-                                    // over the card (item 133).
+                                    // over the card.
                                     icons::draw(
                                         ui.painter(),
                                         Icon::Videocam,
@@ -1849,13 +1843,12 @@ impl App {
                                 }
                                 // The local preview tile. It
                                 // paints only when the stage
-                                // can contain it: the item 71
+                                // can contain it: the
                                 // cap can shrink the stage
                                 // below the tile's fixed size,
                                 // and an unguarded tile would
                                 // paint above the stage, over
-                                // the card and window edge
-                                // (item 115).
+                                // the card and window edge.
                                 if let Some(ref tex) = media_preview {
                                     if rect.width() >= 96.0 && rect.height() >= 70.0 {
                                         let tile = egui::Rect::from_min_size(
@@ -1918,7 +1911,7 @@ impl App {
                                     // stage shrunk to zero
                                     // height it would sit
                                     // entirely above the
-                                    // stage (item 133).
+                                    // stage.
                                     if rect.contains_rect(chip) {
                                         ui.painter().rect_filled(
                                             chip,
@@ -2029,7 +2022,7 @@ impl App {
                                 // have left after the stage
                                 // and the fixed chrome, and
                                 // the card then paints past
-                                // the window's edge (item 70).
+                                // the window's edge.
                                 (window.height()
                                     - stage_chrome_height(&call, sections_on)
                                     - stage_alloc_h
@@ -2075,7 +2068,7 @@ impl App {
                                     }
                                     // The waiting room, for
                                     // the host, while the call
-                                    // is live (item 83).
+                                    // is live.
                                     if call.phase != CallUiPhase::Ended {
                                         if let Some(waiting) = &call.waiting {
                                             if waiting.is_admin {
@@ -2182,8 +2175,8 @@ impl App {
                             // The area advances the parent
                             // by its height plus the item
                             // spacing; that extra advance is
-                            // not part of the card's layout
-                            // (item 82), so it is handed back
+                            // not part of the card's layout,
+                            // so it is handed back
                             // here. (Zeroing the spacing
                             // instead would leak into the
                             // area's own rows.)
@@ -2487,9 +2480,9 @@ impl App {
             Some("end") => self.end_active_call(),
             Some("mute") => {
                 // Optimistic flip with a backup, armed only
-                // when the command actually left (item 169):
+                // when the command actually left:
                 // the backend's CallAudioState confirms it, an
-                // error reverts it (P2-33), and a dead channel
+                // error reverts it, and a dead channel
                 // produces neither.
                 let staged = self
                     .calls
@@ -2504,7 +2497,7 @@ impl App {
                             // each send in order, and a second
                             // toggle before any answer must
                             // not overwrite the first send's
-                            // rollback (item 202, cycle 21).
+                            // rollback.
                             call.mute_queue.push(backup.0);
                             call.muted = muted;
                             call.note_control_send(CallControlKind::AudioMute);
@@ -2646,7 +2639,7 @@ impl App {
         }
         if let Some(jid) = self.live_jid(chat_id) {
             // The fetch-once mark stands only when the command
-            // actually left (item 171, the item 142 shape): a
+            // actually left: a
             // dead channel would otherwise strand the mark and
             // refuse every later retry.
             if self.send_backend_outcome(BackendCommand::FetchGroupMembers { chat_jid: jid }) {
@@ -3129,7 +3122,7 @@ mod tests {
 
     #[test]
     fn the_preview_tile_stays_inside_a_shrunken_stage() {
-        // Item 115: at the minimum window the item 71 cap
+        // At the minimum window the cap
         // can shrink a group video stage below the preview
         // tile's fixed 88x62; the tile must not paint above
         // the stage (over the card and the window edge).
@@ -3197,7 +3190,7 @@ mod tests {
         }
     }
 
-    /// Item 133 (glyph leg): with no stage texture, the
+    /// With no stage texture, the
     /// placeholder Videocam glyph must stay inside the
     /// stage even when the roster cap shrinks the stage to
     /// zero height.
@@ -3257,7 +3250,7 @@ mod tests {
         assert!(glyph.is_none(), "the glyph {glyph:?} escapes the stage {stage:?}");
     }
 
-    /// Item 133 (chip leg): the stage caption chip must
+    /// The stage caption chip must
     /// stay inside the stage under the same zero-height
     /// shrink.
     #[test]
@@ -3342,8 +3335,8 @@ mod tests {
         // At a desktop size the budget exceeds the
         // sections' natural height, nothing scrolls, and
         // the card paints where the bounded layout puts
-        // it (positions pinned from the gate38 measurement
-        // of the fixed layout).
+        // it (positions pinned from a measurement of the
+        // fixed layout).
         let (max_bottom, discs, _text_bottom) = paint_group_call(1440.0, 900.0);
         assert!(max_bottom <= 900.0);
         assert_eq!(

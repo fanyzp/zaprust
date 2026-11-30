@@ -114,11 +114,11 @@ pub(crate) fn chat_preview_display(chat: &Chat) -> String {
     }
 }
 
-/// Minimum width of a chat row's context menu (P2-26).
+/// Minimum width of a chat row's context menu.
 const ROW_MENU_MIN_W: f32 = 170.0;
 
 /// Every roster count the list header paints, from ONE pass
-/// over the chats (qc1644): the filter chips (unread, personal,
+/// over the chats: the filter chips (unread, personal,
 /// favorites), the archived chip's presence and the portrait
 /// archived row (archived), and the locked folder's entry row
 /// (locked). These were five separate full-roster passes per
@@ -136,7 +136,7 @@ pub(crate) struct RosterCounts {
     locked: usize,
 }
 
-/// The chat list's verified-badge memo (qc1644): the DM
+/// The chat list's verified-badge memo: the DM
 /// roster's JIDs and the set of chats already badged, built
 /// under one key of the live session. The work it caches ran
 /// on every frame before: a cloned JID list for every DM, a
@@ -154,7 +154,7 @@ struct VerifiedBadgeMemo {
     /// tier fold rides along because an assertion can change
     /// for an identity the roster and the name book already
     /// hold, and a downgrade must retract its badge without
-    /// waiting either (qc1655 L-1). `None` while there is no
+    /// waiting either. `None` while there is no
     /// live session.
     key: Option<(u64, usize, u64)>,
     dm_jids: Vec<String>,
@@ -216,7 +216,7 @@ fn label_members_fold(
     fp
 }
 
-/// The memo key of [`App::visible_chats`] (qc1644): the
+/// The memo key of [`App::visible_chats`]: the
 /// live session's roster generation, the active filter, the
 /// search query and the label selection. While a live
 /// session stands, its roster generation is the roster's
@@ -258,8 +258,8 @@ pub(crate) struct FilterMemo {
 
 impl App {
     /// The visible chats for the current filter and query, as
-    /// indices into `chats`, memoized on [`VisibleChatsKey`]
-    /// (qc1644, replacing the P2-68 fingerprint memo): on a
+    /// indices into `chats`, memoized on [`VisibleChatsKey`]:
+    /// on a
     /// key hit the cached ordering is returned by reference,
     /// with no fold over the roster's text and no fresh Vec;
     /// the full filter (with its per-chat lowercase
@@ -329,7 +329,7 @@ impl App {
         }
     }
 
-    /// The P2-68 roster fingerprint: an FNV fold over
+    /// The roster fingerprint: an FNV fold over
     /// everything the filter reads (ids, titles, previews,
     /// senders, unread, kind, the pin/archive/favorite/lock
     /// state `ChatFilter::matches` decides on, timestamps).
@@ -502,8 +502,7 @@ impl App {
                     &mut self.search,
                 );
                 ui.add_space(SP_2);
-                // Session state row (design standard section 14;
-                // audit S11/S12): while linked, the list says what
+                // Session state row: while linked, the list says what
                 // the session is doing, so an empty or stale list
                 // never reads as silently broken. Sync progress
                 // rides the shared loading row; a lost connection
@@ -514,8 +513,7 @@ impl App {
                         // ones below: a crashed or banned session
                         // is not coming back on its own, and the
                         // row says so in the danger voice instead
-                        // of leaving the list silently stale
-                        // (audit S11 completion).
+                        // of leaving the list silently stale.
                         ui.label(
                             RichText::new(crate::i18n::t("chats.connection_stopped"))
                                 .size(12.0)
@@ -545,8 +543,8 @@ impl App {
                         // indeterminate. The repaint tick keeps the
                         // quiet-window fallback in poll_backend
                         // timely while the row is up. While the
-                        // window is not visible the tick stops
-                        // (qc1636 Step 7): nobody can see the row,
+                        // window is not visible the tick stops:
+                        // nobody can see the row,
                         // and an occluded window must not keep
                         // waking the frame loop for it.
                         if window_visible(ui.ctx()) {
@@ -557,7 +555,7 @@ impl App {
                             // number of its own: the last history
                             // percent would sit frozen on the row
                             // and read as a stall, so the row
-                            // names the phase instead (qc1644).
+                            // names the phase instead.
                             crate::i18n::t("sync.finishing")
                         } else {
                             match session.sync_percent {
@@ -843,7 +841,7 @@ impl App {
                     }
                 }
                 // Demo portraits are computed only where demo
-                // fixtures may stand in as content (qc1644): in
+                // fixtures may stand in as content: in
                 // a real live session the map is empty by
                 // construction, and building it cloned every DM
                 // title on every frame for nothing. Live rows
@@ -875,7 +873,7 @@ impl App {
                 // Verified badges: settle the flags from the
                 // session's book, and ask (once per identity)
                 // for the DM roster's verified names. The work
-                // is generation-driven (qc1644): while the
+                // is generation-driven: while the
                 // session's roster generation stands, the memo
                 // above is still the answer and both the JID
                 // rebuild and the badge scan are skipped.
@@ -965,7 +963,7 @@ impl App {
                     visible_idx.len(),
                     |ui, range| {
                         // The avatar pass runs for exactly the
-                        // rows about to be painted (qc1644):
+                        // rows about to be painted:
                         // ensuring the whole roster decoded
                         // pictures for chats far off screen on
                         // every frame, and a texture miss
@@ -1182,7 +1180,7 @@ impl App {
                     self.community_home_from_overview = false;
                     self.community_origin = None;
                     // In single-pane mode the click must present
-                    // the conversation (qc1654 Claim J): this
+                    // the conversation: this
                     // application keeps its own switch sequence
                     // instead of routing through select_chat_now
                     // because two of its effects differ from that
@@ -1231,7 +1229,7 @@ impl App {
                         }
                         // Opening a chat clears its unread badge;
                         // receipt semantics live in the demo
-                        // data itself (see the demo audit).
+                        // data itself.
                         if let Some(chat) = self.chats.iter_mut().find(|c| c.id == id) {
                             chat.unread = 0;
                         }
@@ -1300,7 +1298,7 @@ impl App {
                 if no_visible {
                     // A fresh account with zero chats and no
                     // filter or search active gets its own
-                    // honest state (P2-69): nothing was matched
+                    // honest state: nothing was matched
                     // against anything, so "no match" would lie.
                     let roster_empty = self.chats.is_empty() && !searching;
                     ui.label(
@@ -1559,8 +1557,8 @@ fn strip_device_part(jid: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(format!("{account}@{server}"))
 }
 
-/// Whether `chat` is the account's own self chat (qc1644
-/// item 19): the direct chat addressed to the account itself.
+/// Whether `chat` is the account's own self chat: the
+/// direct chat addressed to the account itself.
 /// Identification is by account address wherever the session
 /// knows the account's own addresses: the backend reports
 /// the own phone-number JID and LID on its own-profile
@@ -2060,12 +2058,12 @@ fn hit_date(timestamp: i64) -> String {
 impl App {
     /// Recomputes the global message search when the chat
     /// list's query or any input it reads changed since the
-    /// last computation (section 25, item 154). Live mode asks the archive store (the one
+    /// last computation (section 25). Live mode asks the archive store (the one
     /// honest query path over every chat); demo mode scans the
     /// in-memory chats with the same visible-text matcher, the
     /// open chat read from its working copy.
     /// The stamp of everything `refresh_global_search`
-    /// reads besides the query (item 154): per chat, the
+    /// reads besides the query: per chat, the
     /// lock flag and title the hit rows consult; in live
     /// mode the archive's content revision; in demo mode
     /// each chat's message fold (the in-chat find's fold:
@@ -2291,7 +2289,7 @@ impl App {
             } else {
                 // Already the open chat: selecting its result
                 // still presents the conversation in
-                // single-pane mode (qc1654 Claim J).
+                // single-pane mode.
                 self.conversation_open = true;
             }
             self.scroll_to_message = Some(msg_id);
@@ -2521,7 +2519,7 @@ mod self_chat_tests {
 mod fingerprint_tests {
     use crate::state::{App, Args};
 
-    /// qc1658 L-2: the demo roster fingerprint must move on
+    /// The demo roster fingerprint must move on
     /// every field `ChatFilter::matches` reads. The lock state
     /// was the one omission: a demo chat whose lock flipped
     /// with nothing else changing left the filter memo serving
@@ -2549,7 +2547,7 @@ mod fingerprint_tests {
         );
     }
 
-    /// Item 154: global search results follow in-place
+    /// Global search results follow in-place
     /// changes under an unchanged query: a message deleted
     /// after the compute leaves the hit list on the next
     /// refresh.

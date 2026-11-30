@@ -8,7 +8,7 @@ use core::model::{Message, MessageKind};
 
 use crate::state::{now_unix, App, Notice};
 
-/// The settings document's format stamp (qc1655 M-2): every
+/// The settings document's format stamp: every
 /// save from this build on writes it as `doc_version`, and its
 /// absence marks a document written by a build from before
 /// the stamp existed. The loader draws the tray-residence
@@ -70,7 +70,7 @@ fn read_json_file(path: &std::path::Path) -> Option<String> {
     // A file that exists but does not parse as JSON is corrupt
     // (torn write, disk trouble). Quarantine it aside and behave as
     // if it were absent, instead of silently defaulting over the
-    // only copy of the user's data (logic review F12).
+    // only copy of the user's data.
     if !text.trim().is_empty() && serde_json::from_str::<serde_json::Value>(&text).is_err() {
         let aside = path.with_extension(format!("corrupt-{}", now_unix()));
         let _ = std::fs::rename(path, &aside);
@@ -89,7 +89,7 @@ fn write_json_file(path: &std::path::Path, text: &str) {
 
 /// Atomic file replacement: write a sibling temp file, flush it to
 /// disk, then rename over the target. A crash or power loss mid-save
-/// can no longer leave a torn file behind (logic review F12); the
+/// can no longer leave a torn file behind; the
 /// rename is atomic on both Unix and Windows for same-directory
 /// paths.
 pub(crate) fn write_file_atomic(path: &std::path::Path, bytes: &[u8]) {
@@ -100,7 +100,7 @@ pub(crate) fn write_file_atomic(path: &std::path::Path, bytes: &[u8]) {
         // These files carry user content (settings and
         // feature state): owner-only on Unix, asserted
         // on the temp before any bytes land and inherited by the
-        // target through the rename (privacy audit A5).
+        // target through the rename.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -169,7 +169,7 @@ pub(crate) struct PickerTab {
     pub(crate) label: String,
 }
 
-/// The pure core of the guarded expiry clock (P1-53): the
+/// The pure core of the guarded expiry clock: the
 /// effective now is the anchor plus real elapsed time; the
 /// wall clock may raise it by at most a 300 second slack
 /// (ordinary clock corrections), never by the size of a jump,
@@ -183,8 +183,8 @@ pub(crate) fn guarded_expiry_now(anchor_wall: u64, elapsed_secs: u64, wall_now: 
 impl App {
     /// The media picker's tabs (GIF search, Stickers). The host
     /// renders the strip from this list and each tab's content
-    /// by tab id; both tabs are always present (qc1654 Item P:
-    /// the features are built in, with no switches).
+    /// by tab id; both tabs are always present (the features
+    /// are built in, with no switches).
     pub(crate) fn picker_tabs() -> Vec<PickerTab> {
         vec![
             PickerTab { tab_id: giphy::TAB_ID.to_owned(), label: "GIF".to_owned() },
@@ -223,7 +223,7 @@ impl App {
     /// carried GIF preferences (the legacy migration only seeds
     /// what the document does not carry). Keys this build no
     /// longer writes (a stored "seed" or "features" entry from
-    /// before qc1654) are ignored, never an error.
+    /// before) are ignored, never an error.
     pub(crate) fn apply_settings_document(&mut self, v: &serde_json::Value) -> bool {
         let mut had_giphy = false;
         self.read_receipts = v["read_receipts"].as_bool().unwrap_or(true);
@@ -285,7 +285,7 @@ impl App {
         // in OS notifications is the privacy-sensitive
         // behavior), so the loader fallback must agree: a
         // settings file written without this key must not
-        // silently turn previews on (audit finding 11).
+        // silently turn previews on.
         self.notify_preview = v["notify_preview"].as_bool().unwrap_or(false);
         // The lock code's persisted parts: salt and digest
         // only, never the code (see core::lockcode). A
@@ -305,12 +305,12 @@ impl App {
         if self.app_lock_enabled {
             self.app_locked_now = true;
         }
-        // Tray residence is on by default (qc1654 Item P
-        // addendum): the constructor default is true, so the
+        // Tray residence is on by default: the constructor
+        // default is true, so the
         // loader fallback must agree; a settings file written
         // without this key must not silently turn it off. A
         // stored false is honored only from a stamped
-        // document (qc1655 M-2): builds before the stamp
+        // document: builds before the stamp
         // emitted the key unconditionally from a default-off
         // constructor and rewrote the document on ordinary
         // settings changes, so an unstamped false is the old
@@ -322,8 +322,8 @@ impl App {
             Some(stored) if stamped => stored,
             _ => true,
         };
-        // Legacy blocked-contact copy. Builds before
-        // the A6 fix persisted the blocked set here, as
+        // Legacy blocked-contact copy: older builds
+        // persisted the blocked set here, as
         // chat ids; the set's home is now the encrypted
         // archive (see `App::start_live`, which migrates
         // this copy into the store on the first live
@@ -442,7 +442,7 @@ impl App {
     /// Runs only when the native settings carry no value yet,
     /// so it never overrides a choice made in the native
     /// Settings. The install book is not migrated: the features
-    /// it switched are built in now (qc1654 Item P), so there
+    /// it switched are built in now, so there
     /// is no flag left for it to seed.
     fn migrate_legacy_plugin_state(&mut self, had_giphy: bool) {
         if let Some(text) = read_state_file("plugin-settings.json") {
@@ -473,7 +473,7 @@ impl App {
     pub(crate) fn settings_json(&self) -> serde_json::Value {
         serde_json::json!({
             // The format stamp, written on every save from
-            // this build on (qc1655 M-2): its absence is how
+            // this build on: its absence is how
             // the loader knows a document predates the stamp
             // and which of its stored values are ambient
             // rather than chosen (see the tray rule in
@@ -494,7 +494,7 @@ impl App {
             "theme": self.theme_choice,
             "theme_preset": self.theme_preset,
             "drafts": self.drafts_document(),
-            // No "seed" here (qc1654 Item K): the built-in
+            // No "seed" here: the built-in
             // schemes are fixed palettes from the canonical
             // seed constant, so there is no user seed to write.
             // Omitting the key also scrubs the stored copy
@@ -514,15 +514,15 @@ impl App {
             "app_lock_enabled": self.app_lock_enabled,
             "tray_residence": self.tray_residence,
             // No "blocked_chats" here: the set persists in the
-            // encrypted archive store, not in this plaintext file
-            // (privacy audit A6). Omitting the field also scrubs
+            // encrypted archive store, not in this plaintext file.
+            // Omitting the field also scrubs
             // the legacy copy older builds wrote, on the next
             // save.
             "motion": self.motion.as_str(),
             "language": self.language,
             "update_last_check": self.update.last_check,
             "update_auto_check": self.update.auto_check,
-            // No "features" here (qc1654 Item P): the features
+            // No "features" here: the features
             // are built in with no switches, so there are no
             // flags to write; a stored key from older builds is
             // ignored by the loader and scrubbed on this save.
@@ -544,7 +544,7 @@ impl App {
         if self.live.is_some() {
             if self.link_previews_synced != Some(self.link_previews) {
                 // The synced mark stands only when the handover
-                // actually left (item 186), so a later frame
+                // actually left, so a later frame
                 // retries a failed dispatch.
                 if self.send_backend_outcome(backend::BackendCommand::SetLinkPreviews {
                     enabled: self.link_previews,
@@ -556,8 +556,7 @@ impl App {
             self.link_previews_synced = None;
         }
         // Chat export: the worker wrote the file (or failed);
-        // the outcome is reported via the notice banner, the
-        // same place the synchronous export used to report it.
+        // the outcome is reported via the notice banner.
         if let Some(rx) = &self.export_rx {
             match rx.try_recv() {
                 Ok(Ok(path)) => {
@@ -693,7 +692,7 @@ impl App {
                 }
             }
             if disconnected && !any_results {
-                // The worker died without reporting (P2-36):
+                // The worker died without reporting:
                 // an error outcome, never a silent clear.
                 self.notice = Some(Notice::error("GIF: the fetch worker stopped.".to_owned()));
             }
@@ -871,7 +870,7 @@ impl App {
         }
     }
 
-    /// The clock the expiry family reads (total audit P1-53).
+    /// The clock the expiry family reads.
     /// Expiry used to read the raw wall clock, so a forward
     /// jump (a manual clock change, a bad NTP step) irreversibly
     /// deleted every message whose timer fell inside the jump
@@ -1000,7 +999,7 @@ impl App {
     /// once per second from the tick; the per-message decision is
     /// the pure `Message::is_expired` against the supplied clock.
     /// In live mode the work comes from the session's ephemeral
-    /// index (qc1644): only due buckets are consumed, and each
+    /// index: only due buckets are consumed, and each
     /// due pair is verified against the mirror before it joins
     /// the work, so a stale entry (a message kept or removed
     /// since registration) costs a lookup, never a deletion. A
@@ -1010,7 +1009,7 @@ impl App {
     /// lose it. Rows the mirror no longer retains are registered
     /// nowhere and no mirror check can reach them, so the same
     /// cadence also runs the store's archive-side pass, which
-    /// deletes them by their own expiry stamp (qc1658 M-1);
+    /// deletes them by their own expiry stamp;
     /// between the two nets, no archived row outlives its
     /// timer by more than the cadence.
     pub(crate) fn expire_disappearing_messages(&mut self, now: u64) {
@@ -1047,7 +1046,7 @@ impl App {
                 // rows outside the mirror's retention window
                 // are in no index and in no scan above, so this
                 // is the only mechanism that can ever delete
-                // them (qc1658 M-1). It runs even when the
+                // them. It runs even when the
                 // mirror work is empty, and rows it removes
                 // move the archive starred generation like any
                 // other archive deletion, so the archive-fed
@@ -1060,8 +1059,8 @@ impl App {
                                 session.note_archive_starred_change();
                                 // The rows are gone; each row's
                                 // saved download and cached
-                                // playback file goes with it
-                                // (privacy audit A3), the step
+                                // playback file goes with it,
+                                // the step
                                 // the mirror path below takes
                                 // for the rows it expires.
                                 let data_dir = backend::data_dir();
@@ -1125,10 +1124,10 @@ impl App {
                         let chat_id = crate::live::jid_id(&row.chat_jid);
                         let mid = crate::live::message_id(&row.chat_jid, &row.id);
                         // Membership is the position
-                        // index's job (item 74): a linear
+                        // index's job: a linear
                         // scan of a paged chat's retained
                         // rows per due queued row per tick
-                        // is the item 35 cost class.
+                        // is too expensive.
                         let mirrored = session.message_position(chat_id, mid).is_some();
                         let kept = self
                             .event_batch
@@ -1188,7 +1187,7 @@ impl App {
                         // no session flag entry (a row paged in
                         // from the archive, above all) leaves no
                         // trace in anything the panel's memo
-                        // folds (qc1657).
+                        // folds.
                         session.note_archive_starred_change();
                     }
                 }
@@ -1198,7 +1197,7 @@ impl App {
             // helper maps stay scoped to the messages the mirror
             // holds instead of growing by one entry per message
             // ever seen. A saved download of an expired message
-            // goes too (privacy audit A3): expiry that left the
+            // goes too: expiry that left the
             // plaintext file behind would not be expiry.
             let data_dir = backend::data_dir();
             for (chat_id, mid, pid) in &work {
@@ -1269,11 +1268,11 @@ impl App {
 }
 
 /// Decodes image bytes with explicit dimension and allocation
-/// limits (security audit SEC-F03). The bytes come from a remote
+/// limits. The bytes come from a remote
 /// server, so a small compressed file must not be able to expand
 /// into an unbounded bitmap on the UI thread; over-limit or
 /// undecodable input simply yields no image. The public-address
-/// validation that used to live beside this helper moved to
+/// validation lives in
 /// `core::net`, shared with the GIPHY media fetch.
 pub(crate) fn decode_image_limited(bytes: &[u8]) -> Option<image::DynamicImage> {
     let mut reader =
@@ -1379,14 +1378,14 @@ pub(crate) const MAX_STICKER_TEXTURES: usize = 256;
 /// eviction: a read stamps its entry with the cache's logical
 /// clock, and once the cache grows past its cap the entry with
 /// the oldest stamp is evicted first. Plain first-in-first-out
-/// eviction was not enough (qc1644): a roster with more picture
+/// eviction was not enough: a roster with more picture
 /// chats than the cap re-decoded the evicted avatars on every
 /// frame, because the rows on screen were not the ones the
 /// insertion order kept. The stamps live in `Cell`s beside the
 /// handles so `get` can record the use through a shared
 /// reference, which is how most paint call sites hold the
 /// cache. Without a bound these caches kept every texture
-/// decoded in the session alive until exit (audit finding 10).
+/// decoded in the session alive until exit.
 pub(crate) struct TextureCache<K> {
     entries: Vec<(K, egui::TextureHandle, std::cell::Cell<u64>)>,
     cap: usize,
@@ -1494,7 +1493,7 @@ mod tests {
 
     #[test]
     fn texture_cache_evicts_the_oldest_entries_past_the_cap() {
-        // Audit finding 10: the texture caches must stay
+        // The texture caches must stay
         // bounded. With no reads in between, the least recently
         // used entry is the earliest insert.
         let ctx = egui::Context::default();
@@ -1509,7 +1508,7 @@ mod tests {
 
     #[test]
     fn texture_cache_read_makes_an_entry_the_most_recently_used() {
-        // qc1644: a read must protect its entry from the next
+        // A read must protect its entry from the next
         // eviction, so the avatars actually on screen survive a
         // full cache while untouched ones cycle out.
         let ctx = egui::Context::default();

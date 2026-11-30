@@ -1372,6 +1372,30 @@ impl App {
         }
     }
 
+    /// The profile photo for one picker contact row,
+    /// resolved through the same funnels the rest of the app
+    /// paints from: a roster row resolves its chat's photo
+    /// ([`App::chat_avatar_photo`], the chat list's own path),
+    /// and a saved contact with no chat yet resolves by its
+    /// number JID ([`App::member_avatar_photo`]). A contact
+    /// with no photo anywhere resolves to `None`, and its row
+    /// keeps the painted initials fallback.
+    pub(crate) fn new_chat_contact_photo(
+        &mut self,
+        ctx: &egui::Context,
+        contact: &crate::state::NewChatContact,
+    ) -> Option<egui::TextureId> {
+        if let Some(id) = contact.chat_id {
+            let chat = self.chats.iter().find(|c| c.id == id).cloned()?;
+            return self.chat_avatar_photo(ctx, &chat);
+        }
+        if contact.phone.is_empty() {
+            return None;
+        }
+        let jid = format!("{}@s.whatsapp.net", contact.phone);
+        self.member_avatar_photo(ctx, &jid, &contact.name)
+    }
+
     /// The new-chat popup's picker step: the contact search,
     /// the New group and Add contact action rows, the
     /// self-chat entry, and the merged contact list. Clicks
@@ -1495,11 +1519,20 @@ impl App {
             // height: at the minimum window height the popup
             // still fits, close button and all.
             let list_max = (ui.ctx().content_rect().height() - 300.0).clamp(96.0, 290.0);
+            // The rows' photos resolve up front, before the
+            // scroll area paints: the resolver needs the app
+            // mutably (its ensure pass starts fetches and
+            // decodes into the shared texture caches), which
+            // the paint closure cannot give it.
+            let photos: Vec<Option<egui::TextureId>> = contacts
+                .iter()
+                .map(|contact| self.new_chat_contact_photo(ui.ctx(), contact))
+                .collect();
             egui::ScrollArea::vertical().id_salt("new_chat_contacts").max_height(list_max).show(
                 ui,
                 |ui| {
-                    for contact in &contacts {
-                        if new_chat_contact_row(ui, t, contact) {
+                    for (contact, photo) in contacts.iter().zip(photos.iter()) {
+                        if new_chat_contact_row(ui, t, contact, *photo) {
                             *picked = Some(contact.clone());
                         }
                     }
@@ -1696,12 +1729,15 @@ fn new_chat_action_row(
 }
 
 /// One contact row of the new-chat popup's picker step: the
-/// initials avatar, the name, and the number under it, on
-/// the shared standard list row. Returns true when clicked.
+/// contact's profile photo when one resolves (see
+/// [`App::new_chat_contact_photo`]), else the initials
+/// avatar, then the name and the number under it, on the
+/// shared standard list row. Returns true when clicked.
 fn new_chat_contact_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     contact: &crate::state::NewChatContact,
+    photo: Option<egui::TextureId>,
 ) -> bool {
     let row = crate::widgets::list_row_std(
         ui,
@@ -1710,13 +1746,17 @@ fn new_chat_contact_row(
         false,
         egui::Sense::click(),
     );
-    crate::widgets::paint_avatar(
-        ui.painter(),
-        row.avatar_center(),
-        25.0,
-        false,
-        new_chat_seed(&contact.name, &contact.phone),
-    );
+    if let Some(tex) = photo {
+        crate::widgets::paint_photo_avatar(ui.painter(), row.avatar_center(), 25.0, tex);
+    } else {
+        crate::widgets::paint_avatar(
+            ui.painter(),
+            row.avatar_center(),
+            25.0,
+            false,
+            new_chat_seed(&contact.name, &contact.phone),
+        );
+    }
     crate::widgets::paint_row_title(
         ui,
         &row,
@@ -1898,5 +1938,171 @@ mod tests {
         let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
         assert!(label_centre(&painted, "Star").is_some(), "the menu itself painted");
         assert!(label_centre(&painted, "Copy text").is_none(), "no copy row for media");
+    }
+
+    /// A demo-mode app carrying the demo dataset's chats, in
+    /// the state a `--demo` launch builds: `App::new` under a
+    /// plain launch starts live and discards the dataset, so
+    /// the test installs it the same way the demo branch of
+    /// `App::new` does.
+    fn picker_app(ctx: &egui::Context) -> App {
+        let mut app = menu_app(ctx);
+        app.chats = core::model::demo_chats();
+        app
+    }
+
+    fn picker_contact(app: &App, name: &str) -> crate::state::NewChatContact {
+        app.new_chat_contacts()
+            .into_iter()
+            .find(|c| c.name == name)
+            .unwrap_or_else(|| panic!("the demo picker lists {name}"))
+    }
+
+    /// A demo chat retitled to a name no portrait table
+    /// knows: a roster contact with no photo anywhere.
+    fn photo_less_chat(app: &App) -> core::model::Chat {
+        let mut chat =
+            app.chats.iter().find(|c| c.title == "Mom").expect("the demo set has Mom").clone();
+        chat.id = 900;
+        chat.title = "Aaron Novak".to_owned();
+        chat
+    }
+
+    /// The owner's screenshot: Dexter Morgan's picker row
+    /// painted his initials while the chat list behind the
+    /// popup painted his portrait. The picker must resolve
+    /// the same texture the chat list resolves for the same
+    /// chat, for every roster row that has one (David Kim,
+    /// the other row in that screenshot, included).
+    #[test]
+    fn picker_rows_resolve_the_chat_list_photo() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        for name in ["Dexter Morgan", "David Kim"] {
+            let contact = picker_contact(&app, name);
+            let chat = app
+                .chats
+                .iter()
+                .find(|c| Some(c.id) == contact.chat_id)
+                .unwrap_or_else(|| panic!("{name} is a roster row"))
+                .clone();
+            let list_photo = app.chat_avatar_photo(&ctx, &chat);
+            assert!(list_photo.is_some(), "the chat list paints {name}'s portrait");
+            assert_eq!(
+                app.new_chat_contact_photo(&ctx, &contact),
+                list_photo,
+                "the picker row resolves the same photo as the chat list for {name}"
+            );
+        }
+    }
+
+    /// A roster contact with no photo anywhere keeps the
+    /// fallback: the picker resolver invents nothing for a
+    /// chat the chat list itself paints without a photo.
+    #[test]
+    fn picker_photos_invent_nothing_the_list_lacks() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        let chat = photo_less_chat(&app);
+        app.chats.push(chat.clone());
+        assert!(app.chat_avatar_photo(&ctx, &chat).is_none());
+        let contact = picker_contact(&app, "Aaron Novak");
+        assert_eq!(app.new_chat_contact_photo(&ctx, &contact), None);
+    }
+
+    /// A saved contact with no chat resolves by its number
+    /// JID through the member funnel: in demo mode that
+    /// funnel serves the name-keyed portrait table, so a
+    /// persona's saved row resolves her portrait, a
+    /// stranger's resolves nothing, and a row with no number
+    /// has no JID to resolve at all.
+    #[test]
+    fn picker_saved_rows_resolve_by_number_jid() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        let mom = crate::state::NewChatContact {
+            name: "Mom".to_owned(),
+            phone: "15550101010".to_owned(),
+            chat_id: None,
+        };
+        assert_eq!(
+            app.new_chat_contact_photo(&ctx, &mom),
+            app.demo_avatar(&ctx, "Mom"),
+            "a saved row resolves the portrait the member funnel serves"
+        );
+        assert!(app.new_chat_contact_photo(&ctx, &mom).is_some());
+        let stranger = crate::state::NewChatContact {
+            name: "Aaron Novak".to_owned(),
+            phone: "15559999999".to_owned(),
+            chat_id: None,
+        };
+        assert_eq!(app.new_chat_contact_photo(&ctx, &stranger), None);
+        let no_number = crate::state::NewChatContact {
+            name: "Mom".to_owned(),
+            phone: String::new(),
+            chat_id: None,
+        };
+        assert_eq!(app.new_chat_contact_photo(&ctx, &no_number), None);
+    }
+
+    fn run_new_chat(app: &mut App, ctx: &egui::Context, time: f64) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            time: Some(time),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.draw_new_chat_dialog(ctx));
+        // No renderer will ever apply this frame's texture
+        // deltas; clear them so dropping the output is quiet.
+        out.textures_delta.clear();
+        out
+    }
+
+    fn frame_has_text(out: &egui::FullOutput, text: &str) -> bool {
+        out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) => shape.galley.job.text == text,
+            _ => false,
+        })
+    }
+
+    fn frame_photo_textures(out: &egui::FullOutput) -> Vec<egui::TextureId> {
+        out.shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Mesh(mesh) => Some(mesh.texture_id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The painted picker itself, over the demo roster:
+    /// Dexter Morgan's row paints his portrait mesh (the
+    /// chat list's texture), not the "DM" initials, David
+    /// Kim's row paints no "DK" either, and a roster contact
+    /// with no portrait paints the silhouette fallback.
+    #[test]
+    fn picker_paints_photos_and_keeps_the_silhouette_fallback() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        let extra = photo_less_chat(&app);
+        app.chats.push(extra);
+        app.new_chat.open = true;
+        let dexter_tex =
+            app.demo_avatar(&ctx, "Dexter Morgan").expect("Dexter has a demo portrait");
+        // The first frames size the popup area and lay the
+        // scroll area out; the third paints the settled rows.
+        let _ = run_new_chat(&mut app, &ctx, 0.0);
+        let _ = run_new_chat(&mut app, &ctx, 0.05);
+        let painted = run_new_chat(&mut app, &ctx, 0.10);
+        assert!(
+            frame_photo_textures(&painted).contains(&dexter_tex),
+            "Dexter's row paints his portrait"
+        );
+        assert!(!frame_has_text(&painted, "DM"), "no initials disc for Dexter");
+        assert!(!frame_has_text(&painted, "DK"), "no initials disc for David Kim");
+        assert!(!frame_has_text(&painted, "AN"), "the photo-less row paints no initials");
     }
 }

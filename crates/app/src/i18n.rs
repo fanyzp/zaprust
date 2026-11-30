@@ -45,6 +45,14 @@ fn current() -> &'static RwLock<&'static str> {
     CURRENT.get_or_init(|| RwLock::new("en"))
 }
 
+/// Serializes the tests that flip the global locale: tests
+/// run in parallel threads, and a test that resolves strings
+/// under Indonesian must not overlap another test doing the
+/// same (or asserting English output). Every test that calls
+/// [`set_locale`] holds this lock for its whole body.
+#[cfg(test)]
+pub(crate) static LOCALE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Sets the active locale (unknown ids fall back to English).
 pub(crate) fn set_locale(id: &str) {
     let id = if LOCALES.iter().any(|(l, _)| *l == id) { id } else { "en" };
@@ -184,6 +192,7 @@ mod tests {
 
     #[test]
     fn month_and_weekday_names_resolve_in_both_locales() {
+        let _lock = super::LOCALE_TEST_LOCK.lock().unwrap();
         // Every month and weekday name must exist in both
         // locale files: a missing one would render the raw key
         // ("time.month_3") inside a date. Resolve under each
@@ -211,6 +220,7 @@ mod tests {
 
     #[test]
     fn locale_switching_resolves_translations_and_unknown_keys() {
+        let _lock = super::LOCALE_TEST_LOCK.lock().unwrap();
         // Resolve everything first and restore the locale
         // before asserting, so a failure here can never leak
         // the Indonesian locale into other tests sharing this

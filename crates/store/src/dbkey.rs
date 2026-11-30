@@ -1,4 +1,4 @@
-//! The database encryption key (SEC-F01).
+//! The database encryption key.
 //!
 //! One random 32-byte key encrypts both local databases (this
 //! archive and the protocol session store) through SQLCipher. The
@@ -199,7 +199,7 @@ fn write_key_file(file: &Path, encoded: &str) -> Result<(), StoreError> {
 /// [`write_key_file`] writes the key to a temp file and renames
 /// it over `db.key`; a crash in between leaves the temp behind,
 /// holding the full database key at 0600, in a file no inventory
-/// lists and the loader never reads (privacy audit A9).
+/// lists and the loader never reads.
 /// Best-effort: anything that cannot be listed or removed is
 /// left for the next load to retry. Only the exact temp prefix
 /// is touched; `db.key` itself and unrelated files are never
@@ -227,7 +227,7 @@ fn read_key_file(file: &Path) -> Result<Option<[u8; 32]>, StoreError> {
         Ok(saved) => match decode_key(&saved) {
             Some(key) => {
                 // The 0600 guarantee is re-asserted at every
-                // load, not only at creation (P2-41): a key
+                // load, not only at creation: a key
                 // file copied or restored with looser modes is
                 // tightened before its key is used, the same
                 // treatment archive.db gets at open.
@@ -396,7 +396,7 @@ mod tests {
     #[test]
     fn stale_key_temp_is_swept_and_the_real_key_still_loads() {
         // A crashed key write left a temp file holding a full
-        // copy of the key (privacy audit A9). Loading sweeps it
+        // copy of the key. Loading sweeps it
         // and still returns the real key; unrelated files and
         // the key file itself are untouched.
         let dir = scratch_dir("temp-sweep");

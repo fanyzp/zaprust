@@ -9,13 +9,13 @@
 //!   (builds the same on Linux, Windows, and macOS).
 //! - Schema versioning via `PRAGMA user_version` with explicit
 //!   migrations (see [`migrate`]).
-//! - **Encrypted at rest** (security audit SEC-F01): the archive
+//! - **Encrypted at rest**: the archive
 //!   and the protocol library's session store are both SQLCipher
 //!   databases under one key whose durable home is an owner-only
 //!   key file beside the data, mirrored to the OS keyring (see
 //!   [`dbkey`]). Archives written by older, plaintext builds are
 //!   converted in place on first open ([`encrypt_file_in_place`]).
-//! - **Physical deletion** (privacy audit A2): connections run
+//! - **Physical deletion**: connections run
 //!   with `secure_delete` on, so a deleted row's content is
 //!   zeroed as its page is freed instead of lingering in the
 //!   file; mass deletions additionally checkpoint and VACUUM
@@ -184,7 +184,7 @@ const VIEW_ONCE_CAPTIONS_SCRUBBED_KEY: &str = "view_once_captions_scrubbed";
 /// is a fast non-cryptographic hash of a phone-number JID, and
 /// the phone-number space is small enough to reverse by
 /// dictionary, so the settings file would hand anyone who copies
-/// it the user's blocked phone numbers (privacy audit A6). The
+/// it the user's blocked phone numbers. The
 /// server's blocklist, fetched at every connect, stays the
 /// source of truth; this copy only covers the time before that
 /// fetch lands.
@@ -588,7 +588,7 @@ impl Store {
     pub fn open(path: &Path, key: &[u8; 32]) -> Result<Self, StoreError> {
         if let Some(parent) = path.parent() {
             // A directory failure is an I/O failure, not a SQL
-            // conversion error (P2-42): the old mapping made the
+            // conversion error: the old mapping made the
             // user-facing string blame the database format for
             // what was a filesystem problem.
             std::fs::create_dir_all(parent).map_err(StoreError::Io)?;
@@ -613,10 +613,10 @@ impl Store {
         // here covers every delete the archive performs: freed
         // pages are zeroed as they are freed, instead of keeping
         // the deleted rows' bytes until the page happens to be
-        // reused (privacy audit A2).
+        // reused.
         //
-        // cache_size is a deliberate residency decision
-        // (qc1654 Item M): the archive's page cache is capped
+        // cache_size is a deliberate residency decision:
+        // the archive's page cache is capped
         // at 8 MiB (the negative form counts KiB) instead of
         // inheriting whatever default the library ships, so
         // the store's share of the process footprint is a
@@ -638,8 +638,8 @@ impl Store {
         Ok(store)
     }
 
-    /// Bounds the two tables that otherwise grow forever
-    /// (P2-39): avatar rows are one full picture per identity,
+    /// Bounds the two tables that otherwise grow forever:
+    /// avatar rows are one full picture per identity,
     /// and the calls table accretes one row per call. Aged
     /// NEGATIVE avatar rows (no bytes: a "no picture" answer)
     /// older than 30 days are dropped; the app re-asks on its
@@ -1123,9 +1123,9 @@ impl Store {
                     // messages. rename_sender matched rows with
                     // json_extract over the payload, which no
                     // index can serve, so every naming in a sync
-                    // burst paid a full messages scan (qc1644:
+                    // burst paid a full messages scan:
                     // the receipts and namings phase of a sync
-                    // apply was dominated by those scans). The
+                    // apply was dominated by those scans. The
                     // column is GENERATED from the payload rather
                     // than stored: every write path that rewrites
                     // the payload (reactions, polls, delivery,
@@ -1238,7 +1238,7 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     /// The preview group (preview, preview sender, timestamp,
-    /// unread) is monotonic in the store itself (P2-38): an
+    /// unread) is monotonic in the store itself: an
     /// upsert older than the stored row cannot move the
     /// preview backwards or resurrect a read chat's unread
     /// count, whichever writer produced it. The title guard
@@ -1255,7 +1255,7 @@ impl Store {
     /// [`Store::upsert_chat`], with the same per-row guards. A
     /// first link delivers around a thousand chat upserts in
     /// one burst; paying one SQLCipher commit per row made the
-    /// burst the slowest part of linking (qc1634 H2).
+    /// burst the slowest part of linking.
     ///
     /// # Errors
     /// [`StoreError`] on SQLite failures.
@@ -1508,7 +1508,7 @@ impl Store {
     /// state of record, and a caller whose session flag map
     /// has no entry for the message (it was never seeded
     /// this session, or the retention trim took it) reads
-    /// the word here instead of assuming none (item 101).
+    /// the word here instead of assuming none.
     ///
     /// # Errors
     /// [`StoreError`] on SQLite failures.
@@ -1626,7 +1626,7 @@ impl Store {
         // unkeep it). Callers that mean to change a bit do it
         // through `update_message_flag`, one bit at a time, so
         // the floor costs no legitimate clear; it closes the
-        // entry-less clobber (qc1658 L-1).
+        // entry-less clobber.
         let flags = flags | Self::read_message_flags(conn, &msg.chat_jid, &msg.id)?;
         let mut poll_ballots: Vec<(String, Vec<usize>)> = msg.poll_ballots.clone();
         let existing_poll = if matches!(stored_kind, Some(backend::LiveMessageKind::Poll { .. })) {
@@ -1852,8 +1852,7 @@ impl Store {
     /// expiry. Returns the removed rows' (chat JID, message
     /// id) pairs: deleting a row is only half of expiry, and
     /// the caller removes each row's saved download and
-    /// cached playback file by the identity returned here
-    /// (privacy audit A3).
+    /// cached playback file by the identity returned here.
     ///
     /// # Errors
     /// [`StoreError`] on SQLite failures.
@@ -1921,7 +1920,7 @@ impl Store {
     /// device's keep-starred choice. Returns the removed
     /// rows' message ids: the caller removes each row's
     /// saved download and cached playback file by the
-    /// identity returned here (privacy audit A3). A clear
+    /// identity returned here. A clear
     /// that removed anything reclaims the freed space like
     /// [`Store::delete_chat`] does.
     ///
@@ -1969,8 +1968,8 @@ impl Store {
     /// Returns whether a row existed. This is the only correct way
     /// to star/pin/flag a message after the fact: a full re-upsert
     /// would have to rebuild the row from the UI model, which does
-    /// not carry every stored field (v0.25 logic review F1: the old
-    /// re-upsert path zeroed timestamps and erased quote, preview
+    /// not carry every stored field (a re-upsert would zero
+    /// timestamps and erase quote, preview
     /// and view-once data).
     ///
     /// # Errors
@@ -1997,8 +1996,8 @@ impl Store {
     /// no entry for a message its mirror no longer retains) must
     /// change one bit through here rather than rewrite a word
     /// it derived from that partial view, which would silently
-    /// drop every other bit the row carries (qc1655 H-1 sibling
-    /// audit). Returns whether a row matched.
+    /// drop every other bit the row carries.
+    /// Returns whether a row matched.
     ///
     /// # Errors
     /// [`StoreError`] on SQLite failures.
@@ -3004,7 +3003,7 @@ impl Store {
     /// One bounded page of a chat's archived messages strictly
     /// before a boundary row, newest page last: the rows the
     /// in-RAM mirror pages in when the user scrolls past the
-    /// retained window (qc1644). The boundary is the
+    /// retained window. The boundary is the
     /// (timestamp, id) pair the full read orders by, so a page
     /// never repeats the boundary row and never skips a row
     /// that shares its timestamp. Served by the
@@ -3195,7 +3194,7 @@ impl Store {
     /// [`Store::set_message_delivery`], with the same monotonic
     /// per-row rule. A receipt burst can carry hundreds of ids;
     /// paying one SQLCipher commit per id made receipts the
-    /// most expensive event in a sync (qc1634 H1). Returns how
+    /// most expensive event in a sync. Returns how
     /// many rows actually advanced.
     ///
     /// # Errors
@@ -3455,7 +3454,7 @@ impl Store {
     /// distinction matters to the caller: a stored empty set is
     /// the server's word that nothing is blocked, while `None`
     /// means the archive has nothing to say and a legacy copy
-    /// elsewhere (the pre-A6 settings file) may still need
+    /// elsewhere (the legacy settings file) may still need
     /// migrating in. See [`BLOCKED_CHATS_KEY`] for why the set
     /// lives here and not in the settings file.
     ///
@@ -3576,8 +3575,8 @@ impl Store {
     /// The persisted synced recent-sticker removals, as
     /// (filehash, cutoff) pairs: a removal suppresses the
     /// filehash's archived sticker occurrences at or before
-    /// its cutoff, and a later occurrence revives the sticker
-    /// (qc1656 MEDIUM-3). A value written before cutoffs
+    /// its cutoff, and a later occurrence revives the sticker.
+    /// A value written before cutoffs
     /// existed is a plain array of filehashes; those entries
     /// read back with a `None` cutoff, for the caller to
     /// resolve against the archive scan. Empty when none have
@@ -3685,7 +3684,7 @@ fn is_raw_identifier(text: &str) -> bool {
 /// Whether a display string is the masked form of an identifier
 /// (see [`masked_identifier`]): an optional `+`, three digits,
 /// the bullet separator and the last four digits. Since the
-/// backend started masking its unresolved fallbacks (qc1635),
+/// backend started masking its unresolved fallbacks,
 /// a masked string is a placeholder exactly like the raw form:
 /// the guards treat both as "not yet a name", so a chat or a
 /// sender labelled with a mask can still heal to a real name.
@@ -3790,7 +3789,7 @@ mod tests {
     }
 
     /// The store's page cache is the deliberate 8 MiB bound
-    /// init sets (qc1654 Item M), not the library default.
+    /// init sets, not the library default.
     #[test]
     fn page_cache_is_the_deliberate_bound() {
         let store = Store::open_in_memory().unwrap();
@@ -3861,7 +3860,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Item 116: favorites round-trip through their dedicated
+    /// Favorites round-trip through their dedicated
     /// accessors, and a chat-list sync (which writes rows
     /// through `upsert_chat`, the only chat write the sync
     /// paths have) cannot wipe a flag: the favorite column is
@@ -3901,7 +3900,7 @@ mod tests {
         assert_eq!(store.chat_favorites().unwrap(), vec![chats[2].jid.clone()]);
     }
 
-    /// Item 116: the flags are durable state, not session
+    /// The flags are durable state, not session
     /// state: they read back after the archive is closed and
     /// reopened.
     #[test]
@@ -3920,7 +3919,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Item 116: an archive written by the previous build
+    /// An archive written by the previous build
     /// (schema v9: every current table, no favorite column)
     /// migrates to v10 with its rows intact and no favorites,
     /// and the migrated archive takes flags.
@@ -4146,7 +4145,7 @@ mod tests {
 
     #[test]
     fn delivery_state_round_trips_and_never_downgrades() {
-        // QC1614-A0-1: delivery is persisted synced state. A
+        // Delivery is persisted synced state. A
         // Read message reloads as Read, a Sent-only message as
         // Sent, and a later rewrite carrying a lesser state
         // never lowers the archived one.
@@ -4223,7 +4222,7 @@ mod tests {
 
     #[test]
     fn local_outbox_states_round_trip_and_transition_exactly() {
-        // qc1644 outbox: a pending echo archived at send time
+        // A pending echo archived at send time
         // reloads as Sending (never as sent), the local setter
         // moves it to Failed and back (the two states share a
         // rank, so only the exact setter can), synced evidence
@@ -4257,7 +4256,7 @@ mod tests {
 
     #[test]
     fn starred_messages_span_all_chats() {
-        // QC1614-A0-4: the Starred panel's source is the
+        // The Starred panel's source is the
         // persisted flags across chats, including chats that
         // were never opened.
         let store = Store::open_in_memory().unwrap();
@@ -4369,7 +4368,7 @@ mod tests {
     #[test]
     fn blocked_chats_round_trip_through_the_archive() {
         // The blocked set's persisted home is this encrypted
-        // archive (privacy audit A6): a fresh archive has never
+        // archive: a fresh archive has never
         // stored a set, a stored set reads back exactly, a
         // replacement replaces wholesale, and a stored empty set
         // stays distinguishable from "never stored".
@@ -4407,7 +4406,7 @@ mod tests {
         assert_eq!(store.sticker_favorites().unwrap(), ["hash-d"], "replacement is wholesale");
     }
 
-    /// qc1656 MEDIUM-3: a removals value written before
+    /// A removals value written before
     /// cutoffs existed is a plain array of filehashes. It
     /// reads back with unresolved (`None`) cutoffs, never as
     /// an error and never silently dropped: the caller
@@ -4525,7 +4524,7 @@ mod tests {
 
     /// A single-bit update lands on the stored word without
     /// disturbing its other bits, in both directions, and a
-    /// missing row reports false (qc1655 H-1 sibling audit).
+    /// missing row reports false.
     #[test]
     fn update_message_flag_changes_one_bit_of_the_stored_word() {
         let store = Store::open_in_memory().unwrap();
@@ -4540,7 +4539,7 @@ mod tests {
         assert!(!store.update_message_flag(&msg.chat_jid, "nope", FLAG_KEPT, true).unwrap());
     }
 
-    /// The archive-side expiry pass (qc1658 M-1): a row whose
+    /// The archive-side expiry pass: a row whose
     /// timer ran out is deleted by its own stamp, a kept row
     /// past its timer survives (keep-in-chat is the feature's
     /// own exemption), an unexpired row and a row with no timer
@@ -4580,8 +4579,8 @@ mod tests {
         assert!(store.delete_expired_messages(1_000).unwrap().is_empty(), "the pass is idempotent");
     }
 
-    /// A rewrite's flag word is floored at the stored word
-    /// (qc1658 L-1): an upsert carrying no word for a row (the
+    /// A rewrite's flag word is floored at the stored word:
+    /// an upsert carrying no word for a row (the
     /// entry-less resolution) cannot clear the bits the row
     /// carries, including the keep bit no LiveMessage field
     /// models, while a rewrite carrying a new bit still lands
@@ -5012,7 +5011,7 @@ mod tests {
     }
 
     /// The view-once opened state persists with the message's
-    /// flags (privacy audit D13): set through the same targeted
+    /// flags: set through the same targeted
     /// flags update the app uses, it comes back on reload, so a
     /// restart never presents an opened view-once message as
     /// unopened again. The bit is independent of the others.
@@ -5260,7 +5259,7 @@ mod tests {
 
     #[test]
     fn view_once_captions_are_not_archived() {
-        // Privacy finding D2: a view-once message's caption is
+        // A view-once message's caption is
         // part of its sealed payload. The archive keeps the row
         // (kind + view-once flag, so the placeholder renders
         // after a restart) but never the caption, in neither the
@@ -5308,7 +5307,7 @@ mod tests {
 
     #[test]
     fn one_time_scrub_removes_archived_view_once_captions() {
-        // Archives written before the D2 fix hold view-once
+        // Archives written before this rule hold view-once
         // captions in the body column, the kind payload, and
         // the chat preview. The rows are identifiable (the
         // view-once flag is in the stored data), so the first
@@ -5479,7 +5478,7 @@ mod tests {
         msg
     }
 
-    /// Item 123: the creation secret, the creator and the ballots
+    /// The creation secret, the creator and the ballots
     /// ride with the archived poll, so a later session can vote on
     /// it and tally its votes.
     #[test]
@@ -5541,7 +5540,7 @@ mod tests {
         msg
     }
 
-    /// P7: the creation secret, the creator and the ballots
+    /// The creation secret, the creator and the ballots
     /// ride with the archived event, so a later session can
     /// answer it and tally its responses; field edits and
     /// cancellations land without touching the tallies.
@@ -5607,7 +5606,7 @@ mod tests {
         assert_eq!((*going, *maybe), (2, 1), "edits keep the tallies");
     }
 
-    /// Item 123: tallies written by vote aggregation are durable
+    /// Tallies written by vote aggregation are durable
     /// across a restart (a file-backed reopen), together with the
     /// secret that makes the poll votable in the new session.
     #[test]
@@ -5645,7 +5644,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    /// Item 123: a creation re-delivered after votes were tallied
+    /// A creation re-delivered after votes were tallied
     /// (history sync, a receipt-driven re-upsert) carries zero
     /// counts and no ballots; the write merge must keep the
     /// tallied state instead of resetting the poll.
@@ -5830,7 +5829,7 @@ mod tests {
     }
 
     /// The masked identifier form is the same unresolved
-    /// placeholder as the raw form (qc1635): a chat titled with
+    /// placeholder as the raw form: a chat titled with
     /// a mask heals to a name, a mask is refused as a rename
     /// input, a masked upsert never stamps over a resolved name
     /// (and a name always lands over a mask), and stored sender
@@ -6128,7 +6127,7 @@ mod tests {
         assert!(store.search_messages("  ", 10).unwrap().is_empty());
     }
 
-    /// Cycle 19 adjudication, verdict-store claim 1: a row
+    /// A row
     /// whose payload no longer decodes is skipped by search,
     /// like every other reader skips it, instead of being
     /// matched as plain text by its body column.
@@ -6189,7 +6188,7 @@ mod tests {
         assert_eq!(hits[0].message_id, "d1");
     }
 
-    /// Item 155: documents follow the one matcher: an
+    /// Documents follow the one matcher: an
     /// uncaptioned document is findable by its file name
     /// (its archived body is the name), and a captioned
     /// document is findable by its name, never by its
@@ -6230,9 +6229,8 @@ mod tests {
         );
     }
 
-    /// Cycle 18 adjudication, verdict-store claim 1 /
-    /// verdict-free-a claim 1: audio files follow the one
-    /// matcher too. Core's matcher gives an audio file no
+    /// Audio files follow the one matcher too.
+    /// Core's matcher gives an audio file no
     /// searchable text, so its synthetic format label
     /// caption ("MP3 audio file", the exact caption the
     /// backend archives for an MP3 file) must never match,
@@ -6272,7 +6270,7 @@ mod tests {
         );
     }
 
-    /// Cycle 18 adjudication, verdict-store claim 2: a
+    /// A
     /// captioned document with no file name is not found by
     /// its caption. Documents match by name, never by
     /// caption, and a nameless document has no name to match.
@@ -6294,7 +6292,7 @@ mod tests {
         );
     }
 
-    /// Item 156: rows the match rules out can never push a
+    /// Rows the match rules out can never push a
     /// real hit out of the scan: the search pages until the
     /// limit is met or the archive runs out.
     #[test]
@@ -6357,7 +6355,7 @@ mod tests {
     /// the boundary, in ascending order, bounded by the limit:
     /// the boundary row itself never repeats, and a row that
     /// shares the boundary's timestamp but sorts before it by
-    /// id is not skipped (qc1644).
+    /// id is not skipped.
     #[test]
     fn messages_before_pages_older_rows_without_repeating_the_boundary() {
         let store = Store::open_in_memory().unwrap();
@@ -6386,7 +6384,7 @@ mod tests {
         assert!(store.messages_before(chat, 300, "c1", 0).unwrap().is_empty());
     }
 
-    /// Cycle 22 adjudication, store claim: `messages_before`
+    /// `messages_before`
     /// applies its page LIMIT in SQL and only then skips
     /// corrupt rows, so a page whose window contains one
     /// corrupt row returns limit-1 valid rows even when more

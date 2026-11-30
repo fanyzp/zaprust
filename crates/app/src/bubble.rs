@@ -984,12 +984,7 @@ pub(crate) fn tail_points(rect: Rect, outgoing: bool) -> [Pos2; 4] {
     let cx = if outgoing { rect.right() } else { rect.left() };
     let cy = rect.top();
     let d = TAIL_HALF_DIAGONAL;
-    [
-        Pos2::new(cx, cy - d),
-        Pos2::new(cx + d, cy),
-        Pos2::new(cx, cy + d),
-        Pos2::new(cx - d, cy),
-    ]
+    [Pos2::new(cx, cy - d), Pos2::new(cx + d, cy), Pos2::new(cx, cy + d), Pos2::new(cx - d, cy)]
 }
 
 /// Paints the run-first tail in the bubble's own fill. The
@@ -4046,7 +4041,8 @@ mod tests {
     #[test]
     fn tail_diamond_centers_on_the_speaker_side_top_corner() {
         let rect = Rect::from_min_max(Pos2::new(100.0, 50.0), Pos2::new(300.0, 110.0));
-        for (outgoing, corner) in [(true, Pos2::new(300.0, 50.0)), (false, Pos2::new(100.0, 50.0))] {
+        for (outgoing, corner) in [(true, Pos2::new(300.0, 50.0)), (false, Pos2::new(100.0, 50.0))]
+        {
             let pts = tail_points(rect, outgoing);
             // The diamond's centroid is the corner itself, and
             // every vertex sits exactly one half-diagonal away.

@@ -482,10 +482,8 @@ impl App {
                         // tail exactly when a bubble would.
                         let album_key = group_key(msg, key_of(msg));
                         let album_group_first = sep_break
-                            || match (
-                                &album_key,
-                                idx.checked_sub(1).map(|i| &self.conversation[i]),
-                            ) {
+                            || match (&album_key, idx.checked_sub(1).map(|i| &self.conversation[i]))
+                            {
                                 (Some(k), Some(prev)) => {
                                     group_key(prev, key_of(prev)).as_ref() != Some(k)
                                 }

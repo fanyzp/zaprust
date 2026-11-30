@@ -1,0 +1,129 @@
+name: Build
+
+# Builds the release artifacts for Linux and Windows and
+# uploads them as workflow artifacts. This workflow never
+# creates a GitHub Release: the maintainer downloads the
+# artifacts, signs the checksums offline, and publishes the
+# release from the web UI.
+#
+# Triggers: pushes to main, pushes of version tags, and
+# manual runs. Pushes to contributor branches (fanyzp/*)
+# never trigger it.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-x86_64:
+    name: linux-x86_64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake perl clang \
+            libclang-dev libasound2-dev libpipewire-0.3-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libgl1-mesa-dev libgtk-3-dev libopus-dev rpm
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release -p app
+
+      - name: Package (binary and RPM)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(grep -m1 '^version = ' Cargo.toml | sed 's/.*\"\(.*\)\".*/\1/')"
+          # RPM forbids '-' in Version, so a prerelease version
+          # stamps with the tilde spelling instead.
+          rpm_version="${version//-/"~"}"
+          mkdir -p dist
+          install -m 0755 target/release/zaprust dist/zaprust-linux-x86_64
+          stage="$PWD/pkgstage"
+          mkdir -p "$stage/usr/bin" "$stage/usr/share/applications" \
+            "$stage/usr/share/icons/hicolor/512x512/apps"
+          install -m 0755 target/release/zaprust "$stage/usr/bin/zaprust"
+          install -m 0644 packaging/zaprust.desktop "$stage/usr/share/applications/zaprust.desktop"
+          install -m 0644 packaging/icons/zaprust-plate-512.png "$stage/usr/share/icons/hicolor/512x512/apps/zaprust.png"
+          mkdir -p "$PWD/rpmbuild/SPECS" "$PWD/rpmbuild/RPMS"
+          sed -e "s/@VERSION@/$rpm_version/" -e "s/@ARCH@/x86_64/" \
+            -e "s|@STAGE@|$stage|" packaging/zaprust.spec > "$PWD/rpmbuild/SPECS/zaprust.spec"
+          rpmbuild -bb --define "_topdir $PWD/rpmbuild" \
+            --target x86_64 "$PWD/rpmbuild/SPECS/zaprust.spec"
+          cp "$PWD/rpmbuild/RPMS/x86_64/"*.rpm dist/zaprust-linux-x86_64.rpm
+          ls -la dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zaprust-linux-x86_64
+          path: |
+            dist/zaprust-linux-x86_64
+            dist/zaprust-linux-x86_64.rpm
+
+  windows-x86_64:
+    name: windows-x86_64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
+      # the Windows runners carry it in the preinstalled
+      # vcpkg, so install the x64 triplet and point the build
+      # at it instead of adding a system package.
+      - name: OpenSSL (Windows)
+        shell: pwsh
+        run: |
+          vcpkg install openssl:x64-windows
+          $dir = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
+          "OPENSSL_DIR=$dir" >> $env:GITHUB_ENV
+          "OPENSSL_LIB_DIR=$dir\lib" >> $env:GITHUB_ENV
+          "OPENSSL_INCLUDE_DIR=$dir\include" >> $env:GITHUB_ENV
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release -p app
+
+      - name: Package (exe and installer)
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = ' | Select-Object -First 1).Line -replace '.*"(.*)".*', '$1'
+          New-Item -ItemType Directory -Force dist, setup | Out-Null
+          Copy-Item target/release/zaprust.exe dist/zaprust-windows-x86_64.exe
+          Copy-Item target/release/zaprust.exe setup/zaprust.exe
+          Copy-Item packaging/windows/zaprust.ico setup/zaprust.ico
+          Copy-Item packaging/windows/zaprust.iss setup/zaprust.iss
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "/DAppVersion=$version" "/O$PWD\dist" setup/zaprust.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zaprust-windows-x86_64
+          path: |
+            dist/zaprust-windows-x86_64.exe
+            dist/ZapRust-Setup.exe

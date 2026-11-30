@@ -472,7 +472,12 @@ fn docs_section(ui: &mut egui::Ui, t: Tokens, source: &[Message], actions: &mut 
         let meta = if day.is_empty() || day == "Today" {
             format!("{} · {}", doc_size(*size_bytes), msg.time)
         } else {
-            format!("{} · {} · {}", doc_size(*size_bytes), day, msg.time)
+            format!(
+                "{} · {} · {}",
+                doc_size(*size_bytes),
+                crate::live::day_label_display(day),
+                msg.time
+            )
         };
         painter.text(
             Pos2::new(left, rect.top() + 35.0),

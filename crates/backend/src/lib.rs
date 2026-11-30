@@ -2135,6 +2135,36 @@ pub enum BackendCommand {
         /// The phone number as typed.
         phone: String,
     },
+    /// Save a contact under a name (the new-contact form's
+    /// Save action): writes the contact app-state mutation
+    /// the official clients write, so the name syncs to the
+    /// user's other linked devices and, when
+    /// `save_on_primary` is set, lands in the phone's own
+    /// address book. `full_name` and `first_name` are sent
+    /// verbatim, exactly as the form collected them (the
+    /// display name is derived from the first name by the
+    /// receiving side). The number is taken as typed, like
+    /// [`BackendCommand::LookupContact`]. `request_id` is the
+    /// caller's per-session save counter, echoed in the
+    /// outcome so a late answer to an abandoned save cannot
+    /// be mistaken for a newer save of the same number.
+    /// Answered with exactly one of
+    /// [`BackendEvent::ContactSaved`] or
+    /// [`BackendEvent::ContactSaveFailed`].
+    SaveContact {
+        /// The phone number as typed.
+        phone: String,
+        /// The contact's full name (first name and surname
+        /// as the form joined them).
+        full_name: String,
+        /// The contact's first name.
+        first_name: String,
+        /// Also save the contact to the phone's address
+        /// book, not only to the WhatsApp contact list.
+        save_on_primary: bool,
+        /// The caller's save counter for this dispatch.
+        request_id: u64,
+    },
     /// Clear a chat's messages (the chat itself stays in the
     /// list). Destructive: the app confirms first, then applies
     /// the clearing locally at once, the same adoption the
@@ -5154,6 +5184,23 @@ pub enum BackendEvent {
         /// The history share's own outcome.
         report: HistoryShareReport,
     },
+    /// The server refused part of a participant change
+    /// ([`BackendCommand::GroupParticipants`] or
+    /// [`BackendCommand::RemoveCommunityParticipants`]): each
+    /// named participant was NOT changed, with the refusal in
+    /// words. The server answers participant changes per
+    /// participant, so a change can land for some and be
+    /// refused for others; the ones that landed are not listed
+    /// here (the refreshed member list shows them). Emitted
+    /// only when at least one participant was refused.
+    ParticipantsRefused {
+        /// Group or community JID the change targeted.
+        chat_jid: String,
+        /// Which operation was refused.
+        op: ParticipantOp,
+        /// (participant JID, refusal words) pairs.
+        refused: Vec<(String, String)>,
+    },
     /// This account's own member label in a group was set (or
     /// cleared, when empty), answering `SetOwnMemberLabel`.
     MemberLabelSet {
@@ -5418,6 +5465,29 @@ pub enum BackendEvent {
         phone: String,
         /// Why the lookup failed, in user words.
         message: String,
+    },
+    /// A contact save landed (answering
+    /// [`BackendCommand::SaveContact`]): the contact stands
+    /// under the saved name from here on; the identity book's
+    /// next saved-contacts report carries it like any other
+    /// saved contact.
+    ContactSaved {
+        /// The number that was saved, as typed.
+        phone: String,
+        /// The save counter of the dispatch it answers.
+        request_id: u64,
+    },
+    /// A contact save failed (answering
+    /// [`BackendCommand::SaveContact`]): the number could
+    /// not be one, the server refused the mutation, or the
+    /// connection failed. Nothing was saved.
+    ContactSaveFailed {
+        /// The number that was to be saved, as typed.
+        phone: String,
+        /// Why the save failed, in user words.
+        message: String,
+        /// The save counter of the dispatch it answers.
+        request_id: u64,
     },
     /// A media fetch recovered through the media-retry flow: the
     /// sender's device re-uploaded the media and the message's

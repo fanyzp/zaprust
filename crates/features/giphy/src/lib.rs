@@ -146,6 +146,12 @@ pub(crate) fn parse_gifs(body: &Value) -> Vec<GifItem> {
 pub enum GiphyError {
     /// No key in the pool.
     NoKey,
+    /// Keys exist but none can serve a request right now:
+    /// every one is rate-limited (cooling down after a 429)
+    /// or rejected (401/403). Not the same failure as
+    /// [`GiphyError::NoKey`]: telling the user to configure a
+    /// key they already have sends them to the wrong fix.
+    KeysExhausted,
     /// Provider answered with this HTTP status.
     Http(u16),
     /// Transport/parse failure. The string is built from a
@@ -177,6 +183,9 @@ impl std::fmt::Display for GiphyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NoKey => write!(f, "no GIPHY API key configured"),
+            Self::KeysExhausted => {
+                write!(f, "all GIPHY API keys are rate-limited or rejected; try again later")
+            }
             Self::Http(s) => write!(f, "GIPHY returned HTTP {s}"),
             Self::Transport(m) => write!(f, "GIPHY request failed: {m}"),
             Self::UrlRejected => write!(f, "GIPHY media URL failed safety validation"),
@@ -193,7 +202,12 @@ fn fetch(
     now: u64,
 ) -> Result<Vec<GifItem>, GiphyError> {
     let Some(key) = pool.acquire(now).map(ToString::to_string) else {
-        return Err(GiphyError::NoKey);
+        // The pool hands out nothing for two different
+        // reasons: no key was ever configured, or every
+        // configured key is cooling down or rejected. The
+        // error must say which, or a rate-limited user is
+        // told to configure the key they already have.
+        return Err(if pool.is_empty() { GiphyError::NoKey } else { GiphyError::KeysExhausted });
     };
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
@@ -471,6 +485,29 @@ mod tests {
             let err = pinned_media_client(bad).expect_err("unsafe URL must be rejected");
             assert!(matches!(err, GiphyError::UrlRejected), "{bad}: {err:?}");
         }
+    }
+
+    #[test]
+    fn an_exhausted_pool_is_not_reported_as_no_key() {
+        // Regression: with one key cooling down after a 429,
+        // acquire hands out nothing and the fetch used to
+        // report NoKey, telling the user to configure the key
+        // they already have. The two failures must stay
+        // distinct, and neither path touches the network.
+        let mut pool = KeyPool::new(vec!["k".to_string()]);
+        pool.report_http_status("k", 429, 1_000);
+        let err = trending(&mut pool, 8, "g", 1_001).expect_err("cooling key cannot serve");
+        assert!(matches!(err, GiphyError::KeysExhausted), "got {err:?}");
+        assert!(!err.to_string().contains("no GIPHY API key"), "{err}");
+        // A rejected key exhausts the pool the same way.
+        let mut pool = KeyPool::new(vec!["k".to_string()]);
+        pool.report_http_status("k", 401, 0);
+        let err = search(&mut pool, "cats", 8, "g", 1).expect_err("rejected key cannot serve");
+        assert!(matches!(err, GiphyError::KeysExhausted), "got {err:?}");
+        // An empty pool is the only NoKey.
+        let mut pool = KeyPool::new(vec![]);
+        let err = trending(&mut pool, 8, "g", 0).expect_err("no keys at all");
+        assert!(matches!(err, GiphyError::NoKey), "got {err:?}");
     }
 
     #[test]

@@ -888,9 +888,8 @@ impl App {
                         // controls end the same distance from the
                         // right edge. The blocked page above is a
                         // list panel and keeps the list geometry.
-                        egui::Frame::new().inner_margin(Margin::symmetric(24, 0)).show(
-                            ui,
-                            |ui| match self.settings_tab {
+                        egui::Frame::new().inner_margin(Margin::symmetric(24, 0)).show(ui, |ui| {
+                            match self.settings_tab {
                                 "Appearance" => self.page_appearance(ui, t),
                                 "Chats" => self.page_chats(ui, t),
                                 "Notifications" => self.page_notifications(ui, t),
@@ -900,8 +899,8 @@ impl App {
                                 "Business" => self.page_business(ui, t),
                                 "Data & Storage" => self.page_storage(ui, t),
                                 _ => self.page_about(ui, t),
-                            },
-                        );
+                            }
+                        });
                     }
                     ui.add_space(SP_4_5);
                 });
@@ -1052,8 +1051,7 @@ impl App {
         let text_x = rect.left() + 58.0;
         let budget = (rect.right() - text_x).max(0.0);
         let about = self.my_profile.about.trim();
-        let name_y =
-            if about.is_empty() { rect.center().y } else { rect.center().y - 10.0 };
+        let name_y = if about.is_empty() { rect.center().y } else { rect.center().y - 10.0 };
         let name = crate::widgets::ellipsize(
             ui,
             self.my_profile.name.trim(),

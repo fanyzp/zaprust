@@ -124,11 +124,7 @@ pub struct CommunityAdmin<'a> {
 /// A section caption on the community home ("Announcements",
 /// "Groups you're in").
 fn section_label(ui: &mut egui::Ui, t: Tokens, text: &str) {
-    ui.label(
-        RichText::new(text)
-            .font(FontId::proportional(14.0))
-            .color(rgb(t.text_secondary)),
-    );
+    ui.label(RichText::new(text).font(FontId::proportional(14.0)).color(rgb(t.text_secondary)));
     ui.add_space(SP_1);
 }
 

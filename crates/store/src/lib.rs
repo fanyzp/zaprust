@@ -162,7 +162,7 @@ impl From<std::io::Error> for StoreError {
 }
 
 /// The newest schema version this build migrates to.
-pub const SCHEMA_VERSION: i64 = 16;
+pub const SCHEMA_VERSION: i64 = 17;
 
 /// `store_meta` key recording that the one-time freelist purge
 /// (see [`Store::open`]) has run for this archive. The purge
@@ -1228,6 +1228,33 @@ impl Store {
                         }
                     }
                     tx.execute_batch("PRAGMA user_version = 16;")?;
+                }
+                16 => {
+                    // v17: the expiry pass filters on
+                    // expires_at, which no index covered, so
+                    // every pass scanned the whole archive even
+                    // when nothing was due. The partial index
+                    // holds only timed rows, so a pass with
+                    // nothing due reads an empty index instead.
+                    // A partial or hand-repaired archive can
+                    // claim v16 while its messages table predates
+                    // the expires_at column; the column probe
+                    // covers the missing-table case too (it reads
+                    // zero rows then), and the index is skipped
+                    // instead of failing the open.
+                    let expires_column_exists: bool = tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('messages')
+                         WHERE name = 'expires_at')",
+                        [],
+                        |row| row.get(0),
+                    )?;
+                    if expires_column_exists {
+                        tx.execute_batch(
+                            "CREATE INDEX IF NOT EXISTS idx_messages_expires_at
+                                ON messages (expires_at) WHERE expires_at != 0;",
+                        )?;
+                    }
+                    tx.execute_batch("PRAGMA user_version = 17;")?;
                 }
                 _ => return Err(StoreError::BadSchemaVersion(version)),
             }
@@ -3477,24 +3504,18 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn starred_messages(&self) -> Result<Vec<(LiveMessage, i64)>, StoreError> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT chat_jid FROM messages WHERE flags & ?1 != 0 GROUP BY chat_jid")?;
-        let chat_rows = stmt.query_map(params![FLAG_STARRED], |row| row.get::<_, String>(0))?;
-        let mut chat_jids = Vec::new();
-        for row in chat_rows {
-            chat_jids.push(row?);
-        }
-        drop(stmt);
+        let mut stmt = self.conn.prepare(
+            "SELECT chat_jid, id, sender, body, timestamp, from_me, data, flags, expires_at
+             FROM messages WHERE flags & ?1 != 0 ORDER BY timestamp DESC, id DESC",
+        )?;
+        let rows = stmt.query_map(params![FLAG_STARRED], Self::message_row)?;
         let mut out = Vec::new();
-        for jid in &chat_jids {
-            for (msg, flags) in self.messages(jid)? {
-                if flags & FLAG_STARRED != 0 {
-                    out.push((msg, flags));
-                }
+        for row in rows {
+            let (msg, flags) = row?;
+            if msg.sender_jid.as_deref() != Some("\u{1}corrupt") {
+                out.push((msg, flags));
             }
         }
-        out.sort_by(|a, b| b.0.timestamp.cmp(&a.0.timestamp).then_with(|| b.0.id.cmp(&a.0.id)));
         Ok(out)
     }
 
@@ -6357,6 +6378,85 @@ mod tests {
         store.conn.execute_batch("PRAGMA user_version = 14;").unwrap();
         store.migrate().unwrap();
         assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn migration_to_v17_indexes_timed_rows_when_the_column_exists() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE messages (
+                chat_jid TEXT NOT NULL,
+                id TEXT NOT NULL,
+                sender TEXT,
+                body TEXT NOT NULL,
+                timestamp INTEGER NOT NULL,
+                from_me INTEGER NOT NULL DEFAULT 0,
+                data TEXT,
+                flags INTEGER NOT NULL DEFAULT 0,
+                expires_at INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (chat_jid, id)
+            );
+            PRAGMA user_version = 16;",
+        )
+        .unwrap();
+        let store = Store {
+            conn,
+            write_commits: std::sync::atomic::AtomicU64::new(0),
+            revision: std::sync::atomic::AtomicU64::new(0),
+        };
+        store.migrate().unwrap();
+        assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+        let indexed: bool = store
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master
+                 WHERE type = 'index' AND name = 'idx_messages_expires_at')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(indexed, "the expiry index is created on a normal archive");
+    }
+
+    #[test]
+    fn migration_to_v17_skips_the_index_when_the_column_is_missing() {
+        // A partial or hand-repaired archive can claim v16
+        // while its messages table predates the expires_at
+        // column. The step must still converge: it skips the
+        // index instead of failing the open.
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE messages (
+                chat_jid TEXT NOT NULL,
+                id TEXT NOT NULL,
+                sender TEXT,
+                body TEXT NOT NULL,
+                timestamp INTEGER NOT NULL,
+                from_me INTEGER NOT NULL DEFAULT 0,
+                data TEXT,
+                flags INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (chat_jid, id)
+            );
+            PRAGMA user_version = 16;",
+        )
+        .unwrap();
+        let store = Store {
+            conn,
+            write_commits: std::sync::atomic::AtomicU64::new(0),
+            revision: std::sync::atomic::AtomicU64::new(0),
+        };
+        store.migrate().unwrap();
+        assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+        let indexed: bool = store
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master
+                 WHERE type = 'index' AND name = 'idx_messages_expires_at')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!indexed, "no index is created without the column");
     }
 
     /// The batched writers land the same rows as their

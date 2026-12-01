@@ -21,7 +21,10 @@ file crates/app/src/extras.rs 1372
 file crates/app/src/live/actions.rs 2121
 file crates/app/src/live/business.rs 1621
 file crates/app/src/live/changed.rs 2491
-file crates/app/src/live/events.rs 26491
+file crates/app/src/live/events/burst_drain_tests.rs 7708
+file crates/app/src/live/events/chat_state_routing_tests.rs 13130
+file crates/app/src/live/events/messages.rs 1368
+file crates/app/src/live/events/mod.rs 2027
 file crates/app/src/live/media.rs 1041
 file crates/app/src/live/messages.rs 3631
 file crates/app/src/live/mod.rs 3558
@@ -70,7 +73,7 @@ implapp crates/app/src/labels.rs
 implapp crates/app/src/live/actions.rs
 implapp crates/app/src/live/business.rs
 implapp crates/app/src/live/changed.rs
-implapp crates/app/src/live/events.rs
+implapp crates/app/src/live/events/mod.rs
 implapp crates/app/src/live/media.rs
 implapp crates/app/src/live/messages.rs
 implapp crates/app/src/live/mod.rs
@@ -389,28 +392,32 @@ bigfn crates/app/src/labels.rs draw_label_editor 112
 bigfn crates/app/src/labels.rs draw_label_picker 142
 bigfn crates/app/src/labels.rs draw_labels_panel 227
 bigfn crates/app/src/live/actions.rs new_chat_contacts 113
-bigfn crates/app/src/live/events.rs a_poll_vote_snapshot_from_an_ended_session_cannot_roll_back_the_next_session 161
-bigfn crates/app/src/live/events.rs a_receipt_after_an_archive_refresh_and_a_paging_refill_advances_the_preview_ticks 101
-bigfn crates/app/src/live/events.rs a_second_event_edit_whose_predecessor_confirmed_keeps_its_rollback 138
-bigfn crates/app/src/live/events.rs an_event_edit_beyond_the_mirror_inside_a_batch_moves_the_preview 133
-bigfn crates/app/src/live/events.rs an_event_edit_followed_in_the_same_batch_by_an_older_upsert_keeps_the_edited_preview 120
-bigfn crates/app/src/live/events.rs an_event_edit_followed_in_the_same_batch_by_an_upsert_of_the_edited_message_keeps_the_edited_preview 126
-bigfn crates/app/src/live/events.rs an_event_edit_of_the_newest_message_moves_the_preview 117
-bigfn crates/app/src/live/events.rs an_event_edit_snapshot_from_a_crashed_run_cannot_roll_back_the_restarted_run 161
-bigfn crates/app/src/live/events.rs an_event_edit_snapshot_from_an_ended_session_cannot_roll_back_the_next_session 165
-bigfn crates/app/src/live/events.rs an_event_rsvp_snapshot_from_an_ended_session_cannot_roll_back_the_next_session 182
-bigfn crates/app/src/live/events.rs apply_chat_upsert 387
-bigfn crates/app/src/live/events.rs apply_event 3145
-bigfn crates/app/src/live/events.rs apply_sender_named 135
-bigfn crates/app/src/live/events.rs catalog_and_product_image_loads_in_flight_at_session_end_are_released 143
-bigfn crates/app/src/live/events.rs channel_info_dialog_keeps_the_follower_sample_on_screen 125
-bigfn crates/app/src/live/events.rs finish_event_batch 890
-bigfn crates/app/src/live/events.rs media_fetches_in_flight_at_a_crash_are_released_and_refetchable 108
-bigfn crates/app/src/live/events.rs media_fetches_in_flight_at_session_end_are_released_and_refetchable 124
-bigfn crates/app/src/live/events.rs participant_add_refresh_dispatch_failure_strands_nothing 125
-bigfn crates/app/src/live/events.rs poll_backend 207
-bigfn crates/app/src/live/events.rs two_failed_event_edits_restore_the_original_event_fields 134
-bigfn crates/app/src/live/events.rs verified_badge_requires_the_top_tier 122
+bigfn crates/app/src/live/events/burst_drain_tests.rs a_receipt_after_an_archive_refresh_and_a_paging_refill_advances_the_preview_ticks 91
+bigfn crates/app/src/live/events/burst_drain_tests.rs verified_badge_requires_the_top_tier 117
+bigfn crates/app/src/live/events/calls.rs try_apply 199
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs a_poll_vote_snapshot_from_an_ended_session_cannot_roll_back_the_next_session 152
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs a_second_event_edit_whose_predecessor_confirmed_keeps_its_rollback 138
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs an_event_edit_beyond_the_mirror_inside_a_batch_moves_the_preview 129
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs an_event_edit_followed_in_the_same_batch_by_an_older_upsert_keeps_the_edited_preview 116
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs an_event_edit_followed_in_the_same_batch_by_an_upsert_of_the_edited_message_keeps_the_edited_preview 122
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs an_event_edit_of_the_newest_message_moves_the_preview 113
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs an_event_edit_snapshot_from_a_crashed_run_cannot_roll_back_the_restarted_run 158
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs an_event_edit_snapshot_from_an_ended_session_cannot_roll_back_the_next_session 163
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs an_event_rsvp_snapshot_from_an_ended_session_cannot_roll_back_the_next_session 169
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs catalog_and_product_image_loads_in_flight_at_session_end_are_released 143
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs channel_info_dialog_keeps_the_follower_sample_on_screen 124
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs media_fetches_in_flight_at_a_crash_are_released_and_refetchable 108
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs media_fetches_in_flight_at_session_end_are_released_and_refetchable 124
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs participant_add_refresh_dispatch_failure_strands_nothing 125
+bigfn crates/app/src/live/events/chat_state_routing_tests.rs two_failed_event_edits_restore_the_original_event_fields 134
+bigfn crates/app/src/live/events/groups.rs try_apply 690
+bigfn crates/app/src/live/events/messages.rs try_apply 1359
+bigfn crates/app/src/live/events/mod.rs apply_chat_upsert 387
+bigfn crates/app/src/live/events/mod.rs apply_sender_named 135
+bigfn crates/app/src/live/events/mod.rs finish_event_batch 890
+bigfn crates/app/src/live/events/mod.rs poll_backend 207
+bigfn crates/app/src/live/events/profile.rs try_apply 425
+bigfn crates/app/src/live/events/sync.rs try_apply 448
 bigfn crates/app/src/live/messages.rs apply_message_upsert 795
 bigfn crates/app/src/live/mod.rs to_kind 176
 bigfn crates/app/src/live/profile.rs mark_selected_chat_read 102

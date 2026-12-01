@@ -113,6 +113,15 @@ removes or lowers the manifest entries for the files it split. By
 step 10 the legacy manifest is expected to hold only entries for
 code no step owned, each with a named split plan here.
 
+Split successors: when a step splits a manifest file, the file's
+entries are replaced by entries for the successor files at their
+measured sizes (the moved code keeps its per-function ceilings;
+the split itself is not growth). A successor swap may add entries
+and will flag under `--ratchet` against the pre-split base; the
+step record carries the mapping. No successor entry may exceed
+the size of the code that moved into it, and every successor
+entry only shrinks from there.
+
 ## Legacy debt at step 0 (measured on the nui base)
 
 - 43 production/test files over their ceiling, the largest

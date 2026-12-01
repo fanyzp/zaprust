@@ -1,0 +1,699 @@
+//! Group, community, and channel event handlers: membership, group info, channel admin and counters.
+
+use super::*;
+use crate::state::App;
+
+/// Applies one event of this family to the app. Returns the
+/// event back when it belongs to another family; the sets are
+/// disjoint and together cover every `BackendEvent` variant
+/// (see `super::App::apply_event`).
+pub(super) fn try_apply(
+    app: &mut App,
+    _ctx: &egui::Context,
+    event: BackendEvent,
+) -> Option<BackendEvent> {
+    match event {
+        BackendEvent::CommunityCreated { jid, name } => {
+            app.register_created_community(&jid, &name);
+        }
+        BackendEvent::CommunityGroupsLinked { failed, .. } => {
+            // The structure itself lands through the
+            // ChatCommunity events the backend emits per
+            // linked group; this arm only speaks for the
+            // groups the server refused.
+            if !failed.is_empty() {
+                app.notice = Some(Notice::info(crate::i18n::tf(
+                    "community.link_failed",
+                    "count",
+                    &failed.len().to_string(),
+                )));
+            }
+        }
+        BackendEvent::CommunityGroupsUnlinked { failed, .. } => {
+            if !failed.is_empty() {
+                app.notice = Some(Notice::info(crate::i18n::tf(
+                    "community.unlink_failed",
+                    "count",
+                    &failed.len().to_string(),
+                )));
+            }
+        }
+        BackendEvent::CommunitySubgroupCreated { group, .. } => {
+            // The roster entry carries its community parent,
+            // so the plain upsert path files it under the
+            // community like any healed subgroup.
+            app.apply_chat_upsert(&group);
+        }
+        BackendEvent::CommunityParticipantsRemoved { .. } => {
+            // The parent group's refreshed member list
+            // follows as a GroupMembers event and does the
+            // visible work; nothing else to apply.
+        }
+        BackendEvent::CommunityDeactivated { community_jid } => {
+            app.apply_community_deactivated(&community_jid);
+        }
+        BackendEvent::ChannelsListed { channels } => {
+            if let Some(session) = &mut app.live {
+                for channel in channels {
+                    session.channel_meta.insert(channel.jid.clone(), channel);
+                }
+            }
+        }
+        BackendEvent::ChannelsListFailed { message } => {
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channels list failed: {message}");
+            app.channel_panel_notice = Some(human_error(&message));
+        }
+        BackendEvent::ChannelFound { channel } => {
+            app.channel_panel_notice = None;
+            app.channel_found = Some(channel);
+        }
+        BackendEvent::ChannelLookupFailed { message } => {
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel lookup failed: {message}");
+            app.channel_found = None;
+            app.channel_panel_notice = Some(human_error(&message));
+        }
+        BackendEvent::ChannelFollowed { channel } => {
+            if let Some(session) = &mut app.live {
+                session.channel_meta.insert(channel.jid.clone(), channel.clone());
+            }
+            if app.channel_found.as_ref().is_some_and(|c| c.jid == channel.jid) {
+                app.channel_found = Some(channel);
+            }
+            app.channel_panel_notice = None;
+        }
+        BackendEvent::ChannelFollowFailed { message, .. } => {
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel follow failed: {message}");
+            app.channel_panel_notice = Some(human_error(&message));
+        }
+        BackendEvent::ChannelUnfollowed { jid } => {
+            if let Some(session) = &mut app.live {
+                if let Some(meta) = session.channel_meta.get_mut(&jid) {
+                    meta.role = backend::LiveChannelRole::Guest;
+                }
+            }
+            if app.channel_found.as_ref().is_some_and(|c| c.jid == jid) {
+                if let Some(found) = &mut app.channel_found {
+                    found.role = backend::LiveChannelRole::Guest;
+                }
+            }
+        }
+        BackendEvent::ChannelUnfollowFailed { message, .. } => {
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel unfollow failed: {message}");
+            app.notice = Some(Notice::error(human_error(&message)));
+        }
+        BackendEvent::ChannelCreated { channel } => {
+            if let Some(session) = &mut app.live {
+                session.channel_meta.insert(channel.jid.clone(), channel.clone());
+            }
+            app.channel_create_open = false;
+            app.channel_create_name.clear();
+            app.channel_create_desc.clear();
+            app.channel_create_error = None;
+            // The backend filed the channel's chat row
+            // ahead of this event; open it.
+            let chat_id = jid_id(&channel.jid);
+            if app.chats.iter().any(|c| c.id == chat_id) {
+                app.select_chat_now(chat_id);
+            }
+        }
+        BackendEvent::ChannelCreateFailed { message } => {
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel create failed: {message}");
+            app.channel_create_error = Some(human_error(&message));
+            app.channel_create_error_reportable = true;
+        }
+        BackendEvent::ChannelHistoryFetched { jid, end_of_history, .. } => {
+            let chat_id = jid_id(&jid);
+            if let Some(session) = &mut app.live {
+                if end_of_history {
+                    session.channel_history.insert(chat_id, HistoryFetch::Exhausted);
+                } else {
+                    session.channel_history.remove(&chat_id);
+                }
+            }
+        }
+        BackendEvent::ChannelHistoryFailed { jid, message } => {
+            let chat_id = jid_id(&jid);
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel history failed: {message}");
+            // Back to idle: the next open or scroll to
+            // the top asks again, like a failed chat
+            // history page.
+            if let Some(session) = &mut app.live {
+                session.channel_history.remove(&chat_id);
+            }
+        }
+        BackendEvent::ChannelCountersUpdated { counters } => {
+            app.apply_channel_counters(&counters);
+        }
+        BackendEvent::ChannelReactionSet { jid, server_id, .. } => {
+            let chat_id = jid_id(&jid);
+            if let Some(mid) =
+                app.live.as_ref().and_then(|s| s.server_ids.get(&(chat_id, server_id)).copied())
+            {
+                app.pending_reactions.remove(&mid);
+                app.pending_channel_reactions.remove(&mid);
+            }
+        }
+        BackendEvent::ChannelReactionFailed { jid, server_id, message } => {
+            let chat_id = jid_id(&jid);
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel reaction failed: {message}");
+            let mid =
+                app.live.as_ref().and_then(|s| s.server_ids.get(&(chat_id, server_id)).copied());
+            if let Some(mid) = mid {
+                if let Some(previous) = app.pending_reactions.remove(&mid) {
+                    match &previous {
+                        Some(emoji) => {
+                            app.my_reactions.insert(mid, emoji.clone());
+                        }
+                        None => {
+                            app.my_reactions.remove(&mid);
+                        }
+                    }
+                }
+                if let Some(counts) = app.pending_channel_reactions.remove(&mid) {
+                    app.set_message_reactions(chat_id, mid, counts);
+                }
+            }
+            app.notice = Some(Notice::error(human_error(&message)));
+        }
+        BackendEvent::ChannelPollCreated { jid, .. } => {
+            // No local echo exists for a channel poll:
+            // pull the newest page so the poll lands in
+            // the stream from the backend's own record.
+            let chat_id = jid_id(&jid);
+            if let Some(session) = &mut app.live {
+                session.channel_history.remove(&chat_id);
+            }
+            app.fetch_channel_page(&jid, None);
+        }
+        BackendEvent::ChannelPollFailed { message, .. } => {
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel poll create failed: {message}");
+            app.notice = Some(Notice::error(human_error(&message)));
+        }
+        BackendEvent::ChannelPollVoted { jid, server_id } => {
+            let chat_id = jid_id(&jid);
+            let mid =
+                app.live.as_ref().and_then(|s| s.server_ids.get(&(chat_id, server_id)).copied());
+            if let Some(mid) = mid {
+                if let Some(session) = &mut app.live {
+                    session.pending_channel_votes.remove(&mid);
+                }
+            }
+        }
+        BackendEvent::ChannelPollVoteFailed { jid, server_id, message } => {
+            let chat_id = jid_id(&jid);
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel poll vote failed: {message}");
+            let mid =
+                app.live.as_ref().and_then(|s| s.server_ids.get(&(chat_id, server_id)).copied());
+            if let Some(mid) = mid {
+                let previous = app.live.as_mut().and_then(|s| s.pending_channel_votes.remove(&mid));
+                if let Some(previous) = previous {
+                    app.set_poll_my_votes(chat_id, mid, &previous);
+                }
+            }
+            app.notice = Some(Notice::error(human_error(&message)));
+        }
+        BackendEvent::ChannelUpdateEdited { jid, .. } => {
+            // Converge on the backend's record of the
+            // edit, like a created poll.
+            let chat_id = jid_id(&jid);
+            if let Some(session) = &mut app.live {
+                session.channel_history.remove(&chat_id);
+            }
+            app.fetch_channel_page(&jid, None);
+        }
+        BackendEvent::ChannelUpdateEditFailed { jid, message_id: pid, message } => {
+            let chat_id = jid_id(&jid);
+            let mid = message_id(&jid, &pid);
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel update edit failed: {message}");
+            if let Some((body, edited)) = app.pending_edits.remove(&mid) {
+                // The edit never reached the server: the
+                // update keeps its previous body, in the
+                // session mirror and the open view alike
+                // (the failed chat edit's discipline).
+                if let Some(entry) = app.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+                    for (_, m) in entry.iter_mut() {
+                        if m.id == mid {
+                            m.body = body.clone();
+                            m.edited = edited;
+                        }
+                    }
+                }
+                if app.selected_chat == chat_id {
+                    app.sync_conversation();
+                }
+            }
+            app.notice = Some(Notice::error(human_error(&message)));
+        }
+        BackendEvent::ChannelUpdateRevoked { jid, message_id: pid } => {
+            let chat_id = jid_id(&jid);
+            let mid = message_id(&jid, &pid);
+            app.pending_revokes.remove(&mid);
+            app.apply_revoke(chat_id, &jid, mid, &pid);
+        }
+        BackendEvent::ChannelUpdateRevokeFailed { jid, message_id: pid, message } => {
+            let chat_id = jid_id(&jid);
+            let mid = message_id(&jid, &pid);
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel update revoke failed: {message}");
+            if let Some(previous) = app.pending_revokes.remove(&mid) {
+                if let Some(entry) = app.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+                    for (_, m) in entry.iter_mut() {
+                        if m.id == mid {
+                            m.deleted = previous;
+                        }
+                    }
+                }
+                if app.selected_chat == chat_id {
+                    app.sync_conversation();
+                }
+            }
+            app.notice = Some(Notice::error(human_error(&message)));
+        }
+        BackendEvent::ChannelInfoFetched { info } => {
+            if let Some(session) = &mut app.live {
+                session.channel_meta.insert(info.channel.jid.clone(), info.channel.clone());
+                session.channel_infos.insert(info.channel.jid.clone(), info);
+            }
+        }
+        BackendEvent::ChannelInfoFailed { message, .. } => {
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel info failed: {message}");
+            app.channel_info_for = None;
+            app.notice = Some(Notice::error(human_error(&message)));
+        }
+        BackendEvent::ChannelMuteSet { jid, muted } => {
+            let chat_id = jid_id(&jid);
+            if let Some(session) = &mut app.live {
+                if let Some(meta) = session.channel_meta.get_mut(&jid) {
+                    meta.muted = muted;
+                }
+            }
+            if let Some(chat) = app.chats.iter_mut().find(|c| c.id == chat_id) {
+                chat.muted = muted;
+            }
+        }
+        BackendEvent::ChannelMuteFailed { message, .. } => {
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel mute failed: {message}");
+            app.notice = Some(Notice::error(human_error(&message)));
+        }
+        BackendEvent::GroupInfoSaved { chat_jid } => {
+            let chat_id = jid_id(&chat_jid);
+            // Outcomes answer saves in dispatch order
+            // so this confirmation settles the
+            // OLDEST queued save and applies only that
+            // save's subject; saves filed after it stay
+            // queued for their own outcomes, and a later
+            // failure of one of them cannot strand a
+            // subject the server never accepted.
+            let mut had_entry = false;
+            let mut subject: Option<String> = None;
+            if let Some((_previous, queue)) = app.pending_group_info.get_mut(&chat_id) {
+                had_entry = true;
+                subject = queue.pop_front().flatten();
+            }
+            let drained = had_entry
+                && app.pending_group_info.get(&chat_id).is_some_and(|(_, queue)| queue.is_empty());
+            if drained {
+                app.pending_group_info.remove(&chat_id);
+            }
+            if had_entry {
+                // The save landed: only now does its title
+                // apply, and only now is it announced.
+                // (Not apply_chat_renamed: that is the heal
+                // path, which never overwrites a real name; a
+                // confirmed rename replaces it outright.)
+                if let Some(subject) = subject {
+                    if let Some(session) = &app.live {
+                        if let Some(store) = &session.store {
+                            let _ = store.rename_chat_authoritative(&chat_jid, &subject);
+                        }
+                    }
+                    let mut renamed = false;
+                    if let Some(chat) = app.chats.iter_mut().find(|c| c.id == chat_id) {
+                        // A confirmed rename that lands is a
+                        // roster change.
+                        renamed = chat.title != subject;
+                        chat.title = subject.clone();
+                    }
+                    if renamed {
+                        if let Some(session) = &mut app.live {
+                            session.note_roster_change();
+                        }
+                    }
+                }
+                app.notice = Some(Notice::info("Group info saved.".to_owned()));
+            }
+        }
+        BackendEvent::GroupInfoFailed { chat_jid, message } => {
+            let chat_id = jid_id(&chat_jid);
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("group info failed: {message}");
+            // The title was never applied at click time, so
+            // a failure has nothing to restore; a field that
+            // did land on the server reconciles through the
+            // next group metadata fetch. The failure answers
+            // the oldest unsettled save: only
+            // its queued subject is spent, and any save
+            // filed after it stays armed for its own
+            // outcome.
+            let drained = match app.pending_group_info.get_mut(&chat_id) {
+                Some((_previous, queue)) => {
+                    queue.pop_front();
+                    queue.is_empty()
+                }
+                None => false,
+            };
+            if drained {
+                app.pending_group_info.remove(&chat_id);
+            }
+            app.notice = Some(Notice::error(human_error(&message)));
+        }
+        BackendEvent::LeaveGroupFailed { chat_jid, message } => {
+            let chat_id = jid_id(&chat_jid);
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("leave group failed: {message}");
+            if let Some(previous) = app.pending_leave.remove(&chat_id) {
+                // Still a member: the chat row's archived
+                // flag goes back, mirror and archive alike.
+                // The flag is a filter input, so a rollback
+                // that actually flips it is a roster change
+                let mut restored = false;
+                if let Some(c) = app.chats.iter_mut().find(|c| c.id == chat_id) {
+                    restored = c.archived != previous;
+                    c.archived = previous;
+                }
+                if restored {
+                    if let Some(session) = &mut app.live {
+                        session.note_roster_change();
+                    }
+                }
+                app.persist_chat_row(chat_id);
+            }
+            app.notice = Some(Notice::error(human_error(&message)));
+        }
+        BackendEvent::GroupPictureChanged { chat_jid } => {
+            // Our own picture write landed (section 23):
+            // reconcile through the avatar pipeline, never
+            // by painting the picked bytes as server state.
+            app.drop_avatar(&chat_jid);
+            app.notice = Some(Notice::info(crate::i18n::t("profile.group_picture_updated")));
+        }
+        BackendEvent::GroupPictureFailed { message, .. } => {
+            app.notice = Some(Notice::error(message));
+        }
+        BackendEvent::GroupChanged { chat_jid } => {
+            // The cached member list for this group is
+            // stale: forget that it was fetched. The frame
+            // loop's member sync refetches it while the
+            // group is open.
+            app.groups.members_requested.remove(&jid_id(&chat_jid));
+        }
+        BackendEvent::GroupMembers { chat_jid, members, own_admin, own_label } => {
+            // A participant add's outcome refresh (P2-37):
+            // only now does the input clear, and only if it
+            // still holds the address that was sent.
+            if let Some((awaiting_chat, awaiting_addr)) = app.groups.participant_add_awaiting.take()
+            {
+                if awaiting_chat == jid_id(&chat_jid)
+                    && app.add_participant_input.trim() == awaiting_addr
+                {
+                    app.add_participant_input.clear();
+                }
+                app.clear_busy_notice();
+            }
+            app.groups.own_admin.insert(jid_id(&chat_jid), own_admin);
+            // The account's own member label
+            // rides the same answer; an unset label clears
+            // any stale local copy.
+            match own_label {
+                Some(label) => {
+                    app.groups.own_member_labels.insert(jid_id(&chat_jid), label);
+                }
+                None => {
+                    app.groups.own_member_labels.remove(&jid_id(&chat_jid));
+                }
+            }
+            // Member names join the name directory before
+            // row resolution masks any of them: mentions of
+            // this group's members resolve from here.
+            if let Some(session) = &mut app.live {
+                for (jid, name, _admin, _label) in &members {
+                    if !name.is_empty() && !is_unresolved_identifier(name) {
+                        session.names.insert(jid.clone(), name.clone());
+                    }
+                }
+            }
+            let rows = app.resolve_member_rows(members);
+            app.groups.live_members.insert(jid_id(&chat_jid), rows);
+        }
+        BackendEvent::GroupInviteLink { chat_jid, link } => {
+            app.groups.invite_link = Some((jid_id(&chat_jid), link));
+        }
+        BackendEvent::GroupApprovalState { chat_jid, enabled } => {
+            app.groups.approval.insert(jid_id(&chat_jid), enabled);
+        }
+        BackendEvent::GroupModesState { chat_jid, announce, locked } => {
+            app.groups.modes.insert(jid_id(&chat_jid), (announce, locked));
+        }
+        BackendEvent::GroupHistoryReported { chat_jid, added, refused, report } => {
+            let chat_id = jid_id(&chat_jid);
+            // The outcome speaks in parts, each one only
+            // what the backend actually reported:
+            // who was added, who was refused and why, and
+            // what became of the history share itself.
+            let mut parts: Vec<String> = Vec::new();
+            if !added.is_empty() {
+                parts.push(crate::i18n::tf(
+                    "group.history_added",
+                    "count",
+                    &added.len().to_string(),
+                ));
+            }
+            for (address, reason) in &refused {
+                parts.push(
+                    crate::i18n::tf("group.history_refused", "address", address)
+                        .replace("{reason}", reason),
+                );
+            }
+            let mut failed = false;
+            match &report {
+                backend::HistoryShareReport::Shared { messages } => {
+                    parts.push(crate::i18n::tf(
+                        "group.history_shared",
+                        "count",
+                        &messages.to_string(),
+                    ));
+                    if app.groups.history_retry_chat == Some(chat_id) {
+                        app.groups.history_retry_chat = None;
+                    }
+                }
+                backend::HistoryShareReport::NotRequested => {}
+                backend::HistoryShareReport::Skipped { reason } => {
+                    parts.push(crate::i18n::tf("group.history_skipped", "reason", reason));
+                }
+                backend::HistoryShareReport::Failed { error, retryable } => {
+                    failed = true;
+                    parts.push(error.clone());
+                    if *retryable {
+                        app.groups.history_retry_chat = Some(chat_id);
+                    }
+                }
+            }
+            if !parts.is_empty() {
+                let text = parts.join(" ");
+                app.notice = Some(if failed { Notice::error(text) } else { Notice::info(text) });
+            }
+        }
+        BackendEvent::ParticipantsRefused { op, refused, .. } => {
+            // A participant change the server answered per
+            // participant: the refused half is spoken by
+            // name and reason, one line per participant,
+            // like the add-with-history refusals. The half
+            // that landed shows in the refreshed member
+            // list, which is already on its way.
+            let key = match op {
+                backend::ParticipantOp::Add => "group.participant_refused_add",
+                backend::ParticipantOp::Remove => "group.participant_refused_remove",
+                backend::ParticipantOp::Promote => "group.participant_refused_promote",
+                backend::ParticipantOp::Demote => "group.participant_refused_demote",
+            };
+            let lines: Vec<String> = refused
+                .iter()
+                .map(|(address, reason)| {
+                    crate::i18n::tf(key, "address", address).replace("{reason}", reason)
+                })
+                .collect();
+            if !lines.is_empty() {
+                app.notice = Some(Notice::error(lines.join(" ")));
+            }
+        }
+        BackendEvent::MemberLabelSet { chat_jid, label } => {
+            let chat_id = jid_id(&chat_jid);
+            if app.groups.member_label_pending == Some(chat_id) {
+                app.groups.member_label_pending = None;
+            }
+            if label.is_empty() {
+                app.groups.own_member_labels.remove(&chat_id);
+                app.notice = Some(Notice::info(crate::i18n::t("group.member_label_cleared")));
+            } else {
+                app.groups.own_member_labels.insert(chat_id, label);
+                app.notice = Some(Notice::info(crate::i18n::t("group.member_label_set")));
+            }
+        }
+        BackendEvent::MemberLabelFailed { chat_jid, message } => {
+            let chat_id = jid_id(&chat_jid);
+            if app.groups.member_label_pending == Some(chat_id) {
+                app.groups.member_label_pending = None;
+            }
+            app.notice = Some(Notice::error(human_error(&message)));
+        }
+        BackendEvent::MemberLabelChanged { chat_jid, member_jid, label } => {
+            // Another member's label changed (or our own,
+            // from another device): the roster row follows.
+            let chat_id = jid_id(&chat_jid);
+            if let Some(rows) = app.groups.live_members.get_mut(&chat_id) {
+                if let Some(row) = rows.iter_mut().find(|r| r.address == member_jid) {
+                    row.member_label = label;
+                }
+            }
+        }
+        BackendEvent::MessageReportedToAdmins { chat_jid: _, message_id: _ } => {
+            app.notice = Some(Notice::info(crate::i18n::t("group.report_sent")));
+        }
+        BackendEvent::ReportToAdminsFailed { message, .. } => {
+            app.notice = Some(Notice::error(human_error(&message)));
+        }
+        BackendEvent::ReportedMessages { chat_jid, reports } => {
+            let chat_id = jid_id(&chat_jid);
+            // Reporter labels resolve through the name
+            // directory when the reporter arrived as an
+            // address; a name stays a name. The snippet
+            // comes from this device's archive when it
+            // holds the message.
+            let names: std::collections::HashMap<String, String> =
+                app.live.as_ref().map(|session| session.names.clone()).unwrap_or_default();
+            let archived: Vec<ReportedArchiveRow> = app
+                .live
+                .as_ref()
+                .and_then(|session| session.store.as_ref())
+                .and_then(|store| store.messages(&chat_jid).ok())
+                .map(|rows| {
+                    rows.into_iter()
+                        .map(|(message, _)| {
+                            // Kinds whose words live outside
+                            // the body field (a carousel's
+                            // body, a location's name) lend
+                            // them to the snippet, so a
+                            // reported card never reads as an
+                            // empty quote.
+                            let body = if message.body.is_empty() {
+                                match &message.kind {
+                                    backend::LiveMessageKind::Carousel { body, .. } => body.clone(),
+                                    backend::LiveMessageKind::Location { name, .. } => name.clone(),
+                                    _ => message.body.clone(),
+                                }
+                            } else {
+                                message.body.clone()
+                            };
+                            (message.id, message.sender_jid, message.sender, message.from_me, body)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let rows = reports
+                .into_iter()
+                .map(|entry| {
+                    let reporters = entry
+                        .reporters
+                        .iter()
+                        .map(|reporter| {
+                            // An address resolves through
+                            // the name directory and masks
+                            // when unknown; a display name
+                            // (the fake's form) stays as is.
+                            if reporter.contains('@') {
+                                resolve_person_label("", reporter, &names).0
+                            } else {
+                                reporter.clone()
+                            }
+                        })
+                        .collect();
+                    let snippet = archived.iter().find(|(id, ..)| *id == entry.message_id).map(
+                        |(_, sender_jid, sender_name, from_me, body)| {
+                            let sender = if *from_me {
+                                crate::i18n::t("profile.my_default_name")
+                            } else if let Some(name) = sender_name {
+                                name.clone()
+                            } else if let Some(jid) = sender_jid {
+                                resolve_person_label("", jid, &names).0
+                            } else {
+                                String::new()
+                            };
+                            (sender, body.clone())
+                        },
+                    );
+                    crate::state::ReportedRow { snippet, reporters }
+                })
+                .collect();
+            if app.groups.reported_error.as_ref().is_some_and(|(id, _)| *id == chat_id) {
+                app.groups.reported_error = None;
+            }
+            app.groups.reported = Some((chat_id, rows));
+        }
+        BackendEvent::ReportedMessagesFailed { chat_jid, message } => {
+            let chat_id = jid_id(&chat_jid);
+            app.groups.reported_error = Some((chat_id, human_error(&message)));
+        }
+        BackendEvent::JoinRequests { chat_jid, requests } => {
+            let rows = app.resolve_request_rows(requests);
+            app.groups.join_requests = Some((jid_id(&chat_jid), rows));
+        }
+        BackendEvent::ChatCommunity { chat_jid, parent_jid, is_parent } => {
+            let chat_id = jid_id(&chat_jid);
+            if is_parent {
+                app.chat_parents.insert(chat_id, chat_id);
+            }
+            if let Some(parent) = &parent_jid {
+                app.chat_parents.insert(chat_id, jid_id(parent));
+            }
+            // The child's community tag is the parent's
+            // title; the parent's tag is its own title.
+            let tag = if is_parent {
+                app.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone())
+            } else if let Some(parent) = &parent_jid {
+                let pid = jid_id(parent);
+                app.chats.iter().find(|c| c.id == pid).map(|c| c.title.clone())
+            } else {
+                None
+            };
+            if let Some(tag) = tag.filter(|t| !t.is_empty() && !is_unresolved_identifier(t)) {
+                if let Some(chat) = app.chats.iter_mut().find(|c| c.id == chat_id) {
+                    chat.community = Some(tag);
+                }
+            }
+            if !is_parent && parent_jid.is_none() {
+                // A group reporting no community stands
+                // alone: an unlink (or a deactivation the
+                // server already applied) clears the mapping
+                // and the tag an earlier link had set.
+                app.chat_parents.remove(&chat_id);
+                if let Some(chat) = app.chats.iter_mut().find(|c| c.id == chat_id) {
+                    chat.community = None;
+                }
+            }
+        }
+        event => return Some(event),
+    }
+    None
+}

@@ -320,6 +320,17 @@ impl App {
             ProfileKind::Channel => crate::i18n::t("profile.channel_info"),
             ProfileKind::User | ProfileKind::Ai => crate::i18n::t("profile.contact_info"),
         };
+        // A takeover body (the catalog, the disappearing
+        // panel, the gallery) carries its own header: a back
+        // arrow and its own title. While one is active the
+        // info header above it must not stack, so the dock
+        // shows only the takeover's header, like the native
+        // standalone panels.
+        let catalog_takeover = kind == ProfileKind::User
+            && user_id_line
+                .as_deref()
+                .is_some_and(|jid| self.business.catalog_open_for.as_deref() == Some(jid));
+        let takeover = catalog_takeover || self.disappearing_open || self.gallery_section.is_some();
         // The header row is allocated at a fixed height (the
         // buttons' 28 px): a bare `with_layout` would hand the
         // child the panel's whole remaining rect and centre the
@@ -327,53 +338,55 @@ impl App {
         // horizontal row in the dock (name row, member rows, the
         // add forms): all go through `allocate_ui_with_layout`
         // with an explicit height.
-        // Native header anatomy: the close (or, on the verify
-        // panel, back) button sits at the left edge and the
-        // title follows it. The verify panel's header is two
-        // lines: its title and the chat's display name under it.
-        let verify = self.profile_verify;
-        ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), if verify { 40.0 } else { 28.0 }),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                let (btn_icon, btn_tip) = if verify {
-                    (Icon::ChevronLeft, crate::i18n::t("common.back"))
-                } else {
-                    (Icon::X, crate::i18n::t("common.close"))
-                };
-                if crate::widgets::icon_button(ui, t, btn_icon, 28.0, &btn_tip, None).clicked()
-                    && !exiting
-                {
-                    if verify {
-                        self.profile_verify = false;
+        if !takeover {
+            // Native header anatomy: the close (or, on the verify
+            // panel, back) button sits at the left edge and the
+            // title follows it. The verify panel's header is two
+            // lines: its title and the chat's display name under it.
+            let verify = self.profile_verify;
+            ui.allocate_ui_with_layout(
+                egui::vec2(ui.available_width(), if verify { 40.0 } else { 28.0 }),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    let (btn_icon, btn_tip) = if verify {
+                        (Icon::ChevronLeft, crate::i18n::t("common.back"))
                     } else {
-                        close = true;
+                        (Icon::X, crate::i18n::t("common.close"))
+                    };
+                    if crate::widgets::icon_button(ui, t, btn_icon, 28.0, &btn_tip, None).clicked()
+                        && !exiting
+                    {
+                        if verify {
+                            self.profile_verify = false;
+                        } else {
+                            close = true;
+                        }
                     }
-                }
-                ui.add_space(SP_2);
-                if verify {
-                    ui.vertical(|ui| {
+                    ui.add_space(SP_2);
+                    if verify {
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new(crate::i18n::t("profile.verify_title"))
+                                    .font(crate::theme::semibold(15.0))
+                                    .color(rgb(t.text_primary)),
+                            );
+                            ui.label(
+                                RichText::new(self.display_chat_title(&chat))
+                                    .size(12.0)
+                                    .color(rgb(t.text_secondary)),
+                            );
+                        });
+                    } else {
                         ui.label(
-                            RichText::new(crate::i18n::t("profile.verify_title"))
+                            RichText::new(info_title)
                                 .font(crate::theme::semibold(15.0))
                                 .color(rgb(t.text_primary)),
                         );
-                        ui.label(
-                            RichText::new(self.display_chat_title(&chat))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
-                        );
-                    });
-                } else {
-                    ui.label(
-                        RichText::new(info_title)
-                            .font(crate::theme::semibold(15.0))
-                            .color(rgb(t.text_primary)),
-                    );
-                }
-            },
-        );
-        ui.add_space(SP_2);
+                    }
+                },
+            );
+            ui.add_space(SP_2);
+        }
         // Escape closes the dock, like the other surfaces,
         // unless the confirmation modal is up: there Escape
         // belongs to the modal (it cancels the action, and the

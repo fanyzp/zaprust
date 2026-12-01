@@ -72,13 +72,22 @@ fn doc_size(size_bytes: u64) -> String {
     }
 }
 
+/// The height of the empty-state text block: the 20 pt title
+/// line, the SP_1 gap and the 13 pt body line.
+const EMPTY_STATE_BLOCK_H: f32 = 44.0;
+
 /// The native empty state for one gallery tab: a centred
-/// title over its explanation, nothing else. The native
-/// Media tab also carries a "See media from all chats" link
-/// under the text; it is omitted here because this client
-/// has no all-chats media hub for it to open (UNVERIFIED).
+/// title over its explanation, nothing else. The block is
+/// centred in the space under the tabs: in the native
+/// reference (image-007ea6df, 583x1141) the block spans
+/// y 593-722 under a tabs baseline at y 179, so its centre
+/// sits at 49.7 percent of the region below the tabs. The
+/// native Media tab also carries a "See media from all
+/// chats" link under the text; it is omitted here because
+/// this client has no all-chats media hub for it to open
+/// (UNVERIFIED, lands as a follow-up once the hub exists).
 fn native_empty_state(ui: &mut egui::Ui, t: Tokens, title: &str, body: &str) {
-    ui.add_space((ui.available_height() * 0.28).max(0.0));
+    ui.add_space(((ui.available_height() - EMPTY_STATE_BLOCK_H) / 2.0).max(0.0));
     ui.vertical_centered(|ui| {
         ui.label(RichText::new(title).size(20.0).color(rgb(t.text_primary)));
         ui.add_space(SP_1);
@@ -106,7 +115,7 @@ pub(super) fn profile_gallery_body(
         if crate::widgets::icon_button(
             ui,
             t,
-            Icon::ChevronLeft,
+            Icon::ArrowBack,
             28.0,
             &crate::i18n::t("common.back"),
             None,

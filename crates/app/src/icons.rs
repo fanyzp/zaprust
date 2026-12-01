@@ -110,6 +110,10 @@ pub(crate) enum Icon {
     GroupAdd,
     Eye,
     PersonAdd,
+    Heart,
+    Cancel,
+    RemoveCircleOutline,
+    Timer,
     ArrowBack,
 }
 
@@ -232,6 +236,10 @@ pub(crate) fn glyph(icon: Icon) -> char {
         Icon::GroupAdd => '\u{e7f0}',      // group_add
         Icon::Eye => '\u{e8f4}',           // visibility
         Icon::PersonAdd => '\u{ea4d}',     // person_add
+        Icon::Heart => '\u{e87e}',         // favorite_border
+        Icon::Cancel => '\u{e888}',        // cancel
+        Icon::RemoveCircleOutline => '\u{f08f}', // remove_circle_outline
+        Icon::Timer => '\u{e425}',         // timer
         Icon::ArrowBack => '\u{e5c4}',     // arrow_back
     }
 }

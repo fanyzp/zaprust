@@ -126,6 +126,10 @@ WANTED = [
     ("GroupAdd", ["group_add"]),
     ("Eye", ["visibility"]),
     ("PersonAdd", ["person_add"]),
+    ("Heart", ["favorite_border"]),
+    ("Cancel", ["cancel"]),
+    ("RemoveCircleOutline", ["remove_circle_outline"]),
+    ("Timer", ["timer"]),
     ("ArrowBack", ["arrow_back"]),
 ]
 

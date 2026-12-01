@@ -99,7 +99,7 @@ pub(super) fn disappearing_panel_body(
         if crate::widgets::icon_button(
             ui,
             t,
-            Icon::ChevronLeft,
+            Icon::ArrowBack,
             28.0,
             &crate::i18n::t("common.back"),
             None,
@@ -123,11 +123,32 @@ pub(super) fn disappearing_panel_body(
             .color(rgb(t.text_primary)),
     );
     ui.add_space(SP_2);
-    ui.label(
-        RichText::new(crate::i18n::t("profile.disappearing_body"))
-            .size(13.0)
-            .color(rgb(t.text_secondary)),
-    );
+    // The body paragraph ends with the green Learn more link,
+    // as in native: it opens the Help Center's disappearing
+    // messages article through the system opener, the same
+    // external-link path the gallery's link rows use.
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.label(
+            RichText::new(crate::i18n::t("profile.disappearing_body"))
+                .size(13.0)
+                .color(rgb(t.text_secondary)),
+        );
+        ui.label(RichText::new(" ").size(13.0));
+        let link = ui
+            .add(
+                egui::Label::new(
+                    RichText::new(crate::i18n::t("profile.disappearing_learn_more"))
+                        .size(13.0)
+                        .color(rgb(t.accent)),
+                )
+                .sense(Sense::click()),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if link.clicked() {
+            let _ = open::that("https://faq.whatsapp.com/673193694148537");
+        }
+    });
     ui.add_space(SP_2);
     for secs in core::model::EPHEMERAL_OPTIONS {
         let label = crate::extras::ephemeral_duration_label(secs);

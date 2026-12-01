@@ -1,0 +1,23 @@
+/target
+screenshots/local/
+.DS_Store
+.idea/
+.vscode/
+
+# Secrets and local env overrides, never committed.
+.env*
+!.env.example
+# Runtime artefacts (normally outside the repo, under the app data dir)
+/.whatshaven/
+*.db
+secrets.json
+crashes/
+debug/
+
+# Working screenshots (published set lives in docs/assets/)
+/screenshots/
+.zcode/
+
+# Local development workspace (notes, backlog, checkpoints; never shipped)
+.workspacedev/
+/target-fast/

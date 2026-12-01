@@ -1,0 +1,66 @@
+<p align="center">
+  <img src="docs/assets/icon-white.png#gh-dark-mode-only" width="120" alt="WhatsHaven">
+  <img src="docs/assets/icon.png#gh-light-mode-only" width="120" alt="WhatsHaven">
+</p>
+
+<h1 align="center">WhatsHaven</h1>
+
+<p align="center">A modern WhatsApp client, crafted in Rust.</p>
+
+![Chats](docs/assets/whatshaven-chats.png)
+
+## Features
+
+- Chats, groups, communities, and channels
+- Voice notes with playback speed and seek
+- Voice and video calls, group calls, call links, and in-call reactions
+- Polls, reactions, replies, forwards
+- Quick replies
+- Dark and light themes in WhatsHaven's own dusk palette, plus generated themes from a single seed color
+- Desktop notifications
+- Chat lock and app lock, a blocked contacts page, system tray residence, and keyboard shortcuts
+- Arabic and Hebrew text with proper shaping and reading order
+
+## Install
+
+### Linux (RPM)
+
+One line, using the install script. It downloads the latest
+release, verifies its checksum and signature, and installs,
+updates, or repairs WhatsHaven in place:
+
+```sh
+curl -fsSL https://github.com/t3z4/whatshaven/releases/latest/download/install.sh | sh
+```
+
+Or download `whatshaven-linux-x86_64.rpm` from
+[Releases](https://github.com/t3z4/whatshaven/releases) and
+install it yourself:
+
+```sh
+sudo dnf install ./whatshaven-linux-x86_64.rpm
+```
+
+### Windows
+
+Download `WhatsHaven-Setup.exe` from
+[Releases](https://github.com/t3z4/whatshaven/releases) and
+run it. It installs per user, no administrator rights
+needed, and adds a Start menu shortcut. Run it again to
+update or repair.
+
+Run WhatsHaven, then link your phone with the QR code or a pairing code, the same way as WhatsApp Web.
+
+## Built with
+
+- [egui and eframe](https://github.com/emilk/egui), the immediate-mode UI toolkit every screen is drawn with
+- [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust), the WhatsApp protocol library the backend speaks through
+- [rusqlite](https://github.com/rusqlite/rusqlite) with SQLCipher, the encrypted local archive for chats and messages
+- [tokio](https://tokio.rs), the async runtime under the backend's network work
+- [keyring](https://github.com/open-source-cooperative/keyring-rs), OS credential storage for saved keys
+- [image](https://github.com/image-rs/image), photo, video poster and sticker decoding
+- [ureq](https://github.com/algesten/ureq), the small HTTPS client behind update checks and downloads
+
+## Disclaimer
+
+WhatsHaven is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. "WhatsApp" is a trademark of its respective owner.

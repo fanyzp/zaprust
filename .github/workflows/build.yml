@@ -1,0 +1,331 @@
+name: Build
+
+# Builds the release artifacts for Linux and Windows.
+#
+# Triggers: pushes to main (build proof only), pushes of
+# version tags (build plus an automatic signed release), and
+# manual runs. A manual run must name an existing version
+# tag; the build jobs check out that tag and the release job
+# validates the tag, then publishes it from the release
+# environment, whose deployment policy only allows runs
+# from main and from version tags. Pushes to contributor
+# branches (t3z4/*) never trigger it.
+#
+# The release job stages the five release assets, generates
+# SHA256SUMS, signs it with the RELEASE_SIGNING_KEY secret
+# (an Ed25519 key whose public half must match the pubkey
+# pinned in crates/core/src/update.rs, enforced by a guard
+# step), and creates the GitHub Release. It refuses to
+# overwrite an existing release.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing version tag to build and release"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  linux-x86_64:
+    name: linux-x86_64
+    runs-on: ubuntu-latest
+    steps:
+      # A dispatch checks out the tag by its fully qualified
+      # ref, so a branch that happens to share the tag's name
+      # can never be built in its place. Pushes keep
+      # github.ref (the branch for main, the tag for tags).
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake perl clang \
+            libclang-dev libasound2-dev libpipewire-0.3-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libgl1-mesa-dev libgtk-3-dev libopus-dev rpm
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release -p app
+
+      - name: Package (binary and RPM)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(grep -m1 '^version = ' Cargo.toml | sed 's/.*\"\(.*\)\".*/\1/')"
+          # RPM forbids '-' in Version, so a prerelease version
+          # stamps with the tilde spelling instead.
+          rpm_version="${version//-/"~"}"
+          mkdir -p dist
+          install -m 0755 target/release/whatshaven dist/whatshaven-linux-x86_64
+          stage="$PWD/pkgstage"
+          mkdir -p "$stage/usr/bin" "$stage/usr/share/applications" \
+            "$stage/usr/share/icons/hicolor/512x512/apps"
+          install -m 0755 target/release/whatshaven "$stage/usr/bin/whatshaven"
+          install -m 0644 packaging/whatshaven.desktop "$stage/usr/share/applications/whatshaven.desktop"
+          install -m 0644 packaging/icons/whatshaven-plate-512.png "$stage/usr/share/icons/hicolor/512x512/apps/whatshaven.png"
+          mkdir -p "$PWD/rpmbuild/SPECS" "$PWD/rpmbuild/RPMS"
+          sed -e "s/@VERSION@/$rpm_version/" -e "s/@ARCH@/x86_64/" \
+            -e "s|@STAGE@|$stage|" packaging/whatshaven.spec > "$PWD/rpmbuild/SPECS/whatshaven.spec"
+          rpmbuild -bb --define "_topdir $PWD/rpmbuild" \
+            --target x86_64 "$PWD/rpmbuild/SPECS/whatshaven.spec"
+          cp "$PWD/rpmbuild/RPMS/x86_64/"*.rpm dist/whatshaven-linux-x86_64.rpm
+          ls -la dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: whatshaven-linux-x86_64
+          path: |
+            dist/whatshaven-linux-x86_64
+            dist/whatshaven-linux-x86_64.rpm
+
+  windows-x86_64:
+    name: windows-x86_64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
+      # the Windows runners carry it in the preinstalled
+      # vcpkg, so install the x64 triplet and point the build
+      # at it instead of adding a system package.
+      - name: OpenSSL (Windows)
+        shell: pwsh
+        run: |
+          vcpkg install openssl:x64-windows
+          $dir = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
+          "OPENSSL_DIR=$dir" >> $env:GITHUB_ENV
+          "OPENSSL_LIB_DIR=$dir\lib" >> $env:GITHUB_ENV
+          "OPENSSL_INCLUDE_DIR=$dir\include" >> $env:GITHUB_ENV
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release -p app
+
+      - name: Package (exe and installer)
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = ' | Select-Object -First 1).Line -replace '.*"(.*)".*', '$1'
+          New-Item -ItemType Directory -Force dist, setup | Out-Null
+          Copy-Item target/release/whatshaven.exe dist/whatshaven-windows-x86_64.exe
+          Copy-Item target/release/whatshaven.exe setup/whatshaven.exe
+          Copy-Item packaging/windows/whatshaven.ico setup/whatshaven.ico
+          Copy-Item packaging/windows/whatshaven.iss setup/whatshaven.iss
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "/DAppVersion=$version" "/O$PWD\dist" setup/whatshaven.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: whatshaven-windows-x86_64
+          path: |
+            dist/whatshaven-windows-x86_64.exe
+            dist/WhatsHaven-Setup.exe
+
+  release:
+    name: release
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    needs: [linux-x86_64, windows-x86_64]
+    runs-on: ubuntu-latest
+    # Serialize release jobs across runs: the publish step
+    # reads the current Latest marker and then creates a
+    # release, and two overlapping runs must not interleave
+    # those steps. cancel-in-progress stays false, so a
+    # running release is never cancelled mid-publish, and
+    # queue: max lets up to 100 waiting release jobs keep
+    # their place instead of the default single pending
+    # slot, where a newer job would replace an older one.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+      queue: max
+    # The release environment gates this job: its deployment
+    # policy only allows runs from main and from version
+    # tags, so a run from any other ref cannot reach the
+    # RELEASE_SIGNING_KEY secret.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      # A dispatch names its tag as free text, and checkout
+      # would accept a branch name in its place, so prove the
+      # tag is a well-formed version tag that exists on the
+      # remote before anything is published under its name.
+      - name: Validate release tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'; then
+            echo "refusing to release '$TAG': not a version tag (expected vMAJOR.MINOR.PATCH)" >&2
+            exit 1
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null; then
+            echo "refusing to release '$TAG': no such tag exists" >&2
+            exit 1
+          fi
+          echo "release tag $TAG validated"
+
+      # The release metadata (install.sh, the pinned pubkey in
+      # update.rs, and docs/releases/<tag>.md) comes from main,
+      # so a dispatch can publish a tag that predates the notes
+      # file. The assets themselves come from the build jobs,
+      # which checked out the tag.
+      - name: Check out main (release metadata)
+        uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: whatshaven-linux-x86_64
+          path: artifacts/linux
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: whatshaven-windows-x86_64
+          path: artifacts/windows
+
+      - name: Stage assets, sign checksums, publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG already exists; refusing to overwrite" >&2
+            exit 1
+          fi
+          find artifacts -type f -print
+          mkdir -p release
+          for f in whatshaven-linux-x86_64 whatshaven-linux-x86_64.rpm \
+              whatshaven-windows-x86_64.exe WhatsHaven-Setup.exe; do
+            src="$(find artifacts -name "$f" -type f | head -n 1)"
+            test -n "$src"
+            cp "$src" "release/$f"
+          done
+          cp install.sh release/install.sh
+          ls -la release
+          (cd release && sha256sum install.sh whatshaven-linux-x86_64 \
+            whatshaven-linux-x86_64.rpm whatshaven-windows-x86_64.exe \
+            WhatsHaven-Setup.exe > SHA256SUMS)
+          cat release/SHA256SUMS
+          key_file="$(mktemp)"
+          pub_file="$(mktemp)"
+          trap 'rm -f "$key_file" "$pub_file"' EXIT
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key_file"
+          chmod 600 "$key_file"
+          # Guard: the secret's public key must match the pubkey
+          # pinned in the app, or every published signature
+          # would fail verification for users.
+          pinned="$(python3 -c "import re; s = open('crates/core/src/update.rs').read(); m = re.search(r'RELEASE_SIGNING_PUBKEY: \[u8; 32\] = \[(.*?)\];', s, re.S); print(''.join('%02x' % int(x) for x in re.findall(r'\d+', m.group(1))))")"
+          derived="$(openssl pkey -in "$key_file" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')"
+          if [ "$pinned" != "$derived" ]; then
+            echo "RELEASE_SIGNING_KEY does not match the pinned release pubkey" >&2
+            exit 1
+          fi
+          echo "signing key matches the pinned release pubkey"
+          openssl pkeyutl -sign -inkey "$key_file" -rawin \
+            -in release/SHA256SUMS -out release/sig.bin
+          openssl pkey -in "$key_file" -pubout -out "$pub_file"
+          openssl pkeyutl -verify -pubin -inkey "$pub_file" -rawin \
+            -in release/SHA256SUMS -sigfile release/sig.bin
+          base64 -w0 release/sig.bin > release/SHA256SUMS.sig
+          rm -f release/sig.bin
+          test "$(wc -c < release/SHA256SUMS.sig)" -eq 88
+          test "$(base64 -d release/SHA256SUMS.sig | wc -c)" -eq 64
+          rm -f "$key_file" "$pub_file"
+          trap - EXIT
+          if [ -f "docs/releases/$TAG.md" ]; then
+            notes_args=(--notes-file "docs/releases/$TAG.md")
+          else
+            notes_args=(--generate-notes)
+          fi
+          # Only a version newer than the current latest
+          # release may take the Latest marker; re-releasing
+          # an older version must not move the marker back,
+          # because install.sh and the updater follow it. A
+          # failed lookup is not proof that no release
+          # exists: retry it, then confirm absence from the
+          # release list, and stop rather than publish blind.
+          latest_args=(--latest=false)
+          current_latest=""
+          for attempt in 1 2 3; do
+            if current_latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2>/dev/null)"; then
+              break
+            fi
+            current_latest=""
+            if [ "$attempt" -lt 3 ]; then sleep 5; fi
+          done
+          if [ -z "$current_latest" ]; then
+            release_count="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq 'length')"
+            if [ "$release_count" != "0" ]; then
+              echo "the current latest release could not be read; refusing to publish blind" >&2
+              exit 1
+            fi
+            latest_args=(--latest)
+          else
+            comparison=0
+            python3 -c '
+          import re, sys
+          def key(v):
+              m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$", v)
+              if m is None:
+                  return None
+              core = tuple(int(x) for x in m.groups()[:3])
+              pre = m.group(4)
+              if pre is None:
+                  return (core, 1, ())
+              ids = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split("."))
+              return (core, 0, ids)
+          a, b = key(sys.argv[1]), key(sys.argv[2])
+          if a is None or b is None:
+              sys.exit(2)
+          sys.exit(0 if a > b else 1)
+          ' "$TAG" "$current_latest" || comparison=$?
+            if [ "$comparison" -eq 0 ]; then
+              latest_args=(--latest)
+            elif [ "$comparison" -ne 1 ]; then
+              echo "could not compare '$TAG' with the current latest '$current_latest'; refusing to publish blind" >&2
+              exit 1
+            fi
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" "${latest_args[@]}" "${notes_args[@]}" \
+            release/install.sh release/whatshaven-linux-x86_64 \
+            release/whatshaven-linux-x86_64.rpm \
+            release/whatshaven-windows-x86_64.exe release/WhatsHaven-Setup.exe \
+            release/SHA256SUMS release/SHA256SUMS.sig

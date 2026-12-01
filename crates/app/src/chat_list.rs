@@ -63,8 +63,10 @@ enum RowPick {
 /// community home's other-group rows.
 /// The filter chip's label key in the locale system. Chip
 /// labels are interface vocabulary, so they live with the other
-/// interface strings rather than in the data model: the one-to-one
-/// filter reads "Personal", not the model's "Private".
+/// interface strings rather than in the data model. The
+/// one-to-one filter's arm stays for exhaustiveness even
+/// though its Personal chip is retired: the native chip row
+/// carries no Personal chip.
 fn filter_label_key(f: ChatFilter) -> &'static str {
     match f {
         ChatFilter::All => "chats.filter_all",
@@ -118,20 +120,19 @@ pub(crate) fn chat_preview_display(chat: &Chat) -> String {
 const ROW_MENU_MIN_W: f32 = 170.0;
 
 /// Every roster count the list header paints, from ONE pass
-/// over the chats: the filter chips (unread, personal,
-/// favorites), the archived chip's presence and the portrait
-/// archived row (archived), and the locked folder's entry row
-/// (locked). These were five separate full-roster passes per
-/// frame, each re-walking the roster with its own filter
-/// closure. The counted chip filters exclude archived and
-/// locked chats, like the lists they label do; the archived
-/// and locked counts cover every chat in their state, matching
-/// the entry rows that carry them.
+/// over the chats: the filter chips (unread, favorites,
+/// groups), the archived entry row (archived), and the locked
+/// folder's entry row (locked). These were five separate
+/// full-roster passes per frame, each re-walking the roster
+/// with its own filter closure. The counted chip filters
+/// exclude archived and locked chats, like the lists they
+/// label do; the archived and locked counts cover every chat
+/// in their state, matching the entry rows that carry them.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct RosterCounts {
     unread: usize,
-    personal: usize,
     favorites: usize,
+    groups: usize,
     archived: usize,
     locked: usize,
 }
@@ -174,11 +175,11 @@ pub(crate) fn roster_counts(chats: &[Chat]) -> RosterCounts {
             if c.unread > 0 {
                 counts.unread += 1;
             }
-            if c.kind == ChatKind::Dm {
-                counts.personal += 1;
-            }
             if c.favorite {
                 counts.favorites += 1;
+            }
+            if c.kind == ChatKind::Group {
+                counts.groups += 1;
             }
         }
     }
@@ -698,12 +699,14 @@ impl App {
                 // the filter, and its header above already
                 // says which one.
                 if !filtered {
-                    // A selection pointing at a removed chip
-                    // (a Groups or Channels preset left in
-                    // memory) falls back to All instead of
-                    // stranding the list on a filter no chip
-                    // shows as selected.
-                    if matches!(self.filter, ChatFilter::Groups | ChatFilter::Channels) {
+                    // A selection pointing at a filter with no
+                    // chip of its own (a Channels preset left in
+                    // memory, or the retired Personal chip's
+                    // Private filter) falls back to All instead
+                    // of stranding the list on a filter no chip
+                    // shows as selected. Groups keeps its chip
+                    // here, so a Groups preset stays selected.
+                    if matches!(self.filter, ChatFilter::Channels | ChatFilter::Private) {
                         self.filter = ChatFilter::All;
                     }
                     // Drag scrolling is hand-driven: egui's own
@@ -767,38 +770,36 @@ impl App {
                         .scroll_offset(egui::Vec2::new(offset_x, 0.0))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
+                                // The native chip set: All,
+                                // Unread, Favorites, Groups, then
+                                // the chevron overflow chip. There
+                                // is no Personal chip and no
+                                // Archived chip in the native row:
+                                // one-to-one chats are what All
+                                // shows once groups are filtered
+                                // out by the other chips, and
+                                // Archived is the pinned entry row
+                                // below this row, not a filter.
+                                let mut chevron_pick: Option<ChatFilter> = None;
                                 for f in [
                                     ChatFilter::All,
                                     ChatFilter::Unread,
-                                    ChatFilter::Private,
                                     ChatFilter::Favorites,
-                                ]
-                                .into_iter()
-                                .chain((counts.archived > 0).then_some(ChatFilter::Archived))
-                                {
+                                    ChatFilter::Groups,
+                                ] {
                                     let selected = self.filter == f;
                                     // Filter chips carry their counts, the
-                                    // way mainstream chat clients show them
-                                    // (Unread 6, Personal 4, and so on).
+                                    // way the native client shows them
+                                    // (Unread 6, Groups 2, and so on).
+                                    // The counted filters exclude
+                                    // archived and locked chats like
+                                    // the lists they label do (that
+                                    // rule lives in `roster_counts`).
                                     let count = match f {
-                                        // Locked, Groups and Channels are
-                                        // never chips (the locked folder's
-                                        // entry row is its way in; Groups
-                                        // and Channels are rail
-                                        // destinations); the arm exists
-                                        // for exhaustiveness. The counted
-                                        // filters exclude locked chats
-                                        // like the lists they label do
-                                        // (that rule lives in
-                                        // `roster_counts`).
-                                        ChatFilter::All
-                                        | ChatFilter::Archived
-                                        | ChatFilter::Locked
-                                        | ChatFilter::Groups
-                                        | ChatFilter::Channels => 0,
                                         ChatFilter::Unread => counts.unread,
-                                        ChatFilter::Private => counts.personal,
                                         ChatFilter::Favorites => counts.favorites,
+                                        ChatFilter::Groups => counts.groups,
+                                        _ => 0,
                                     };
                                     let name = crate::i18n::t(filter_label_key(f));
                                     let label = if count > 0 {
@@ -813,6 +814,72 @@ impl App {
                                     if resp.clicked() && !suppress_click {
                                         self.filter = f;
                                     }
+                                }
+                                // The chevron overflow chip that
+                                // closes the native row: a round
+                                // chip holding only the chevron.
+                                // It opens a menu listing the
+                                // same four filters with their
+                                // counts, so the chip performs a
+                                // real selection function (the
+                                // native overflow's exact contents
+                                // are not visible in the
+                                // references).
+                                let (rect, resp) =
+                                    ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                                let fill = rgb(t.bg_panel_alt);
+                                ui.painter().circle_filled(rect.center(), 14.0, fill);
+                                crate::icons::draw(
+                                    ui.painter(),
+                                    crate::icons::Icon::ChevronDown,
+                                    rect.center(),
+                                    crate::icons::SIZE_ROW,
+                                    rgb(t.text_secondary),
+                                    rgb(t.bg_panel_alt),
+                                );
+                                let chevron = resp
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(crate::i18n::t("conversation.more_options"));
+                                egui::Popup::menu(&chevron)
+                                    .frame(crate::theme::glass_panel_frame(
+                                        t,
+                                        crate::theme::RADIUS_PANEL,
+                                    ))
+                                    .width(200.0)
+                                    .show(|ui| {
+                                        for f in [
+                                            ChatFilter::All,
+                                            ChatFilter::Unread,
+                                            ChatFilter::Favorites,
+                                            ChatFilter::Groups,
+                                        ] {
+                                            let count = match f {
+                                                ChatFilter::Unread => counts.unread,
+                                                ChatFilter::Groups => counts.groups,
+                                                ChatFilter::Favorites => counts.favorites,
+                                                _ => 0,
+                                            };
+                                            let name = crate::i18n::t(filter_label_key(f));
+                                            let label = if count > 0 {
+                                                format!(
+                                                    "{name} {}",
+                                                    core::filter::format_count(count as u64)
+                                                )
+                                            } else {
+                                                name
+                                            };
+                                            if crate::widgets::menu_item_icon(
+                                                ui, t, None, &label, None,
+                                            )
+                                            .clicked()
+                                            {
+                                                chevron_pick = Some(f);
+                                                ui.close();
+                                            }
+                                        }
+                                    });
+                                if let Some(f) = chevron_pick {
+                                    self.filter = f;
                                 }
                             });
                         });
@@ -849,15 +916,16 @@ impl App {
                         });
                     }
                 }
-                // Single-pane: the archived entry row under
-                // the chips (the phone pattern), shown on the
+                // The archived entry row, pinned at the top
+                // of the list in every layout (the native
+                // pattern: the row is the one door into the
+                // Archived panel, in desktop and single-pane
+                // alike; there is no archived filter chip and
+                // no rail destination for it). Shown on the
                 // unfiltered, unsearched list while archived
-                // chats exist. The rail and the filter chip
-                // carry the entry in two-pane mode; here the
-                // row is the way into the full-screen archived
-                // page, and it carries the archived count.
-                if self.single_pane
-                    && self.screen != crate::state::Screen::Archived
+                // chats exist, and it carries the archived
+                // count at its right edge.
+                if self.screen != crate::state::Screen::Archived
                     && self.filter == ChatFilter::All
                     && self.search.trim().is_empty()
                 {
@@ -867,7 +935,7 @@ impl App {
                         let resp = crate::widgets::entry_row(
                             ui,
                             t,
-                            "portrait_archived_row",
+                            "archived_entry_row",
                             crate::icons::Icon::Archive,
                             &crate::i18n::t("nav.archived"),
                             &archived_count.to_string(),
@@ -877,6 +945,20 @@ impl App {
                             self.filter = ChatFilter::Archived;
                         }
                     }
+                }
+                // The Archived panel's explainer: the native
+                // panel opens with the official note on what
+                // archiving does, above its rows. It belongs
+                // to the filtered Archived view only, under
+                // its back header.
+                if self.screen == crate::state::Screen::Archived {
+                    ui.add_space(SP_1);
+                    ui.label(
+                        RichText::new(crate::i18n::t("chats.archived_explainer"))
+                            .size(13.0)
+                            .color(rgb(t.text_secondary)),
+                    );
+                    ui.add_space(SP_1);
                 }
                 // The locked-chats entry row, in every layout:
                 // shown on the unfiltered, unsearched list
@@ -1005,9 +1087,9 @@ impl App {
                 // for), applied after the list renders. Archiving
                 // lives on the left, on the rows themselves (the
                 // WhatsApp Web pattern): the conversation header
-                // menu carries no archive item, and there is no
-                // separate Archived entry row in this panel (the
-                // rail and the filter chip are the entries).
+                // menu carries no archive item, and the Archived
+                // entry row above the rows is the way back into
+                // the archived list.
                 let row_action = std::cell::Cell::new(None::<(u64, RowPick)>);
                 let mut scroll = egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
@@ -1093,6 +1175,7 @@ impl App {
                                 photos.get(&chat.id).copied(),
                                 self.is_own_chat(chat),
                                 &tags,
+                                true,
                             );
                             if resp.clicked() {
                                 clicked = Some(chat.id);
@@ -1769,7 +1852,23 @@ pub(crate) fn chat_row(
     photo: Option<egui::TextureId>,
     own_account: bool,
     tags: &[crate::labels::ChatTag],
+    parent_line: bool,
 ) -> egui::Response {
+    // The community parent line: a group that belongs to a
+    // community carries the community's name as a small line
+    // above its own name (the native chat list's construction),
+    // with the community's badge on the avatar's lower left.
+    // Callers inside the community home pass `parent_line`
+    // false: the parent is the page itself there. The row
+    // keeps the shared height, so the three lines compress
+    // into the standard slots instead of growing the row.
+    let parent = if parent_line && chat.kind == ChatKind::Group {
+        chat.community.as_deref().filter(|name| !name.trim().is_empty())
+    } else {
+        None
+    };
+    let (title_dy, snippet_dy) =
+        if parent.is_some() { (28.0, 49.0) } else { (TITLE_DY, SNIPPET_DY) };
     // The row itself is the shared list-row component: it
     // owns the allocation and the one opaque step wash
     // (hover the hover step, selected the pressed step), so
@@ -1820,6 +1919,46 @@ pub(crate) fn chat_row(
             photo,
         );
     }
+    if let Some(name) = parent {
+        // The community badge: a small rounded square at the
+        // avatar's lower left, in the community name's own
+        // avatar color, carrying the group glyph (the native
+        // row's community thumbnail slot).
+        let seed = name.bytes().fold(0u8, |acc, b| acc.wrapping_add(b));
+        let badge_rect = egui::Rect::from_center_size(
+            Pos2::new(center.x - 16.0, center.y + 15.0),
+            Vec2::splat(20.0),
+        );
+        painter.rect_filled(
+            badge_rect,
+            egui::CornerRadius::same(5),
+            crate::widgets::avatar_color(seed),
+        );
+        crate::icons::draw(
+            painter,
+            crate::icons::Icon::Group,
+            badge_rect.center(),
+            13.0,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 235),
+            crate::widgets::avatar_color(seed),
+        );
+        // The parent line itself: small, secondary, ellipsized
+        // to the row's full text width (no timestamp shares
+        // this line; the time stays on the title line).
+        let shown = core::bidi::display(&crate::widgets::ellipsize(
+            ui,
+            name,
+            FontId::proportional(12.5),
+            (rect.right() - 6.0 - (rect.left() + TEXT_X)).max(0.0),
+        ));
+        painter.text(
+            Pos2::new(rect.left() + TEXT_X, rect.top() + 11.0),
+            egui::Align2::LEFT_CENTER,
+            shown,
+            FontId::proportional(12.5),
+            rgb(t.text_secondary),
+        );
+    }
     // Title line: the timestamp is measured first and the title
     // is handed exactly the width that remains (minus the badges
     // that follow it), so the two can never collide however
@@ -1846,7 +1985,7 @@ pub(crate) fn chat_row(
         title_budget,
     ));
     let title_rect = painter.text(
-        Pos2::new(text_left, rect.top() + TITLE_DY),
+        Pos2::new(text_left, rect.top() + title_dy),
         egui::Align2::LEFT_CENTER,
         title,
         title_font,
@@ -1872,7 +2011,7 @@ pub(crate) fn chat_row(
         crate::icons::draw(
             painter,
             crate::icons::Icon::BellOff,
-            Pos2::new(rect.right() - 11.0, rect.top() + TITLE_DY),
+            Pos2::new(rect.right() - 11.0, rect.top() + title_dy),
             crate::icons::SIZE_ROW,
             rgb(t.text_faint),
             rgb(t.bg_panel),
@@ -1882,7 +2021,7 @@ pub(crate) fn chat_row(
         rect.right() - 6.0
     };
     painter.text(
-        Pos2::new(time_right, rect.top() + TITLE_DY),
+        Pos2::new(time_right, rect.top() + title_dy),
         egui::Align2::RIGHT_CENTER,
         &chat.time,
         time_font,
@@ -1896,7 +2035,7 @@ pub(crate) fn chat_row(
     // badge), and the text is ellipsized to whatever width is
     // left after the prefix, measured, never counted.
     let snippet_font = FontId::proportional(14.0);
-    let line_y = rect.top() + SNIPPET_DY;
+    let line_y = rect.top() + snippet_dy;
     let mut right_limit = rect.right() - 6.0;
     if chat.mentions > 0 {
         right_limit = right_limit.min(rect.right() - 56.0);
@@ -2655,13 +2794,13 @@ mod counts_tests {
         let chats = vec![dm_unread, dm_archived, dm_locked, group_favorite, group_both];
         let counts = roster_counts(&chats);
         assert_eq!(counts.unread, 1, "only the plain DM counts as unread");
-        assert_eq!(counts.personal, 1, "only the plain DM counts as personal");
+        assert_eq!(counts.groups, 1, "only the plain group counts as a group");
         assert_eq!(counts.favorites, 1, "the locked favorite does not count");
         assert_eq!(counts.archived, 2);
         assert_eq!(counts.locked, 2);
         let empty = roster_counts(&[]);
         assert_eq!(
-            empty.unread + empty.personal + empty.favorites + empty.archived + empty.locked,
+            empty.unread + empty.groups + empty.favorites + empty.archived + empty.locked,
             0
         );
     }

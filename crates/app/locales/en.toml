@@ -114,6 +114,7 @@
 "chats.filter_groups" = "Groups"
 "chats.filter_channels" = "Channels"
 "chats.filter_archived" = "Archived"
+"chats.archived_explainer" = "These chats stay archived when new messages are received. To change this experience, go to Settings > Chats on your phone."
 
 # ---- channels ----
 "channels.find_by_link" = "Find by invite link"

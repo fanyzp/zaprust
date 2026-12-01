@@ -967,8 +967,13 @@ impl crate::state::App {
         self.business.own_profile_failed = None;
         self.business.own_profile = Some(profile);
         if self.business.own_form.is_some() {
-            self.business.own_form =
-                self.business.own_profile.as_ref().and_then(|p| p.as_ref()).map(own_business_form);
+            let account_name = self.my_profile.account.as_ref().map_or("", |a| a.name.as_str());
+            self.business.own_form = self
+                .business
+                .own_profile
+                .as_ref()
+                .and_then(|p| p.as_ref())
+                .map(|p| own_business_form(p, account_name));
         }
     }
 
@@ -978,15 +983,21 @@ impl crate::state::App {
         self.business.own_profile_failed = Some(message);
     }
 
-    /// The own profile save landed: the editor closes and the
-    /// profile is re-read, so the page shows what the server
-    /// kept.
+    /// The own profile save landed: the profile is re-read,
+    /// so the page shows what the server kept, and the editor
+    /// closes, unless the same submit's name save is still in
+    /// flight: then the editor stays for the name's own
+    /// settlement (the profile read-back), which closes it.
     pub(super) fn apply_own_business_saved(&mut self) {
         self.business.own_saving = false;
-        self.business.own_form = None;
-        self.business.own_error = None;
         self.business.own_profile = None;
         self.business.own_profile_failed = None;
+        if self.business.own_name_saving {
+            self.ensure_own_business_profile();
+            return;
+        }
+        self.business.own_form = None;
+        self.business.own_error = None;
         self.notice = Some(crate::state::Notice::info(crate::i18n::t("business.profile_saved")));
         self.ensure_own_business_profile();
     }
@@ -1001,14 +1012,20 @@ impl crate::state::App {
     /// Opens the own profile editor from the fetched profile.
     pub(crate) fn open_own_business_form(&mut self) {
         if let Some(profile) = self.business.own_profile.as_ref().and_then(|p| p.as_ref()) {
-            self.business.own_form = Some(own_business_form(profile));
+            let account_name = self.my_profile.account.as_ref().map_or("", |a| a.name.as_str());
+            self.business.own_form = Some(own_business_form(profile, account_name));
             self.business.own_error = None;
         }
     }
 
-    /// Submits the own profile editor: builds the delta
-    /// against the fetched profile and sends only what
-    /// changed. An unchanged form just closes.
+    /// Submits the own profile editor: builds the business
+    /// delta against the fetched profile and the name change
+    /// against the account read-back, and sends only what
+    /// changed. The two travel separately (the name is an
+    /// own-profile update, not part of the business delta)
+    /// and settle separately: the delta through its ack, the
+    /// name through the profile read-back. An unchanged form
+    /// just closes.
     pub(crate) fn submit_own_business_form(&mut self) {
         let (Some(form), Some(profile)) = (
             self.business.own_form.clone(),
@@ -1016,13 +1033,40 @@ impl crate::state::App {
         ) else {
             return;
         };
-        let Some(update) = own_business_delta(&form, &profile) else {
+        let account_name = self.my_profile.account.as_ref().map(|a| a.name.clone());
+        if account_name.is_some() && form.name.trim().is_empty() {
+            self.business.own_error = Some(crate::i18n::t("business.name_required"));
+            return;
+        }
+        let name_update = own_business_name_update(&form, account_name.as_deref());
+        let update = own_business_delta(&form, &profile);
+        if name_update.is_none() && update.is_none() {
             self.business.own_form = None;
             return;
-        };
-        if self.send_backend_outcome(backend::BackendCommand::UpdateOwnBusinessProfile { update }) {
+        }
+        if let Some(update) = update {
+            if !self.send_backend_outcome(backend::BackendCommand::UpdateOwnBusinessProfile {
+                update,
+            }) {
+                // The delta never left: nothing is armed,
+                // the form stays exactly as it was, and the
+                // name is not sent either, so a later retry
+                // submits the form as one save.
+                return;
+            }
             self.business.own_saving = true;
             self.business.own_error = None;
+        }
+        if let Some(name) = name_update {
+            if self.send_backend_outcome(backend::BackendCommand::UpdateOwnProfile {
+                name: Some(name),
+                about: None,
+                photo: None,
+            }) {
+                self.my_profile.save_phase = crate::profile::SavePhase::Saving;
+                self.business.own_name_saving = true;
+                self.business.own_error = None;
+            }
         }
     }
 }
@@ -1159,9 +1203,17 @@ fn parse_minutes(text: &str) -> Option<u32> {
     Some(hours * 60 + minutes)
 }
 
-/// Builds the editor draft from a fetched profile.
-pub(crate) fn own_business_form(profile: &backend::LiveBusinessProfile) -> OwnBusinessForm {
+/// Builds the editor draft from a fetched profile. The
+/// name comes from the account read-back, not the business
+/// profile: the library's business profile carries no name
+/// field, the account's push name is what a business is
+/// called.
+pub(crate) fn own_business_form(
+    profile: &backend::LiveBusinessProfile,
+    account_name: &str,
+) -> OwnBusinessForm {
     OwnBusinessForm {
+        name: account_name.to_owned(),
         description: profile.description.clone(),
         email: profile.email.clone().unwrap_or_default(),
         address: profile.address.clone().unwrap_or_default(),
@@ -1184,6 +1236,23 @@ pub(crate) fn own_business_form(profile: &backend::LiveBusinessProfile) -> OwnBu
                 }
             })
             .collect(),
+    }
+}
+
+/// The name change a form submit sends, if any: the typed
+/// name, trimmed, when an account read-back exists and the
+/// typed name differs from it. Without a read-back there is
+/// no truth to diff against, so no name update is built.
+pub(crate) fn own_business_name_update(
+    form: &OwnBusinessForm,
+    account_name: Option<&str>,
+) -> Option<String> {
+    let account_name = account_name?;
+    let typed = form.name.trim();
+    if typed.is_empty() || typed == account_name {
+        None
+    } else {
+        Some(typed.to_owned())
     }
 }
 
@@ -1832,11 +1901,11 @@ mod tests {
             hours: Vec::new(),
         };
         // An untouched form produces no delta at all.
-        let form = own_business_form(&profile);
+        let form = own_business_form(&profile, "Bumi Roast");
         assert!(own_business_delta(&form, &profile).is_none());
         // A retyped description and a dropped category are
         // the delta; everything else stays out of it.
-        let mut form = own_business_form(&profile);
+        let mut form = own_business_form(&profile, "Bumi Roast");
         form.description = "Coffee, beans, and cake".into();
         form.kept_categories.retain(|id| id != "c2");
         let delta = own_business_delta(&form, &profile).expect("a delta");
@@ -1845,10 +1914,42 @@ mod tests {
         assert_eq!(delta.email, None);
         assert_eq!(delta.websites, None);
         // Clearing a text field is a clear, not an omission.
-        let mut form = own_business_form(&profile);
+        let mut form = own_business_form(&profile, "Bumi Roast");
         form.email = String::new();
         let delta = own_business_delta(&form, &profile).expect("a delta");
         assert_eq!(delta.email, Some(None));
+    }
+
+    #[test]
+    fn own_business_name_update_diffs_against_the_account_readback() {
+        let profile = backend::LiveBusinessProfile {
+            description: String::new(),
+            email: None,
+            websites: Vec::new(),
+            categories: Vec::new(),
+            address: None,
+            hours_timezone: None,
+            hours: Vec::new(),
+        };
+        // The form opens on the account's current name.
+        let form = own_business_form(&profile, "Bumi Roast");
+        assert_eq!(form.name, "Bumi Roast");
+        // Untouched, there is no name update; the business
+        // delta never carries the name either.
+        assert!(own_business_name_update(&form, Some("Bumi Roast")).is_none());
+        // A retype is the update, trimmed.
+        let mut form = own_business_form(&profile, "Bumi Roast");
+        form.name = "  Bumi Roast & Beans  ".into();
+        assert_eq!(
+            own_business_name_update(&form, Some("Bumi Roast")).as_deref(),
+            Some("Bumi Roast & Beans")
+        );
+        // Without a read-back there is nothing to diff
+        // against, and an emptied name is never an update
+        // (the submit refuses it before this is consulted).
+        assert!(own_business_name_update(&form, None).is_none());
+        form.name = String::new();
+        assert!(own_business_name_update(&form, Some("Bumi Roast")).is_none());
     }
 
     #[test]

@@ -281,7 +281,12 @@ impl App {
         }
     }
 
-    /// The own-profile editor. Categories are keep/remove
+    /// The own-profile editor, its fields in the reference
+    /// panel's order: name, description, address, hours,
+    /// categories, websites, email. The name is the account's
+    /// push name (the business profile itself has no name
+    /// field in the library) and saves through the
+    /// own-profile path. Categories are keep/remove
     /// checkboxes over the profile's current categories: the
     /// library exposes no categories directory to pick new
     /// ones from, and the form says so (row 133's bound).
@@ -302,6 +307,10 @@ impl App {
         };
         if let Some(form) = &mut self.business.own_form {
             settings_card(ui, t, |ui| {
+                field_label(ui, t, "business.name");
+                let _ =
+                    crate::widgets::text_field(ui, t, &mut form.name, "", ui.available_width());
+                ui.add_space(SP_2);
                 field_label(ui, t, "business.description");
                 let _ = crate::widgets::text_field(
                     ui,
@@ -311,37 +320,10 @@ impl App {
                     ui.available_width(),
                 );
                 ui.add_space(SP_2);
-                field_label(ui, t, "business.email");
-                let _ =
-                    crate::widgets::text_field(ui, t, &mut form.email, "", ui.available_width());
-                ui.add_space(SP_2);
                 field_label(ui, t, "business.address");
                 let _ =
                     crate::widgets::text_field(ui, t, &mut form.address, "", ui.available_width());
                 ui.add_space(SP_2);
-                field_label(ui, t, "business.websites");
-                let _ =
-                    crate::widgets::text_field(ui, t, &mut form.websites, "", ui.available_width());
-                ui.add_space(SP_2);
-                if !categories.is_empty() {
-                    field_label(ui, t, "business.categories");
-                    for (id, name) in &categories {
-                        let keep = form.kept_categories.iter().any(|k| k == id);
-                        if crate::widgets::checkbox_row(ui, t, keep, name.as_str()) {
-                            if keep {
-                                form.kept_categories.retain(|k| k != id);
-                            } else {
-                                form.kept_categories.push(id.clone());
-                            }
-                        }
-                    }
-                    ui.label(
-                        RichText::new(crate::i18n::t("business.categories_bound"))
-                            .size(12.0)
-                            .color(rgb(t.text_faint)),
-                    );
-                    ui.add_space(SP_2);
-                }
                 field_label(ui, t, "business.timezone");
                 let _ =
                     crate::widgets::text_field(ui, t, &mut form.timezone, "", ui.available_width());
@@ -401,6 +383,33 @@ impl App {
                         });
                     }
                 }
+                if !categories.is_empty() {
+                    ui.add_space(SP_2);
+                    field_label(ui, t, "business.categories");
+                    for (id, name) in &categories {
+                        let keep = form.kept_categories.iter().any(|k| k == id);
+                        if crate::widgets::checkbox_row(ui, t, keep, name.as_str()) {
+                            if keep {
+                                form.kept_categories.retain(|k| k != id);
+                            } else {
+                                form.kept_categories.push(id.clone());
+                            }
+                        }
+                    }
+                    ui.label(
+                        RichText::new(crate::i18n::t("business.categories_bound"))
+                            .size(12.0)
+                            .color(rgb(t.text_faint)),
+                    );
+                }
+                ui.add_space(SP_2);
+                field_label(ui, t, "business.websites");
+                let _ =
+                    crate::widgets::text_field(ui, t, &mut form.websites, "", ui.available_width());
+                ui.add_space(SP_2);
+                field_label(ui, t, "business.email");
+                let _ =
+                    crate::widgets::text_field(ui, t, &mut form.email, "", ui.available_width());
             });
             if let Some(error) = &self.business.own_error {
                 ui.add_space(SP_1);
@@ -413,7 +422,7 @@ impl App {
                     t,
                     &crate::i18n::t("common.save"),
                     crate::widgets::Btn::Primary,
-                    !self.business.own_saving,
+                    !self.business.own_saving && !self.business.own_name_saving,
                 )
                 .clicked()
                 {

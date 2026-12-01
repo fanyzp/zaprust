@@ -3580,7 +3580,7 @@ mod reaction_tests {
             hours_timezone: Some("Asia/Makassar".into()),
             hours: Vec::new(),
         };
-        let mut form = crate::live::business::own_business_form(&profile);
+        let mut form = crate::live::business::own_business_form(&profile, "Bumi Roast");
         form.description = "Coffee, beans, and cake".into();
         app.business.own_profile = Some(Some(profile));
         app.business.own_form = Some(form);

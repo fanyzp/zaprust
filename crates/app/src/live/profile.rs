@@ -391,6 +391,17 @@ impl crate::state::App {
             self.my_profile.save_phase = crate::profile::SavePhase::Idle;
             self.my_profile.adopt_account(account);
             self.notice = Some(Notice::info(crate::i18n::t("profile.my_saved")));
+            // A name save sent from the business profile
+            // editor settles here too: the read-back is its
+            // ack. When no business delta is still in flight
+            // the editor closes with the save.
+            if self.business.own_name_saving {
+                self.business.own_name_saving = false;
+                if !self.business.own_saving {
+                    self.business.own_form = None;
+                    self.business.own_error = None;
+                }
+            }
         } else if !dirty {
             self.my_profile.adopt_account(account);
         } else {
@@ -408,6 +419,12 @@ impl crate::state::App {
     pub(super) fn apply_own_profile_save_failed(&mut self, message: String) {
         if self.my_profile.save_phase != crate::profile::SavePhase::Saving {
             return;
+        }
+        // A name save sent from the business profile editor
+        // fails inline in that editor, which stays open.
+        if self.business.own_name_saving {
+            self.business.own_name_saving = false;
+            self.business.own_error = Some(message.clone());
         }
         self.my_profile.save_phase = crate::profile::SavePhase::Failed(message);
         if let Some(account) = self.my_profile.account.clone() {

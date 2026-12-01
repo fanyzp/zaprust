@@ -863,6 +863,8 @@
 "business.own_title" = "Your business profile"
 "business.own_not_business" = "This account has no business profile."
 "business.own_edit" = "Edit business profile"
+"business.name" = "Business name"
+"business.name_required" = "The business name cannot be empty."
 "business.own_failed" = "Your business profile could not be loaded."
 "business.description" = "Description"
 "business.email" = "Email"

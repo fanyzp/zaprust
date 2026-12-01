@@ -1622,6 +1622,12 @@ pub(crate) struct OwnBusinessDayForm {
 /// opens and turned back into a delta on save.
 #[derive(Clone)]
 pub(crate) struct OwnBusinessForm {
+    /// Business name as typed: the account's push name,
+    /// prefilled from the account read-back and saved
+    /// through the own-profile path, not the business
+    /// profile delta (the library's business profile has
+    /// no name field).
+    pub(crate) name: String,
     /// Description as typed (empty clears it).
     pub(crate) description: String,
     /// Email as typed (empty clears it).
@@ -1920,6 +1926,10 @@ pub(crate) struct BusinessState {
     pub(crate) own_form: Option<OwnBusinessForm>,
     /// An own profile save is in flight.
     pub(crate) own_saving: bool,
+    /// The form's name save (an own-profile update) is in
+    /// flight: it settles through the profile read-back,
+    /// not the business save ack.
+    pub(crate) own_name_saving: bool,
     /// The own profile editor's inline failure.
     pub(crate) own_error: Option<String>,
     /// Per-session counter for generated label and quick
@@ -1959,6 +1969,7 @@ impl BusinessState {
             own_profile_fetching: false,
             own_form: None,
             own_saving: false,
+            own_name_saving: false,
             own_error: None,
             id_counter: 0,
         }

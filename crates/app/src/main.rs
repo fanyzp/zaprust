@@ -40,6 +40,7 @@
 
 mod anim;
 mod attach;
+#[path = "conversation/bubble/mod.rs"]
 mod bubble;
 mod business;
 mod call_ui;

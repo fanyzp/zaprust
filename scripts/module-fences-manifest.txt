@@ -6,13 +6,13 @@
 
 # Oversize files: path, current line count (its ceiling).
 file crates/app/src/attach.rs 1582
-file crates/app/src/bubble.rs 4764
 file crates/app/src/call_ui.rs 3423
 file crates/app/src/calls.rs 1969
 file crates/app/src/channels.rs 1024
 file crates/app/src/chat_list.rs 3157
 file crates/app/src/community.rs 2193
 file crates/app/src/connect.rs 1800
+file crates/app/src/conversation/bubble/mod.rs 3648
 file crates/app/src/conversation/composer.rs 1877
 file crates/app/src/conversation/mod.rs 1805
 file crates/app/src/conversation/stream.rs 2620

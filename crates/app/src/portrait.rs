@@ -460,14 +460,27 @@ fn bottom_tab(
         }
     }
     let color = if selected { rgb(t.text_primary) } else { rgb(t.text_secondary) };
-    crate::icons::draw(
-        ui.painter(),
-        icon,
-        icon_center,
-        crate::icons::SIZE_TAB * pop,
-        color,
-        glyph_bg,
-    );
+    // The rail's two-style language: outline at rest, filled
+    // while hovered or selected.
+    if selected || response.hovered() {
+        crate::icons::draw_filled(
+            ui.painter(),
+            icon,
+            icon_center,
+            crate::icons::SIZE_TAB * pop,
+            color,
+            glyph_bg,
+        );
+    } else {
+        crate::icons::draw(
+            ui.painter(),
+            icon,
+            icon_center,
+            crate::icons::SIZE_TAB * pop,
+            color,
+            glyph_bg,
+        );
+    }
     if badge_count > 0 {
         // The count badge at the icon's top right, painted by
         // the shared badge component.

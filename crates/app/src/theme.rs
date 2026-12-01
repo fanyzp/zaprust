@@ -622,5 +622,18 @@ pub(crate) fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefin
         egui::FontFamily::Name("whatshaven-material".into()),
         vec!["whatshaven-material".to_owned()],
     );
+    // The FILL 1 instance of the same subset: stateful surfaces
+    // (rail, portrait tab bar) draw hovered and selected glyphs
+    // from it through icons::draw_filled.
+    fonts.font_data.insert(
+        "whatshaven-material-filled".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/material-symbols-filled.ttf"
+        ))),
+    );
+    fonts.families.insert(
+        egui::FontFamily::Name("whatshaven-material-filled".into()),
+        vec!["whatshaven-material-filled".to_owned()],
+    );
     fonts
 }

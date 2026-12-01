@@ -198,6 +198,7 @@ impl App {
                                 false,
                                 &[],
                                 true,
+                                None,
                             );
                             if resp.clicked() {
                                 clicked = Some(chat.id);

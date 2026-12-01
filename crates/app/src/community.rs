@@ -735,6 +735,7 @@ pub fn community_home(
                         false,
                         &[],
                         false,
+                        None,
                     )
                     .clicked()
                     {
@@ -773,6 +774,7 @@ pub fn community_home(
                             false,
                             &[],
                             false,
+                            None,
                         )
                         .clicked()
                         {

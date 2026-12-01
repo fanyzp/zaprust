@@ -310,6 +310,87 @@ pub(crate) fn paint_photo_avatar(
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// The community group row's composite avatar, the native
+/// chat list's construction for a group that belongs to a
+/// community (measured on image-5632bfe4 and image-b1283f27):
+/// the community's own avatar as a large rounded square
+/// behind at the top left of the slot, and the group's own
+/// avatar as a smaller circle overlapping it at the bottom
+/// right in front. In the references the square spans the
+/// same side as a standalone group tile and the circle's
+/// diameter is about 0.68 of that side, inscribed at the
+/// square's bottom-right corner with a thin panel-colored
+/// rim separating the two elements.
+///
+/// The community element paints from the community entity's
+/// own rendering inputs, the ones the community home itself
+/// uses: the community's photo when the caller resolved one,
+/// otherwise the tint pair of the community's `avatar_seed`
+/// with the group glyph. The group element is the group's
+/// own avatar in circular form: its photo clipped to the
+/// circle, otherwise its tint pair with the group glyph.
+/// `radius` is the row's avatar radius (hover lift included),
+/// so the composite scales with the row like every avatar.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_community_composite(
+    ui: &egui::Ui,
+    center: Pos2,
+    radius: f32,
+    group_chat: &core::model::Chat,
+    group_photo: Option<egui::TextureId>,
+    community_seed: u8,
+    community_photo: Option<egui::TextureId>,
+    panel_bg: Color32,
+) {
+    let painter = ui.painter();
+    // The community square: the standalone group tile's side
+    // and corner, centred on the slot like every other tile.
+    let side = radius * 1.9;
+    let corner = side * 0.22;
+    let square = egui::Rect::from_center_size(center, Vec2::splat(side));
+    match community_photo {
+        Some(tex) => {
+            egui::Image::new((tex, square.size()))
+                .corner_radius(CornerRadius::same(corner.round() as u8))
+                .paint_at(ui, square);
+        }
+        None => {
+            let pair = avatar_pair(community_seed);
+            painter.rect_filled(square, CornerRadius::same(corner.round() as u8), pair.disc);
+            crate::icons::draw(
+                painter,
+                crate::icons::Icon::Group,
+                center,
+                side * 0.58,
+                pair.glyph,
+                pair.disc,
+            );
+        }
+    }
+    // The group circle, inscribed at the square's bottom
+    // right: its rim is the panel color ring painted first,
+    // so the circle reads as a separate element laid over
+    // the square, as in the references.
+    let circle_r = side * 0.34;
+    let circle_center = center + Vec2::splat(side / 2.0 - circle_r);
+    painter.circle_filled(circle_center, circle_r + 2.0, panel_bg);
+    match group_photo {
+        Some(tex) => paint_photo_avatar(painter, circle_center, circle_r, tex),
+        None => {
+            let pair = avatar_pair(group_chat.avatar_seed);
+            painter.circle_filled(circle_center, circle_r, pair.disc);
+            crate::icons::draw(
+                painter,
+                crate::icons::Icon::Group,
+                circle_center,
+                circle_r * 1.16,
+                pair.glyph,
+                pair.disc,
+            );
+        }
+    }
+}
+
 /// The verified badge: a scalloped disc in the theme's success
 /// color with a white check, WhatsApp-style.
 pub(crate) fn verified_badge(painter: &egui::Painter, center: Pos2, radius: f32, t: Tokens) {

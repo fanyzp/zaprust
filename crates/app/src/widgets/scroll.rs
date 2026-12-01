@@ -51,6 +51,55 @@ pub(crate) fn show_scroll_area<R>(
     show_boosted(ui, id, area.id_salt(salt), |area, ui| area.show(ui, contents))
 }
 
+/// The variable-height counterpart of [`show_scroll_rows`]:
+/// for lists whose rows do not all share one height (the chat
+/// list's parent-line rows stand taller than the standard
+/// rows), where `show_rows`' single row height cannot express
+/// the layout. Prefix sums over `row_heights` give the
+/// content height and the visible range for the viewport,
+/// the same construction `show_rows` performs for the
+/// uniform case; the closure receives that range, exactly
+/// as with `show_rows`.
+pub(crate) fn show_scroll_rows_variable<R>(
+    ui: &mut egui::Ui,
+    salt: &str,
+    area: egui::ScrollArea,
+    row_heights: &[f32],
+    contents: impl FnOnce(&mut egui::Ui, std::ops::Range<usize>) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let id = ui.make_persistent_id(salt);
+    show_boosted(ui, id, area.id_salt(salt), |area, ui| {
+        area.show_viewport(ui, |ui, viewport| {
+            let spacing_y = ui.spacing().item_spacing.y;
+            let total = row_heights.len();
+            let mut tops: Vec<f32> = Vec::with_capacity(total + 1);
+            let mut bottoms: Vec<f32> = Vec::with_capacity(total);
+            tops.push(0.0);
+            for h in row_heights {
+                let top = *tops.last().unwrap_or(&0.0);
+                bottoms.push(top + h);
+                tops.push(top + h + spacing_y);
+            }
+            ui.set_height((tops[total] - spacing_y).max(0.0));
+            let mut min_row = bottoms.partition_point(|&b| b <= viewport.min.y);
+            let mut max_row = tops[..total].partition_point(|&t| t < viewport.max.y) + 1;
+            if max_row > total {
+                let diff = max_row.saturating_sub(min_row);
+                max_row = total;
+                min_row = total.saturating_sub(diff);
+            }
+            let y_min = ui.max_rect().top() + tops[min_row];
+            let y_max = ui.max_rect().top() + tops[max_row];
+            let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), y_min..=y_max);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ui.skip_ahead_auto_ids(min_row);
+                contents(ui, min_row..max_row)
+            })
+            .inner
+        })
+    })
+}
+
 /// The `show_rows` counterpart of [`show_scroll_area`].
 pub(crate) fn show_scroll_rows<R>(
     ui: &mut egui::Ui,

@@ -14,7 +14,10 @@ use eframe::egui::{self, FontId, Margin, Pos2, RichText, Sense, Vec2};
 /// existing callers keep their `chat_list::ROW_H` style paths.
 /// The component owns the values; this module must not restate
 /// them, or the copies would drift apart again.
-pub(crate) use crate::widgets::{AVATAR_CX, AVATAR_R, ROW_H, SNIPPET_DY, TEXT_X, TITLE_DY};
+pub(crate) use crate::widgets::{
+    AVATAR_CX, AVATAR_R, PARENT_LINE_DY, PARENT_ROW_H, PARENT_SNIPPET_DY, PARENT_TITLE_DY, ROW_H,
+    SNIPPET_DY, TEXT_X, TITLE_DY,
+};
 
 /// Whether the window is currently visible for rendering:
 /// not minimized and not fully occluded, per the viewport
@@ -701,6 +704,14 @@ impl App {
                                 .unwrap_or(None),
                         )
                     });
+                    // A chevron click from the previous frame
+                    // lands here as a one-step scroll of the
+                    // strip (see the chevron chip below).
+                    let chevron_pending = ui.ctx().data_mut(|d| {
+                        d.get_temp::<f32>(drag_id.with("chevron_step")).unwrap_or(0.0)
+                    });
+                    offset_x += chevron_pending;
+                    let mut chevron_step = false;
                     let row_rect = egui::Rect::from_min_size(
                         ui.cursor().min,
                         egui::Vec2::new(ui.available_width(), 28.0),
@@ -752,7 +763,6 @@ impl App {
                                 // out by the other chips, and
                                 // Archived is the pinned entry row
                                 // below this row, not a filter.
-                                let mut chevron_pick: Option<ChatFilter> = None;
                                 for f in [
                                     ChatFilter::All,
                                     ChatFilter::Unread,
@@ -760,16 +770,19 @@ impl App {
                                     ChatFilter::Groups,
                                 ] {
                                     let selected = self.filter == f;
-                                    // Filter chips carry their counts, the
-                                    // way the native client shows them
-                                    // (Unread 6, Groups 2, and so on).
-                                    // The counted filters exclude
-                                    // archived and locked chats like
-                                    // the lists they label do (that
-                                    // rule lives in `roster_counts`).
+                                    // Only Unread and Groups carry
+                                    // counts, the way the native
+                                    // client shows them (Unread 6,
+                                    // Groups 2 in the references);
+                                    // All and Favorites are plain
+                                    // labels there, Favorites never
+                                    // counted. The counted filters
+                                    // exclude archived and locked
+                                    // chats like the lists they
+                                    // label do (that rule lives in
+                                    // `roster_counts`).
                                     let count = match f {
                                         ChatFilter::Unread => counts.unread,
-                                        ChatFilter::Favorites => counts.favorites,
                                         ChatFilter::Groups => counts.groups,
                                         _ => 0,
                                     };
@@ -787,16 +800,25 @@ impl App {
                                         self.filter = f;
                                     }
                                 }
-                                // The chevron overflow chip that
-                                // closes the native row: a round
-                                // chip holding only the chevron.
-                                // It opens a menu listing the
-                                // same four filters with their
-                                // counts, so the chip performs a
-                                // real selection function (the
-                                // native overflow's exact contents
-                                // are not visible in the
-                                // references).
+                                // The chevron chip that closes
+                                // the native row: a round chip
+                                // holding only the chevron. Its
+                                // native content is not visible
+                                // in the references and no public
+                                // source describes it expanding
+                                // the strip or opening a menu, so
+                                // it carries no invented menu: a
+                                // click scrolls this strip
+                                // sideways by one step, the
+                                // mechanical affordance over the
+                                // real chips (the strip already
+                                // scrolls by drag and wheel, and
+                                // public guidance for the filter
+                                // row is to scroll it horizontally
+                                // to reach hidden chips). The
+                                // step is applied to the strip's
+                                // offset after this frame's area
+                                // output, below.
                                 let (rect, resp) =
                                     ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
                                 let fill = rgb(t.bg_panel_alt);
@@ -809,54 +831,19 @@ impl App {
                                     rgb(t.text_secondary),
                                     rgb(t.bg_panel_alt),
                                 );
-                                let chevron = resp
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .on_hover_text(crate::i18n::t("conversation.more_options"));
-                                egui::Popup::menu(&chevron)
-                                    .frame(crate::theme::glass_panel_frame(
-                                        t,
-                                        crate::theme::RADIUS_PANEL,
-                                    ))
-                                    .width(200.0)
-                                    .show(|ui| {
-                                        for f in [
-                                            ChatFilter::All,
-                                            ChatFilter::Unread,
-                                            ChatFilter::Favorites,
-                                            ChatFilter::Groups,
-                                        ] {
-                                            let count = match f {
-                                                ChatFilter::Unread => counts.unread,
-                                                ChatFilter::Groups => counts.groups,
-                                                ChatFilter::Favorites => counts.favorites,
-                                                _ => 0,
-                                            };
-                                            let name = crate::i18n::t(filter_label_key(f));
-                                            let label = if count > 0 {
-                                                format!(
-                                                    "{name} {}",
-                                                    core::filter::format_count(count as u64)
-                                                )
-                                            } else {
-                                                name
-                                            };
-                                            if crate::widgets::menu_item_icon(
-                                                ui, t, None, &label, None,
-                                            )
-                                            .clicked()
-                                            {
-                                                chevron_pick = Some(f);
-                                                ui.close();
-                                            }
-                                        }
-                                    });
-                                if let Some(f) = chevron_pick {
-                                    self.filter = f;
+                                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+                                    && !suppress_click
+                                {
+                                    chevron_step = true;
                                 }
                             });
                         });
                     ui.ctx().data_mut(|d| {
                         d.insert_temp(drag_id, output.state.clamped_offset().x);
+                        d.insert_temp(
+                            drag_id.with("chevron_step"),
+                            if chevron_step { 160.0 } else { 0.0 },
+                        );
                         d.insert_temp(drag_id.with("origin"), drag_origin);
                         if !primary_down {
                             d.insert_temp(drag_id.with("moved"), false);
@@ -1054,6 +1041,23 @@ impl App {
                     return;
                 }
                 let visible = self.visible_chats();
+                // Per-row heights: a row carrying a community
+                // parent line stands taller than the standard
+                // row (PARENT_ROW_H), so the scroll code below
+                // works from this table instead of one shared
+                // height. The row painter and this table read
+                // the same condition (`chat_has_parent_line`),
+                // so they cannot disagree about a row's height.
+                let row_heights: Vec<f32> = visible
+                    .iter()
+                    .map(|&i| {
+                        if self.chats.get(i).is_some_and(chat_has_parent_line) {
+                            PARENT_ROW_H
+                        } else {
+                            ROW_H
+                        }
+                    })
+                    .collect();
                 let mut clicked: Option<u64> = None;
                 // A row context-menu pick (chat id, what it asks
                 // for), applied after the list renders. Archiving
@@ -1073,7 +1077,7 @@ impl App {
                     // Shrink to the matched rows (bounded by the
                     // space the Messages section needs), so both
                     // sections share the panel while searching.
-                    let rows_h = visible.len() as f32 * 64.0 + 8.0;
+                    let rows_h = row_heights.iter().sum::<f32>() + 8.0;
                     let cap = (ui.available_height() - 190.0).max(70.0);
                     scroll = scroll.auto_shrink([false, true]).max_height(rows_h.min(cap));
                 } else if visible.is_empty() {
@@ -1096,12 +1100,44 @@ impl App {
                 // borrowed for the whole call.
                 let visible_idx: Vec<usize> = visible.iter().copied().collect();
                 drop(visible);
-                crate::widgets::show_scroll_rows(
+                // The community avatar inputs for parent-line
+                // rows, resolved once per frame from the
+                // community entities themselves: each
+                // community's own seed, and its photo through
+                // the same funnel the community home resolves
+                // its picture through (the announcement chat's
+                // avatar). Keyed by community name, the tag the
+                // group chats carry. A row whose community is
+                // not in this map (it cannot happen for a
+                // listed group: `communities()` derives from
+                // the same tags) falls back to its plain avatar.
+                let community_avatars: std::collections::HashMap<
+                    String,
+                    (u8, Option<egui::TextureId>),
+                > = if visible_idx
+                    .iter()
+                    .any(|&i| self.chats.get(i).is_some_and(chat_has_parent_line))
+                {
+                    self.communities()
+                        .into_iter()
+                        .map(|c| {
+                            let photo = self.chat_avatar_photo_for(
+                                ui.ctx(),
+                                c.announcement_chat_id,
+                                ChatKind::Group,
+                                &c.name,
+                            );
+                            (c.name, (c.avatar_seed, photo))
+                        })
+                        .collect()
+                } else {
+                    std::collections::HashMap::new()
+                };
+                crate::widgets::show_scroll_rows_variable(
                     ui,
                     "chat_rows",
                     scroll,
-                    64.0,
-                    visible_idx.len(),
+                    &row_heights,
                     |ui, range| {
                         // The avatar pass runs for exactly the
                         // rows about to be painted:
@@ -1148,6 +1184,9 @@ impl App {
                                 self.is_own_chat(chat),
                                 &tags,
                                 true,
+                                chat.community
+                                    .as_ref()
+                                    .and_then(|name| community_avatars.get(name).copied()),
                             );
                             if resp.clicked() {
                                 clicked = Some(chat.id);
@@ -1824,6 +1863,16 @@ impl App {
     }
 }
 
+/// Whether a chat's row carries the community parent line:
+/// a group chat with a non-empty community tag. The row
+/// painter and the chat list's per-row height table both
+/// read this one condition, so a row's painted lines and its
+/// allocated height cannot disagree.
+pub(crate) fn chat_has_parent_line(chat: &Chat) -> bool {
+    chat.kind == ChatKind::Group
+        && chat.community.as_deref().is_some_and(|name| !name.trim().is_empty())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn chat_row(
     ui: &mut egui::Ui,
@@ -1837,28 +1886,35 @@ pub(crate) fn chat_row(
     own_account: bool,
     tags: &[crate::labels::ChatTag],
     parent_line: bool,
+    community_avatar: Option<(u8, Option<egui::TextureId>)>,
 ) -> egui::Response {
     // The community parent line: a group that belongs to a
-    // community carries the community's name as a small line
-    // above its own name (the native chat list's construction),
-    // with the community's badge on the avatar's lower left.
-    // Callers inside the community home pass `parent_line`
-    // false: the parent is the page itself there. The row
-    // keeps the shared height, so the three lines compress
-    // into the standard slots instead of growing the row.
-    let parent = if parent_line && chat.kind == ChatKind::Group {
-        chat.community.as_deref().filter(|name| !name.trim().is_empty())
+    // community carries the community's name as a line above
+    // its own name and the composite community avatar (the
+    // native chat list's construction; see
+    // `paint_community_composite`). Callers inside the
+    // community home pass `parent_line` false: the parent is
+    // the page itself there. A parent-line row stands taller
+    // than the shared row (PARENT_ROW_H, the measured native
+    // three-line pitch) with its three lines on the
+    // parent-line slots; the chat list's height table reads
+    // the same condition through `chat_has_parent_line`, so
+    // the two cannot disagree about a row's height.
+    let parent =
+        if parent_line && chat_has_parent_line(chat) { chat.community.as_deref() } else { None };
+    let (parent_dy, title_dy, snippet_dy) = if parent.is_some() {
+        (PARENT_LINE_DY, PARENT_TITLE_DY, PARENT_SNIPPET_DY)
     } else {
-        None
+        (0.0, TITLE_DY, SNIPPET_DY)
     };
-    let (title_dy, snippet_dy) =
-        if parent.is_some() { (28.0, 49.0) } else { (TITLE_DY, SNIPPET_DY) };
+    let row_h = if parent.is_some() { PARENT_ROW_H } else { ROW_H };
     // The row itself is the shared list-row component: it
     // owns the allocation and the one opaque step wash
     // (hover the hover step, selected the pressed step), so
     // this row can no longer drift from the other panels'
     // rows. The content below paints into its slots.
-    let row = crate::widgets::list_row_std(ui, t, ("chat_row", chat.id), selected, Sense::click());
+    let row =
+        crate::widgets::list_row(ui, t, ("chat_row", chat.id), row_h, selected, Sense::click());
     let rect = row.rect;
     let response = &row.response;
     let painter = ui.painter();
@@ -1886,6 +1942,24 @@ pub(crate) fn chat_row(
             egui::Color32::from_rgba_unmultiplied(255, 255, 255, 235),
             disc,
         );
+    } else if let (Some(_), Some((community_seed, community_photo))) = (parent, community_avatar) {
+        // The community composite avatar: the community's own
+        // avatar as a large rounded square behind at the top
+        // left, the group's own avatar as a smaller circle
+        // overlapping it at the bottom right (see
+        // `paint_community_composite` for the measured
+        // construction and the community entity inputs it
+        // paints from).
+        crate::widgets::paint_community_composite(
+            ui,
+            center,
+            AVATAR_R + 1.0 * lift,
+            chat,
+            photo,
+            community_seed,
+            community_photo,
+            rgb(t.bg_panel),
+        );
     } else if own_account {
         crate::widgets::paint_chat_avatar_photo_own(
             painter,
@@ -1903,51 +1977,15 @@ pub(crate) fn chat_row(
             photo,
         );
     }
-    if let Some(name) = parent {
-        // The community badge: a small rounded square at the
-        // avatar's lower left, in the community name's own
-        // avatar color, carrying the group glyph (the native
-        // row's community thumbnail slot).
-        let seed = name.bytes().fold(0u8, |acc, b| acc.wrapping_add(b));
-        let badge_rect = egui::Rect::from_center_size(
-            Pos2::new(center.x - 16.0, center.y + 15.0),
-            Vec2::splat(20.0),
-        );
-        painter.rect_filled(
-            badge_rect,
-            egui::CornerRadius::same(5),
-            crate::widgets::avatar_color(seed),
-        );
-        crate::icons::draw(
-            painter,
-            crate::icons::Icon::Group,
-            badge_rect.center(),
-            13.0,
-            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 235),
-            crate::widgets::avatar_color(seed),
-        );
-        // The parent line itself: small, secondary, ellipsized
-        // to the row's full text width (no timestamp shares
-        // this line; the time stays on the title line).
-        let shown = core::bidi::display(&crate::widgets::ellipsize(
-            ui,
-            name,
-            FontId::proportional(12.5),
-            (rect.right() - 6.0 - (rect.left() + TEXT_X)).max(0.0),
-        ));
-        painter.text(
-            Pos2::new(rect.left() + TEXT_X, rect.top() + 11.0),
-            egui::Align2::LEFT_CENTER,
-            shown,
-            FontId::proportional(12.5),
-            rgb(t.text_secondary),
-        );
-    }
     // Title line: the timestamp is measured first and the title
     // is handed exactly the width that remains (minus the badges
     // that follow it), so the two can never collide however
-    // narrow the panel gets. The name keeps one weight, read or
-    // unread (WhatsApp's rule): unread is carried by the
+    // narrow the panel gets. On a parent-line row the timestamp
+    // sits on the parent line instead (the native arrangement:
+    // the time shares the parent line, the unread badge stays
+    // on the snippet line), so the title keeps the full width
+    // there. The name keeps one weight, read or unread
+    // (WhatsApp's rule): unread is carried by the
     // timestamp's colour and the count badge.
     let text_left = rect.left() + TEXT_X;
     let time_font = FontId::proportional(12.0);
@@ -1957,7 +1995,15 @@ pub(crate) fn chat_row(
     let badges_w =
         (if chat.verified { 20.0 } else { 0.0 }) + (if chat.meta_ai { 28.0 } else { 0.0 });
     let title_font = crate::theme::medium(17.0);
-    let title_budget = (rect.right() - 6.0 - time_w - 8.0 - badges_w - text_left).max(0.0);
+    let title_budget = if parent.is_some() {
+        (rect.right() - 6.0 - badges_w - text_left).max(0.0)
+    } else {
+        (rect.right() - 6.0 - time_w - 8.0 - badges_w - text_left).max(0.0)
+    };
+    // The line the timestamp (and the muted bell beside it)
+    // sits on: the parent line on a parent-line row, the
+    // title line on every other row.
+    let time_dy = if parent.is_some() { parent_dy } else { title_dy };
     // The title text is the caller's resolved display title
     // (the self chat's "(You)" form in the chat list); the
     // avatar above still paints from the stored chat, so a
@@ -1995,7 +2041,7 @@ pub(crate) fn chat_row(
         crate::icons::draw(
             painter,
             crate::icons::Icon::BellOff,
-            Pos2::new(rect.right() - 11.0, rect.top() + title_dy),
+            Pos2::new(rect.right() - 11.0, rect.top() + time_dy),
             crate::icons::SIZE_ROW,
             rgb(t.text_faint),
             rgb(t.bg_panel),
@@ -2005,12 +2051,32 @@ pub(crate) fn chat_row(
         rect.right() - 6.0
     };
     painter.text(
-        Pos2::new(time_right, rect.top() + title_dy),
+        Pos2::new(time_right, rect.top() + time_dy),
         egui::Align2::RIGHT_CENTER,
         &chat.time,
         time_font,
         if chat.unread > 0 && !chat.muted { rgb(t.accent) } else { rgb(t.text_faint) },
     );
+    if let Some(name) = parent {
+        // The parent line itself: the community's name at the
+        // preview text size (14, the size the native parent
+        // line measures against the snippet under it),
+        // secondary, ellipsized to the width left of the
+        // timestamp that shares its line.
+        let shown = core::bidi::display(&crate::widgets::ellipsize(
+            ui,
+            name,
+            FontId::proportional(14.0),
+            (time_right - 8.0 - text_left).max(0.0),
+        ));
+        painter.text(
+            Pos2::new(text_left, rect.top() + parent_dy),
+            egui::Align2::LEFT_CENTER,
+            shown,
+            FontId::proportional(14.0),
+            rgb(t.text_secondary),
+        );
+    }
     // Snippet line, with the anatomy real chat lists carry:
     // delivery ticks (or the sending clock) when the last
     // message is ours, then a media label for a non-text last

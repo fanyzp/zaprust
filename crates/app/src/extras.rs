@@ -177,7 +177,7 @@ impl App {
         // not exist yet, in which case the defaults ARE the seed):
         // either way the editor must never overwrite the state
         // with defaults after this point.
-        self.my_profile.seeded = true;
+        self.panels.my_profile.seeded = true;
         // The settings load parks every composer draft by chat
         // id, the open chat's included; the composer holds the
         // open one directly, so move it over before any chat
@@ -204,7 +204,7 @@ impl App {
         }
         self.replace_emoticons = v["replace_emoticons"].as_bool().unwrap_or(true);
         self.animated_autoplay = v["animated_autoplay"].as_bool().unwrap_or(true);
-        self.keep_archived = v["keep_archived"].as_bool().unwrap_or(true);
+        self.chatlist.keep_archived = v["keep_archived"].as_bool().unwrap_or(true);
         self.default_ephemeral_secs = v["default_ephemeral_secs"].as_u64().unwrap_or(0) as u32;
         self.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
         self.link_previews = v["link_previews"].as_bool().unwrap_or(true);
@@ -317,14 +317,14 @@ impl App {
         // keys leave the defaults (empty name/about, no
         // photo).
         if let Some(n) = v["my_name"].as_str() {
-            self.my_profile.name = n.to_owned();
+            self.panels.my_profile.name = n.to_owned();
         }
         if let Some(a) = v["my_about"].as_str() {
-            self.my_profile.about = a.to_owned();
+            self.panels.my_profile.about = a.to_owned();
         }
         if let Some(p) = v["my_photo_path"].as_str() {
             if !p.is_empty() {
-                self.my_profile.photo_path = Some(p.to_owned());
+                self.panels.my_profile.photo_path = Some(p.to_owned());
             }
         }
         // Composer drafts, parked per chat id: the document
@@ -339,7 +339,7 @@ impl App {
             for (id, text) in drafts {
                 if let (Ok(id), Some(text)) = (id.parse::<u64>(), text.as_str()) {
                     if !text.trim().is_empty() {
-                        self.composer.chat_drafts.insert(id, text.to_owned());
+                        self.conversation.composer.chat_drafts.insert(id, text.to_owned());
                     }
                 }
             }
@@ -356,9 +356,11 @@ impl App {
     /// --demo-draft QA hook) wins; the parked copy then stays
     /// parked and resurfaces on the next switch back.
     pub(crate) fn restore_open_draft(&mut self) {
-        if self.composer.draft.is_empty() {
-            if let Some(draft) = self.composer.chat_drafts.remove(&self.selected_chat) {
-                self.composer.draft = draft;
+        if self.conversation.composer.draft.is_empty() {
+            if let Some(draft) =
+                self.conversation.composer.chat_drafts.remove(&self.chatlist.selected_chat)
+            {
+                self.conversation.composer.draft = draft;
             }
         }
     }
@@ -371,15 +373,15 @@ impl App {
     /// rule in switch_composer_chat applied on the way out.
     fn drafts_document(&self) -> serde_json::Value {
         let mut map = serde_json::Map::new();
-        for (id, draft) in &self.composer.chat_drafts {
+        for (id, draft) in &self.conversation.composer.chat_drafts {
             if !draft.trim().is_empty() {
                 map.insert(id.to_string(), serde_json::Value::String(draft.clone()));
             }
         }
-        if !self.composer.draft.trim().is_empty() {
+        if !self.conversation.composer.draft.trim().is_empty() {
             map.insert(
-                self.selected_chat.to_string(),
-                serde_json::Value::String(self.composer.draft.clone()),
+                self.chatlist.selected_chat.to_string(),
+                serde_json::Value::String(self.conversation.composer.draft.clone()),
             );
         }
         serde_json::Value::Object(map)
@@ -412,7 +414,7 @@ impl App {
             "spell_personal": self.spell_personal,
             "replace_emoticons": self.replace_emoticons,
             "animated_autoplay": self.animated_autoplay,
-            "keep_archived": self.keep_archived,
+            "keep_archived": self.chatlist.keep_archived,
             "default_ephemeral_secs": self.default_ephemeral_secs,
             "chat_doodle": self.chat_doodle,
             "link_previews": self.link_previews,
@@ -454,9 +456,9 @@ impl App {
             // are built in with no switches, so there are no
             // flags to write; a stored key from older builds is
             // ignored by the loader and scrubbed on this save.
-            "my_name": self.my_profile.name,
-            "my_about": self.my_profile.about,
-            "my_photo_path": self.my_profile.photo_path,
+            "my_name": self.panels.my_profile.name,
+            "my_about": self.panels.my_profile.about,
+            "my_photo_path": self.panels.my_profile.photo_path,
         })
     }
 
@@ -541,9 +543,9 @@ impl App {
         // thread; here the finished pixels are only uploaded,
         // and failures go into the negative cache so the picker
         // does not queue them again.
-        if self.picker.sticker_rx.is_some() {
+        if self.conversation.picker.sticker_rx.is_some() {
             let mut drained: Vec<StickerPreviewMsg> = Vec::new();
-            if let Some(rx) = &self.picker.sticker_rx {
+            if let Some(rx) = &self.conversation.picker.sticker_rx {
                 loop {
                     match rx.try_recv() {
                         Ok(msg) => drained.push(msg),
@@ -553,7 +555,7 @@ impl App {
                 }
             }
             for msg in drained {
-                self.picker.sticker_pending.remove(&msg.path);
+                self.conversation.picker.sticker_pending.remove(&msg.path);
                 match msg.pixels {
                     Some((rgba, size)) => {
                         let name = msg
@@ -567,10 +569,10 @@ impl App {
                             color,
                             egui::TextureOptions::LINEAR,
                         );
-                        self.picker.sticker_textures.insert(msg.path.clone(), handle);
-                        self.picker.sticker_failures.forget(&msg.path);
+                        self.conversation.picker.sticker_textures.insert(msg.path.clone(), handle);
+                        self.conversation.picker.sticker_failures.forget(&msg.path);
                     }
-                    None => self.picker.sticker_failures.record(&msg.path, msg.stamp),
+                    None => self.conversation.picker.sticker_failures.record(&msg.path, msg.stamp),
                 }
             }
         }
@@ -587,16 +589,16 @@ impl App {
         if paths.is_empty() {
             return;
         }
-        if self.picker.sticker_tx.is_none() {
+        if self.conversation.picker.sticker_tx.is_none() {
             let (tx, rx) = std::sync::mpsc::channel::<StickerPreviewMsg>();
-            self.picker.sticker_tx = Some(tx);
-            self.picker.sticker_rx = Some(rx);
+            self.conversation.picker.sticker_tx = Some(tx);
+            self.conversation.picker.sticker_rx = Some(rx);
         }
-        let Some(tx) = self.picker.sticker_tx.clone() else {
+        let Some(tx) = self.conversation.picker.sticker_tx.clone() else {
             return;
         };
         for path in &paths {
-            self.picker.sticker_pending.insert(path.clone());
+            self.conversation.picker.sticker_pending.insert(path.clone());
         }
         let queued = paths.clone();
         let spawned = std::thread::Builder::new()
@@ -614,7 +616,7 @@ impl App {
             // later draw can queue it again instead of waiting on
             // results that will never arrive.
             for path in &queued {
-                self.picker.sticker_pending.remove(path);
+                self.conversation.picker.sticker_pending.remove(path);
             }
         }
     }
@@ -624,8 +626,8 @@ impl App {
     /// per-message timer. Cheap when nothing is due.
     pub(crate) fn tick_expiry(&mut self) {
         let now = self.guarded_now();
-        if now != self.last_expiry_scan {
-            self.last_expiry_scan = now;
+        if now != self.conversation.last_expiry_scan {
+            self.conversation.last_expiry_scan = now;
             self.expire_disappearing_messages(now);
             self.lift_expired_mutes(now);
         }
@@ -648,16 +650,16 @@ impl App {
     pub(crate) fn guarded_now(&mut self) -> u64 {
         let wall = now_unix();
         let instant = std::time::Instant::now();
-        match self.expiry_anchor {
+        match self.conversation.expiry_anchor {
             None => {
-                self.expiry_anchor = Some((wall, instant));
+                self.conversation.expiry_anchor = Some((wall, instant));
                 wall
             }
             Some((anchor_wall, anchor_instant)) => {
                 let elapsed = anchor_instant.elapsed().as_secs();
                 let guarded = guarded_expiry_now(anchor_wall, elapsed, wall);
                 if elapsed >= 3_600 {
-                    self.expiry_anchor = Some((guarded, instant));
+                    self.conversation.expiry_anchor = Some((guarded, instant));
                 }
                 guarded
             }
@@ -671,13 +673,14 @@ impl App {
     /// archive row follows, and nothing is sent anywhere.
     pub(crate) fn lift_expired_mutes(&mut self, now: u64) {
         let due: Vec<u64> = self
+            .chatlist
             .chats
             .iter()
             .filter(|c| c.muted && c.mute_until != 0 && c.mute_until <= now)
             .map(|c| c.id)
             .collect();
         for chat_id in due {
-            if let Some(c) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            if let Some(c) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 c.muted = false;
                 c.mute_until = 0;
             }
@@ -692,7 +695,7 @@ impl App {
     /// chats keep the dataset's fixed "19:36" stamp and no
     /// expiry.
     pub(crate) fn demo_send_stamp(&self) -> (String, u64) {
-        let timer = self.ephemeral_secs_of(self.selected_chat);
+        let timer = self.ephemeral_secs_of(self.chatlist.selected_chat);
         if timer > 0 {
             let now = now_unix();
             (crate::live::fmt_time(now as i64), now + u64::from(timer))
@@ -704,10 +707,11 @@ impl App {
     /// The disappearing-messages timer of one chat (`0` when the
     /// chat is unknown or its timer is off).
     pub(crate) fn ephemeral_secs_of(&self, chat_id: u64) -> u32 {
-        self.chats
+        self.chatlist
+            .chats
             .iter()
             .find(|c| c.id == chat_id)
-            .or_else(|| self.detached_chat.as_ref().filter(|c| c.id == chat_id))
+            .or_else(|| self.conversation.detached_chat.as_ref().filter(|c| c.id == chat_id))
             .map_or(0, |c| c.ephemeral_secs)
     }
 
@@ -719,8 +723,9 @@ impl App {
     /// every system row it is session-local, the archive cannot
     /// represent system messages.
     pub(crate) fn push_system_notice(&mut self, chat_id: u64, text: &str) {
-        self.sent_counter += 1;
-        let mut system_msg = Message::mine(9_400_000 + self.sent_counter, text.to_owned(), "");
+        self.conversation.sent_counter += 1;
+        let mut system_msg =
+            Message::mine(9_400_000 + self.conversation.sent_counter, text.to_owned(), "");
         system_msg.kind = MessageKind::System;
         system_msg.delivery = None;
         // A notice belongs to the day it appears on; without a
@@ -730,17 +735,19 @@ impl App {
         system_msg.day = crate::live::fmt_day_canonical(now_unix() as i64);
         if self.session.live_mode {
             self.push_local_message(chat_id, now_unix() as i64, system_msg);
-            if self.selected_chat == chat_id {
+            if self.chatlist.selected_chat == chat_id {
                 self.sync_conversation();
             }
         } else {
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 chat.messages.push(system_msg.clone());
-            } else if let Some(chat) = self.detached_chat.as_mut().filter(|c| c.id == chat_id) {
+            } else if let Some(chat) =
+                self.conversation.detached_chat.as_mut().filter(|c| c.id == chat_id)
+            {
                 chat.messages.push(system_msg.clone());
             }
-            if self.selected_chat == chat_id {
-                self.conversation.push(system_msg);
+            if self.chatlist.selected_chat == chat_id {
+                self.conversation.conversation.push(system_msg);
             }
         }
     }
@@ -779,10 +786,10 @@ impl App {
                     }
                 }
             }
-            if self.last_expiry_reconcile == 0
-                || now >= self.last_expiry_reconcile.saturating_add(60)
+            if self.conversation.last_expiry_reconcile == 0
+                || now >= self.conversation.last_expiry_reconcile.saturating_add(60)
             {
-                self.last_expiry_reconcile = now;
+                self.conversation.last_expiry_reconcile = now;
                 if let Some(session) = &self.session.live {
                     for (chat_id, msgs) in &session.messages {
                         for (_, m) in msgs {
@@ -916,7 +923,7 @@ impl App {
                     msgs.retain(|(_, m)| !m.is_expired(now));
                     if msgs.len() != before {
                         shifted.push(*chat_id);
-                        if *chat_id == self.selected_chat {
+                        if *chat_id == self.chatlist.selected_chat {
                             touched_selected = true;
                         }
                     }
@@ -988,7 +995,7 @@ impl App {
             }
         } else {
             let mut touched_selected = false;
-            for chat in &mut self.chats {
+            for chat in &mut self.chatlist.chats {
                 let expired = core::model::expired_message_ids(&chat.messages, now);
                 if expired.is_empty() {
                     continue;
@@ -1005,21 +1012,21 @@ impl App {
                         chat.time = String::new();
                     }
                 }
-                if chat.id == self.selected_chat {
+                if chat.id == self.chatlist.selected_chat {
                     touched_selected = true;
                 }
             }
-            if let Some(chat) = &mut self.detached_chat {
+            if let Some(chat) = &mut self.conversation.detached_chat {
                 let expired = core::model::expired_message_ids(&chat.messages, now);
                 if !expired.is_empty() {
                     chat.messages.retain(|m| !expired.contains(&m.id));
-                    if chat.id == self.selected_chat {
+                    if chat.id == self.chatlist.selected_chat {
                         touched_selected = true;
                     }
                 }
             }
             if touched_selected {
-                self.conversation.retain(|m| !m.is_expired(now));
+                self.conversation.conversation.retain(|m| !m.is_expired(now));
             }
         }
     }

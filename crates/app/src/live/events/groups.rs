@@ -62,31 +62,31 @@ pub(super) fn try_apply(
         BackendEvent::ChannelsListFailed { message } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channels list failed: {message}");
-            app.channel_panel_notice = Some(human_error(&message));
+            app.panels.channel_panel_notice = Some(human_error(&message));
         }
         BackendEvent::ChannelFound { channel } => {
-            app.channel_panel_notice = None;
-            app.channel_found = Some(channel);
+            app.panels.channel_panel_notice = None;
+            app.panels.channel_found = Some(channel);
         }
         BackendEvent::ChannelLookupFailed { message } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel lookup failed: {message}");
-            app.channel_found = None;
-            app.channel_panel_notice = Some(human_error(&message));
+            app.panels.channel_found = None;
+            app.panels.channel_panel_notice = Some(human_error(&message));
         }
         BackendEvent::ChannelFollowed { channel } => {
             if let Some(session) = &mut app.session.live {
                 session.channel_meta.insert(channel.jid.clone(), channel.clone());
             }
-            if app.channel_found.as_ref().is_some_and(|c| c.jid == channel.jid) {
-                app.channel_found = Some(channel);
+            if app.panels.channel_found.as_ref().is_some_and(|c| c.jid == channel.jid) {
+                app.panels.channel_found = Some(channel);
             }
-            app.channel_panel_notice = None;
+            app.panels.channel_panel_notice = None;
         }
         BackendEvent::ChannelFollowFailed { message, .. } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel follow failed: {message}");
-            app.channel_panel_notice = Some(human_error(&message));
+            app.panels.channel_panel_notice = Some(human_error(&message));
         }
         BackendEvent::ChannelUnfollowed { jid } => {
             if let Some(session) = &mut app.session.live {
@@ -94,8 +94,8 @@ pub(super) fn try_apply(
                     meta.role = backend::LiveChannelRole::Guest;
                 }
             }
-            if app.channel_found.as_ref().is_some_and(|c| c.jid == jid) {
-                if let Some(found) = &mut app.channel_found {
+            if app.panels.channel_found.as_ref().is_some_and(|c| c.jid == jid) {
+                if let Some(found) = &mut app.panels.channel_found {
                     found.role = backend::LiveChannelRole::Guest;
                 }
             }
@@ -109,22 +109,22 @@ pub(super) fn try_apply(
             if let Some(session) = &mut app.session.live {
                 session.channel_meta.insert(channel.jid.clone(), channel.clone());
             }
-            app.channel_create_open = false;
-            app.channel_create_name.clear();
-            app.channel_create_desc.clear();
-            app.channel_create_error = None;
+            app.panels.channel_create_open = false;
+            app.panels.channel_create_name.clear();
+            app.panels.channel_create_desc.clear();
+            app.panels.channel_create_error = None;
             // The backend filed the channel's chat row
             // ahead of this event; open it.
             let chat_id = jid_id(&channel.jid);
-            if app.chats.iter().any(|c| c.id == chat_id) {
+            if app.chatlist.chats.iter().any(|c| c.id == chat_id) {
                 app.select_chat_now(chat_id);
             }
         }
         BackendEvent::ChannelCreateFailed { message } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel create failed: {message}");
-            app.channel_create_error = Some(human_error(&message));
-            app.channel_create_error_reportable = true;
+            app.panels.channel_create_error = Some(human_error(&message));
+            app.panels.channel_create_error_reportable = true;
         }
         BackendEvent::ChannelHistoryFetched { jid, end_of_history, .. } => {
             let chat_id = jid_id(&jid);
@@ -158,8 +158,8 @@ pub(super) fn try_apply(
                 .as_ref()
                 .and_then(|s| s.server_ids.get(&(chat_id, server_id)).copied())
             {
-                app.pending_reactions.remove(&mid);
-                app.pending_channel_reactions.remove(&mid);
+                app.conversation.pending_reactions.remove(&mid);
+                app.conversation.pending_channel_reactions.remove(&mid);
             }
         }
         BackendEvent::ChannelReactionFailed { jid, server_id, message } => {
@@ -172,17 +172,17 @@ pub(super) fn try_apply(
                 .as_ref()
                 .and_then(|s| s.server_ids.get(&(chat_id, server_id)).copied());
             if let Some(mid) = mid {
-                if let Some(previous) = app.pending_reactions.remove(&mid) {
+                if let Some(previous) = app.conversation.pending_reactions.remove(&mid) {
                     match &previous {
                         Some(emoji) => {
-                            app.my_reactions.insert(mid, emoji.clone());
+                            app.conversation.my_reactions.insert(mid, emoji.clone());
                         }
                         None => {
-                            app.my_reactions.remove(&mid);
+                            app.conversation.my_reactions.remove(&mid);
                         }
                     }
                 }
-                if let Some(counts) = app.pending_channel_reactions.remove(&mid) {
+                if let Some(counts) = app.conversation.pending_channel_reactions.remove(&mid) {
                     app.set_message_reactions(chat_id, mid, counts);
                 }
             }
@@ -248,7 +248,7 @@ pub(super) fn try_apply(
             let mid = message_id(&jid, &pid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel update edit failed: {message}");
-            if let Some((body, edited)) = app.pending_edits.remove(&mid) {
+            if let Some((body, edited)) = app.conversation.pending_edits.remove(&mid) {
                 // The edit never reached the server: the
                 // update keeps its previous body, in the
                 // session mirror and the open view alike
@@ -263,7 +263,7 @@ pub(super) fn try_apply(
                         }
                     }
                 }
-                if app.selected_chat == chat_id {
+                if app.chatlist.selected_chat == chat_id {
                     app.sync_conversation();
                 }
             }
@@ -272,7 +272,7 @@ pub(super) fn try_apply(
         BackendEvent::ChannelUpdateRevoked { jid, message_id: pid } => {
             let chat_id = jid_id(&jid);
             let mid = message_id(&jid, &pid);
-            app.pending_revokes.remove(&mid);
+            app.conversation.pending_revokes.remove(&mid);
             app.apply_revoke(chat_id, &jid, mid, &pid);
         }
         BackendEvent::ChannelUpdateRevokeFailed { jid, message_id: pid, message } => {
@@ -280,7 +280,7 @@ pub(super) fn try_apply(
             let mid = message_id(&jid, &pid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel update revoke failed: {message}");
-            if let Some(previous) = app.pending_revokes.remove(&mid) {
+            if let Some(previous) = app.conversation.pending_revokes.remove(&mid) {
                 if let Some(entry) =
                     app.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id))
                 {
@@ -290,7 +290,7 @@ pub(super) fn try_apply(
                         }
                     }
                 }
-                if app.selected_chat == chat_id {
+                if app.chatlist.selected_chat == chat_id {
                     app.sync_conversation();
                 }
             }
@@ -305,7 +305,7 @@ pub(super) fn try_apply(
         BackendEvent::ChannelInfoFailed { message, .. } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel info failed: {message}");
-            app.channel_info_for = None;
+            app.panels.channel_info_for = None;
             app.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ChannelMuteSet { jid, muted } => {
@@ -315,7 +315,7 @@ pub(super) fn try_apply(
                     meta.muted = muted;
                 }
             }
-            if let Some(chat) = app.chats.iter_mut().find(|c| c.id == chat_id) {
+            if let Some(chat) = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 chat.muted = muted;
             }
         }
@@ -335,14 +335,19 @@ pub(super) fn try_apply(
             // subject the server never accepted.
             let mut had_entry = false;
             let mut subject: Option<String> = None;
-            if let Some((_previous, queue)) = app.pending_group_info.get_mut(&chat_id) {
+            if let Some((_previous, queue)) = app.conversation.pending_group_info.get_mut(&chat_id)
+            {
                 had_entry = true;
                 subject = queue.pop_front().flatten();
             }
             let drained = had_entry
-                && app.pending_group_info.get(&chat_id).is_some_and(|(_, queue)| queue.is_empty());
+                && app
+                    .conversation
+                    .pending_group_info
+                    .get(&chat_id)
+                    .is_some_and(|(_, queue)| queue.is_empty());
             if drained {
-                app.pending_group_info.remove(&chat_id);
+                app.conversation.pending_group_info.remove(&chat_id);
             }
             if had_entry {
                 // The save landed: only now does its title
@@ -357,7 +362,7 @@ pub(super) fn try_apply(
                         }
                     }
                     let mut renamed = false;
-                    if let Some(chat) = app.chats.iter_mut().find(|c| c.id == chat_id) {
+                    if let Some(chat) = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                         // A confirmed rename that lands is a
                         // roster change.
                         renamed = chat.title != subject;
@@ -384,7 +389,7 @@ pub(super) fn try_apply(
             // its queued subject is spent, and any save
             // filed after it stays armed for its own
             // outcome.
-            let drained = match app.pending_group_info.get_mut(&chat_id) {
+            let drained = match app.conversation.pending_group_info.get_mut(&chat_id) {
                 Some((_previous, queue)) => {
                     queue.pop_front();
                     queue.is_empty()
@@ -392,7 +397,7 @@ pub(super) fn try_apply(
                 None => false,
             };
             if drained {
-                app.pending_group_info.remove(&chat_id);
+                app.conversation.pending_group_info.remove(&chat_id);
             }
             app.notice = Some(Notice::error(human_error(&message)));
         }
@@ -400,13 +405,13 @@ pub(super) fn try_apply(
             let chat_id = jid_id(&chat_jid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("leave group failed: {message}");
-            if let Some(previous) = app.pending_leave.remove(&chat_id) {
+            if let Some(previous) = app.conversation.pending_leave.remove(&chat_id) {
                 // Still a member: the chat row's archived
                 // flag goes back, mirror and archive alike.
                 // The flag is a filter input, so a rollback
                 // that actually flips it is a roster change
                 let mut restored = false;
-                if let Some(c) = app.chats.iter_mut().find(|c| c.id == chat_id) {
+                if let Some(c) = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                     restored = c.archived != previous;
                     c.archived = previous;
                 }
@@ -434,31 +439,32 @@ pub(super) fn try_apply(
             // stale: forget that it was fetched. The frame
             // loop's member sync refetches it while the
             // group is open.
-            app.groups.members_requested.remove(&jid_id(&chat_jid));
+            app.panels.groups.members_requested.remove(&jid_id(&chat_jid));
         }
         BackendEvent::GroupMembers { chat_jid, members, own_admin, own_label } => {
             // A participant add's outcome refresh (P2-37):
             // only now does the input clear, and only if it
             // still holds the address that was sent.
-            if let Some((awaiting_chat, awaiting_addr)) = app.groups.participant_add_awaiting.take()
+            if let Some((awaiting_chat, awaiting_addr)) =
+                app.panels.groups.participant_add_awaiting.take()
             {
                 if awaiting_chat == jid_id(&chat_jid)
-                    && app.add_participant_input.trim() == awaiting_addr
+                    && app.panels.add_participant_input.trim() == awaiting_addr
                 {
-                    app.add_participant_input.clear();
+                    app.panels.add_participant_input.clear();
                 }
                 app.clear_busy_notice();
             }
-            app.groups.own_admin.insert(jid_id(&chat_jid), own_admin);
+            app.panels.groups.own_admin.insert(jid_id(&chat_jid), own_admin);
             // The account's own member label
             // rides the same answer; an unset label clears
             // any stale local copy.
             match own_label {
                 Some(label) => {
-                    app.groups.own_member_labels.insert(jid_id(&chat_jid), label);
+                    app.panels.groups.own_member_labels.insert(jid_id(&chat_jid), label);
                 }
                 None => {
-                    app.groups.own_member_labels.remove(&jid_id(&chat_jid));
+                    app.panels.groups.own_member_labels.remove(&jid_id(&chat_jid));
                 }
             }
             // Member names join the name directory before
@@ -472,16 +478,16 @@ pub(super) fn try_apply(
                 }
             }
             let rows = app.resolve_member_rows(members);
-            app.groups.live_members.insert(jid_id(&chat_jid), rows);
+            app.panels.groups.live_members.insert(jid_id(&chat_jid), rows);
         }
         BackendEvent::GroupInviteLink { chat_jid, link } => {
-            app.groups.invite_link = Some((jid_id(&chat_jid), link));
+            app.panels.groups.invite_link = Some((jid_id(&chat_jid), link));
         }
         BackendEvent::GroupApprovalState { chat_jid, enabled } => {
-            app.groups.approval.insert(jid_id(&chat_jid), enabled);
+            app.panels.groups.approval.insert(jid_id(&chat_jid), enabled);
         }
         BackendEvent::GroupModesState { chat_jid, announce, locked } => {
-            app.groups.modes.insert(jid_id(&chat_jid), (announce, locked));
+            app.panels.groups.modes.insert(jid_id(&chat_jid), (announce, locked));
         }
         BackendEvent::GroupHistoryReported { chat_jid, added, refused, report } => {
             let chat_id = jid_id(&chat_jid);
@@ -511,8 +517,8 @@ pub(super) fn try_apply(
                         "count",
                         &messages.to_string(),
                     ));
-                    if app.groups.history_retry_chat == Some(chat_id) {
-                        app.groups.history_retry_chat = None;
+                    if app.panels.groups.history_retry_chat == Some(chat_id) {
+                        app.panels.groups.history_retry_chat = None;
                     }
                 }
                 backend::HistoryShareReport::NotRequested => {}
@@ -523,7 +529,7 @@ pub(super) fn try_apply(
                     failed = true;
                     parts.push(error.clone());
                     if *retryable {
-                        app.groups.history_retry_chat = Some(chat_id);
+                        app.panels.groups.history_retry_chat = Some(chat_id);
                     }
                 }
             }
@@ -557,21 +563,21 @@ pub(super) fn try_apply(
         }
         BackendEvent::MemberLabelSet { chat_jid, label } => {
             let chat_id = jid_id(&chat_jid);
-            if app.groups.member_label_pending == Some(chat_id) {
-                app.groups.member_label_pending = None;
+            if app.panels.groups.member_label_pending == Some(chat_id) {
+                app.panels.groups.member_label_pending = None;
             }
             if label.is_empty() {
-                app.groups.own_member_labels.remove(&chat_id);
+                app.panels.groups.own_member_labels.remove(&chat_id);
                 app.notice = Some(Notice::info(crate::i18n::t("group.member_label_cleared")));
             } else {
-                app.groups.own_member_labels.insert(chat_id, label);
+                app.panels.groups.own_member_labels.insert(chat_id, label);
                 app.notice = Some(Notice::info(crate::i18n::t("group.member_label_set")));
             }
         }
         BackendEvent::MemberLabelFailed { chat_jid, message } => {
             let chat_id = jid_id(&chat_jid);
-            if app.groups.member_label_pending == Some(chat_id) {
-                app.groups.member_label_pending = None;
+            if app.panels.groups.member_label_pending == Some(chat_id) {
+                app.panels.groups.member_label_pending = None;
             }
             app.notice = Some(Notice::error(human_error(&message)));
         }
@@ -579,7 +585,7 @@ pub(super) fn try_apply(
             // Another member's label changed (or our own,
             // from another device): the roster row follows.
             let chat_id = jid_id(&chat_jid);
-            if let Some(rows) = app.groups.live_members.get_mut(&chat_id) {
+            if let Some(rows) = app.panels.groups.live_members.get_mut(&chat_id) {
                 if let Some(row) = rows.iter_mut().find(|r| r.address == member_jid) {
                     row.member_label = label;
                 }
@@ -664,18 +670,18 @@ pub(super) fn try_apply(
                     crate::state::ReportedRow { snippet, reporters }
                 })
                 .collect();
-            if app.groups.reported_error.as_ref().is_some_and(|(id, _)| *id == chat_id) {
-                app.groups.reported_error = None;
+            if app.panels.groups.reported_error.as_ref().is_some_and(|(id, _)| *id == chat_id) {
+                app.panels.groups.reported_error = None;
             }
-            app.groups.reported = Some((chat_id, rows));
+            app.panels.groups.reported = Some((chat_id, rows));
         }
         BackendEvent::ReportedMessagesFailed { chat_jid, message } => {
             let chat_id = jid_id(&chat_jid);
-            app.groups.reported_error = Some((chat_id, human_error(&message)));
+            app.panels.groups.reported_error = Some((chat_id, human_error(&message)));
         }
         BackendEvent::JoinRequests { chat_jid, requests } => {
             let rows = app.resolve_request_rows(requests);
-            app.groups.join_requests = Some((jid_id(&chat_jid), rows));
+            app.panels.groups.join_requests = Some((jid_id(&chat_jid), rows));
         }
         BackendEvent::ChatCommunity { chat_jid, parent_jid, is_parent } => {
             let chat_id = jid_id(&chat_jid);
@@ -688,15 +694,15 @@ pub(super) fn try_apply(
             // The child's community tag is the parent's
             // title; the parent's tag is its own title.
             let tag = if is_parent {
-                app.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone())
+                app.chatlist.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone())
             } else if let Some(parent) = &parent_jid {
                 let pid = jid_id(parent);
-                app.chats.iter().find(|c| c.id == pid).map(|c| c.title.clone())
+                app.chatlist.chats.iter().find(|c| c.id == pid).map(|c| c.title.clone())
             } else {
                 None
             };
             if let Some(tag) = tag.filter(|t| !t.is_empty() && !is_unresolved_identifier(t)) {
-                if let Some(chat) = app.chats.iter_mut().find(|c| c.id == chat_id) {
+                if let Some(chat) = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                     chat.community = Some(tag);
                 }
             }
@@ -706,7 +712,7 @@ pub(super) fn try_apply(
                 // server already applied) clears the mapping
                 // and the tag an earlier link had set.
                 app.session.chat_parents.remove(&chat_id);
-                if let Some(chat) = app.chats.iter_mut().find(|c| c.id == chat_id) {
+                if let Some(chat) = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                     chat.community = None;
                 }
             }

@@ -351,7 +351,7 @@ impl App {
                 },
             );
             if open {
-                self.settings_blocked_open = true;
+                self.panels.settings_blocked_open = true;
             }
         });
         ui.add_space(SP_4);
@@ -392,8 +392,8 @@ impl App {
     /// post's audience from the same mirror this section edits.
     fn status_privacy_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         group_label(ui, t, &crate::i18n::t("privacy.status_privacy"));
-        let mode = self.updates.status_privacy_mode.clone();
-        let list = self.updates.status_privacy_list.clone();
+        let mode = self.panels.updates.status_privacy_mode.clone();
+        let list = self.panels.updates.status_privacy_list.clone();
         let contacts = self.privacy_contact_options();
         let mut change: Option<(String, Vec<String>)> = None;
         let scoped = ui.scope(|ui| {

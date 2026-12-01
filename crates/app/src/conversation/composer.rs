@@ -16,8 +16,8 @@ impl App {
     /// bar rendering through the open emoji picker). Every open
     /// site below routes through here first.
     pub(crate) fn close_composer_surfaces(&mut self) {
-        self.picker.open = false;
-        self.composer.rich_menu_open = false;
+        self.conversation.picker.open = false;
+        self.conversation.composer.rich_menu_open = false;
     }
 
     /// Draws the floating composer stack and measures it: the
@@ -47,8 +47,9 @@ impl App {
         let frame = ctx.cumulative_frame_nr();
         let seen_key = egui::Id::unique("composer_focus_seen");
         let previous = ctx.data_mut(|d| d.get_persisted::<(u64, u64)>(seen_key));
-        let open_transition = composer_open_transition(previous, self.selected_chat, frame);
-        ctx.data_mut(|d| d.insert_persisted(seen_key, (self.selected_chat, frame)));
+        let open_transition =
+            composer_open_transition(previous, self.chatlist.selected_chat, frame);
+        ctx.data_mut(|d| d.insert_persisted(seen_key, (self.chatlist.selected_chat, frame)));
         // Focus discipline: a modal or a composer-attached
         // surface already owns the keyboard on an open frame,
         // and a field the user is already typing in (the chat
@@ -56,19 +57,19 @@ impl App {
         // field) is never stolen from. The in-chat search strip
         // counts as a surface here: it arms its own field.
         let focus_block = if self.ui_confirm.is_some()
-            || self.my_profile_open
-            || self.forward_from.is_some()
+            || self.panels.my_profile_open
+            || self.conversation.forward_from.is_some()
             || self.session.code_prompt.is_some()
-            || self.photo_editor.is_some()
-            || self.groups.create_open
-            || self.new_chat.open
+            || self.conversation.photo_editor.is_some()
+            || self.panels.groups.create_open
+            || self.panels.new_chat.open
         {
             Some(ComposerFocusBlock::Modal)
-        } else if self.picker.open
-            || self.composer.rich_menu_open
-            || self.header_menu_open
+        } else if self.conversation.picker.open
+            || self.conversation.composer.rich_menu_open
+            || self.chatlist.header_menu_open
             || self.account_menu_open
-            || self.chat_search.open
+            || self.conversation.chat_search.open
         {
             Some(ComposerFocusBlock::Surface)
         } else if ctx.memory(|m| m.focused()).is_some_and(|id| id != composer_input_id()) {
@@ -88,16 +89,17 @@ impl App {
         // is drawn at the end of this function from the
         // current draft and caret.
         let qr_gate_open = self.session.live.is_some()
-            && !self.business.quick_replies.is_empty()
-            && self.composer.staged.is_empty()
+            && !self.panels.business.quick_replies.is_empty()
+            && self.conversation.composer.staged.is_empty()
             && ctx.data(|d| d.get_temp::<String>(qr_dismissed_id())).as_deref()
-                != Some(self.composer.draft.as_str())
+                != Some(self.conversation.composer.draft.as_str())
             && crate::live::quick_reply_fragment(draft_prefix_at_caret(
-                &self.composer.draft,
+                &self.conversation.composer.draft,
                 ctx.data(|d| d.get_temp::<Option<usize>>(qr_caret_id())).flatten(),
             ))
             .is_some_and(|(_, frag)| {
-                !crate::live::quick_reply_matches_for(&self.business.quick_replies, frag).is_empty()
+                !crate::live::quick_reply_matches_for(&self.panels.business.quick_replies, frag)
+                    .is_empty()
             });
         // A chooser pick last frame left a caret placement
         // behind: apply it to the field's stored state before
@@ -135,7 +137,7 @@ impl App {
         let underlay = egui::Rect::from_min_max(
             Pos2::new(
                 full_rect.left() + fmargin - 6.0,
-                full_rect.bottom() - (COMPOSER_LIFT + 6.0) - self.composer.stack_h,
+                full_rect.bottom() - (COMPOSER_LIFT + 6.0) - self.conversation.composer.stack_h,
             ),
             Pos2::new(
                 full_rect.right() - fmargin + 6.0,
@@ -208,11 +210,13 @@ impl App {
                                 // a per-file remove badge, and the
                                 // view-once toggle for a single
                                 // photo or video.
-                                if !self.composer.staged.is_empty() {
+                                if !self.conversation.composer.staged.is_empty() {
                                     ui.horizontal(|ui| {
                                         let mut remove: Option<usize> = None;
                                         let mut edit: Option<usize> = None;
-                                        for (i, item) in self.composer.staged.iter().enumerate() {
+                                        for (i, item) in
+                                            self.conversation.composer.staged.iter().enumerate()
+                                        {
                                             // A staged photo's tile is
                                             // the photo editor's entry
                                             // (section 25): the tile
@@ -320,7 +324,7 @@ impl App {
                                             }
                                         }
                                         if let Some(i) = remove {
-                                            let item = self.composer.staged.remove(i);
+                                            let item = self.conversation.composer.staged.remove(i);
                                             // Unstaging ends the item's life: a
                                             // pasted temp file backing it is
                                             // deleted (picked files are not).
@@ -329,14 +333,15 @@ impl App {
                                         if let Some(i) = edit {
                                             self.open_photo_editor(i);
                                         }
-                                        if self.composer.staged.len() == 1
-                                            && self.composer.staged[0].kind
+                                        if self.conversation.composer.staged.len() == 1
+                                            && self.conversation.composer.staged[0].kind
                                                 != crate::state::StagedKind::Document
                                         {
                                             ui.with_layout(
                                                 Layout::right_to_left(Align::Center),
                                                 |ui| {
-                                                    let on = self.composer.staged[0].view_once;
+                                                    let on = self.conversation.composer.staged[0]
+                                                        .view_once;
                                                     let (tog, tog_resp) = ui.allocate_exact_size(
                                                         Vec2::splat(30.0),
                                                         Sense::click(),
@@ -375,7 +380,8 @@ impl App {
                                                         rgb(t.bg_panel_alt),
                                                     );
                                                     if tog_resp.clicked() {
-                                                        self.composer.staged[0].view_once = !on;
+                                                        self.conversation.composer.staged[0]
+                                                            .view_once = !on;
                                                     }
                                                 },
                                             );
@@ -384,7 +390,7 @@ impl App {
                                     ui.add_space(SP_HALF);
                                 }
                                 if let Some((qid, qsender, qsnapshot)) =
-                                    self.composer.reply_to.clone()
+                                    self.conversation.composer.reply_to.clone()
                                 {
                                     // The bar shows the quote as
                                     // it stands now, not as it was
@@ -448,7 +454,7 @@ impl App {
                                                     )
                                                     .clicked()
                                                     {
-                                                        self.composer.reply_to = None;
+                                                        self.conversation.composer.reply_to = None;
                                                     }
                                                 },
                                             );
@@ -456,7 +462,7 @@ impl App {
                                     });
                                     ui.add_space(SP_HALF);
                                 }
-                                if self.composer.editing_id.is_some() {
+                                if self.conversation.composer.editing_id.is_some() {
                                     // The edit bar takes the reply
                                     // bar's treatment exactly (one
                                     // inner card, one sender color
@@ -474,10 +480,14 @@ impl App {
                                     // happening and the icon button
                                     // cancels the edit for real.
                                     let edit_color = self
+                                        .conversation
                                         .composer
                                         .editing_id
                                         .and_then(|eid| {
-                                            self.conversation.iter().find(|m| m.id == eid)
+                                            self.conversation
+                                                .conversation
+                                                .iter()
+                                                .find(|m| m.id == eid)
                                         })
                                         .map_or_else(
                                             || crate::widgets::sender_color("", t),
@@ -519,8 +529,9 @@ impl App {
                                                     )
                                                     .clicked()
                                                     {
-                                                        self.composer.editing_id = None;
-                                                        self.composer.draft.clear();
+                                                        self.conversation.composer.editing_id =
+                                                            None;
+                                                        self.conversation.composer.draft.clear();
                                                         self.persist_settings();
                                                     }
                                                 },
@@ -548,7 +559,7 @@ impl App {
                                 // pure function of the draft, so
                                 // the pill shrinks back the frame
                                 // the draft does.
-                                let staged_active = !self.composer.staged.is_empty();
+                                let staged_active = !self.conversation.composer.staged.is_empty();
                                 let rec_secs = (self.motion.duration(crate::motion::dur::HOVER)
                                     / 1000.0) as f32;
                                 let rec_p = crate::anim::scalar(
@@ -571,9 +582,9 @@ impl App {
                                     (1, composer_field_height(1, line_height))
                                 } else {
                                     let active_text: &str = if staged_active {
-                                        &self.composer.staged_caption
+                                        &self.conversation.composer.staged_caption
                                     } else {
-                                        &self.composer.draft
+                                        &self.conversation.composer.draft
                                     };
                                     // The width the text field
                                     // will get inside the row:
@@ -613,11 +624,11 @@ impl App {
                                             t,
                                             &crate::i18n::t("attach.menu"),
                                         ) {
-                                            if self.composer.rich_menu_open {
-                                                self.composer.rich_menu_open = false;
+                                            if self.conversation.composer.rich_menu_open {
+                                                self.conversation.composer.rich_menu_open = false;
                                             } else {
                                                 self.close_composer_surfaces();
-                                                self.composer.rich_menu_open = true;
+                                                self.conversation.composer.rich_menu_open = true;
                                             }
                                         }
                                         if composer_icon(
@@ -626,11 +637,11 @@ impl App {
                                             t,
                                             &crate::i18n::t("picker.title"),
                                         ) {
-                                            if self.picker.open {
-                                                self.picker.open = false;
+                                            if self.conversation.picker.open {
+                                                self.conversation.picker.open = false;
                                             } else {
                                                 self.close_composer_surfaces();
-                                                self.picker.open = true;
+                                                self.conversation.picker.open = true;
                                             }
                                         }
                                         if rec_p > 0.001 {
@@ -655,9 +666,9 @@ impl App {
                                             // computed above the row, with
                                             // the row height.)
                                             let text = if staged_active {
-                                                &mut self.composer.staged_caption
+                                                &mut self.conversation.composer.staged_caption
                                             } else {
-                                                &mut self.composer.draft
+                                                &mut self.conversation.composer.draft
                                             };
                                             // No local style override: the
                                             // composer text inherits the global
@@ -767,10 +778,11 @@ impl App {
                                                 && !staged_active
                                                 && response.changed()
                                             {
-                                                let replaced =
-                                                    replace_emoticons(&self.composer.draft);
-                                                if replaced != self.composer.draft {
-                                                    self.composer.draft = replaced;
+                                                let replaced = replace_emoticons(
+                                                    &self.conversation.composer.draft,
+                                                );
+                                                if replaced != self.conversation.composer.draft {
+                                                    self.conversation.composer.draft = replaced;
                                                 }
                                             }
                                             // Read-by-action: focusing or
@@ -810,7 +822,7 @@ impl App {
                                                 // without a caption.
                                                 true
                                             } else {
-                                                !self.composer.draft.trim().is_empty()
+                                                !self.conversation.composer.draft.trim().is_empty()
                                             };
                                             input_changed = response.changed();
                                         }
@@ -1035,10 +1047,16 @@ impl App {
                             Some(self.fresh_anim(crate::motion::dur::PULSE, ui.ctx()));
                     }
                     if !recording && (send_clicked || (enter_send && has_text)) {
-                        if !self.composer.staged.is_empty() {
+                        if !self.conversation.composer.staged.is_empty() {
                             self.send_staged(engaged);
                         } else {
-                            let raw = self.composer.draft.trim().trim_end_matches('\n').to_owned();
+                            let raw = self
+                                .conversation
+                                .composer
+                                .draft
+                                .trim()
+                                .trim_end_matches('\n')
+                                .to_owned();
                             if !raw.is_empty() {
                                 // Quick replies expand in
                                 // the composer popup while
@@ -1054,11 +1072,13 @@ impl App {
                                 // a foreign quote can neither ride on
                                 // the wire nor decorate the local echo.
                                 let reply_in_chat = self
+                                    .conversation
                                     .composer
                                     .reply_to
                                     .as_ref()
                                     .is_some_and(|(id, _, _)| self.in_open_conversation(*id));
-                                if let Some(edit_id) = self.composer.editing_id.take() {
+                                if let Some(edit_id) = self.conversation.composer.editing_id.take()
+                                {
                                     // Editing one of my
                                     // messages replaces
                                     // the send entirely.
@@ -1084,9 +1104,13 @@ impl App {
                                     // context to the local
                                     // echo; the backend's
                                     // own upsert replaces it.
-                                    if let Some((_, qs, qb)) = self.composer.reply_to.take() {
+                                    if let Some((_, qs, qb)) =
+                                        self.conversation.composer.reply_to.take()
+                                    {
                                         if reply_in_chat {
-                                            if let Some(echo) = self.conversation.last_mut() {
+                                            if let Some(echo) =
+                                                self.conversation.conversation.last_mut()
+                                            {
                                                 echo.quoted_sender = Some(qs);
                                                 echo.quoted_body = Some(wire_excerpt.unwrap_or(qb));
                                             }
@@ -1094,7 +1118,7 @@ impl App {
                                     }
                                     self.set_typing(false);
                                 } else {
-                                    self.sent_counter += 1;
+                                    self.conversation.sent_counter += 1;
                                     // In a disappearing chat the
                                     // demo send runs on the real
                                     // clock (see demo_send_stamp).
@@ -1103,12 +1127,14 @@ impl App {
                                         delivery: Some(Delivery::Delivered),
                                         expires_at,
                                         ..Message::mine(
-                                            900 + self.sent_counter,
+                                            900 + self.conversation.sent_counter,
                                             body.clone(),
                                             stamp.clone(),
                                         )
                                     };
-                                    if let Some((qid, qs, qb)) = self.composer.reply_to.take() {
+                                    if let Some((qid, qs, qb)) =
+                                        self.conversation.composer.reply_to.take()
+                                    {
                                         if reply_in_chat {
                                             msg.quoted_sender = Some(qs);
                                             // Resolved at send time
@@ -1121,17 +1147,20 @@ impl App {
                                                 Some(self.quote_excerpt_now(qid, &qb));
                                         }
                                     }
-                                    self.conversation.push(msg.clone());
-                                    let chat_id = self.selected_chat;
+                                    self.conversation.conversation.push(msg.clone());
+                                    let chat_id = self.chatlist.selected_chat;
                                     if let Some(chat) =
-                                        self.chats.iter_mut().find(|c| c.id == chat_id)
+                                        self.chatlist.chats.iter_mut().find(|c| c.id == chat_id)
                                     {
                                         chat.messages.push(msg);
                                         chat.preview = body;
                                         chat.time = stamp;
                                         chat.sync_preview_from_last();
-                                    } else if let Some(chat) =
-                                        self.detached_chat.as_mut().filter(|c| c.id == chat_id)
+                                    } else if let Some(chat) = self
+                                        .conversation
+                                        .detached_chat
+                                        .as_mut()
+                                        .filter(|c| c.id == chat_id)
                                     {
                                         // Sending inside the
                                         // announcement view
@@ -1147,7 +1176,7 @@ impl App {
                                 // a reply reads the chat.
                                 *engaged = true;
                             }
-                            self.composer.draft.clear();
+                            self.conversation.composer.draft.clear();
                             // The sent draft leaves the
                             // persisted set with the send, or a
                             // restart would resurrect it.
@@ -1158,7 +1187,7 @@ impl App {
                     // while the draft is non-empty
                     // (live mode, toggle-gated).
                     if input_changed && self.session.live_mode {
-                        self.set_typing(!self.composer.draft.trim().is_empty());
+                        self.set_typing(!self.conversation.composer.draft.trim().is_empty());
                     }
                     // Draft persistence: the settings document
                     // carries the parked drafts plus the open
@@ -1166,7 +1195,7 @@ impl App {
                     // restart. While media is staged the input
                     // edits the staged caption instead, which is
                     // not a draft and changes nothing here.
-                    if input_changed && self.composer.staged.is_empty() {
+                    if input_changed && self.conversation.composer.staged.is_empty() {
                         self.persist_settings();
                     }
                     // A recording that ran into the cap auto-sends:
@@ -1208,10 +1237,10 @@ impl App {
         // frame. Motion Off stores the measurement as-is.
         let measured_stack_h = composer_area.response.rect.height();
         if self.motion == crate::motion::MotionSetting::Off {
-            self.composer.stack_h = measured_stack_h;
+            self.conversation.composer.stack_h = measured_stack_h;
         } else {
             let secs = (self.motion.duration(crate::motion::dur::HOVER) / 1000.0) as f32;
-            self.composer.stack_h =
+            self.conversation.composer.stack_h =
                 crate::anim::scalar(ui, "composer_stack_h", measured_stack_h, secs);
         }
 
@@ -1224,18 +1253,18 @@ impl App {
         // send time. In demo mode there is no synced set and
         // no popup: the slash stays a plain character.
         if self.session.live.is_some()
-            && !self.business.quick_replies.is_empty()
-            && self.composer.staged.is_empty()
+            && !self.panels.business.quick_replies.is_empty()
+            && self.conversation.composer.staged.is_empty()
             && self.recorder.is_none()
         {
             let caret = ui.ctx().data(|d| d.get_temp::<Option<usize>>(qr_caret_id())).flatten();
-            let prefix = draft_prefix_at_caret(&self.composer.draft, caret);
+            let prefix = draft_prefix_at_caret(&self.conversation.composer.draft, caret);
             let fragment = crate::live::quick_reply_fragment(prefix);
             let dismissed = ui.ctx().data(|d| d.get_temp::<String>(qr_dismissed_id())).as_deref()
-                == Some(self.composer.draft.as_str());
+                == Some(self.conversation.composer.draft.as_str());
             let matches = match fragment {
                 Some(_) if !dismissed => {
-                    crate::live::quick_reply_matches(&self.business.quick_replies, prefix)
+                    crate::live::quick_reply_matches(&self.panels.business.quick_replies, prefix)
                 }
                 _ => Vec::new(),
             };
@@ -1264,7 +1293,7 @@ impl App {
                     // Escape dismisses the chooser for this
                     // exact draft; typing on (which changes the
                     // draft) reopens it for the new fragment.
-                    let draft = self.composer.draft.clone();
+                    let draft = self.conversation.composer.draft.clone();
                     ui.ctx().data_mut(|d| d.insert_temp(qr_dismissed_id(), draft));
                 }
                 if down {
@@ -1291,7 +1320,10 @@ impl App {
                 egui::Area::new(egui::Id::unique("qr_popup"))
                     .fixed_pos(Pos2::new(
                         full_rect.left() + fmargin,
-                        full_rect.bottom() - COMPOSER_LIFT - self.composer.stack_h - 8.0,
+                        full_rect.bottom()
+                            - COMPOSER_LIFT
+                            - self.conversation.composer.stack_h
+                            - 8.0,
                     ))
                     .pivot(egui::Align2::LEFT_BOTTOM)
                     .order(egui::Order::Foreground)
@@ -1359,10 +1391,10 @@ impl App {
                     // through temp data to the next draw (see
                     // the top of this function).
                     let caret_byte = prefix.len();
-                    let before = &self.composer.draft[..slash];
-                    let after = self.composer.draft[caret_byte..].to_owned();
+                    let before = &self.conversation.composer.draft[..slash];
+                    let after = self.conversation.composer.draft[caret_byte..].to_owned();
                     let new_caret = before.chars().count() + text.chars().count();
-                    self.composer.draft = format!("{before}{text}{after}");
+                    self.conversation.composer.draft = format!("{before}{text}{after}");
                     ui.ctx().data_mut(|d| d.insert_temp(qr_pending_cursor_id(), new_caret));
                     self.persist_settings();
                 }

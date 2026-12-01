@@ -12,6 +12,13 @@ mod session;
 pub(crate) use services::Services;
 pub(crate) use session::SessionState;
 
+mod chatlist;
+mod conversation;
+mod panels;
+pub(crate) use chatlist::ChatListState;
+pub(crate) use conversation::ConversationState;
+pub(crate) use panels::PanelState;
+
 /// The QA treatment overrides: hidden flags
 /// that restamp the surface-vitality treatment for one run so
 /// candidate captures can sweep emboss strength, ladder
@@ -2375,51 +2382,14 @@ pub(crate) struct App {
     pub(crate) theme_fade_from: Option<Tokens>,
     pub(crate) theme_fade_target: Option<Tokens>,
     pub(crate) theme_fade_start: Option<std::time::Instant>,
-    pub(crate) chats: Vec<Chat>,
-    /// The chat list preview's source per chat (newest stamp,
-    /// message id): the selection the removal refresh computes,
-    /// memoized so the per-upsert freshness judgment stays O(1)
-    /// even for paged chats, whose mirror holds the whole
-    /// history. Maintained at placement and at every removal
-    /// refresh; an absent entry is recomputed once by scan.
-    pub(crate) preview_sources: std::collections::HashMap<u64, (i64, u64)>,
-    /// Placeholder returned by `selected()` when the chat list is
-    /// empty (live mode before the first chat arrives).
-    pub(crate) fallback_chat: Chat,
-    pub(crate) conversation: Vec<Message>,
-    pub(crate) selected_chat: u64,
-    /// Deferred `--select-chat` for live mode: backend chats arrive
-    /// via events after startup, so the selection is applied by
-    /// `poll_backend` once the chat exists.
-    pub(crate) pending_select_chat: Option<u64>,
-    /// Deferred `--community` for live mode: the community list
-    /// derives from the chat list, which the deferred archive
-    /// load fills after startup, so the open is applied by the
-    /// load's completion instead of at argument time.
-    pub(crate) pending_community: Option<u64>,
-    pub(crate) filter: ChatFilter,
-    pub(crate) search: String,
-    /// The Starred panel's own search text (the chat list's
-    /// `search` keeps belonging to the chat list alone).
-    pub(crate) starred_search: String,
+    pub(crate) chatlist: ChatListState,
+    pub(crate) conversation: ConversationState,
+    pub(crate) panels: PanelState,
     /// Calls state: the call log behind the Calls panel, its search and filters, the new-call picker, and the one live call's UI state.
     pub(crate) calls: CallsState,
-    /// Updates state: my posted status for the session and the status composer modal's form state.
-    pub(crate) updates: UpdatesState,
-    /// Composer state: the draft and parked per-chat drafts, staged media and captions, the poll and location drafts, quote and edit targets, and the composer's measured stack heights.
-    pub(crate) composer: ComposerState,
     /// The Settings search text (the registry and results live
     /// in settings.rs).
     pub(crate) settings_search: String,
-    /// QA hook (--scroll-top): open conversations at the top
-    /// instead of sticking to the newest message.
-    pub(crate) qa_scroll_top: bool,
-    /// QA hook (--scroll-to N): locate the Nth message of the
-    /// first conversation opened, once.
-    pub(crate) qa_scroll_to: Option<usize>,
-    /// QA hook (--community-scroll <px>): the community home's
-    /// initial vertical scroll offset.
-    pub(crate) qa_community_scroll: f32,
     /// The settings row a search activation just jumped to: it
     /// highlights briefly and the highlight fades (settings.rs).
     pub(crate) settings_highlight: Option<crate::settings::SettingHighlight>,
@@ -2455,7 +2425,6 @@ pub(crate) struct App {
     /// GIF wears the video transport and waits for a play
     /// press like any video. Persisted in settings.json.
     pub(crate) animated_autoplay: bool,
-    pub(crate) keep_archived: bool,
     /// The current frame's layout mode, refreshed by the shell
     /// from the window width on every frame: true below
     /// [`SINGLE_PANE_BREAKPOINT`], where the list and the
@@ -2535,30 +2504,6 @@ pub(crate) struct App {
     pub(crate) chat_doodle: bool,
     /// Media state: decoded photo textures, the photo viewer and view-once tracking, and voice-note playback.
     pub(crate) media: MediaState,
-    /// The unread divider for the open conversation, snapshotted
-    /// when the chat was opened. The read-by-action flush clears
-    /// `chat.unread` as the user engages, but the divider stays
-    /// where it was placed until the chat is switched.
-    pub(crate) unread_divider: Option<UnreadDivider>,
-    /// One-shot request from the scroll-to-bottom button: the
-    /// message stream consumes it on the next frame and runs its
-    /// animated scroll to the newest message.
-    pub(crate) scroll_bottom_requested: bool,
-    pub(crate) sent_counter: u64,
-    /// The last second the disappearing-messages expiry pass ran
-    /// (the pass is throttled to once per second).
-    pub(crate) last_expiry_scan: u64,
-    /// When the expiry pass last ran its full reconciliation
-    /// scan over the live mirror: the ephemeral
-    /// index drives the per-second sweep, and the full scan
-    /// remains as a correctness net at most once a minute.
-    pub(crate) last_expiry_reconcile: u64,
-    /// The expiry clock's anchor: the wall second the
-    /// monotonic anchor was taken at, with the instant it was
-    /// taken. Expiry and mute lifting read time through this
-    /// anchor, never from the raw wall clock, so a forward
-    /// clock jump cannot mass-delete messages.
-    pub(crate) expiry_anchor: Option<(u64, std::time::Instant)>,
     /// Transient user-facing notice (backend errors, feature
     /// crashes, export results). Shown as a dismissible banner.
     pub(crate) notice: Option<Notice>,
@@ -2601,21 +2546,6 @@ pub(crate) struct App {
     /// session start) instead of on every frame. `None` while
     /// no session has been told yet.
     pub(crate) link_previews_synced: Option<bool>,
-    /// Group state: member lists, modes and invite data reported by the backend, plus the join-by-link and create-group dialog state.
-    pub(crate) groups: GroupsState,
-    /// New-chat-by-number dialog state (see NewChatState).
-    pub(crate) new_chat: NewChatState,
-    /// Business state: labels, quick replies, business
-    /// profiles and catalogs (see BusinessState).
-    pub(crate) business: BusinessState,
-    /// Whether the settings panel shows the blocked-contacts
-    /// page instead of the selected tab's page.
-    pub(crate) settings_blocked_open: bool,
-    /// Whether the blocked page's block-a-contact picker is
-    /// open.
-    pub(crate) block_picker_open: bool,
-    /// Profile panel group-edit form state.
-    pub(crate) profile_form_for: Option<u64>,
     /// A destructive action waiting on the house confirmation
     /// modal (drawn by `rich_ui::menus::draw_ui_confirm`).
     /// Destructive actions never fire from the surface that asked
@@ -2628,365 +2558,15 @@ pub(crate) struct App {
     /// messages, the safer reading of a clear; the modal resets
     /// it every time it opens.
     pub(crate) clear_keep_starred: bool,
-    /// The attach menu's contact picker dialog is open (design
-    /// standard section 24): it lists the contacts the roster
-    /// knows by phone number and sends the picked one as a
-    /// contact card into the open chat.
-    pub(crate) contact_picker_open: bool,
-    /// Profile panel: the add-participant input.
-    pub(crate) add_participant_input: String,
-    /// Profile panel: the group subject edit buffer.
-    pub(crate) group_subject_edit: String,
-    /// Profile panel: the group description edit buffer.
-    pub(crate) group_desc_edit: String,
-    /// Profile panel: the group description inline editor is
-    /// open (the description row's pencil in the group info
-    /// panel).
-    pub(crate) group_desc_edit_open: bool,
     /// Motion preference (Settings > Appearance).
     pub(crate) motion: crate::motion::MotionSetting,
     /// Runtime animation state: in-flight runs and their edge-detection flags. The motion setting itself stays on App.
     pub(crate) anim: AnimState,
-    /// `"<chat>:<msg>"` → actor → current reaction emoji.
-    pub(crate) reaction_actors:
-        std::collections::HashMap<String, std::collections::HashMap<String, String>>,
-    /// My current reaction per app message ID.
-    pub(crate) my_reactions: std::collections::HashMap<u64, String>,
-    /// Live mode: my reaction per app message ID as it was
-    /// before a change the backend has not yet settled (None =
-    /// I had none). The entry is taken when the change is sent;
-    /// the server's echo of my reaction drops it (confirmed),
-    /// and a ReactionFailed restores it verbatim (rolled back).
-    pub(crate) pending_reactions: std::collections::HashMap<u64, Option<String>>,
-    /// Live mode, channels only: a channel update's aggregate
-    /// reaction counts before an optimistic reaction change.
-    /// Channel counts have no actor list to derive them from
-    /// (unlike chat reactions), so the rollback restores this
-    /// snapshot verbatim; ChannelReactionSet drops it.
-    pub(crate) pending_channel_reactions: std::collections::HashMap<u64, Vec<(String, u32)>>,
-    /// Live mode: the starred value of a message before a
-    /// star change the backend has not yet settled. The entry
-    /// is taken when the change is sent; a server report of
-    /// the message's star state (StarChanged, or an upsert
-    /// already carrying the new state) drops it (confirmed),
-    /// and a StarFailed restores it verbatim (rolled back).
-    pub(crate) pending_stars: std::collections::HashMap<u64, bool>,
-    /// Live mode: the pinned value of a message before a pin
-    /// change the backend has not yet settled; the pin
-    /// counterpart of `pending_stars`, settled by an upsert
-    /// carrying the new state and restored by a PinFailed.
-    pub(crate) pending_pins: std::collections::HashMap<u64, bool>,
-    /// Live mode: the kept value of a message before a keep
-    /// change the backend has not yet settled; the keep
-    /// counterpart of `pending_stars`, settled by a MessageKept
-    /// report and restored by a KeepFailed.
-    pub(crate) pending_keeps: std::collections::HashMap<u64, bool>,
-    /// Live mode: my poll selection before a vote the backend
-    /// has not yet settled, per poll message ID. A PollVote
-    /// echo carrying my selection drops the entry (confirmed);
-    /// a PollVoteFailed re-applies the stored selection as my
-    /// ballot, which recomputes the tally back (rolled back).
-    pub(crate) pending_poll_votes: std::collections::HashMap<u64, Vec<usize>>,
-    /// Live mode: my event response before an answer the
-    /// backend has not yet settled, per event message ID (None
-    /// when I had not answered). An EventResponse echo carrying
-    /// my answer drops the entry (confirmed); an
-    /// EventRespondFailed re-applies the stored answer (or
-    /// retracts mine when there was none), which recomputes
-    /// the tally back (rolled back). The event counterpart of
-    /// `pending_poll_votes`.
-    pub(crate) pending_event_rsvps: std::collections::HashMap<u64, Option<backend::EventRsvp>>,
-    /// Live mode: an event's full kinds before edits the
-    /// backend has not yet settled, per event message ID, as
-    /// a FIFO queue: two edits of one event can be in flight
-    /// at once, each parking the kind its own apply replaced.
-    /// An EventEdited report pops the oldest entry (that edit
-    /// confirmed); an EventEditFailed pops the oldest and
-    /// splices its snapshot into the next entry when one is
-    /// still queued, re-applying it only when it was the last
-    /// entry, so a later edit's settlement rolls back to the
-    /// state its predecessor's failure restored.
-    pub(crate) pending_event_edits:
-        std::collections::HashMap<u64, std::collections::VecDeque<core::model::MessageKind>>,
-    /// The event edit form, when open: the chat and message it
-    /// targets plus the draft pre-filled from the event. Bound
-    /// to the message, not the open chat, so a chat switch
-    /// mid-edit can never retarget the submit.
-    pub(crate) event_edit_draft: Option<(u64, u64, EventDraft)>,
-    /// Extra-guest counts chosen on event cards, per event
-    /// message ID: the stepper's value rides with my Going
-    /// answer when it changes.
-    pub(crate) event_guests: std::collections::HashMap<u64, i32>,
-    /// Live mode: a chat's (archived, pinned, muted, mute_until)
-    /// before a chat action the backend has not yet settled,
-    /// keyed by chat ID and the action's field group ("archive",
-    /// "pin", "mute"). A matching Changed report drops the
-    /// entry; a ChatActionFailed restores only the fields its
-    /// action owns.
-    pub(crate) pending_chat_actions:
-        std::collections::HashMap<(u64, &'static str), (bool, bool, bool, i64)>,
-    /// Live mode: a chat's locked flag before a lock action
-    /// the backend has not yet settled, keyed by chat ID. A
-    /// matching LockChanged report drops the entry; a
-    /// ChatActionFailed for a lock action restores the flag.
-    /// Kept apart from pending_chat_actions because that
-    /// snapshot predates the lock field.
-    pub(crate) pending_lock_actions: std::collections::HashMap<u64, bool>,
-    /// Live mode: a chat's unread count before a mark-unread
-    /// the backend has not yet settled. A ChatReadChanged drops
-    /// the entry; a MarkUnreadFailed restores the count.
-    pub(crate) pending_unread: std::collections::HashMap<u64, u32>,
-    /// Live mode: a chat's blocked state before a block toggle
-    /// the backend has not yet settled. A Blocklist report that
-    /// matches the intended state drops the entry and speaks
-    /// the success notice; a BlockFailed restores the state.
-    pub(crate) pending_blocks: std::collections::HashMap<u64, bool>,
-    /// Live mode: a group's title before a group-info save,
-    /// with the subjects of every save still unsettled for
-    /// the chat, oldest first. A GroupInfoSaved applies the
-    /// newest queued subject (the server's end state once
-    /// the dispatched saves land), clears the queue and
-    /// speaks the saved notice; a GroupInfoFailed drops only
-    /// the oldest queued subject (failures answer the oldest
-    /// unsettled save) and speaks the failure.
-    pub(crate) pending_group_info:
-        std::collections::HashMap<u64, (String, std::collections::VecDeque<Option<String>>)>,
-    /// Live mode: a group's archived flag before a leave the
-    /// backend has not yet settled. A LeaveGroupFailed restores
-    /// it (mirror and archive).
-    pub(crate) pending_leave: std::collections::HashMap<u64, bool>,
-    /// Live mode: a chat's disappearing-timer seconds before a
-    /// change the backend has not yet settled. A
-    /// DisappearingChanged drops the entry; a
-    /// DisappearingTimerFailed restores the seconds quietly
-    /// (no new in-stream announcement).
-    pub(crate) pending_timers: std::collections::HashMap<u64, u32>,
-    /// Live mode: a message's (body, edited flag) before an
-    /// edit the backend has not yet settled. A MessageEdited
-    /// drops the entry; an EditMessageFailed restores both.
-    pub(crate) pending_edits: std::collections::HashMap<u64, (String, bool)>,
-    /// Live mode: a message's deleted flag before a revoke the
-    /// backend has not yet settled. A MessageRevoked drops the
-    /// entry; a RevokeMessageFailed restores the flag.
-    pub(crate) pending_revokes: std::collections::HashMap<u64, bool>,
-    /// Live mode: the archived row a delete-for-me removed
-    /// optimistically (chat ID, the row, its flags), per
-    /// message ID. A MessageDeletedForMe report drops the
-    /// entry (the removal stands); a DeleteForMeFailed writes
-    /// the row back to the archive and re-adopts it into the
-    /// mirror and the open conversation.
-    pub(crate) pending_delete_for_me:
-        std::collections::HashMap<u64, (u64, backend::LiveMessage, i64)>,
-    /// Live mode: chats whose clear this client sent and whose
-    /// confirming ChatCleared report has not landed yet, with
-    /// the modal's keep-starred choice. Nothing is deleted
-    /// locally while an entry stands: the local apply is the
-    /// confirmation's, not the click's. A ClearChatFailed drops
-    /// the entry and speaks the failure.
-    pub(crate) pending_clears: std::collections::HashMap<u64, bool>,
-    /// Live mode: chats whose delete this client sent and whose
-    /// confirming ChatDeleted report has not landed yet. The
-    /// delete counterpart of `pending_clears`.
-    pub(crate) pending_chat_deletes: std::collections::HashSet<u64>,
-    /// Media picker state: the emoji, GIF and sticker panel, its drafts and results, decoded textures and in-flight workers.
-    pub(crate) picker: PickerState,
     /// The live voice recorder, present while a recording runs.
     pub(crate) recorder: Option<crate::recorder::Recorder>,
-    /// The profile panel's add-member form is open (live groups).
-    pub(crate) add_member_open: bool,
-    /// Message whose info popover is open, if any.
-    pub(crate) message_info_id: Option<u64>,
-    /// Message whose reaction picker is open, if any.
-    pub(crate) reaction_picker_id: Option<u64>,
-    /// Profile panel (contact/group info) open for the selected chat.
-    pub(crate) profile_open: bool,
-    /// The profile dock is showing the verify-security-code
-    /// panel instead of the info body (opened from the info
-    /// body's Encryption row).
-    pub(crate) profile_verify: bool,
-    /// "My profile" editor state: the signed-in user's own name,
-    /// about line and photo, seeded from settings.json at startup
-    /// (extras.rs) and written back on the panel's save intent.
-    pub(crate) my_profile: crate::profile::MyProfileState,
-    /// "My profile" editor open (account menu entry).
-    pub(crate) my_profile_open: bool,
-    /// Community groups joined this session from a community
-    /// home's Other groups section (demo data; live mode has no
-    /// other groups).
-    pub(crate) joined_community_groups: std::collections::HashSet<u64>,
-    /// The community whose description is expanded on its home,
-    /// if any.
-    pub(crate) community_desc_expanded: Option<u64>,
-    /// Community home open in the content area: the community id
-    /// (see community.rs for how ids resolve in demo/live mode).
-    pub(crate) open_community: Option<u64>,
-    /// Whether the open community home was entered from the
-    /// Communities overview page (rather than the chat-list
-    /// community row): its back affordance returns to the
-    /// overview instead of just closing the home.
-    pub(crate) community_home_from_overview: bool,
-    /// One-shot request from the Starred page: the message stream
-    /// scrolls this message into view on the next draw, then
-    /// clears the request.
-    pub(crate) scroll_to_message: Option<u64>,
-    /// Message currently wearing the locate highlight (set
-    /// together with `scroll_to_message` by the Starred page);
-    /// the stream fades it out and clears it.
-    pub(crate) highlight_message: Option<u64>,
-    /// egui time the locate highlight started, stamped by the
-    /// stream on its first highlighted frame.
-    pub(crate) highlight_started: Option<f64>,
-    /// Settled row heights of the open
-    /// conversation, keyed by row (see
-    /// `conversation::anchor`). Measured rows replace their
-    /// estimates as they render; the map is dropped when the
-    /// open chat changes.
-    pub(crate) stream_heights: std::collections::HashMap<crate::conversation::anchor::RowKey, f32>,
-    /// The scroll anchor captured at the end
-    /// of the last stream draw (row key + intra-row offset),
-    /// the scroll offset it was captured at, and the chat it
-    /// belongs to. A frame whose model moved rows above the
-    /// anchor while the offset stood still (a history prepend,
-    /// a measurement correction) restores the anchor's exact
-    /// viewport position.
-    pub(crate) stream_anchor: Option<(crate::conversation::anchor::RowKey, f32)>,
-    /// The scroll offset the anchor was captured at.
-    pub(crate) stream_anchor_offset: f32,
-    /// The chat the anchor and heights belong to.
-    pub(crate) stream_anchor_chat: u64,
-    /// Last frame's scroll offset and viewport height, the
-    /// window computation's inputs for this frame (one frame
-    /// of lag, covered by the overscan).
-    pub(crate) stream_last_offset: f32,
-    /// Last frame's viewport height.
-    pub(crate) stream_last_viewport: f32,
-    /// Whether the last stream draw rested at the bottom:
-    /// stick-to-bottom territory, where the anchor fix never
-    /// applies (the stick owns the position there).
-    pub(crate) stream_was_bottom: bool,
-    /// The chat list's global message search (section 25):
-    /// cached results for the list search's current query.
-    pub(crate) global_search: GlobalSearch,
-    /// The in-chat search session (section 25).
-    pub(crate) chat_search: ChatSearch,
-    /// The profile dock's gallery section, when the dock is
-    /// showing the gallery instead of the profile (section 25).
-    pub(crate) gallery_section: Option<GallerySection>,
     /// The disappearing-messages panel is showing in the
     /// profile dock instead of the profile body.
     pub(crate) disappearing_open: bool,
-    /// The photo editor session (section 25), when open.
-    pub(crate) photo_editor: Option<PhotoEditor>,
-    /// A chat that can be open in the conversation view without
-    /// belonging to the chat list: the community announcement
-    /// chat. It lives in this slot instead of `chats` precisely so
-    /// the list never renders it as a regular row; selection, the
-    /// header and the profile resolve it through here.
-    pub(crate) detached_chat: Option<Chat>,
-    /// The community the open chat was entered from (through its
-    /// home), when it was: the conversation header offers a way
-    /// back to that home while it is set and the open chat still
-    /// belongs to the community.
-    pub(crate) community_origin: Option<u64>,
-    /// The Channels panel's find-by-invite form is open.
-    pub(crate) channel_find_open: bool,
-    /// The Channels panel's search pill text: filters the
-    /// followed channel rows by name, the native panel's
-    /// search construction.
-    pub(crate) channel_search: String,
-    /// The find-by-invite form's input (a link or a bare code).
-    pub(crate) channel_find_text: String,
-    /// The channel the last invite lookup found, shown as a
-    /// preview card in the Channels panel until it is followed
-    /// or the form closes.
-    pub(crate) channel_found: Option<backend::LiveChannel>,
-    /// The Channels panel's own inline message (a lookup or
-    /// follow outcome the panel states in place, where the
-    /// action was attempted, instead of a global banner).
-    pub(crate) channel_panel_notice: Option<String>,
-    /// The "New channel" form is open.
-    pub(crate) channel_create_open: bool,
-    /// The "New channel" form's name field.
-    pub(crate) channel_create_name: String,
-    /// The "New channel" form's description field.
-    pub(crate) channel_create_desc: String,
-    /// The "New channel" form's inline error: local
-    /// validation or a backend failure.
-    pub(crate) channel_create_error: Option<String>,
-    /// Whether the channel create error came from the
-    /// backend (true) rather than local validation (false);
-    /// only backend failures offer the error report actions.
-    pub(crate) channel_create_error_reportable: bool,
-    /// The channel info panel is open for this chat id.
-    pub(crate) channel_info_for: Option<u64>,
-    /// The channel poll composer's target chat id, while the
-    /// composer is open (admins post polls from the channel
-    /// conversation's attach menu).
-    pub(crate) channel_poll_for: Option<u64>,
-    /// The channel poll composer's question field.
-    pub(crate) channel_poll_question: String,
-    /// The channel poll composer's option fields.
-    pub(crate) channel_poll_options: Vec<String>,
-    /// The channel poll composer's multiple-answers toggle.
-    pub(crate) channel_poll_multiple: bool,
-    /// The "New community" form is open (the Communities overview
-    /// panel's lead row opens it).
-    pub(crate) community_create_open: bool,
-    /// The "New community" form's name field.
-    pub(crate) community_create_name: String,
-    /// The "New community" form's inline validation error.
-    pub(crate) community_create_error: Option<String>,
-    /// Community home management state: whether the link-a-group
-    /// picker is expanded on the open community's home.
-    pub(crate) community_link_picker_open: bool,
-    /// Community home management state: the create-subgroup
-    /// form's name field on the open community's home.
-    pub(crate) community_subgroup_name: String,
-    /// Memoized chat-list filter result: the key it was
-    /// computed under (the live
-    /// session's roster generation, or the roster fingerprint
-    /// in demo mode), and the visible chats' indices into
-    /// `chats`. Recomputed only when the key moves, so a
-    /// steady frame does no filtering (and none of its
-    /// per-chat lowercase allocations) and allocates no
-    /// result Vec.
-    pub(crate) filter_memo: std::cell::RefCell<Option<crate::chat_list::FilterMemo>>,
-    /// The Starred panel's memoized view:
-    /// the built starred view, its flat entries and the
-    /// query-filtered row indices, recomputed only when the
-    /// starred set, the open chat's working copy or the query
-    /// moves (see `starred.rs`), so a steady frame runs no
-    /// archive query and rebuilds nothing.
-    pub(crate) starred_memo: std::cell::RefCell<Option<crate::starred::StarredMemo>>,
-    pub(crate) header_menu_open: bool,
-    /// Data & Storage page sizes (archive bytes, account bytes,
-    /// total bytes), measured once when the page opens and
-    /// dropped when another settings page is shown: walking the
-    /// whole data dir is far too expensive to repeat per repaint.
-    /// In-flight staged album send: a worker thread reads the
-    /// staged files off the UI thread and `poll_staged_send`
-    /// applies the results in staging order (see attach.rs).
-    pub(crate) staged_send: Option<StagedSendState>,
-    /// Message whose context menu is open (secondary click), if any.
-    pub(crate) bubble_menu: Option<u64>,
-    /// A follow-up choice the context menu parked: the delete
-    /// form picker or the pin duration picker, drawn as its own
-    /// dialog by `draw_menu_choice` once the menu has closed.
-    pub(crate) menu_choice: Option<MenuChoice>,
-    /// The cross-message text selection, and the
-    /// chat it was made in (a chat switch clears it).
-    pub(crate) text_selection: Option<TextSelection>,
-    pub(crate) selection_chat: Option<u64>,
-    /// A selection drag is in progress (pointer down after a
-    /// press that landed on a painted body).
-    pub(crate) selection_drag: bool,
-    /// Message id waiting for a forward target (picker popup).
-    pub(crate) forward_from: Option<u64>,
-    /// The chat a composing chat-state was sent to and not yet
-    /// paused, if any (typing-indicator de-duplication). Per-chat:
-    /// a single global flag orphaned the composing state on the old
-    /// chat and suppressed it on the new one.
-    pub(crate) typing_sent_for: Option<u64>,
     /// Debug mode state (see debug_ui.rs): the trace ring, its clock and the inspector toggles.
     pub(crate) debug: DebugState,
     /// Last persisted notification-toggle tuple (persist on change).
@@ -3161,47 +2741,265 @@ impl App {
             theme_fade_from: None,
             theme_fade_target: None,
             theme_fade_start: None,
-            preview_sources: std::collections::HashMap::new(),
+            chatlist: ChatListState {
+                preview_sources: std::collections::HashMap::new(),
+                fallback_chat: core::model::Chat {
+                    id: 0,
+                    kind: core::model::ChatKind::Dm,
+                    title: "No chats yet".to_owned(),
+                    subtitle: String::new(),
+                    preview: String::new(),
+                    preview_sender: None,
+                    preview_mine: false,
+                    preview_delivery: None,
+                    preview_media: None,
+                    time: String::new(),
+                    unread: 0,
+                    mentions: 0,
+                    pinned: false,
+                    muted: false,
+                    mute_until: 0,
+                    favorite: false,
+                    avatar_seed: 0,
+                    verified: false,
+                    meta_ai: false,
+                    community: None,
+                    archived: false,
+                    locked: false,
+                    ephemeral_secs: 0,
+                    messages: Vec::new(),
+                },
+                chats,
+                selected_chat: 1,
+                pending_select_chat: None,
+                pending_community: None,
+                filter: args.screen.filter(),
+                search: String::new(),
+                qa_scroll_top: args.scroll_top,
+                qa_scroll_to: args.scroll_to,
+                keep_archived: true,
+                filter_memo: std::cell::RefCell::new(None),
+                header_menu_open: args.header_menu,
+            },
+            conversation: ConversationState {
+                conversation,
+                composer: ComposerState {
+                    draft: if args.demo_draft {
+                        "Sure, I will send the file tomorrow".to_owned()
+                    } else {
+                        String::new()
+                    },
+                    chat_drafts: std::collections::HashMap::new(),
+                    chat_parked: std::collections::HashMap::new(),
+                    staged_chat: None,
+                    stack_h: 84.0,
+                    rich_menu_open: false,
+                    poll_draft: None,
+                    event_draft: None,
+                    staged: Vec::new(),
+                    staged_caption: String::new(),
+                    location_draft: None,
+                    reply_to: None,
+                    editing_id: None,
+                },
+                unread_divider: initial_divider,
+                scroll_bottom_requested: false,
+                sent_counter: 0,
+                last_expiry_scan: 0,
+                last_expiry_reconcile: 0,
+                expiry_anchor: None,
+                reaction_actors: std::collections::HashMap::new(),
+                my_reactions: std::collections::HashMap::new(),
+                pending_reactions: std::collections::HashMap::new(),
+                pending_channel_reactions: std::collections::HashMap::new(),
+                pending_stars: std::collections::HashMap::new(),
+                pending_pins: std::collections::HashMap::new(),
+                pending_keeps: std::collections::HashMap::new(),
+                pending_poll_votes: std::collections::HashMap::new(),
+                pending_event_rsvps: std::collections::HashMap::new(),
+                pending_event_edits: std::collections::HashMap::new(),
+                event_edit_draft: None,
+                event_guests: std::collections::HashMap::new(),
+                pending_chat_actions: std::collections::HashMap::new(),
+                pending_lock_actions: std::collections::HashMap::new(),
+                pending_unread: std::collections::HashMap::new(),
+                pending_blocks: std::collections::HashMap::new(),
+                pending_group_info: std::collections::HashMap::new(),
+                pending_leave: std::collections::HashMap::new(),
+                pending_timers: std::collections::HashMap::new(),
+                pending_edits: std::collections::HashMap::new(),
+                pending_revokes: std::collections::HashMap::new(),
+                pending_delete_for_me: std::collections::HashMap::new(),
+                pending_clears: std::collections::HashMap::new(),
+                pending_chat_deletes: std::collections::HashSet::new(),
+                picker: PickerState {
+                    open: args.picker.is_some(),
+                    tab: args.picker.clone().unwrap_or_else(|| "emoji".to_owned()),
+                    emoji_search: String::new(),
+                    emoji_recents: crate::rich_ui::emoji::load_recents(),
+                    sticker_packs: Vec::new(),
+                    sticker_new_pack: String::new(),
+                    sticker_new_text: String::new(),
+                    sticker_textures: crate::extras::TextureCache::new(
+                        crate::extras::MAX_STICKER_TEXTURES,
+                    ),
+                    sticker_failures: crate::extras::StickerFailureCache::default(),
+                    sticker_pending: std::collections::HashSet::new(),
+                    sticker_tx: None,
+                    sticker_rx: None,
+                    synced_sticker_refs: None,
+                    synced_sticker_bytes: std::collections::HashMap::new(),
+                    synced_sticker_textures: crate::extras::TextureCache::new(
+                        crate::extras::MAX_STICKER_TEXTURES,
+                    ),
+                    synced_sticker_fetching: std::collections::HashSet::new(),
+                    synced_sticker_failed: std::collections::HashSet::new(),
+                },
+                message_info_id: None,
+                reaction_picker_id: None,
+                scroll_to_message: None,
+                stream_heights: std::collections::HashMap::new(),
+                stream_anchor: None,
+                stream_anchor_offset: 0.0,
+                stream_anchor_chat: 0,
+                stream_last_offset: 0.0,
+                stream_last_viewport: 0.0,
+                stream_was_bottom: true,
+                highlight_message: None,
+                highlight_started: None,
+                chat_search: ChatSearch::default(),
+                photo_editor: None,
+                detached_chat: None,
+                staged_send: None,
+                bubble_menu: None,
+                menu_choice: None,
+                text_selection: None,
+                selection_chat: None,
+                selection_drag: false,
+                forward_from: None,
+                typing_sent_for: None,
+            },
+            panels: PanelState {
+                starred_search: String::new(),
+                updates: UpdatesState {
+                    feed: Vec::new(),
+                    mine: Vec::new(),
+                    viewed: std::collections::HashSet::new(),
+                    status_muted: std::collections::HashSet::new(),
+                    muted_expanded: false,
+                    status_privacy_mode: "contacts".to_owned(),
+                    status_privacy_list: Vec::new(),
+                    status_privacy_synced: false,
+                    viewer: None,
+                    composer_open: false,
+                    draft: String::new(),
+                    staged: None,
+                    pending_media: None,
+                    error: None,
+                    posting: false,
+                    last_audience: Vec::new(),
+                    local_seq: 0,
+                    reaction_actors: std::collections::HashMap::new(),
+                    reaction_pending: std::collections::HashMap::new(),
+                    status_viewers: std::collections::HashMap::new(),
+                    clock_anchor: None,
+                },
+                qa_community_scroll: args.community_scroll,
+                groups: GroupsState {
+                    live_members: std::collections::HashMap::new(),
+                    own_admin: std::collections::HashMap::new(),
+                    members_requested: std::collections::HashSet::new(),
+                    invite_link: None,
+                    approval: std::collections::HashMap::new(),
+                    modes: std::collections::HashMap::new(),
+                    join_requests: None,
+                    join_link_open: false,
+                    join_link_input: String::new(),
+                    join_link_error: None,
+                    own_member_labels: std::collections::HashMap::new(),
+                    member_label_draft: String::new(),
+                    member_label_draft_chat: None,
+                    member_label_pending: None,
+                    share_history: false,
+                    history_retry_chat: None,
+                    reported: None,
+                    reported_requested: std::collections::HashSet::new(),
+                    reported_error: None,
+                    create_open: false,
+                    create_error: None,
+                    create_pending: false,
+                    participant_add_awaiting: None,
+                    create_name: String::new(),
+                    create_members: String::new(),
+                },
+                new_chat: NewChatState {
+                    open: args.new_chat_open || args.new_contact_form,
+                    step: if args.new_contact_form {
+                        NewChatStep::ContactForm
+                    } else {
+                        NewChatStep::Picker
+                    },
+                    search: String::new(),
+                    phone: String::new(),
+                    checking: None,
+                    not_found: None,
+                    error: None,
+                    first_name: String::new(),
+                    surname: String::new(),
+                    also_save: true,
+                    saving: None,
+                    save_seq: 0,
+                    save_error: None,
+                },
+                business: BusinessState::new(),
+                settings_blocked_open: args.blocked_page,
+                block_picker_open: false,
+                profile_form_for: None,
+                contact_picker_open: false,
+                add_participant_input: String::new(),
+                group_subject_edit: String::new(),
+                group_desc_edit: String::new(),
+                group_desc_edit_open: false,
+                add_member_open: false,
+                profile_open: args.profile,
+                profile_verify: args.verify,
+                my_profile: crate::profile::MyProfileState::default(),
+                my_profile_open: false,
+                joined_community_groups: std::collections::HashSet::new(),
+                community_desc_expanded: None,
+                open_community: None,
+                community_home_from_overview: false,
+                global_search: GlobalSearch::default(),
+                gallery_section: None,
+                community_origin: None,
+                channel_find_open: false,
+                channel_search: String::new(),
+                channel_find_text: String::new(),
+                channel_found: None,
+                channel_panel_notice: None,
+                channel_create_open: false,
+                channel_create_name: String::new(),
+                channel_create_desc: String::new(),
+                channel_create_error: None,
+                channel_create_error_reportable: false,
+                channel_info_for: None,
+                channel_poll_for: None,
+                channel_poll_question: String::new(),
+                channel_poll_options: vec![String::new(), String::new()],
+                channel_poll_multiple: false,
+                community_create_open: false,
+                community_create_name: String::new(),
+                community_create_error: None,
+                community_link_picker_open: false,
+                community_subgroup_name: String::new(),
+                starred_memo: std::cell::RefCell::new(None),
+            },
             tokens: resolve_tokens(
                 args.theme.resolve(true) == ThemeId::Dark,
                 args.saturation,
                 args.contrast,
                 args.treatment_override,
             ),
-            fallback_chat: core::model::Chat {
-                id: 0,
-                kind: core::model::ChatKind::Dm,
-                title: "No chats yet".to_owned(),
-                subtitle: String::new(),
-                preview: String::new(),
-                preview_sender: None,
-                preview_mine: false,
-                preview_delivery: None,
-                preview_media: None,
-                time: String::new(),
-                unread: 0,
-                mentions: 0,
-                pinned: false,
-                muted: false,
-                mute_until: 0,
-                favorite: false,
-                avatar_seed: 0,
-                verified: false,
-                meta_ai: false,
-                community: None,
-                archived: false,
-                locked: false,
-                ephemeral_secs: 0,
-                messages: Vec::new(),
-            },
-            chats,
-            conversation,
-            selected_chat: 1,
-            pending_select_chat: None,
-            pending_community: None,
-            filter: args.screen.filter(),
-            search: String::new(),
-            starred_search: String::new(),
             calls: CallsState {
                 entries: if args.live {
                     Vec::new()
@@ -3229,53 +3027,8 @@ impl App {
                 invite_open: false,
                 media: crate::call_ui::CallMediaState::default(),
             },
-            updates: UpdatesState {
-                feed: Vec::new(),
-                mine: Vec::new(),
-                viewed: std::collections::HashSet::new(),
-                status_muted: std::collections::HashSet::new(),
-                muted_expanded: false,
-                status_privacy_mode: "contacts".to_owned(),
-                status_privacy_list: Vec::new(),
-                status_privacy_synced: false,
-                viewer: None,
-                composer_open: false,
-                draft: String::new(),
-                staged: None,
-                pending_media: None,
-                error: None,
-                posting: false,
-                last_audience: Vec::new(),
-                local_seq: 0,
-                reaction_actors: std::collections::HashMap::new(),
-                reaction_pending: std::collections::HashMap::new(),
-                status_viewers: std::collections::HashMap::new(),
-                clock_anchor: None,
-            },
-            composer: ComposerState {
-                draft: if args.demo_draft {
-                    "Sure, I will send the file tomorrow".to_owned()
-                } else {
-                    String::new()
-                },
-                chat_drafts: std::collections::HashMap::new(),
-                chat_parked: std::collections::HashMap::new(),
-                staged_chat: None,
-                stack_h: 84.0,
-                rich_menu_open: false,
-                poll_draft: None,
-                event_draft: None,
-                staged: Vec::new(),
-                staged_caption: String::new(),
-                location_draft: None,
-                reply_to: None,
-                editing_id: None,
-            },
             settings_search: args.settings_search.clone().unwrap_or_default(),
             settings_highlight: None,
-            qa_scroll_top: args.scroll_top,
-            qa_scroll_to: args.scroll_to,
-            qa_community_scroll: args.community_scroll,
             zoom_percent: 100,
             enter_sends: true,
             spell_check: true,
@@ -3285,7 +3038,6 @@ impl App {
             spell_names_chat: None,
             replace_emoticons: true,
             animated_autoplay: true,
-            keep_archived: true,
             single_pane: false,
             portrait: false,
             list_panel_pref: None,
@@ -3446,12 +3198,6 @@ impl App {
                 video_frame: None,
                 video_frame_key: None,
             },
-            unread_divider: initial_divider,
-            scroll_bottom_requested: false,
-            sent_counter: 0,
-            last_expiry_scan: 0,
-            last_expiry_reconcile: 0,
-            expiry_anchor: None,
             notice: if args.error_notice {
                 Some(Notice::error_detailed(
                     "Export failed: the export worker stopped.",
@@ -3470,63 +3216,8 @@ impl App {
             treatment_override: args.treatment_override,
             link_previews: true,
             link_previews_synced: None,
-            groups: GroupsState {
-                live_members: std::collections::HashMap::new(),
-                own_admin: std::collections::HashMap::new(),
-                members_requested: std::collections::HashSet::new(),
-                invite_link: None,
-                approval: std::collections::HashMap::new(),
-                modes: std::collections::HashMap::new(),
-                join_requests: None,
-                join_link_open: false,
-                join_link_input: String::new(),
-                join_link_error: None,
-                own_member_labels: std::collections::HashMap::new(),
-                member_label_draft: String::new(),
-                member_label_draft_chat: None,
-                member_label_pending: None,
-                share_history: false,
-                history_retry_chat: None,
-                reported: None,
-                reported_requested: std::collections::HashSet::new(),
-                reported_error: None,
-                create_open: false,
-                create_error: None,
-                create_pending: false,
-                participant_add_awaiting: None,
-                create_name: String::new(),
-                create_members: String::new(),
-            },
-            new_chat: NewChatState {
-                open: args.new_chat_open || args.new_contact_form,
-                step: if args.new_contact_form {
-                    NewChatStep::ContactForm
-                } else {
-                    NewChatStep::Picker
-                },
-                search: String::new(),
-                phone: String::new(),
-                checking: None,
-                not_found: None,
-                error: None,
-                first_name: String::new(),
-                surname: String::new(),
-                also_save: true,
-                saving: None,
-                save_seq: 0,
-                save_error: None,
-            },
-            business: BusinessState::new(),
-            settings_blocked_open: args.blocked_page,
-            block_picker_open: false,
-            profile_form_for: None,
             ui_confirm: None,
             clear_keep_starred: true,
-            contact_picker_open: false,
-            add_participant_input: String::new(),
-            group_subject_edit: String::new(),
-            group_desc_edit: String::new(),
-            group_desc_edit_open: false,
             motion: crate::motion::MotionSetting::Full,
             anim: AnimState {
                 picker: None,
@@ -3543,113 +3234,8 @@ impl App {
                 settings_fade: None,
                 settings_key: None,
             },
-            reaction_actors: std::collections::HashMap::new(),
-            my_reactions: std::collections::HashMap::new(),
-            pending_reactions: std::collections::HashMap::new(),
-            pending_channel_reactions: std::collections::HashMap::new(),
-            pending_stars: std::collections::HashMap::new(),
-            pending_pins: std::collections::HashMap::new(),
-            pending_keeps: std::collections::HashMap::new(),
-            pending_poll_votes: std::collections::HashMap::new(),
-            pending_event_rsvps: std::collections::HashMap::new(),
-            pending_event_edits: std::collections::HashMap::new(),
-            event_edit_draft: None,
-            event_guests: std::collections::HashMap::new(),
-            pending_chat_actions: std::collections::HashMap::new(),
-            pending_lock_actions: std::collections::HashMap::new(),
-            pending_unread: std::collections::HashMap::new(),
-            pending_blocks: std::collections::HashMap::new(),
-            pending_group_info: std::collections::HashMap::new(),
-            pending_leave: std::collections::HashMap::new(),
-            pending_timers: std::collections::HashMap::new(),
-            pending_edits: std::collections::HashMap::new(),
-            pending_revokes: std::collections::HashMap::new(),
-            pending_delete_for_me: std::collections::HashMap::new(),
-            pending_clears: std::collections::HashMap::new(),
-            pending_chat_deletes: std::collections::HashSet::new(),
-            picker: PickerState {
-                open: args.picker.is_some(),
-                tab: args.picker.clone().unwrap_or_else(|| "emoji".to_owned()),
-                emoji_search: String::new(),
-                emoji_recents: crate::rich_ui::emoji::load_recents(),
-                sticker_packs: Vec::new(),
-                sticker_new_pack: String::new(),
-                sticker_new_text: String::new(),
-                sticker_textures: crate::extras::TextureCache::new(
-                    crate::extras::MAX_STICKER_TEXTURES,
-                ),
-                sticker_failures: crate::extras::StickerFailureCache::default(),
-                sticker_pending: std::collections::HashSet::new(),
-                sticker_tx: None,
-                sticker_rx: None,
-                synced_sticker_refs: None,
-                synced_sticker_bytes: std::collections::HashMap::new(),
-                synced_sticker_textures: crate::extras::TextureCache::new(
-                    crate::extras::MAX_STICKER_TEXTURES,
-                ),
-                synced_sticker_fetching: std::collections::HashSet::new(),
-                synced_sticker_failed: std::collections::HashSet::new(),
-            },
             recorder: None,
-            add_member_open: false,
-            message_info_id: None,
-            reaction_picker_id: None,
-            profile_open: args.profile,
-            profile_verify: args.verify,
-            my_profile: crate::profile::MyProfileState::default(),
-            my_profile_open: false,
-            joined_community_groups: std::collections::HashSet::new(),
-            community_desc_expanded: None,
-            open_community: None,
-            community_home_from_overview: false,
-            scroll_to_message: None,
-            stream_heights: std::collections::HashMap::new(),
-            stream_anchor: None,
-            stream_anchor_offset: 0.0,
-            stream_anchor_chat: 0,
-            stream_last_offset: 0.0,
-            stream_last_viewport: 0.0,
-            stream_was_bottom: true,
-            highlight_message: None,
-            highlight_started: None,
-            global_search: GlobalSearch::default(),
-            chat_search: ChatSearch::default(),
-            gallery_section: None,
             disappearing_open: false,
-            photo_editor: None,
-            detached_chat: None,
-            community_origin: None,
-            channel_find_open: false,
-            channel_search: String::new(),
-            channel_find_text: String::new(),
-            channel_found: None,
-            channel_panel_notice: None,
-            channel_create_open: false,
-            channel_create_name: String::new(),
-            channel_create_desc: String::new(),
-            channel_create_error: None,
-            channel_create_error_reportable: false,
-            channel_info_for: None,
-            channel_poll_for: None,
-            channel_poll_question: String::new(),
-            channel_poll_options: vec![String::new(), String::new()],
-            channel_poll_multiple: false,
-            community_create_open: false,
-            community_create_name: String::new(),
-            community_create_error: None,
-            community_link_picker_open: false,
-            community_subgroup_name: String::new(),
-            filter_memo: std::cell::RefCell::new(None),
-            starred_memo: std::cell::RefCell::new(None),
-            header_menu_open: args.header_menu,
-            staged_send: None,
-            bubble_menu: None,
-            menu_choice: None,
-            text_selection: None,
-            selection_chat: None,
-            selection_drag: false,
-            forward_from: None,
-            typing_sent_for: None,
             debug: DebugState {
                 mode: args.debug,
                 trace: core::debug::TraceRing::default(),
@@ -3669,7 +3255,8 @@ impl App {
             // group, and a draft is parked in the Maple Street
             // Neighbors group.
             app.session.typing_names.insert(3, "Alex".to_owned());
-            app.composer
+            app.conversation
+                .composer
                 .chat_drafts
                 .insert(6, "Can we move the block cleanup to Saturday?".to_owned());
         }
@@ -3708,63 +3295,63 @@ impl App {
             if !app.session.live_mode && id == core::model::demo_announcement_chat().id {
                 let mut announcement = core::model::demo_announcement_chat();
                 announcement.messages = core::model::demo_announcement_messages();
-                app.detached_chat = Some(announcement);
+                app.conversation.detached_chat = Some(announcement);
             }
-            if app.chats.iter().any(|c| c.id == id)
-                || app.detached_chat.as_ref().is_some_and(|c| c.id == id)
+            if app.chatlist.chats.iter().any(|c| c.id == id)
+                || app.conversation.detached_chat.as_ref().is_some_and(|c| c.id == id)
             {
                 app.select_chat_now(id);
             } else if app.session.live_mode {
                 // Live chats arrive via backend events; defer.
-                app.pending_select_chat = Some(id);
+                app.chatlist.pending_select_chat = Some(id);
             }
         }
         if let Some(id) = args.community {
             // QA hook: open the community home when it resolves,
             // so screenshots can reach it without a click.
             if app.communities().iter().any(|c| c.id == id) {
-                app.open_community = Some(id);
+                app.panels.open_community = Some(id);
             } else if app.session.live_mode {
                 // Live communities derive from the chat list,
                 // which the deferred archive load fills after
                 // startup; the load's completion resolves this.
-                app.pending_community = Some(id);
+                app.chatlist.pending_community = Some(id);
             }
         }
         if let Some(query) = &args.search {
             // QA hook: seed the chat list's search field.
-            app.search = query.clone();
+            app.chatlist.search = query.clone();
         }
         if let Some(query) = &args.chat_search {
             // QA hook: open the in-chat search strip with a
             // query already typed. The session is bound to the
             // selected chat here, or the strip's own per-chat
             // reset would clear the seeded query on first draw.
-            app.chat_search.open = true;
-            app.chat_search.chat_id = app.selected_chat;
-            app.chat_search.query = query.clone();
+            app.conversation.chat_search.open = true;
+            app.conversation.chat_search.chat_id = app.chatlist.selected_chat;
+            app.conversation.chat_search.query = query.clone();
         }
         if args.catalog {
             // QA hook: stage the business catalog open in the
             // profile dock (the dock resolves the chat's JID
             // and performs the open on its first draw).
-            app.business.catalog_qa_open = true;
+            app.panels.business.catalog_qa_open = true;
         }
         if let Some(section) = &args.gallery {
             // QA hook: open the profile dock on a gallery
             // section.
-            app.gallery_section = Some(match section.as_str() {
+            app.panels.gallery_section = Some(match section.as_str() {
                 "links" => GallerySection::Links,
                 "docs" => GallerySection::Docs,
                 _ => GallerySection::Media,
             });
-            app.profile_open = true;
+            app.panels.profile_open = true;
         }
         if args.disappearing {
             // QA hook: open the profile dock on the
             // disappearing-messages panel.
             app.disappearing_open = true;
-            app.profile_open = true;
+            app.panels.profile_open = true;
         }
         if let Some(path) = &args.stage {
             // QA hook: stage a file in the selected chat's
@@ -3793,16 +3380,16 @@ impl App {
         // A known other-group id is recorded as joined BEFORE the
         // already-listed early return below, so home resolution
         // can never show a listed group under Other groups.
-        let was_joined = self.joined_community_groups.contains(&chat_id);
+        let was_joined = self.panels.joined_community_groups.contains(&chat_id);
         let is_other_group =
             core::model::demo_communities().iter().any(|c| c.other_group_ids.contains(&chat_id));
         if is_other_group {
-            self.joined_community_groups.insert(chat_id);
+            self.panels.joined_community_groups.insert(chat_id);
         }
         if was_joined {
             return;
         }
-        if self.chats.iter().any(|c| c.id == chat_id) {
+        if self.chatlist.chats.iter().any(|c| c.id == chat_id) {
             return;
         }
         let mut found: Option<Chat> = None;
@@ -3820,7 +3407,7 @@ impl App {
         };
         chat.messages = core::model::demo_messages_for(chat_id);
         chat.sync_preview_from_last();
-        self.chats.push(chat);
+        self.chatlist.chats.push(chat);
     }
 
     /// Demo mode: writes the open conversation (the working copy)
@@ -3834,10 +3421,12 @@ impl App {
         if self.session.live_mode {
             return;
         }
-        if let Some(old) = self.chats.iter_mut().find(|c| c.id == leaving) {
-            old.messages = self.conversation.clone();
-        } else if let Some(old) = self.detached_chat.as_mut().filter(|c| c.id == leaving) {
-            old.messages = self.conversation.clone();
+        if let Some(old) = self.chatlist.chats.iter_mut().find(|c| c.id == leaving) {
+            old.messages = self.conversation.conversation.clone();
+        } else if let Some(old) =
+            self.conversation.detached_chat.as_mut().filter(|c| c.id == leaving)
+        {
+            old.messages = self.conversation.conversation.clone();
         }
     }
 
@@ -3851,7 +3440,7 @@ impl App {
     /// gate on this, so a target can never be paired with the
     /// wrong chat even if the per-chat parking is bypassed.
     pub(crate) fn in_open_conversation(&self, msg_id: u64) -> bool {
-        self.conversation.iter().any(|m| m.id == msg_id)
+        self.conversation.conversation.iter().any(|m| m.id == msg_id)
     }
 
     /// The excerpt a quote of `msg_id` must carry if it is
@@ -3868,7 +3457,7 @@ impl App {
     /// conversation keeps the parked snapshot; the send paths
     /// apply their own boundary checks to it.
     pub(crate) fn quote_excerpt_now(&self, msg_id: u64, snapshot: &str) -> String {
-        match self.conversation.iter().find(|m| m.id == msg_id) {
+        match self.conversation.conversation.iter().find(|m| m.id == msg_id) {
             // A deleted row quotes its tombstone, never its
             // body: the revoke normally replaces the body with
             // the placeholder, but a late edit landing after
@@ -3910,40 +3499,41 @@ impl App {
         // The draft text keeps its existing parking rule (an
         // empty draft leaves no entry; the chat list's Draft row
         // state reads the same map).
-        let leaving = std::mem::take(&mut self.composer.draft);
+        let leaving = std::mem::take(&mut self.conversation.composer.draft);
         if leaving.trim().is_empty() {
-            self.composer.chat_drafts.remove(&previous);
+            self.conversation.composer.chat_drafts.remove(&previous);
         } else {
-            self.composer.chat_drafts.insert(previous, leaving);
+            self.conversation.composer.chat_drafts.insert(previous, leaving);
         }
-        self.composer.draft = self.composer.chat_drafts.remove(&next).unwrap_or_default();
+        self.conversation.composer.draft =
+            self.conversation.composer.chat_drafts.remove(&next).unwrap_or_default();
         // The attachments park as one bundle; a chat with
         // nothing attached leaves no entry behind.
         let parked = ParkedComposer {
-            staged: std::mem::take(&mut self.composer.staged),
-            staged_caption: std::mem::take(&mut self.composer.staged_caption),
-            reply_to: self.composer.reply_to.take(),
-            editing_id: self.composer.editing_id.take(),
-            poll_draft: self.composer.poll_draft.take(),
-            location_draft: self.composer.location_draft.take(),
-            event_draft: self.composer.event_draft.take(),
+            staged: std::mem::take(&mut self.conversation.composer.staged),
+            staged_caption: std::mem::take(&mut self.conversation.composer.staged_caption),
+            reply_to: self.conversation.composer.reply_to.take(),
+            editing_id: self.conversation.composer.editing_id.take(),
+            poll_draft: self.conversation.composer.poll_draft.take(),
+            location_draft: self.conversation.composer.location_draft.take(),
+            event_draft: self.conversation.composer.event_draft.take(),
         };
-        self.composer.staged_chat = None;
+        self.conversation.composer.staged_chat = None;
         if parked.is_empty() {
-            self.composer.chat_parked.remove(&previous);
+            self.conversation.composer.chat_parked.remove(&previous);
         } else {
-            self.composer.chat_parked.insert(previous, parked);
+            self.conversation.composer.chat_parked.insert(previous, parked);
         }
-        if let Some(parked) = self.composer.chat_parked.remove(&next) {
-            self.composer.staged = parked.staged;
-            self.composer.staged_caption = parked.staged_caption;
-            self.composer.reply_to = parked.reply_to;
-            self.composer.editing_id = parked.editing_id;
-            self.composer.poll_draft = parked.poll_draft;
-            self.composer.location_draft = parked.location_draft;
-            self.composer.event_draft = parked.event_draft;
-            if !self.composer.staged.is_empty() {
-                self.composer.staged_chat = Some(next);
+        if let Some(parked) = self.conversation.composer.chat_parked.remove(&next) {
+            self.conversation.composer.staged = parked.staged;
+            self.conversation.composer.staged_caption = parked.staged_caption;
+            self.conversation.composer.reply_to = parked.reply_to;
+            self.conversation.composer.editing_id = parked.editing_id;
+            self.conversation.composer.poll_draft = parked.poll_draft;
+            self.conversation.composer.location_draft = parked.location_draft;
+            self.conversation.composer.event_draft = parked.event_draft;
+            if !self.conversation.composer.staged.is_empty() {
+                self.conversation.composer.staged_chat = Some(next);
             }
         }
     }
@@ -3968,19 +3558,22 @@ impl App {
         // The composer state belongs to the chat being left:
         // park it and restore the target chat's before anything
         // else observes the new selection.
-        let previous = self.selected_chat;
+        let previous = self.chatlist.selected_chat;
         self.switch_composer_chat(previous, id);
-        self.selected_chat = id;
+        self.chatlist.selected_chat = id;
         // The unread count at open time, from the chat store or
         // the detached slot: captured before the demo branch
         // below clears the detached badge, so the divider
         // snapshot still sees it.
         let unread = self
+            .chatlist
             .chats
             .iter()
             .find(|c| c.id == id)
             .map(|c| c.unread)
-            .or_else(|| self.detached_chat.as_ref().filter(|c| c.id == id).map(|c| c.unread))
+            .or_else(|| {
+                self.conversation.detached_chat.as_ref().filter(|c| c.id == id).map(|c| c.unread)
+            })
             .unwrap_or(0);
         if self.session.live_mode {
             self.sync_conversation();
@@ -4001,6 +3594,7 @@ impl App {
             // fetched (the roster alone only carries the
             // latest post).
             let is_channel = self
+                .chatlist
                 .chats
                 .iter()
                 .find(|c| c.id == id)
@@ -4012,20 +3606,26 @@ impl App {
             // The detached slot (the community announcement chat)
             // loads exactly like a listed chat; it is only the
             // chat list that never sees it.
-            self.conversation = self
+            self.conversation.conversation = self
+                .chatlist
                 .chats
                 .iter()
                 .find(|c| c.id == id)
                 .map(|c| c.messages.clone())
                 .or_else(|| {
-                    self.detached_chat.as_ref().filter(|c| c.id == id).map(|c| c.messages.clone())
+                    self.conversation
+                        .detached_chat
+                        .as_ref()
+                        .filter(|c| c.id == id)
+                        .map(|c| c.messages.clone())
                 })
                 .unwrap_or_default();
             // Opening the detached chat clears its badge, like
             // opening a listed chat does on the chat-list path;
             // without this the announcement badge could never
             // clear, since the list never renders the slot.
-            if let Some(detached) = self.detached_chat.as_mut().filter(|c| c.id == id) {
+            if let Some(detached) = self.conversation.detached_chat.as_mut().filter(|c| c.id == id)
+            {
                 detached.unread = 0;
             }
         }
@@ -4033,7 +3633,8 @@ impl App {
         // the count and position are frozen now, so the
         // read-by-action flush clearing the badge as the user
         // engages does not move or remove the divider mid-view.
-        self.unread_divider = unread_divider_for(unread, &self.conversation);
+        self.conversation.unread_divider =
+            unread_divider_for(unread, &self.conversation.conversation);
     }
 
     /// Runs feature code with panic containment: if the feature
@@ -4130,12 +3731,18 @@ impl App {
     }
 
     pub(crate) fn selected(&self) -> &Chat {
-        self.chats
+        self.chatlist
+            .chats
             .iter()
-            .find(|c| c.id == self.selected_chat)
-            .or_else(|| self.detached_chat.as_ref().filter(|c| c.id == self.selected_chat))
-            .or_else(|| self.chats.first())
-            .unwrap_or(&self.fallback_chat)
+            .find(|c| c.id == self.chatlist.selected_chat)
+            .or_else(|| {
+                self.conversation
+                    .detached_chat
+                    .as_ref()
+                    .filter(|c| c.id == self.chatlist.selected_chat)
+            })
+            .or_else(|| self.chatlist.chats.first())
+            .unwrap_or(&self.chatlist.fallback_chat)
     }
 
     /// Whether the selected chat is a member of the list the
@@ -4152,11 +3759,16 @@ impl App {
             return true;
         }
         let filter = self.screen.filter();
-        self.chats.iter().find(|c| c.id == self.selected_chat).is_some_and(|c| filter.matches(c))
+        self.chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == self.chatlist.selected_chat)
+            .is_some_and(|c| filter.matches(c))
             || self
+                .conversation
                 .detached_chat
                 .as_ref()
-                .is_some_and(|c| c.id == self.selected_chat && filter.matches(c))
+                .is_some_and(|c| c.id == self.chatlist.selected_chat && filter.matches(c))
     }
 }
 
@@ -4317,25 +3929,25 @@ mod tests {
         let mut args = Args::parse();
         args.live = false;
         let mut app = App::new(args, &ctx);
-        assert!(!app.chats.iter().any(|c| c.id == 15));
+        assert!(!app.chatlist.chats.iter().any(|c| c.id == 15));
         app.join_community_group(15);
-        assert!(app.joined_community_groups.contains(&15));
-        let chat = app.chats.iter().find(|c| c.id == 15).expect("joined group is listed");
+        assert!(app.panels.joined_community_groups.contains(&15));
+        let chat = app.chatlist.chats.iter().find(|c| c.id == 15).expect("joined group is listed");
         assert_eq!(chat.title, "Weekend Football League");
         assert!(!chat.messages.is_empty());
         assert_eq!(chat.messages.last().map(|m| m.body.as_str()), Some(chat.preview.as_str()));
-        let count = app.chats.iter().filter(|c| c.id == 15).count();
+        let count = app.chatlist.chats.iter().filter(|c| c.id == 15).count();
         app.join_community_group(15);
         assert_eq!(
-            app.chats.iter().filter(|c| c.id == 15).count(),
+            app.chatlist.chats.iter().filter(|c| c.id == 15).count(),
             count,
             "second join is a no-op"
         );
         // Unknown ids and already listed chats are no-ops too.
         app.join_community_group(999);
-        assert!(!app.chats.iter().any(|c| c.id == 999));
+        assert!(!app.chatlist.chats.iter().any(|c| c.id == 999));
         app.join_community_group(1);
-        assert_eq!(app.chats.iter().filter(|c| c.id == 1).count(), 1);
+        assert_eq!(app.chatlist.chats.iter().filter(|c| c.id == 1).count(), 1);
     }
 
     #[test]
@@ -4345,14 +3957,19 @@ mod tests {
         args.live = false;
         let app = App::new(args, &ctx);
         for id in [4_u64, 11, 12] {
-            assert!(app.chats.iter().find(|c| c.id == id).is_some_and(|c| c.archived));
+            assert!(app.chatlist.chats.iter().find(|c| c.id == id).is_some_and(|c| c.archived));
         }
-        assert_eq!(core::filter::archived_unread_count(&app.chats), 2);
-        let starred = core::filter::starred_messages(&app.chats);
+        assert_eq!(core::filter::archived_unread_count(&app.chatlist.chats), 2);
+        let starred = core::filter::starred_messages(&app.chatlist.chats);
         let ids: Vec<u64> = starred.iter().map(|(_, _, m)| m.id).collect();
         assert!(ids.contains(&102) && ids.contains(&2003) && ids.contains(&3003));
         // The open conversation (chat 1) carries the star too.
-        assert!(app.conversation.iter().find(|m| m.id == 102).is_some_and(|m| m.starred));
+        assert!(app
+            .conversation
+            .conversation
+            .iter()
+            .find(|m| m.id == 102)
+            .is_some_and(|m| m.starred));
     }
 
     #[test]
@@ -4431,7 +4048,7 @@ mod tests {
                     )),
                 );
                 app.draw_chat_list(&mut root);
-                if app.open_community.is_some() {
+                if app.panels.open_community.is_some() {
                     app.draw_community_home(&mut root);
                 } else {
                     app.draw_conversation(&mut root);
@@ -4459,15 +4076,15 @@ mod tests {
 
     fn conversation_snapshot(app: &App) -> ConversationSnapshot {
         let mut drafts: Vec<(u64, String)> =
-            app.composer.chat_drafts.iter().map(|(id, d)| (*id, d.clone())).collect();
+            app.conversation.composer.chat_drafts.iter().map(|(id, d)| (*id, d.clone())).collect();
         drafts.sort_unstable();
         ConversationSnapshot {
-            selected: app.selected_chat,
-            message_ids: app.conversation.iter().map(|m| m.id).collect(),
-            draft: app.composer.draft.clone(),
+            selected: app.chatlist.selected_chat,
+            message_ids: app.conversation.conversation.iter().map(|m| m.id).collect(),
+            draft: app.conversation.composer.draft.clone(),
             parked_drafts: drafts,
-            unread: app.chats.iter().map(|c| (c.id, c.unread)).collect(),
-            detached: app.detached_chat.as_ref().map(|c| c.id),
+            unread: app.chatlist.chats.iter().map(|c| (c.id, c.unread)).collect(),
+            detached: app.conversation.detached_chat.as_ref().map(|c| c.id),
         }
     }
 
@@ -4485,8 +4102,8 @@ mod tests {
         args.live = false;
         let mut app = App::new(args, &ctx);
         app.select_chat_now(1);
-        app.composer.draft = "a draft in progress".to_owned();
-        app.composer.chat_drafts.insert(2, "parked for another chat".to_owned());
+        app.conversation.composer.draft = "a draft in progress".to_owned();
+        app.conversation.composer.chat_drafts.insert(2, "parked for another chat".to_owned());
         let mut time = 0.0;
         // Settle the conversation first: the snapshot is taken
         // after normal conversation frames, so anything the
@@ -4496,22 +4113,22 @@ mod tests {
 
         // The direct entry path (home opened without the
         // overview, as the QA hook does) and its back.
-        app.community_home_from_overview = false;
-        app.open_community = Some(1);
+        app.panels.community_home_from_overview = false;
+        app.panels.open_community = Some(1);
         drive_frames(&mut app, &ctx, 5, &mut time);
         assert_eq!(conversation_snapshot(&app), before, "rendering the home disturbed state");
-        app.open_community = None;
+        app.panels.open_community = None;
         drive_frames(&mut app, &ctx, 3, &mut time);
         assert_eq!(conversation_snapshot(&app), before, "returning from the home disturbed state");
 
         // The overview entry path and its back statements (the
         // screen returns to the Communities panel; the content
         // area returns to the conversation).
-        app.community_home_from_overview = true;
-        app.open_community = Some(1);
+        app.panels.community_home_from_overview = true;
+        app.panels.open_community = Some(1);
         drive_frames(&mut app, &ctx, 5, &mut time);
-        app.community_home_from_overview = false;
-        app.open_community = None;
+        app.panels.community_home_from_overview = false;
+        app.panels.open_community = None;
         app.screen = Screen::Communities;
         drive_frames(&mut app, &ctx, 3, &mut time);
         assert_eq!(conversation_snapshot(&app), before, "the overview detour disturbed state");
@@ -4527,26 +4144,26 @@ mod tests {
     fn selection_membership_follows_the_filtered_screen() {
         let mut app = demo_app();
         app.screen = Screen::Chats;
-        app.selected_chat = 1;
+        app.chatlist.selected_chat = 1;
         assert!(app.selection_in_current_filter());
         app.screen = Screen::Channels;
-        app.filter = ChatFilter::Channels;
+        app.chatlist.filter = ChatFilter::Channels;
         assert!(!app.selection_in_current_filter(), "a group is not a channel");
-        app.selected_chat = 5;
+        app.chatlist.selected_chat = 5;
         assert!(app.selection_in_current_filter());
         app.screen = Screen::Groups;
-        app.filter = ChatFilter::Groups;
+        app.chatlist.filter = ChatFilter::Groups;
         assert!(!app.selection_in_current_filter(), "a channel is not a group");
-        app.selected_chat = 1;
+        app.chatlist.selected_chat = 1;
         assert!(app.selection_in_current_filter());
         app.screen = Screen::Archived;
-        app.filter = ChatFilter::Archived;
-        app.selected_chat = 2;
+        app.chatlist.filter = ChatFilter::Archived;
+        app.chatlist.selected_chat = 2;
         assert!(!app.selection_in_current_filter(), "an unarchived chat is not archived");
-        app.selected_chat = 11;
+        app.chatlist.selected_chat = 11;
         assert!(app.selection_in_current_filter());
         app.screen = Screen::Starred;
-        app.selected_chat = 2;
+        app.chatlist.selected_chat = 2;
         assert!(app.selection_in_current_filter());
     }
 
@@ -4838,17 +4455,17 @@ mod tests {
         let mut app = demo_app();
         // The statements page_chats runs when a switch flips.
         app.enter_sends = false;
-        app.keep_archived = false;
+        app.chatlist.keep_archived = false;
         let doc = app.settings_json();
         assert_eq!(doc["enter_sends"], serde_json::json!(false));
         assert_eq!(doc["keep_archived"], serde_json::json!(false));
 
         let mut fresh = reload_from_document(&doc);
         fresh.enter_sends = true;
-        fresh.keep_archived = true;
+        fresh.chatlist.keep_archived = true;
         fresh.apply_settings_document(&doc);
         assert!(!fresh.enter_sends, "Enter sends survives the restart");
-        assert!(!fresh.keep_archived, "Keep chats archived survives the restart");
+        assert!(!fresh.chatlist.keep_archived, "Keep chats archived survives the restart");
     }
 
     /// Composer drafts were session-only. A
@@ -4859,10 +4476,10 @@ mod tests {
     fn parked_composer_drafts_round_trip_through_the_settings_document() {
         let mut app = demo_app();
         app.select_chat_now(2);
-        app.composer.draft = "a draft for the second chat".to_owned();
+        app.conversation.composer.draft = "a draft for the second chat".to_owned();
         app.select_chat_now(3);
         assert_eq!(
-            app.composer.chat_drafts.get(&2).map(String::as_str),
+            app.conversation.composer.chat_drafts.get(&2).map(String::as_str),
             Some("a draft for the second chat"),
             "the switch parks the draft under its chat"
         );
@@ -4875,7 +4492,7 @@ mod tests {
 
         let fresh = reload_from_document(&doc);
         assert_eq!(
-            fresh.composer.chat_drafts.get(&2).map(String::as_str),
+            fresh.conversation.composer.chat_drafts.get(&2).map(String::as_str),
             Some("a draft for the second chat"),
             "a fresh load parks the draft again"
         );
@@ -4891,7 +4508,7 @@ mod tests {
     fn open_composer_draft_round_trips_and_a_cleared_one_stays_gone() {
         let mut app = demo_app();
         app.select_chat_now(2);
-        app.composer.draft = "still typing this".to_owned();
+        app.conversation.composer.draft = "still typing this".to_owned();
         let doc = app.settings_json();
         assert_eq!(
             doc["drafts"]["2"],
@@ -4900,25 +4517,25 @@ mod tests {
         );
 
         let mut fresh = reload_from_document(&doc);
-        fresh.selected_chat = 2;
-        fresh.composer.draft = String::new();
+        fresh.chatlist.selected_chat = 2;
+        fresh.conversation.composer.draft = String::new();
         fresh.restore_open_draft();
-        assert_eq!(fresh.composer.draft, "still typing this");
+        assert_eq!(fresh.conversation.composer.draft, "still typing this");
         assert!(
-            !fresh.composer.chat_drafts.contains_key(&2),
+            !fresh.conversation.composer.chat_drafts.contains_key(&2),
             "the restored draft leaves the parked map"
         );
 
         // The send path clears the draft and persists: the
         // document no longer carries the chat's entry.
-        app.composer.draft.clear();
+        app.conversation.composer.draft.clear();
         let doc = app.settings_json();
         assert!(
             doc["drafts"].get("2").is_none(),
             "a cleared draft leaves the persisted set: {doc}"
         );
         let fresh = reload_from_document(&doc);
-        assert!(!fresh.composer.chat_drafts.contains_key(&2));
+        assert!(!fresh.conversation.composer.chat_drafts.contains_key(&2));
     }
 
     fn media_msg(id: u64, view_once: bool) -> Message {
@@ -4930,11 +4547,12 @@ mod tests {
     #[test]
     fn forward_refuses_view_once_and_still_forwards_plain_media() {
         let mut app = demo_app();
-        let source = app.chats[0].id;
-        let target = app.chats[1].id;
-        app.selected_chat = source;
-        app.conversation = vec![media_msg(9001, true), media_msg(9002, false)];
-        let count = |app: &App| app.chats.iter().find(|c| c.id == target).unwrap().messages.len();
+        let source = app.chatlist.chats[0].id;
+        let target = app.chatlist.chats[1].id;
+        app.chatlist.selected_chat = source;
+        app.conversation.conversation = vec![media_msg(9001, true), media_msg(9002, false)];
+        let count =
+            |app: &App| app.chatlist.chats.iter().find(|c| c.id == target).unwrap().messages.len();
         let before = count(&app);
 
         app.do_forward(9001, target);
@@ -4949,7 +4567,7 @@ mod tests {
     #[test]
     fn save_refuses_view_once_and_passes_plain_media_through() {
         let mut app = demo_app();
-        app.conversation = vec![media_msg(9001, true), media_msg(9002, false)];
+        app.conversation.conversation = vec![media_msg(9001, true), media_msg(9002, false)];
 
         app.download_media(9001);
         assert_eq!(app.notice_str(), Some("View-once media cannot be saved."));
@@ -4977,7 +4595,7 @@ mod tests {
         let mut app = demo_app();
         let chat_id = 2;
         {
-            let chat = app.chats.iter_mut().find(|c| c.id == chat_id).unwrap();
+            let chat = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap();
             let mut old = core::model::Message::theirs(990_001, "Sarah", "already due", "10:00");
             old.expires_at = 500;
             let mut future = core::model::Message::theirs(990_002, "Sarah", "not yet due", "10:01");
@@ -4986,9 +4604,9 @@ mod tests {
             chat.messages.push(future);
         }
         app.select_chat_now(chat_id);
-        assert!(app.conversation.iter().any(|m| m.id == 990_001));
+        assert!(app.conversation.conversation.iter().any(|m| m.id == 990_001));
         app.expire_disappearing_messages(1_000_000);
-        let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+        let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
         assert!(
             !chat.messages.iter().any(|m| m.id == 990_001),
             "the due message must leave the stored demo state"
@@ -4998,7 +4616,7 @@ mod tests {
             "a message whose timer has not run out must stay"
         );
         assert!(
-            !app.conversation.iter().any(|m| m.id == 990_001),
+            !app.conversation.conversation.iter().any(|m| m.id == 990_001),
             "the due message must leave the open conversation"
         );
         assert_eq!(chat.preview, "not yet due", "the preview falls back to the newest survivor");
@@ -5008,16 +4626,16 @@ mod tests {
     fn default_timer_seeds_groups_created_in_demo() {
         let mut app = demo_app();
         app.default_ephemeral_secs = 86_400;
-        app.groups.create_name = "Timer Test Group".to_owned();
-        app.groups.create_members = String::new();
+        app.panels.groups.create_name = "Timer Test Group".to_owned();
+        app.panels.groups.create_members = String::new();
         assert!(app.do_create_group());
-        let created = app.chats.iter().find(|c| c.title == "Timer Test Group").unwrap();
+        let created = app.chatlist.chats.iter().find(|c| c.title == "Timer Test Group").unwrap();
         assert_eq!(created.ephemeral_secs, 86_400, "the new group starts with the default timer");
         // With the default off, a group starts with no timer.
         app.default_ephemeral_secs = 0;
-        app.groups.create_name = "Plain Group".to_owned();
+        app.panels.groups.create_name = "Plain Group".to_owned();
         assert!(app.do_create_group());
-        let created = app.chats.iter().find(|c| c.title == "Plain Group").unwrap();
+        let created = app.chatlist.chats.iter().find(|c| c.title == "Plain Group").unwrap();
         assert_eq!(created.ephemeral_secs, 0);
     }
 
@@ -5025,13 +4643,13 @@ mod tests {
     fn create_community_in_demo_registers_a_resolvable_community() {
         let mut app = demo_app();
         // An empty name is refused and the form keeps its error.
-        app.community_create_name = "   ".to_owned();
+        app.panels.community_create_name = "   ".to_owned();
         assert!(!app.do_create_community());
-        assert!(app.community_create_error.is_some());
+        assert!(app.panels.community_create_error.is_some());
         // A named community is created locally: it appears in the
         // overview list, and its announcement chat resolves from
         // the session store without joining the chat list.
-        app.community_create_name = "Harbor Community".to_owned();
+        app.panels.community_create_name = "Harbor Community".to_owned();
         assert!(app.do_create_community());
         let created = app
             .communities()
@@ -5047,7 +4665,7 @@ mod tests {
             .expect("the announcement chat is stored");
         assert_eq!(announcement.community.as_deref(), Some("Harbor Community"));
         assert!(
-            !app.chats.iter().any(|c| c.id == created.announcement_chat_id),
+            !app.chatlist.chats.iter().any(|c| c.id == created.announcement_chat_id),
             "the announcement chat must not join the chat list"
         );
     }
@@ -5056,21 +4674,49 @@ mod tests {
     fn write_back_conversation_never_touches_live_state() {
         let mut app = demo_app();
         app.select_chat_now(1);
-        let stored_before: Vec<u64> =
-            app.chats.iter().find(|c| c.id == 1).unwrap().messages.iter().map(|m| m.id).collect();
-        app.conversation.push(core::model::Message::mine(990_003, "unsaved edit", "10:02"));
+        let stored_before: Vec<u64> = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == 1)
+            .unwrap()
+            .messages
+            .iter()
+            .map(|m| m.id)
+            .collect();
+        app.conversation.conversation.push(core::model::Message::mine(
+            990_003,
+            "unsaved edit",
+            "10:02",
+        ));
         // In live mode the helper is a hard no-op: the working
         // copy can never be written into stored chats.
         app.session.live_mode = true;
         app.write_back_conversation(1);
-        let stored: Vec<u64> =
-            app.chats.iter().find(|c| c.id == 1).unwrap().messages.iter().map(|m| m.id).collect();
+        let stored: Vec<u64> = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == 1)
+            .unwrap()
+            .messages
+            .iter()
+            .map(|m| m.id)
+            .collect();
         assert_eq!(stored, stored_before, "live mode must not accept demo write-backs");
         // In demo mode the same call is the normal switch path.
         app.session.live_mode = false;
         app.write_back_conversation(1);
-        let stored: Vec<u64> =
-            app.chats.iter().find(|c| c.id == 1).unwrap().messages.iter().map(|m| m.id).collect();
+        let stored: Vec<u64> = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == 1)
+            .unwrap()
+            .messages
+            .iter()
+            .map(|m| m.id)
+            .collect();
         assert!(stored.contains(&990_003), "demo mode writes the working copy back on switch");
     }
 
@@ -5093,18 +4739,19 @@ mod tests {
     fn composer_state_parks_and_restores_per_chat() {
         let mut app = demo_app();
         app.select_chat_now(2);
-        app.composer.draft = "draft for two".to_owned();
-        app.composer.staged.push(staged_photo("two.png"));
-        app.composer.staged_caption = "caption for two".to_owned();
-        app.composer.staged_chat = Some(2);
-        app.composer.reply_to = Some((2001, "Sarah Miller".to_owned(), "quoted".to_owned()));
-        app.composer.editing_id = Some(2001);
-        app.composer.poll_draft = Some(PollDraft {
+        app.conversation.composer.draft = "draft for two".to_owned();
+        app.conversation.composer.staged.push(staged_photo("two.png"));
+        app.conversation.composer.staged_caption = "caption for two".to_owned();
+        app.conversation.composer.staged_chat = Some(2);
+        app.conversation.composer.reply_to =
+            Some((2001, "Sarah Miller".to_owned(), "quoted".to_owned()));
+        app.conversation.composer.editing_id = Some(2001);
+        app.conversation.composer.poll_draft = Some(PollDraft {
             question: "Lunch?".to_owned(),
             options: vec!["Yes".to_owned(), "No".to_owned()],
             multiple: false,
         });
-        app.composer.location_draft = Some(LocationDraft {
+        app.conversation.composer.location_draft = Some(LocationDraft {
             name: "Office".to_owned(),
             latitude: "0".to_owned(),
             longitude: "0".to_owned(),
@@ -5114,36 +4761,60 @@ mod tests {
         // composed for chat 2 is visible, let alone sendable,
         // in chat 3.
         app.select_chat_now(3);
-        assert!(app.composer.draft.is_empty(), "the draft must park with its chat");
-        assert!(app.composer.staged.is_empty(), "staged files must park with their chat");
-        assert!(app.composer.staged_caption.is_empty());
-        assert_eq!(app.composer.staged_chat, None);
-        assert!(app.composer.reply_to.is_none(), "the quote target must park with its chat");
-        assert!(app.composer.editing_id.is_none(), "the edit target must park with its chat");
-        assert!(app.composer.poll_draft.is_none(), "the poll draft must park with its chat");
-        assert!(app.composer.location_draft.is_none());
-        assert_eq!(app.composer.chat_drafts.get(&2).map(String::as_str), Some("draft for two"));
-        assert!(app.composer.chat_parked.contains_key(&2));
+        assert!(app.conversation.composer.draft.is_empty(), "the draft must park with its chat");
+        assert!(
+            app.conversation.composer.staged.is_empty(),
+            "staged files must park with their chat"
+        );
+        assert!(app.conversation.composer.staged_caption.is_empty());
+        assert_eq!(app.conversation.composer.staged_chat, None);
+        assert!(
+            app.conversation.composer.reply_to.is_none(),
+            "the quote target must park with its chat"
+        );
+        assert!(
+            app.conversation.composer.editing_id.is_none(),
+            "the edit target must park with its chat"
+        );
+        assert!(
+            app.conversation.composer.poll_draft.is_none(),
+            "the poll draft must park with its chat"
+        );
+        assert!(app.conversation.composer.location_draft.is_none());
+        assert_eq!(
+            app.conversation.composer.chat_drafts.get(&2).map(String::as_str),
+            Some("draft for two")
+        );
+        assert!(app.conversation.composer.chat_parked.contains_key(&2));
 
         // A draft typed in chat 3 parks under 3, and returning
         // to chat 2 restores its full composer state.
-        app.composer.draft = "draft for three".to_owned();
+        app.conversation.composer.draft = "draft for three".to_owned();
         app.select_chat_now(2);
-        assert_eq!(app.composer.draft, "draft for two");
-        assert_eq!(app.composer.staged.len(), 1);
-        assert_eq!(app.composer.staged[0].name, "two.png");
-        assert_eq!(app.composer.staged_caption, "caption for two");
-        assert_eq!(app.composer.staged_chat, Some(2));
-        assert_eq!(app.composer.reply_to.as_ref().map(|(id, _, _)| *id), Some(2001));
-        assert_eq!(app.composer.editing_id, Some(2001));
-        assert_eq!(app.composer.poll_draft.as_ref().map(|d| d.question.as_str()), Some("Lunch?"));
-        assert_eq!(app.composer.location_draft.as_ref().map(|d| d.name.as_str()), Some("Office"));
-        assert_eq!(app.composer.chat_drafts.get(&3).map(String::as_str), Some("draft for three"));
+        assert_eq!(app.conversation.composer.draft, "draft for two");
+        assert_eq!(app.conversation.composer.staged.len(), 1);
+        assert_eq!(app.conversation.composer.staged[0].name, "two.png");
+        assert_eq!(app.conversation.composer.staged_caption, "caption for two");
+        assert_eq!(app.conversation.composer.staged_chat, Some(2));
+        assert_eq!(app.conversation.composer.reply_to.as_ref().map(|(id, _, _)| *id), Some(2001));
+        assert_eq!(app.conversation.composer.editing_id, Some(2001));
+        assert_eq!(
+            app.conversation.composer.poll_draft.as_ref().map(|d| d.question.as_str()),
+            Some("Lunch?")
+        );
+        assert_eq!(
+            app.conversation.composer.location_draft.as_ref().map(|d| d.name.as_str()),
+            Some("Office")
+        );
+        assert_eq!(
+            app.conversation.composer.chat_drafts.get(&3).map(String::as_str),
+            Some("draft for three")
+        );
 
         // And chat 3's draft comes back on the next switch.
         app.select_chat_now(3);
-        assert_eq!(app.composer.draft, "draft for three");
-        assert!(app.composer.staged.is_empty());
+        assert_eq!(app.conversation.composer.draft, "draft for three");
+        assert!(app.conversation.composer.staged.is_empty());
     }
 
     /// The edit boundary guard: an edit target minted in one
@@ -5154,17 +4825,19 @@ mod tests {
         let mut app = demo_app();
         app.select_chat_now(2);
         app.start_edit(2001);
-        assert_eq!(app.composer.editing_id, Some(2001));
+        assert_eq!(app.conversation.composer.editing_id, Some(2001));
 
         // In chat 3 the same call is a no-op everywhere: not in
         // the open conversation, not in chat 3's store copy, and
         // not in chat 2's store copy either.
         app.select_chat_now(3);
-        let before_3: Vec<String> = app.conversation.iter().map(|m| m.body.clone()).collect();
+        let before_3: Vec<String> =
+            app.conversation.conversation.iter().map(|m| m.body.clone()).collect();
         app.apply_edit(2001, "edited from afar");
-        let after_3: Vec<String> = app.conversation.iter().map(|m| m.body.clone()).collect();
+        let after_3: Vec<String> =
+            app.conversation.conversation.iter().map(|m| m.body.clone()).collect();
         assert_eq!(before_3, after_3, "a foreign edit target must not touch the open chat");
-        let stored_2 = app.chats.iter().find(|c| c.id == 2).unwrap();
+        let stored_2 = app.chatlist.chats.iter().find(|c| c.id == 2).unwrap();
         assert!(
             !stored_2.messages.iter().any(|m| m.body == "edited from afar"),
             "a foreign edit target must not reach its own chat from afar either"
@@ -5173,7 +4846,7 @@ mod tests {
         // Back in its own chat the edit applies normally.
         app.select_chat_now(2);
         app.apply_edit(2001, "edited properly");
-        let msg = app.conversation.iter().find(|m| m.id == 2001).unwrap();
+        let msg = app.conversation.conversation.iter().find(|m| m.id == 2001).unwrap();
         assert_eq!(msg.body, "edited properly");
         assert!(msg.edited);
     }
@@ -5190,14 +4863,15 @@ mod tests {
         app.session.sender_jids.insert(2001, "sarah@s.whatsapp.net".to_owned());
 
         // A target from the open conversation resolves.
-        app.composer.reply_to = Some((2001, "Sarah Miller".to_owned(), "hi".to_owned()));
+        app.conversation.composer.reply_to =
+            Some((2001, "Sarah Miller".to_owned(), "hi".to_owned()));
         let quoted = app.live_quote_for_reply().expect("an in-chat target must resolve");
         assert_eq!(quoted.message_id, "proto-2001");
         assert_eq!(quoted.sender_jid.as_deref(), Some("sarah@s.whatsapp.net"));
 
         // A target minted in chat 3 resolves to nothing here,
         // even though its protocol id is known globally.
-        app.composer.reply_to = Some((3001, "Alex".to_owned(), "hi".to_owned()));
+        app.conversation.composer.reply_to = Some((3001, "Alex".to_owned(), "hi".to_owned()));
         assert!(app.live_quote_for_reply().is_none(), "a foreign quote must not resolve");
     }
 
@@ -5210,11 +4884,11 @@ mod tests {
         app.select_chat_now(2);
         app.session.protocol_ids.insert(2001, "proto-2001".to_owned());
         // The reply was armed against the pre-edit text.
-        app.composer.reply_to =
+        app.conversation.composer.reply_to =
             Some((2001, "Sarah Miller".to_owned(), "original wording".to_owned()));
         // The author edits the message while the reply sits
         // armed in the composer.
-        if let Some(msg) = app.conversation.iter_mut().find(|m| m.id == 2001) {
+        if let Some(msg) = app.conversation.conversation.iter_mut().find(|m| m.id == 2001) {
             msg.body = "edited wording".to_owned();
             msg.edited = true;
         }
@@ -5231,12 +4905,12 @@ mod tests {
         let mut app = demo_app();
         app.select_chat_now(2);
         app.session.protocol_ids.insert(2001, "proto-2001".to_owned());
-        app.composer.reply_to =
+        app.conversation.composer.reply_to =
             Some((2001, "Sarah Miller".to_owned(), "the secret wording".to_owned()));
         // The revoke lands while the reply sits armed: the
         // mirror replaces the body with the placeholder,
         // exactly as `apply_revoke` does.
-        if let Some(msg) = app.conversation.iter_mut().find(|m| m.id == 2001) {
+        if let Some(msg) = app.conversation.conversation.iter_mut().find(|m| m.id == 2001) {
             msg.deleted = true;
             msg.body = "This message was deleted".to_owned();
         }
@@ -5259,9 +4933,9 @@ mod tests {
         let mut app = demo_app();
         app.select_chat_now(2);
         app.session.protocol_ids.insert(2001, "proto-2001".to_owned());
-        app.composer.reply_to =
+        app.conversation.composer.reply_to =
             Some((2001, "Sarah Miller".to_owned(), "the secret wording".to_owned()));
-        if let Some(msg) = app.conversation.iter_mut().find(|m| m.id == 2001) {
+        if let Some(msg) = app.conversation.conversation.iter_mut().find(|m| m.id == 2001) {
             msg.deleted = true;
             // The body still holds the wiped text, as a late
             // edit after the revoke would leave it.
@@ -5283,32 +4957,36 @@ mod tests {
     fn send_staged_refuses_a_stage_from_another_chat() {
         let mut app = demo_app();
         app.select_chat_now(2);
-        app.composer.staged.push(staged_photo("for-two.png"));
-        app.composer.staged_chat = Some(2);
+        app.conversation.composer.staged.push(staged_photo("for-two.png"));
+        app.conversation.composer.staged_chat = Some(2);
 
         // Simulate a switch that bypassed the parking entirely:
         // selection and conversation move, the stage stays live.
-        app.selected_chat = 3;
-        app.conversation = app.chats.iter().find(|c| c.id == 3).unwrap().messages.clone();
-        let stored_before = app.chats.iter().find(|c| c.id == 3).unwrap().messages.len();
+        app.chatlist.selected_chat = 3;
+        app.conversation.conversation =
+            app.chatlist.chats.iter().find(|c| c.id == 3).unwrap().messages.clone();
+        let stored_before = app.chatlist.chats.iter().find(|c| c.id == 3).unwrap().messages.len();
         let mut engaged = false;
         app.send_staged(&mut engaged);
         assert!(!engaged, "a refused send is not an engagement");
-        assert!(app.composer.staged.is_empty(), "the foreign stage is dropped");
-        assert_eq!(app.composer.staged_chat, None);
+        assert!(app.conversation.composer.staged.is_empty(), "the foreign stage is dropped");
+        assert_eq!(app.conversation.composer.staged_chat, None);
         assert!(app.notice.is_some(), "the refusal is surfaced, not silent");
         assert_eq!(
-            app.chats.iter().find(|c| c.id == 3).unwrap().messages.len(),
+            app.chatlist.chats.iter().find(|c| c.id == 3).unwrap().messages.len(),
             stored_before,
             "nothing may be delivered into the open chat"
         );
 
         // A stage owned by the open chat sends normally.
-        app.composer.staged.push(staged_photo("for-three.png"));
-        app.composer.staged_chat = Some(3);
+        app.conversation.composer.staged.push(staged_photo("for-three.png"));
+        app.conversation.composer.staged_chat = Some(3);
         app.send_staged(&mut engaged);
         assert!(engaged);
-        assert_eq!(app.chats.iter().find(|c| c.id == 3).unwrap().messages.len(), stored_before + 1);
+        assert_eq!(
+            app.chatlist.chats.iter().find(|c| c.id == 3).unwrap().messages.len(),
+            stored_before + 1
+        );
     }
 
     #[test]
@@ -5323,13 +5001,13 @@ mod tests {
         // Nothing of the take can be sent afterwards: finishing
         // is a no-op, no voice note lands in the newly opened
         // chat, and no send is counted.
-        let conversation_before = app.conversation.len();
-        let sent_before = app.sent_counter;
+        let conversation_before = app.conversation.conversation.len();
+        let sent_before = app.conversation.sent_counter;
         let mut engaged = false;
         app.finish_recording(&mut engaged);
         assert!(!engaged);
-        assert_eq!(app.conversation.len(), conversation_before);
-        assert_eq!(app.sent_counter, sent_before);
+        assert_eq!(app.conversation.conversation.len(), conversation_before);
+        assert_eq!(app.conversation.sent_counter, sent_before);
     }
 
     #[test]
@@ -5341,13 +5019,17 @@ mod tests {
         // the take survives it.
         app.select_chat_now(1);
         assert!(app.recorder.is_some(), "staying in the chat must keep the recording");
-        let before = app.conversation.len();
+        let before = app.conversation.conversation.len();
         let mut engaged = false;
         app.finish_recording(&mut engaged);
         assert!(app.recorder.is_none(), "finishing consumes the recorder");
         assert!(engaged);
-        assert_eq!(app.conversation.len(), before + 1, "the voice note lands in its own chat");
-        let last = app.conversation.last().expect("the sent note is last");
+        assert_eq!(
+            app.conversation.conversation.len(),
+            before + 1,
+            "the voice note lands in its own chat"
+        );
+        let last = app.conversation.conversation.last().expect("the sent note is last");
         assert!(
             matches!(last.kind, core::model::MessageKind::Voice { secs: 1, .. }),
             "the sent note is the recorded second"
@@ -5566,27 +5248,28 @@ mod tests {
         // in the fixture, the working copy and the detached
         // chat included, so the counts below are this test's
         // own.
-        for chat in &mut app.chats {
+        for chat in &mut app.chatlist.chats {
             for msg in &mut chat.messages {
                 msg.starred = false;
             }
         }
-        for msg in &mut app.conversation {
+        for msg in &mut app.conversation.conversation {
             msg.starred = false;
         }
-        if let Some(detached) = &mut app.detached_chat {
+        if let Some(detached) = &mut app.conversation.detached_chat {
             for msg in &mut detached.messages {
                 msg.starred = false;
             }
         }
         let index = app
+            .chatlist
             .chats
             .iter()
-            .position(|c| c.id != app.selected_chat)
+            .position(|c| c.id != app.chatlist.selected_chat)
             .expect("a non-open demo chat exists");
-        let chat_id = app.chats[index].id;
-        app.chats[index].messages = core::model::demo_messages_for(chat_id);
-        app.chats[index].messages[0].starred = true;
+        let chat_id = app.chatlist.chats[index].id;
+        app.chatlist.chats[index].messages = core::model::demo_messages_for(chat_id);
+        app.chatlist.chats[index].messages[0].starred = true;
         {
             let memo = app.starred_view();
             assert_eq!(memo.entries.len(), 1, "the starred message is in the view");
@@ -5599,7 +5282,7 @@ mod tests {
         assert_eq!(key, app.starred_key(), "an unchanged input set keeps the key");
         // A query that matches nothing empties the visible
         // rows without touching the entries.
-        app.starred_search = "no-such-text".to_owned();
+        app.panels.starred_search = "no-such-text".to_owned();
         assert_ne!(key, app.starred_key(), "the query rides in the key");
         {
             let memo = app.starred_view();
@@ -5607,8 +5290,8 @@ mod tests {
             assert!(memo.visible.is_empty());
         }
         // Unstarring moves the key and empties the view.
-        app.starred_search = String::new();
-        app.chats[index].messages[0].starred = false;
+        app.panels.starred_search = String::new();
+        app.chatlist.chats[index].messages[0].starred = false;
         assert!(app.starred_view().entries.is_empty());
     }
 
@@ -5673,15 +5356,23 @@ mod tests {
         let mut app = demo_app();
         app.select_chat_now(2);
         for delivery in [core::model::Delivery::Sending, core::model::Delivery::Failed] {
-            app.conversation.iter_mut().find(|m| m.id == 2001).unwrap().delivery = Some(delivery);
+            app.conversation.conversation.iter_mut().find(|m| m.id == 2001).unwrap().delivery =
+                Some(delivery);
             app.start_edit(2001);
-            assert_eq!(app.composer.editing_id, None, "no edit arms on an unsettled echo");
-            assert!(app.composer.draft.is_empty(), "the draft is untouched");
+            assert_eq!(
+                app.conversation.composer.editing_id, None,
+                "no edit arms on an unsettled echo"
+            );
+            assert!(app.conversation.composer.draft.is_empty(), "the draft is untouched");
         }
-        app.conversation.iter_mut().find(|m| m.id == 2001).unwrap().delivery =
+        app.conversation.conversation.iter_mut().find(|m| m.id == 2001).unwrap().delivery =
             Some(core::model::Delivery::Delivered);
         app.start_edit(2001);
-        assert_eq!(app.composer.editing_id, Some(2001), "a settled message edits normally");
+        assert_eq!(
+            app.conversation.composer.editing_id,
+            Some(2001),
+            "a settled message edits normally"
+        );
     }
 
     /// QA flag lands on the conversation at narrow widths.

@@ -149,10 +149,10 @@ impl App {
     fn portrait_tab_go(&mut self, screen: Screen) {
         self.screen = screen;
         self.conversation_open = false;
-        self.filter = screen.filter();
-        self.open_community = None;
-        self.community_home_from_overview = false;
-        self.community_origin = None;
+        self.chatlist.filter = screen.filter();
+        self.panels.open_community = None;
+        self.panels.community_home_from_overview = false;
+        self.panels.community_origin = None;
     }
 
     /// The bottom navigation bar: four tabs in the phone order
@@ -170,7 +170,7 @@ impl App {
     pub(crate) fn draw_bottom_nav(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let motion = self.motion;
-        let unread = total_unread(&self.chats);
+        let unread = total_unread(&self.chatlist.chats);
         let mut go: Option<Screen> = None;
         let bar = nav_bar_rect(root.ctx().content_rect());
         egui::Area::new(egui::Id::unique("bottom_nav"))
@@ -280,7 +280,7 @@ impl App {
                     .on_hover_text(crate::i18n::t("chats.new_chat"));
             });
         if clicked {
-            self.new_chat.open = true;
+            self.panels.new_chat.open = true;
         }
     }
 

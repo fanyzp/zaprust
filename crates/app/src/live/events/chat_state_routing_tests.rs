@@ -337,12 +337,12 @@ pub(super) fn participant_add_refresh_dispatch_failure_strands_nothing() {
     // notice the GroupMembers answer will settle.
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
     app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
-    app.groups.share_history = false;
+    app.panels.groups.share_history = false;
     app.group_participant_op(chat_id, Some(ADDR.to_owned()), backend::ParticipantOp::Add);
     assert!(matches!(cmd_rx.try_recv(), Ok(BackendCommand::GroupParticipants { .. })));
     assert!(matches!(cmd_rx.try_recv(), Ok(BackendCommand::FetchGroupMembers { .. })));
     assert_eq!(
-        app.groups.participant_add_awaiting,
+        app.panels.groups.participant_add_awaiting,
         Some((chat_id, ADDR.to_owned())),
         "control: a dispatched add arms the awaiting state"
     );
@@ -365,8 +365,8 @@ pub(super) fn participant_add_refresh_dispatch_failure_strands_nothing() {
     for _attempt in 0..200 {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
         app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
-        app.groups.share_history = false;
-        app.groups.live_members.insert(
+        app.panels.groups.share_history = false;
+        app.panels.groups.live_members.insert(
             chat_id,
             vec![crate::state::MemberRow {
                 address: "6281111111111@s.whatsapp.net".to_owned(),
@@ -376,7 +376,7 @@ pub(super) fn participant_add_refresh_dispatch_failure_strands_nothing() {
                 member_label: None,
             }],
         );
-        app.groups.members_requested.insert(chat_id);
+        app.panels.groups.members_requested.insert(chat_id);
         let consumer = std::thread::spawn(move || {
             let mut first: Option<BackendCommand> = None;
             loop {
@@ -440,15 +440,15 @@ pub(super) fn participant_add_refresh_dispatch_failure_strands_nothing() {
     // The awaiting flag must not be stranded against a
     // fetch that never left.
     assert_eq!(
-        app.groups.participant_add_awaiting, None,
+        app.panels.groups.participant_add_awaiting, None,
         "the add-awaiting state settles when the refresh dispatch fails"
     );
     // The member cache must not be dropped for a refresh
     // that never left, unless the dock's fetch-once mark
     // is released so the panel re-asks.
     assert!(
-        app.groups.live_members.contains_key(&chat_id)
-            || !app.groups.members_requested.contains(&chat_id),
+        app.panels.groups.live_members.contains_key(&chat_id)
+            || !app.panels.groups.members_requested.contains(&chat_id),
         "the member list is kept, or the dock is free to re-ask for it"
     );
 }
@@ -572,15 +572,18 @@ pub(super) fn seed_chat(
 ) {
     tx.send(arrival_upsert()).unwrap();
     drain_all(app, ctx);
-    assert!(app.chats.iter().any(|c| c.id == jid_id(CHAT_JID)), "the upsert seeds the chat");
+    assert!(
+        app.chatlist.chats.iter().any(|c| c.id == jid_id(CHAT_JID)),
+        "the upsert seeds the chat"
+    );
 }
 
 pub(super) fn chat_muted(app: &App) -> bool {
-    app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").muted
+    app.chatlist.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").muted
 }
 
 pub(super) fn chat_favorite(app: &App) -> bool {
-    app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").favorite
+    app.chatlist.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").favorite
 }
 
 pub(super) fn archived_favorites(app: &App) -> Vec<String> {
@@ -625,11 +628,11 @@ pub(super) fn archived_muted(app: &App) -> bool {
 }
 
 pub(super) fn chat_pinned(app: &App) -> bool {
-    app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").pinned
+    app.chatlist.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").pinned
 }
 
 pub(super) fn chat_archived(app: &App) -> bool {
-    app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").archived
+    app.chatlist.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").archived
 }
 
 pub(super) fn store_row(app: &App) -> LiveChat {
@@ -709,7 +712,7 @@ pub(super) fn mute_toggle_sends_the_backend_command() {
 }
 
 pub(super) fn chat_locked(app: &App) -> bool {
-    app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").locked
+    app.chatlist.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").locked
 }
 
 /// Row 103: locking a chat sends the Lock command, flips
@@ -728,10 +731,10 @@ pub(super) fn lock_toggle_sends_applies_and_confirms() {
     );
     assert!(chat_locked(&app), "the local flip applies at once");
     assert!(store_row(&app).locked, "the archive write-through carries the lock");
-    assert!(app.pending_lock_actions.contains_key(&chat_id));
+    assert!(app.conversation.pending_lock_actions.contains_key(&chat_id));
     tx.send(BackendEvent::LockChanged { chat_jid: CHAT_JID.to_owned(), locked: true }).unwrap();
     drain_all(&mut app, &ctx);
-    assert!(app.pending_lock_actions.is_empty(), "the report settles the lock");
+    assert!(app.conversation.pending_lock_actions.is_empty(), "the report settles the lock");
     assert!(chat_locked(&app));
 }
 
@@ -753,7 +756,7 @@ pub(super) fn failed_lock_rolls_back() {
     drain_all(&mut app, &ctx);
     assert!(!chat_locked(&app), "the failed lock rolls back");
     assert!(!store_row(&app).locked, "the archive row rolls back with it");
-    assert!(app.pending_lock_actions.is_empty());
+    assert!(app.conversation.pending_lock_actions.is_empty());
 }
 
 /// Row 103: a lock made on another device (a LockChanged
@@ -832,10 +835,11 @@ pub(super) fn favorites_filter_lists_only_flagged_live_chats() {
     drain_all(&mut app, &ctx);
     app.apply_favorite(jid_id(CHAT_JID), true);
 
-    let out = core::filter::filter_chats(&app.chats, core::filter::ChatFilter::Favorites, "");
+    let out =
+        core::filter::filter_chats(&app.chatlist.chats, core::filter::ChatFilter::Favorites, "");
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].id, jid_id(CHAT_JID));
-    let all = core::filter::filter_chats(&app.chats, core::filter::ChatFilter::All, "");
+    let all = core::filter::filter_chats(&app.chatlist.chats, core::filter::ChatFilter::All, "");
     assert_eq!(all.len(), 2, "the unfiltered list still shows both chats");
 }
 
@@ -863,7 +867,7 @@ pub(super) fn favorite_survives_into_a_new_session_from_the_same_archive() {
     // The start_live load: convert the archived rows, then
     // overlay the archive's favorite flags.
     let stored = app.session.live.as_ref().unwrap().store.as_ref().unwrap().chats().unwrap();
-    app.chats = stored.iter().map(to_chat).collect();
+    app.chatlist.chats = stored.iter().map(to_chat).collect();
     assert!(!chat_favorite(&app), "the conversion alone carries no favorite");
     app.apply_stored_favorites();
     assert!(chat_favorite(&app), "the overlay restores the recorded favorite");
@@ -989,11 +993,11 @@ pub(super) fn own_profile_read_back_populates_the_editor() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
     tx.send(own_profile("Real Name", "Real about")).unwrap();
     drain_all(&mut app, &ctx);
-    let account = app.my_profile.account.as_ref().expect("the account is adopted");
+    let account = app.panels.my_profile.account.as_ref().expect("the account is adopted");
     assert_eq!(account.name, "Real Name");
-    assert_eq!(app.my_profile.name, "Real Name");
-    assert_eq!(app.my_profile.about, "Real about");
-    assert!(!app.my_profile.live_dirty());
+    assert_eq!(app.panels.my_profile.name, "Real Name");
+    assert_eq!(app.panels.my_profile.about, "Real about");
+    assert!(!app.panels.my_profile.live_dirty());
     assert!(cmd_rx.try_recv().is_err(), "adopting a read-back sends nothing back");
 }
 
@@ -1004,16 +1008,16 @@ pub(super) fn own_profile_read_back_does_not_clobber_a_dirty_editor() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     tx.send(own_profile("Account Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
-    app.my_profile.name = "Typed Name".to_owned();
+    app.panels.my_profile.name = "Typed Name".to_owned();
     tx.send(own_profile("Changed Elsewhere", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
-    assert_eq!(app.my_profile.name, "Typed Name", "the edit buffer is untouched");
+    assert_eq!(app.panels.my_profile.name, "Typed Name", "the edit buffer is untouched");
     assert_eq!(
-        app.my_profile.account.as_ref().unwrap().name,
+        app.panels.my_profile.account.as_ref().unwrap().name,
         "Changed Elsewhere",
         "the account truth still advances"
     );
-    assert!(app.my_profile.live_dirty(), "the buffer now differs from the account");
+    assert!(app.panels.my_profile.live_dirty(), "the buffer now differs from the account");
 }
 
 /// Opening the editor asks the backend for a fresh read-back.
@@ -1021,7 +1025,7 @@ pub(super) fn own_profile_read_back_does_not_clobber_a_dirty_editor() {
 pub(super) fn open_my_profile_requests_a_fresh_read_back() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
     app.open_my_profile();
-    assert!(app.my_profile_open);
+    assert!(app.panels.my_profile_open);
     assert_eq!(cmd_rx.try_recv().unwrap(), BackendCommand::FetchOwnProfile);
 }
 
@@ -1035,9 +1039,9 @@ pub(super) fn own_profile_save_sends_changed_fields_and_resolves_on_the_read_bac
     tx.send(own_profile("Account Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
 
-    app.my_profile.name = "New Name".to_owned();
+    app.panels.my_profile.name = "New Name".to_owned();
     app.save_my_profile();
-    assert_eq!(app.my_profile.save_phase, crate::profile::SavePhase::Saving);
+    assert_eq!(app.panels.my_profile.save_phase, crate::profile::SavePhase::Saving);
     assert_eq!(
         cmd_rx.try_recv().unwrap(),
         BackendCommand::UpdateOwnProfile {
@@ -1050,8 +1054,8 @@ pub(super) fn own_profile_save_sends_changed_fields_and_resolves_on_the_read_bac
 
     tx.send(own_profile("New Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
-    assert_eq!(app.my_profile.save_phase, crate::profile::SavePhase::Idle);
-    assert_eq!(app.my_profile.name, "New Name");
+    assert_eq!(app.panels.my_profile.save_phase, crate::profile::SavePhase::Idle);
+    assert_eq!(app.panels.my_profile.name, "New Name");
     assert_eq!(app.notice_str(), Some(crate::i18n::t("profile.my_saved").as_str()));
 }
 
@@ -1064,11 +1068,11 @@ pub(super) fn an_own_profile_save_on_a_dead_channel_does_not_strand_saving() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
     tx.send(own_profile("Account Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
-    app.my_profile.name = "New Name".to_owned();
+    app.panels.my_profile.name = "New Name".to_owned();
     drop(cmd_rx);
     app.save_my_profile();
     assert_ne!(
-        app.my_profile.save_phase,
+        app.panels.my_profile.save_phase,
         crate::profile::SavePhase::Saving,
         "the phase must settle on a dispatch failure"
     );
@@ -1103,7 +1107,7 @@ pub(super) fn the_my_profile_panel_fits_the_minimum_window() {
             crate::profile::draw_my_profile_panel(
                 ctx,
                 tokens,
-                &mut app.my_profile,
+                &mut app.panels.my_profile,
                 true,
                 motion,
                 mode,
@@ -1164,7 +1168,7 @@ pub(super) fn own_profile_save_failure_reverts_and_reports() {
     tx.send(own_profile("Account Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
 
-    app.my_profile.name = "Rejected Name".to_owned();
+    app.panels.my_profile.name = "Rejected Name".to_owned();
     app.save_my_profile();
     tx.send(BackendEvent::OwnProfileSaveFailed {
         message: "Profile change failed: the name cannot be empty.".to_owned(),
@@ -1172,18 +1176,18 @@ pub(super) fn own_profile_save_failure_reverts_and_reports() {
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.my_profile.save_phase,
+        app.panels.my_profile.save_phase,
         crate::profile::SavePhase::Failed(
             "Profile change failed: the name cannot be empty.".to_owned()
         )
     );
-    assert_eq!(app.my_profile.name, "Account Name", "buffers revert to the account");
+    assert_eq!(app.panels.my_profile.name, "Account Name", "buffers revert to the account");
 
     tx.send(own_profile("Account Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
-    assert_eq!(app.my_profile.name, "Account Name");
+    assert_eq!(app.panels.my_profile.name, "Account Name");
     assert!(
-        matches!(app.my_profile.save_phase, crate::profile::SavePhase::Failed(_)),
+        matches!(app.panels.my_profile.save_phase, crate::profile::SavePhase::Failed(_)),
         "the failure stays visible until the next attempt"
     );
 }
@@ -1198,10 +1202,10 @@ pub(super) fn own_profile_save_is_refused_until_linked() {
     drain_all(&mut app, &ctx);
     app.session.live.as_mut().unwrap().status = LinkStatus::WaitingQr;
     assert_eq!(app.my_profile_mode(), crate::profile::MyProfileMode::NotLinked);
-    app.my_profile.name = "New Name".to_owned();
+    app.panels.my_profile.name = "New Name".to_owned();
     app.save_my_profile();
     assert!(cmd_rx.try_recv().is_err(), "no command leaves while unlinked");
-    assert_eq!(app.my_profile.save_phase, crate::profile::SavePhase::Idle);
+    assert_eq!(app.panels.my_profile.save_phase, crate::profile::SavePhase::Idle);
 }
 
 /// The blocked set no longer persists in the plaintext
@@ -1621,7 +1625,7 @@ pub(super) fn arrival_upsert_jid(jid: &str) -> BackendEvent {
 }
 
 pub(super) fn chat_unread(app: &App) -> u32 {
-    app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").unread
+    app.chatlist.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").unread
 }
 
 pub(super) fn mirror_starred(app: &App, chat_id: u64, msg_id: u64) -> bool {
@@ -1792,7 +1796,7 @@ pub(super) fn server_chat_read_changed_clears_unread_without_sending_receipts() 
 
     // Even a genuine local read action afterwards finds
     // nothing to mark: the receipts are gone for good.
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.note_read_engagement();
     assert!(cmd_rx.try_recv().is_err(), "no receipts go out after the remote read");
 }
@@ -1877,7 +1881,7 @@ pub(super) fn self_read_receipt_clears_unread_without_sending_receipts() {
 
     // A genuine local read action afterwards finds
     // nothing left to mark.
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.note_read_engagement();
     assert!(cmd_rx.try_recv().is_err(), "no receipts go out after the remote read");
 }
@@ -2078,7 +2082,7 @@ pub(super) fn self_read_receipt_resolves_against_the_archive_when_unmirrored() {
     }
     // The badge stands at two in the mirror and the
     // archive, with no mirrored rows and no queue.
-    if let Some(chat) = app.chats.iter_mut().find(|c| c.id == chat_id) {
+    if let Some(chat) = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
         chat.unread = 2;
     }
     app.persist_chat_row(chat_id);
@@ -2095,7 +2099,7 @@ pub(super) fn self_read_receipt_resolves_against_the_archive_when_unmirrored() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(chat.unread, 0, "the archive-resolved read clears the badge");
     let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
     let row = store
@@ -2468,7 +2472,13 @@ pub(super) fn stale_history_count_does_not_replace_a_known_one() {
 pub(super) fn stale_activity_does_not_move_the_chat_preview() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     let preview_of = |app: &App| {
-        app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").preview.clone()
+        app.chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == jid_id(CHAT_JID))
+            .expect("chat exists")
+            .preview
+            .clone()
     };
     let upsert_with_preview = |preview: &str, timestamp: i64| {
         BackendEvent::ChatUpsert(LiveChat {
@@ -2563,7 +2573,13 @@ pub(super) fn stale_activity_does_not_move_the_chat_preview() {
 pub(super) fn batched_stale_upsert_does_not_split_the_preview() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     let preview_of = |app: &App| {
-        app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").preview.clone()
+        app.chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == jid_id(CHAT_JID))
+            .expect("chat exists")
+            .preview
+            .clone()
     };
     let upsert_with_preview = |preview: &str, timestamp: i64| {
         BackendEvent::ChatUpsert(LiveChat {
@@ -2636,7 +2652,13 @@ pub(super) fn batched_stale_upsert_does_not_split_the_preview() {
 pub(super) fn stale_upsert_cannot_regress_the_archive_preview_behind_a_send() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     let preview_of = |app: &App| {
-        app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).expect("chat exists").preview.clone()
+        app.chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == jid_id(CHAT_JID))
+            .expect("chat exists")
+            .preview
+            .clone()
     };
     let upsert = |preview: &str, timestamp: i64| LiveChat {
         jid: CHAT_JID.to_owned(),
@@ -2718,7 +2740,7 @@ pub(super) fn batched_delete_is_not_undone_by_a_queued_upsert() {
     };
     tx.send(counted_upsert(4)).unwrap();
     drain_all(&mut app, &ctx);
-    assert!(app.chats.iter().any(|c| c.id == chat_id));
+    assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id));
     assert!(archived(&app));
 
     // One batch: an upsert (queued for the flush), then
@@ -2726,7 +2748,7 @@ pub(super) fn batched_delete_is_not_undone_by_a_queued_upsert() {
     tx.send(counted_upsert(4)).unwrap();
     tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned() }).unwrap();
     drain_all(&mut app, &ctx);
-    assert!(app.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
+    assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
     assert!(!archived(&app), "and the queued upsert does not resurrect its archive row");
 
     // Delete first, then an upsert, in one batch: the
@@ -2734,7 +2756,7 @@ pub(super) fn batched_delete_is_not_undone_by_a_queued_upsert() {
     tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned() }).unwrap();
     tx.send(counted_upsert(2)).unwrap();
     drain_all(&mut app, &ctx);
-    assert!(app.chats.iter().any(|c| c.id == chat_id), "the re-created chat is listed");
+    assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "the re-created chat is listed");
     assert!(archived(&app), "and archived");
     assert_eq!(chat_unread(&app), 2);
     assert_eq!(store_row(&app).unread, 2);
@@ -2800,7 +2822,7 @@ pub(super) fn batched_removals_are_not_undone_by_queued_messages() {
     drain_all(&mut app, &ctx);
     assert_eq!(stored(&app), 0, "the clear takes the queued message too");
     assert!(
-        app.chats.iter().any(|c| c.id == jid_id(CHAT_JID)),
+        app.chatlist.chats.iter().any(|c| c.id == jid_id(CHAT_JID)),
         "the chat itself stays after a clear"
     );
 
@@ -3193,7 +3215,8 @@ pub(super) fn a_batched_delete_of_the_newest_falls_the_preview_back() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let mirror = app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).unwrap().preview.clone();
+    let mirror =
+        app.chatlist.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).unwrap().preview.clone();
     assert_eq!(mirror, "older text", "mirror preview after the batched delete");
     assert_eq!(store_row(&app).preview, "older text", "archive preview after the delete");
 }
@@ -3228,7 +3251,7 @@ pub(super) fn a_delete_of_the_newest_restores_the_survivors_preview_anatomy() {
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHAT_JID);
     {
-        let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+        let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
         assert_eq!(chat.preview, "my photo caption");
         assert!(chat.preview_mine, "control: the photo is mine");
         assert_eq!(chat.preview_delivery, Some(core::model::Delivery::Read));
@@ -3240,7 +3263,7 @@ pub(super) fn a_delete_of_the_newest_restores_the_survivors_preview_anatomy() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(chat.preview, "older text");
     assert!(!chat.preview_mine, "the survivor is not mine: no ticks may paint");
     assert_eq!(chat.preview_delivery, None);
@@ -3272,7 +3295,8 @@ pub(super) fn a_revoke_of_the_newest_message_moves_the_preview_to_the_placeholde
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let mirror = app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).unwrap().preview.clone();
+    let mirror =
+        app.chatlist.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).unwrap().preview.clone();
     assert_eq!(mirror, "This message was deleted", "mirror preview after the revoke");
     assert_eq!(
         store_row(&app).preview,
@@ -3332,7 +3356,7 @@ pub(super) fn a_refresh_after_a_restart_keeps_the_revoked_placeholder() {
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.chats.iter().find(|c| c.id == chat_id).unwrap().preview,
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview,
         "newer text",
         "control: the newer message is the preview"
     );
@@ -3344,7 +3368,7 @@ pub(super) fn a_refresh_after_a_restart_keeps_the_revoked_placeholder() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let preview = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(
         preview, "This message was deleted",
         "mirror preview after the fallback must stay the placeholder"
@@ -3391,10 +3415,11 @@ pub(super) fn a_delete_for_me_beyond_the_mirror_keeps_the_revoked_placeholder() 
         row.preview = "deleted newest".to_string();
         st.upsert_chat(&row).unwrap();
     }
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "deleted newest".to_string();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview =
+        "deleted newest".to_string();
     let msg_id = crate::live::message_id(CHAT_JID, "newest-id");
     app.apply_message_deleted_for_me(chat_id, CHAT_JID, msg_id, "newest-id");
-    let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let preview = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(
         preview, "This message was deleted",
         "the archive fallback must keep the revoked placeholder"
@@ -3432,7 +3457,8 @@ pub(super) fn an_edit_beyond_the_mirror_moves_the_preview() {
         row.preview = "pre edit".to_string();
         store.upsert_chat(&row).unwrap();
     }
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "pre edit".to_string();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview =
+        "pre edit".to_string();
     tx.send(BackendEvent::MessageEdited {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "arch-only".to_owned(),
@@ -3446,7 +3472,7 @@ pub(super) fn an_edit_beyond_the_mirror_moves_the_preview() {
         store.messages(CHAT_JID).unwrap()[0].0.body.clone()
     };
     assert_eq!(archived_body, "post edit", "the archive message row takes the edit");
-    let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let preview = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(preview, "post edit", "the mirror preview follows an unmirrored edit");
     assert_eq!(store_row(&app).preview, "post edit", "the archive preview follows too");
 }
@@ -3476,12 +3502,12 @@ pub(super) fn a_group_delete_restores_the_survivors_preview_sender() {
         false,
     ));
     {
-        let chat = app.chats.iter_mut().find(|c| c.id == chat_id).unwrap();
+        let chat = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap();
         chat.kind = core::model::ChatKind::Group;
         chat.preview_sender = Some("Alice".to_owned());
     }
     app.apply_message_deleted_for_me(chat_id, CHAT_JID, message_id(CHAT_JID, "g2"), "g2");
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(chat.preview, "bob text", "the preview falls back to the survivor");
     assert_eq!(
         chat.preview_sender.as_deref(),
@@ -3522,7 +3548,8 @@ pub(super) fn an_edit_of_the_newest_message_moves_the_preview() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let mirror = app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).unwrap().preview.clone();
+    let mirror =
+        app.chatlist.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).unwrap().preview.clone();
     assert_eq!(mirror, "edited version", "mirror preview after the edit");
     assert_eq!(store_row(&app).preview, "edited version", "archive preview after the edit");
 }
@@ -3544,7 +3571,7 @@ pub(super) fn an_edit_of_a_tied_message_the_preview_does_not_name_keeps_the_prev
     }
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHAT_JID);
-    let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let preview = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(preview, "B body", "the later tied message is the preview");
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "tie-a",
@@ -3556,7 +3583,7 @@ pub(super) fn an_edit_of_a_tied_message_the_preview_does_not_name_keeps_the_prev
     )))
     .unwrap();
     drain_all(&mut app, &ctx);
-    let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let preview = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(
         preview, "B body",
         "an edit of the tied message the preview does not name must not steal it"
@@ -3587,7 +3614,8 @@ pub(super) fn an_echo_tied_with_the_newest_keeps_the_preview_after_its_confirmat
     let mut echo = Message::mine(echo_id, "my reply".to_owned(), "…");
     echo.delivery = Some(Delivery::Sending);
     app.session.live.as_mut().unwrap().push_message(chat_id, BASE_TS + 100, echo, None);
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "my reply".to_string();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview =
+        "my reply".to_string();
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "proto-e",
         CHAT_JID,
@@ -3608,7 +3636,7 @@ pub(super) fn an_echo_tied_with_the_newest_keeps_the_preview_after_its_confirmat
     )))
     .unwrap();
     drain_all(&mut app, &ctx);
-    let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let preview = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(
         preview, "my reply",
         "the tied non-source edit must not steal the preview from the confirmed echo"
@@ -3772,11 +3800,13 @@ pub(super) fn a_reupsert_of_a_revoked_newest_message_keeps_the_deleted_placehold
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let mirror = app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).unwrap().preview.clone();
+    let mirror =
+        app.chatlist.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).unwrap().preview.clone();
     assert_eq!(mirror, "This message was deleted", "control: the revoke placeholder");
     tx.send(upsert()).unwrap();
     drain_all(&mut app, &ctx);
-    let mirror = app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).unwrap().preview.clone();
+    let mirror =
+        app.chatlist.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).unwrap().preview.clone();
     assert_eq!(mirror, "This message was deleted", "the re-upsert must not resurrect the body");
     assert_eq!(store_row(&app).preview, "This message was deleted", "nor in the archive");
 }
@@ -3878,7 +3908,7 @@ pub(super) fn a_retired_echo_that_sourced_the_preview_keeps_the_confirmed_rows_e
         };
         session.messages.entry(chat_id).or_default().push((BASE_TS + 220, echo));
     }
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "v1".to_owned();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "v1".to_owned();
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "older-1",
         CHAT_JID,
@@ -3890,7 +3920,7 @@ pub(super) fn a_retired_echo_that_sourced_the_preview_keeps_the_confirmed_rows_e
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.preview_sources.get(&chat_id),
+        app.chatlist.preview_sources.get(&chat_id),
         Some(&(BASE_TS + 220, 9_000_021)),
         "the memo names the echo before its retirement"
     );
@@ -3905,7 +3935,7 @@ pub(super) fn a_retired_echo_that_sourced_the_preview_keeps_the_confirmed_rows_e
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.preview_sources.get(&chat_id),
+        app.chatlist.preview_sources.get(&chat_id),
         Some(&(BASE_TS + 100, confirmed_id)),
         "the memo follows the confirmed row after the retirement"
     );
@@ -3919,7 +3949,7 @@ pub(super) fn a_retired_echo_that_sourced_the_preview_keeps_the_confirmed_rows_e
     )))
     .unwrap();
     drain_all(&mut app, &ctx);
-    let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let preview = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(preview, "v2", "the confirmed row's edit moves the preview");
     assert_eq!(store_row(&app).preview, "v2", "and the archive agrees");
 }
@@ -3966,7 +3996,7 @@ pub(super) fn a_confirmed_send_gains_its_time_and_advances_the_chat_row() {
         crate::live::fmt_time(BASE_TS + 300),
         "the confirmed echo shows the time it was sent"
     );
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(chat.preview, "my reply", "the row preview advances to the sent message");
     assert_eq!(
         chat.time,
@@ -3994,7 +4024,7 @@ pub(super) fn a_message_sent_bind_of_the_memo_source_keeps_the_rows_edits_fresh(
         };
         session.messages.entry(chat_id).or_default().push((BASE_TS + 220, echo));
     }
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "v1".to_owned();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "v1".to_owned();
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "older-1",
         CHAT_JID,
@@ -4006,7 +4036,7 @@ pub(super) fn a_message_sent_bind_of_the_memo_source_keeps_the_rows_edits_fresh(
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.preview_sources.get(&chat_id),
+        app.chatlist.preview_sources.get(&chat_id),
         Some(&(BASE_TS + 220, 9_000_021)),
         "the memo names the echo before the bind"
     );
@@ -4017,7 +4047,7 @@ pub(super) fn a_message_sent_bind_of_the_memo_source_keeps_the_rows_edits_fresh(
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.preview_sources.get(&chat_id),
+        app.chatlist.preview_sources.get(&chat_id),
         Some(&(BASE_TS + 220, confirmed_id)),
         "the memo follows the renamed row"
     );
@@ -4031,7 +4061,7 @@ pub(super) fn a_message_sent_bind_of_the_memo_source_keeps_the_rows_edits_fresh(
     )))
     .unwrap();
     drain_all(&mut app, &ctx);
-    let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let preview = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(preview, "v2", "the renamed row's edit moves the preview");
     assert_eq!(store_row(&app).preview, "v2", "and the archive agrees");
 }
@@ -4411,8 +4441,13 @@ pub(super) fn a_reupsert_of_a_previously_revoked_message_keeps_the_placeholder()
     let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
     let row = mirror.iter().find(|(_, m)| m.id == mid).expect("the row is mirrored");
     assert!(row.1.deleted, "the re-upserted row stays deleted in the mirror");
-    let preview =
-        app.chats.iter().find(|c| c.id == chat_id).map(|c| c.preview.clone()).unwrap_or_default();
+    let preview = app
+        .chatlist
+        .chats
+        .iter()
+        .find(|c| c.id == chat_id)
+        .map(|c| c.preview.clone())
+        .unwrap_or_default();
     assert_ne!(preview, "revoked secret", "the preview never quotes the revoked body");
 }
 
@@ -4481,8 +4516,13 @@ pub(super) fn a_trim_during_a_deferred_flush_keeps_survivor_edits_fresh() {
     )))
     .unwrap();
     drain_all(&mut app, &ctx);
-    let preview =
-        app.chats.iter().find(|c| c.id == chat_id).map(|c| c.preview.clone()).unwrap_or_default();
+    let preview = app
+        .chatlist
+        .chats
+        .iter()
+        .find(|c| c.id == chat_id)
+        .map(|c| c.preview.clone())
+        .unwrap_or_default();
     assert_eq!(preview, "survivor edited", "the surviving newest edit moves the preview");
 }
 
@@ -4554,7 +4594,7 @@ pub(super) fn photo_fetch_releases_when_the_dispatch_fails() {
     tx.send(BackendEvent::MessageUpsert(photo_message("fetch-fail-photo", BASE_TS, false)))
         .unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "fetch-fail-photo");
     drop(cmd_rx);
     app.ensure_photo_fetch(mid);
@@ -4576,7 +4616,7 @@ pub(super) fn media_fetches_release_when_the_dispatch_fails() {
     tx.send(BackendEvent::MessageUpsert(video_message("fetch-fail-video", BASE_TS, false, false)))
         .unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     drop(cmd_rx);
     let sticker_mid = message_id(CHAT_JID, "fetch-fail-sticker");
     app.ensure_sticker_fetch(sticker_mid);
@@ -4627,7 +4667,7 @@ pub(super) fn seed_open_message(app: &mut App, from_me: bool) -> u64 {
         BASE_TS,
         from_me,
     ));
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     app.sync_conversation();
     message_id(CHAT_JID, "m1")
 }
@@ -4641,7 +4681,7 @@ pub(super) fn download_releases_when_the_dispatch_fails() {
     seed_chat(&mut app, &tx, &ctx);
     tx.send(BackendEvent::MessageUpsert(photo_message("dl-1", BASE_TS, false))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     app.sync_conversation();
     let mid = message_id(CHAT_JID, "dl-1");
     drop(cmd_rx);
@@ -4686,7 +4726,7 @@ pub(super) fn delete_for_everyone_waits_for_the_dispatch() {
     let mid = seed_open_message(&mut app, false);
     drop(cmd_rx);
     app.delete_for_everyone(mid);
-    let row = app.conversation.iter().find(|m| m.id == mid).expect("the row stays");
+    let row = app.conversation.conversation.iter().find(|m| m.id == mid).expect("the row stays");
     assert!(!row.deleted, "no tombstone lands when the revoke never left");
 }
 
@@ -4699,7 +4739,7 @@ pub(super) fn star_toggle_waits_for_the_dispatch() {
     let mid = seed_open_message(&mut app, false);
     drop(cmd_rx);
     app.toggle_star_message(mid);
-    let row = app.conversation.iter().find(|m| m.id == mid).expect("the row stays");
+    let row = app.conversation.conversation.iter().find(|m| m.id == mid).expect("the row stays");
     assert!(!row.starred, "the mirror star waits for the dispatch");
     let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
     let archived = store.messages(CHAT_JID).unwrap();
@@ -4716,7 +4756,7 @@ pub(super) fn pin_and_keep_toggles_wait_for_the_dispatch() {
     let mid = seed_open_message(&mut app, false);
     drop(cmd_rx);
     app.toggle_pin_message(mid, backend::PinDuration::Days7);
-    let row = app.conversation.iter().find(|m| m.id == mid).expect("the row stays");
+    let row = app.conversation.conversation.iter().find(|m| m.id == mid).expect("the row stays");
     assert!(!row.pinned, "the mirror pin waits for the dispatch");
     let (mut app2, tx2, ctx2, cmd_rx2) = live_app();
     seed_chat(&mut app2, &tx2, &ctx2);
@@ -4725,12 +4765,12 @@ pub(super) fn pin_and_keep_toggles_wait_for_the_dispatch() {
         LiveMessage::text("k1", CHAT_JID, Some("Sender".to_owned()), "fleeting", BASE_TS, false);
     msg.expires_at = BASE_TS + 100;
     app2.apply_message_upsert(&msg);
-    app2.selected_chat = chat_id;
+    app2.chatlist.selected_chat = chat_id;
     app2.sync_conversation();
     let kmid = message_id(CHAT_JID, "k1");
     drop(cmd_rx2);
     app2.toggle_keep_message(kmid);
-    let row = app2.conversation.iter().find(|m| m.id == kmid).expect("the row stays");
+    let row = app2.conversation.conversation.iter().find(|m| m.id == kmid).expect("the row stays");
     assert!(!row.kept, "the mirror keep waits for the dispatch");
 }
 
@@ -4743,11 +4783,14 @@ pub(super) fn reaction_and_edit_wait_for_the_dispatch() {
     let mid = seed_open_message(&mut app, true);
     drop(cmd_rx);
     app.apply_reaction(mid, "\u{1f44d}");
-    let row = app.conversation.iter().find(|m| m.id == mid).expect("the row stays");
+    let row = app.conversation.conversation.iter().find(|m| m.id == mid).expect("the row stays");
     assert!(row.reactions.is_empty(), "the reaction waits for the dispatch");
-    assert!(!app.my_reactions.contains_key(&mid), "my reaction waits for the dispatch");
+    assert!(
+        !app.conversation.my_reactions.contains_key(&mid),
+        "my reaction waits for the dispatch"
+    );
     app.apply_edit(mid, "edited body");
-    let row = app.conversation.iter().find(|m| m.id == mid).expect("the row stays");
+    let row = app.conversation.conversation.iter().find(|m| m.id == mid).expect("the row stays");
     assert_eq!(row.body, "hello body", "the edit waits for the dispatch");
 }
 
@@ -4777,17 +4820,20 @@ pub(super) fn editing_an_unsettled_echo_is_refused() {
     }
     app.sync_conversation();
     app.start_edit(mid);
-    assert_eq!(app.composer.editing_id, None, "an unsettled echo cannot be armed for editing");
+    assert_eq!(
+        app.conversation.composer.editing_id, None,
+        "an unsettled echo cannot be armed for editing"
+    );
     // The composer send path applies an edit only for an
     // armed target; unarmed, nothing is dispatched.
-    if let Some(edit_id) = app.composer.editing_id {
+    if let Some(edit_id) = app.conversation.composer.editing_id {
         app.apply_edit(edit_id, "edited body");
     }
     let dispatched_edit = std::iter::from_fn(|| cmd_rx.try_recv().ok())
         .any(|command| matches!(command, BackendCommand::EditMessage { .. }));
     assert!(!dispatched_edit, "no edit leaves for a message that never landed");
     app.sync_conversation();
-    let row = app.conversation.iter().find(|m| m.id == mid).expect("the row stays");
+    let row = app.conversation.conversation.iter().find(|m| m.id == mid).expect("the row stays");
     assert_eq!(row.body, "hello body", "the original body stands");
 }
 
@@ -4814,7 +4860,7 @@ pub(super) fn a_text_edit_snapshot_from_an_ended_session_is_not_spent_by_the_nex
     });
     assert_eq!(left, Some("a corrected body".to_owned()), "control: the edit left");
     assert_eq!(
-        app.pending_edits.get(&mid),
+        app.conversation.pending_edits.get(&mid),
         Some(&("hello body".to_owned(), false)),
         "control: the snapshot holds the pre-edit body"
     );
@@ -4826,7 +4872,7 @@ pub(super) fn a_text_edit_snapshot_from_an_ended_session_is_not_spent_by_the_nex
     // Discriminating assert: the snapshot is gone at
     // the boundary, not spent by the next session.
     assert!(
-        !app.pending_edits.contains_key(&mid),
+        !app.conversation.pending_edits.contains_key(&mid),
         "the ended session's edit snapshot does not survive the boundary"
     );
 }
@@ -4854,7 +4900,7 @@ pub(super) fn a_text_edit_snapshot_from_a_crashed_run_is_not_spent_by_the_restar
     });
     assert_eq!(left, Some("a corrected body".to_owned()), "control: the edit left");
     assert_eq!(
-        app.pending_edits.get(&mid),
+        app.conversation.pending_edits.get(&mid),
         Some(&("hello body".to_owned(), false)),
         "control: the snapshot holds the pre-edit body"
     );
@@ -4867,7 +4913,7 @@ pub(super) fn a_text_edit_snapshot_from_a_crashed_run_is_not_spent_by_the_restar
     // Discriminating assert: the snapshot is gone at
     // the crash boundary, not spent by the restarted run.
     assert!(
-        !app.pending_edits.contains_key(&mid),
+        !app.conversation.pending_edits.contains_key(&mid),
         "the crashed run's edit snapshot does not survive the crash boundary"
     );
 }
@@ -4889,27 +4935,30 @@ fn a_crash_releases_every_in_flight_snapshot_and_latch() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     // One entry in each snapshot or latch whose
     // settling event belonged to the crashed run.
-    app.pending_reactions.insert(42, Some("👍".to_owned()));
-    app.pending_channel_reactions.insert(42, vec![("👍".to_owned(), 1)]);
-    app.pending_stars.insert(42, true);
-    app.pending_pins.insert(42, true);
-    app.pending_keeps.insert(42, true);
-    app.pending_chat_actions.insert((42, "archive"), (false, false, false, 0));
-    app.pending_lock_actions.insert(42, true);
-    app.pending_blocks.insert(42, false);
-    app.pending_leave.insert(42, false);
-    app.pending_timers.insert(42, 3_600);
-    app.pending_revokes.insert(42, false);
-    app.pending_delete_for_me.insert(42, (7, photo_message("m-del", BASE_TS, false), BASE_TS));
-    app.pending_clears.insert(42, true);
-    app.pending_chat_deletes.insert(42);
-    app.business.pending_label_saves.insert("l1".to_owned(), None);
-    app.business.pending_chat_labels.insert(("l1".to_owned(), CHAT_JID.to_owned()), true);
-    app.business
+    app.conversation.pending_reactions.insert(42, Some("👍".to_owned()));
+    app.conversation.pending_channel_reactions.insert(42, vec![("👍".to_owned(), 1)]);
+    app.conversation.pending_stars.insert(42, true);
+    app.conversation.pending_pins.insert(42, true);
+    app.conversation.pending_keeps.insert(42, true);
+    app.conversation.pending_chat_actions.insert((42, "archive"), (false, false, false, 0));
+    app.conversation.pending_lock_actions.insert(42, true);
+    app.conversation.pending_blocks.insert(42, false);
+    app.conversation.pending_leave.insert(42, false);
+    app.conversation.pending_timers.insert(42, 3_600);
+    app.conversation.pending_revokes.insert(42, false);
+    app.conversation
+        .pending_delete_for_me
+        .insert(42, (7, photo_message("m-del", BASE_TS, false), BASE_TS));
+    app.conversation.pending_clears.insert(42, true);
+    app.conversation.pending_chat_deletes.insert(42);
+    app.panels.business.pending_label_saves.insert("l1".to_owned(), None);
+    app.panels.business.pending_chat_labels.insert(("l1".to_owned(), CHAT_JID.to_owned()), true);
+    app.panels
+        .business
         .pending_message_labels
         .insert(("l1".to_owned(), CHAT_JID.to_owned(), "m1".to_owned()), false);
-    app.business.pending_quick_saves.insert("q1".to_owned(), None);
-    app.business.order_dialog = Some(crate::state::OrderDialog {
+    app.panels.business.pending_quick_saves.insert("q1".to_owned(), None);
+    app.panels.business.order_dialog = Some(crate::state::OrderDialog {
         chat_jid: CHAT_JID.to_owned(),
         order_id: "o1".to_owned(),
         item_count: 1,
@@ -4918,54 +4967,69 @@ fn a_crash_releases_every_in_flight_snapshot_and_latch() {
         status: "paid".to_owned(),
         state: crate::state::OrderDialogState::Loading,
     });
-    app.groups.create_pending = true;
-    app.groups.participant_add_awaiting = Some((42, CHAT_JID.to_owned()));
+    app.panels.groups.create_pending = true;
+    app.panels.groups.participant_add_awaiting = Some((42, CHAT_JID.to_owned()));
     app.calls.outgoing_video = true;
     app.calls.outgoing_link = true;
     app.media.downloads.insert(42);
-    app.updates.reaction_pending.insert("st1".to_owned(), None);
-    app.updates.status_privacy_synced = true;
+    app.panels.updates.reaction_pending.insert("st1".to_owned(), None);
+    app.panels.updates.status_privacy_synced = true;
     app.session.contact_about_requested.insert(CHAT_JID.to_owned());
-    app.new_chat.checking = Some("+62".to_owned());
+    app.panels.new_chat.checking = Some("+62".to_owned());
     // Preservation control: a recorded profile fetch
     // failure is the retry latch, not in-flight
     // state, and the boundary deliberately keeps it.
-    app.business.profiles_failed.insert(CHAT_JID.to_owned(), "boom".to_owned());
+    app.panels.business.profiles_failed.insert(CHAT_JID.to_owned(), "boom".to_owned());
 
     tx.send(BackendEvent::Crashed { summary: "worker died".to_owned(), restarted: true }).unwrap();
     drain_all(&mut app, &ctx);
 
     assert!(app.session.live.is_some(), "control: the session restarts in place");
-    assert!(app.pending_reactions.is_empty(), "reaction snapshot released");
-    assert!(app.pending_channel_reactions.is_empty(), "channel reaction snapshot released");
-    assert!(app.pending_stars.is_empty(), "star snapshot released");
-    assert!(app.pending_pins.is_empty(), "pin snapshot released");
-    assert!(app.pending_keeps.is_empty(), "keep snapshot released");
-    assert!(app.pending_chat_actions.is_empty(), "chat action snapshot released");
-    assert!(app.pending_lock_actions.is_empty(), "lock action snapshot released");
-    assert!(app.pending_blocks.is_empty(), "block snapshot released");
-    assert!(app.pending_leave.is_empty(), "leave snapshot released");
-    assert!(app.pending_timers.is_empty(), "timer snapshot released");
-    assert!(app.pending_revokes.is_empty(), "revoke snapshot released");
-    assert!(app.pending_delete_for_me.is_empty(), "delete-for-me snapshot released");
-    assert!(app.pending_clears.is_empty(), "clear snapshot released");
-    assert!(app.pending_chat_deletes.is_empty(), "chat delete snapshot released");
-    assert!(app.business.pending_label_saves.is_empty(), "label save snapshot released");
-    assert!(app.business.pending_chat_labels.is_empty(), "chat label snapshot released");
-    assert!(app.business.pending_message_labels.is_empty(), "message label snapshot released");
-    assert!(app.business.pending_quick_saves.is_empty(), "quick reply snapshot released");
-    assert!(app.business.order_dialog.is_none(), "the order dialog's Loading state released");
-    assert!(!app.groups.create_pending, "the group create claim released");
-    assert!(app.groups.participant_add_awaiting.is_none(), "the participant add wait released");
+    assert!(app.conversation.pending_reactions.is_empty(), "reaction snapshot released");
+    assert!(
+        app.conversation.pending_channel_reactions.is_empty(),
+        "channel reaction snapshot released"
+    );
+    assert!(app.conversation.pending_stars.is_empty(), "star snapshot released");
+    assert!(app.conversation.pending_pins.is_empty(), "pin snapshot released");
+    assert!(app.conversation.pending_keeps.is_empty(), "keep snapshot released");
+    assert!(app.conversation.pending_chat_actions.is_empty(), "chat action snapshot released");
+    assert!(app.conversation.pending_lock_actions.is_empty(), "lock action snapshot released");
+    assert!(app.conversation.pending_blocks.is_empty(), "block snapshot released");
+    assert!(app.conversation.pending_leave.is_empty(), "leave snapshot released");
+    assert!(app.conversation.pending_timers.is_empty(), "timer snapshot released");
+    assert!(app.conversation.pending_revokes.is_empty(), "revoke snapshot released");
+    assert!(app.conversation.pending_delete_for_me.is_empty(), "delete-for-me snapshot released");
+    assert!(app.conversation.pending_clears.is_empty(), "clear snapshot released");
+    assert!(app.conversation.pending_chat_deletes.is_empty(), "chat delete snapshot released");
+    assert!(app.panels.business.pending_label_saves.is_empty(), "label save snapshot released");
+    assert!(app.panels.business.pending_chat_labels.is_empty(), "chat label snapshot released");
+    assert!(
+        app.panels.business.pending_message_labels.is_empty(),
+        "message label snapshot released"
+    );
+    assert!(app.panels.business.pending_quick_saves.is_empty(), "quick reply snapshot released");
+    assert!(
+        app.panels.business.order_dialog.is_none(),
+        "the order dialog's Loading state released"
+    );
+    assert!(!app.panels.groups.create_pending, "the group create claim released");
+    assert!(
+        app.panels.groups.participant_add_awaiting.is_none(),
+        "the participant add wait released"
+    );
     assert!(!app.calls.outgoing_video, "the outgoing video adoption flag released");
     assert!(!app.calls.outgoing_link, "the outgoing link adoption flag released");
     assert!(app.media.downloads.is_empty(), "the in-flight download set released");
-    assert!(app.updates.reaction_pending.is_empty(), "status reaction snapshot released");
-    assert!(!app.updates.status_privacy_synced, "the status privacy adoption latch released");
+    assert!(app.panels.updates.reaction_pending.is_empty(), "status reaction snapshot released");
+    assert!(
+        !app.panels.updates.status_privacy_synced,
+        "the status privacy adoption latch released"
+    );
     assert!(app.session.contact_about_requested.is_empty(), "about fetch marks released");
-    assert!(app.new_chat.checking.is_none(), "the number lookup in flight released");
+    assert!(app.panels.new_chat.checking.is_none(), "the number lookup in flight released");
     assert_eq!(
-        app.business.profiles_failed.get(CHAT_JID).map(String::as_str),
+        app.panels.business.profiles_failed.get(CHAT_JID).map(String::as_str),
         Some("boom"),
         "the failure latch is kept on purpose"
     );
@@ -4987,10 +5051,10 @@ fn logout_clears_the_unlinked_accounts_mirrors() {
     mine.from_me = true;
     mine.author_name = None;
     app.apply_status_received(mine);
-    app.updates.viewed.insert("st1".to_owned());
-    app.updates.status_muted.insert(CHAT_JID.to_owned());
-    app.updates.reaction_actors.insert("st1".to_owned(), std::collections::HashMap::new());
-    app.updates.viewer = Some(crate::state::StatusViewer {
+    app.panels.updates.viewed.insert("st1".to_owned());
+    app.panels.updates.status_muted.insert(CHAT_JID.to_owned());
+    app.panels.updates.reaction_actors.insert("st1".to_owned(), std::collections::HashMap::new());
+    app.panels.updates.viewer = Some(crate::state::StatusViewer {
         author_jid: CHAT_JID.to_owned(),
         mine: false,
         index: 0,
@@ -5000,39 +5064,45 @@ fn logout_clears_the_unlinked_accounts_mirrors() {
         dispatched: None,
         show_viewers: false,
     });
-    app.updates.status_viewers.insert("st1".to_owned(), vec![(CHAT_JID.to_owned(), BASE_TS)]);
+    app.panels
+        .updates
+        .status_viewers
+        .insert("st1".to_owned(), vec![(CHAT_JID.to_owned(), BASE_TS)]);
     app.session.contact_about.insert(CHAT_JID.to_owned(), "busy".to_owned());
     app.session.privacy_state.insert("lastseen".to_owned(), "none".to_owned());
     app.session.privacy_exception_lists.insert("lastseen".to_owned(), vec![CHAT_JID.to_owned()]);
-    app.business.own_profile = Some(None);
-    app.business.own_profile_failed = Some("boom".to_owned());
-    app.pending_stars.insert(42, true);
-    app.groups.create_pending = true;
+    app.panels.business.own_profile = Some(None);
+    app.panels.business.own_profile_failed = Some("boom".to_owned());
+    app.conversation.pending_stars.insert(42, true);
+    app.panels.groups.create_pending = true;
     // Preservation control: the other contacts'
     // profile failure latch is kept (see above).
-    app.business.profiles_failed.insert(CHAT_JID.to_owned(), "boom".to_owned());
-    assert!(!app.updates.feed.is_empty(), "control: the feed was seeded");
-    assert!(!app.updates.mine.is_empty(), "control: my statuses were seeded");
+    app.panels.business.profiles_failed.insert(CHAT_JID.to_owned(), "boom".to_owned());
+    assert!(!app.panels.updates.feed.is_empty(), "control: the feed was seeded");
+    assert!(!app.panels.updates.mine.is_empty(), "control: my statuses were seeded");
 
     app.end_live_session();
 
     assert!(app.session.live.is_none(), "control: the session is gone");
-    assert!(app.updates.feed.is_empty(), "the unlinked account's statuses leave with it");
-    assert!(app.updates.mine.is_empty(), "the unlinked account's own statuses leave with it");
-    assert!(app.updates.viewed.is_empty(), "viewed marks cleared");
-    assert!(app.updates.status_muted.is_empty(), "status mutes cleared");
-    assert!(app.updates.reaction_actors.is_empty(), "reaction viewers cleared");
-    assert!(app.updates.status_viewers.is_empty(), "status viewer lists cleared");
-    assert!(app.updates.viewer.is_none(), "the open status viewer cleared");
+    assert!(app.panels.updates.feed.is_empty(), "the unlinked account's statuses leave with it");
+    assert!(
+        app.panels.updates.mine.is_empty(),
+        "the unlinked account's own statuses leave with it"
+    );
+    assert!(app.panels.updates.viewed.is_empty(), "viewed marks cleared");
+    assert!(app.panels.updates.status_muted.is_empty(), "status mutes cleared");
+    assert!(app.panels.updates.reaction_actors.is_empty(), "reaction viewers cleared");
+    assert!(app.panels.updates.status_viewers.is_empty(), "status viewer lists cleared");
+    assert!(app.panels.updates.viewer.is_none(), "the open status viewer cleared");
     assert!(app.session.contact_about.is_empty(), "about mirrors cleared");
     assert!(app.session.privacy_state.is_empty(), "privacy values cleared");
     assert!(app.session.privacy_exception_lists.is_empty(), "privacy exception lists cleared");
-    assert!(app.business.own_profile.is_none(), "the own business profile cleared");
-    assert!(app.business.own_profile_failed.is_none(), "the own profile failure cleared");
-    assert!(app.pending_stars.is_empty(), "logout releases in-flight state too");
-    assert!(!app.groups.create_pending, "logout releases the group create claim too");
+    assert!(app.panels.business.own_profile.is_none(), "the own business profile cleared");
+    assert!(app.panels.business.own_profile_failed.is_none(), "the own profile failure cleared");
+    assert!(app.conversation.pending_stars.is_empty(), "logout releases in-flight state too");
+    assert!(!app.panels.groups.create_pending, "logout releases the group create claim too");
     assert!(
-        app.business.profiles_failed.contains_key(CHAT_JID),
+        app.panels.business.profiles_failed.contains_key(CHAT_JID),
         "the failure latch is kept on purpose"
     );
 }
@@ -5047,12 +5117,12 @@ pub(super) fn chat_actions_wait_for_the_dispatch() {
     drop(cmd_rx);
     app.apply_chat_action(chat_id, true, false, false);
     assert!(
-        !app.chats.iter().find(|c| c.id == chat_id).unwrap().archived,
+        !app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().archived,
         "the archive flip waits for the dispatch"
     );
     app.mark_chat_unread(chat_id);
     assert_eq!(
-        app.chats.iter().find(|c| c.id == chat_id).unwrap().unread,
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().unread,
         0,
         "the unread mark waits for the dispatch"
     );
@@ -5068,23 +5138,23 @@ pub(super) fn more_chat_actions_wait_for_the_dispatch() {
     drop(cmd_rx);
     app.apply_mute_for(chat_id, crate::live::MuteChoice::Always);
     assert!(
-        !app.chats.iter().find(|c| c.id == chat_id).unwrap().muted,
+        !app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().muted,
         "the mute waits for the dispatch"
     );
     app.apply_lock_chat(chat_id, true);
     assert!(
-        !app.chats.iter().find(|c| c.id == chat_id).unwrap().locked,
+        !app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().locked,
         "the lock waits for the dispatch"
     );
     app.set_disappearing_timer(chat_id, 86_400);
     assert_eq!(
-        app.chats.iter().find(|c| c.id == chat_id).unwrap().ephemeral_secs,
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().ephemeral_secs,
         0,
         "the timer waits for the dispatch"
     );
     app.leave_group(chat_id);
     assert!(
-        !app.chats.iter().find(|c| c.id == chat_id).unwrap().archived,
+        !app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().archived,
         "the leave archive waits for the dispatch"
     );
     app.toggle_block_contact(chat_id);
@@ -5099,10 +5169,10 @@ pub(super) fn member_label_pending_releases_when_the_dispatch_fails() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
-    app.groups.member_label_draft = "Crew".to_owned();
+    app.panels.groups.member_label_draft = "Crew".to_owned();
     drop(cmd_rx);
     app.set_own_member_label(chat_id);
-    assert!(app.groups.member_label_pending.is_none(), "the pending flag releases");
+    assert!(app.panels.groups.member_label_pending.is_none(), "the pending flag releases");
 }
 
 /// A group-picture dispatch failure keeps the
@@ -6122,12 +6192,12 @@ pub(super) fn a_failed_member_fetch_for_a_call_can_be_retried() {
     drop(cmd_rx);
     app.ensure_call_members();
     assert!(
-        !app.groups.members_requested.contains(&chat_id),
+        !app.panels.groups.members_requested.contains(&chat_id),
         "the fetch-once mark releases when the dispatch fails"
     );
     app.ensure_call_members();
     assert!(
-        !app.groups.members_requested.contains(&chat_id),
+        !app.panels.groups.members_requested.contains(&chat_id),
         "a retry is not refused by a stranded mark"
     );
 }
@@ -6667,12 +6737,12 @@ pub(super) fn label_toggles_wait_for_the_dispatch() {
     drop(cmd_rx);
     app.set_chat_label("lbl-1", chat_id, true);
     assert!(
-        !app.business.chat_labels.get(CHAT_JID).is_some_and(|set| set.contains("lbl-1")),
+        !app.panels.business.chat_labels.get(CHAT_JID).is_some_and(|set| set.contains("lbl-1")),
         "the chat label association waits for the dispatch"
     );
     app.set_message_label("lbl-1", chat_id, mid, true);
     assert!(
-        app.business.message_labels.values().all(|set| !set.contains("lbl-1")),
+        app.panels.business.message_labels.values().all(|set| !set.contains("lbl-1")),
         "the message label association waits for the dispatch"
     );
 }
@@ -6714,7 +6784,7 @@ pub(super) fn a_duplicate_first_catalog_page_does_not_duplicate_products() {
     };
     app.apply_catalog_fetched(CHAT_JID.to_owned(), vec![product.clone()], None);
     app.apply_catalog_fetched(CHAT_JID.to_owned(), vec![product], None);
-    let state = app.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
+    let state = app.panels.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
     assert_eq!(state.products.len(), 1, "one first page lands once");
 }
 
@@ -6738,7 +6808,7 @@ pub(super) fn a_failed_second_page_on_an_empty_catalog_keeps_its_load_more() {
     app.apply_catalog_fetched(CHAT_JID.to_owned(), vec![hidden], Some("page-2".to_owned()));
     app.apply_catalog_fetch_failed(CHAT_JID.to_owned(), "boom".to_owned());
     assert!(
-        app.business.catalogs.get(CHAT_JID).is_some_and(|s| s.offers_next_page()),
+        app.panels.business.catalogs.get(CHAT_JID).is_some_and(|s| s.offers_next_page()),
         "control: the cursor survives"
     );
     let tokens = app.tokens();
@@ -6754,7 +6824,7 @@ pub(super) fn a_failed_second_page_on_an_empty_catalog_keeps_its_load_more() {
         crate::profile::business::catalog_body(
             &mut root,
             tokens,
-            &mut app.business,
+            &mut app.panels.business,
             CHAT_JID,
             &mut commands,
         );
@@ -6785,7 +6855,7 @@ pub(super) fn a_catalog_dispatch_failure_releases_the_loading_flag() {
         image_url: None,
     };
     app.apply_catalog_fetched(CHAT_JID.to_owned(), vec![visible], Some("page-2".to_owned()));
-    if let Some(state) = app.business.catalogs.get_mut(CHAT_JID) {
+    if let Some(state) = app.panels.business.catalogs.get_mut(CHAT_JID) {
         state.loading = true;
     }
     drop(cmd_rx);
@@ -6793,7 +6863,7 @@ pub(super) fn a_catalog_dispatch_failure_releases_the_loading_flag() {
         chat_jid: CHAT_JID.to_owned(),
         after: Some("page-2".to_owned()),
     }]);
-    let state = app.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
+    let state = app.panels.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
     assert!(!state.loading, "the loading flag releases on dispatch failure");
     assert!(state.failed.is_some(), "the failure lands as the catalog's failure text");
 }
@@ -6825,7 +6895,7 @@ pub(super) fn media_fetches_in_flight_at_session_end_are_released_and_refetchabl
     });
     tx.send(BackendEvent::MessageUpsert(poster)).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let photo_mid = message_id(CHAT_JID, "ph-1");
     let failed_mid = message_id(CHAT_JID, "ph-2");
     let sticker_mid = message_id(CHAT_JID, "stk-1");
@@ -6919,7 +6989,7 @@ pub(super) fn media_fetches_in_flight_at_session_end_are_released_and_refetchabl
     make_real(&mut app);
     tx2.send(BackendEvent::MessageUpsert(photo_message("ph-1", BASE_TS, false))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     app.ensure_photo_fetch(photo_mid);
     assert_eq!(
         app.media.photo_fetch.get(&photo_mid),
@@ -6956,7 +7026,7 @@ pub(super) fn media_fetches_in_flight_at_a_crash_are_released_and_refetchable() 
     });
     tx.send(BackendEvent::MessageUpsert(poster)).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let photo_mid = message_id(CHAT_JID, "ph-1");
     let failed_mid = message_id(CHAT_JID, "ph-2");
     let sticker_mid = message_id(CHAT_JID, "stk-1");
@@ -7065,9 +7135,9 @@ pub(super) fn a_synced_sticker_fetch_in_flight_at_session_end_is_reasked_in_the_
     // successful FetchStickerByRef dispatch: the hash
     // sits in the in-flight set with no texture, no
     // bytes and no failure entry.
-    app.picker.synced_sticker_fetching.insert("a22-sticker-hash".to_owned());
+    app.conversation.picker.synced_sticker_fetching.insert("a22-sticker-hash".to_owned());
     assert!(
-        app.picker.synced_sticker_fetching.contains("a22-sticker-hash"),
+        app.conversation.picker.synced_sticker_fetching.contains("a22-sticker-hash"),
         "control: the set contains the hash"
     );
     // The session ends with the fetch unsettled: its
@@ -7077,7 +7147,7 @@ pub(super) fn a_synced_sticker_fetch_in_flight_at_session_end_is_reasked_in_the_
     // Discriminating assert: the in-flight set goes with
     // the session, as the five media fetch maps do.
     assert!(
-        app.picker.synced_sticker_fetching.is_empty(),
+        app.conversation.picker.synced_sticker_fetching.is_empty(),
         "the ended session's synced sticker fetch mark is released"
     );
     // Session 2 in the same app run: a fresh harness
@@ -7088,10 +7158,10 @@ pub(super) fn a_synced_sticker_fetch_in_flight_at_session_end_is_reasked_in_the_
     let (mut app2, _tx2, _ctx2, _cmd_rx2) = live_app();
     app.session.live = app2.session.live.take();
     assert!(
-        app.picker.synced_sticker_textures.get("a22-sticker-hash").is_none()
-            && !app.picker.synced_sticker_bytes.contains_key("a22-sticker-hash")
-            && !app.picker.synced_sticker_fetching.contains("a22-sticker-hash")
-            && !app.picker.synced_sticker_failed.contains("a22-sticker-hash"),
+        app.conversation.picker.synced_sticker_textures.get("a22-sticker-hash").is_none()
+            && !app.conversation.picker.synced_sticker_bytes.contains_key("a22-sticker-hash")
+            && !app.conversation.picker.synced_sticker_fetching.contains("a22-sticker-hash")
+            && !app.conversation.picker.synced_sticker_failed.contains("a22-sticker-hash"),
         "the next session's picker guard re-asks for the hash"
     );
 }
@@ -7102,23 +7172,23 @@ pub(super) fn a_synced_sticker_fetch_in_flight_at_session_end_is_reasked_in_the_
 pub(super) fn a_synced_sticker_fetch_in_flight_at_a_crash_is_reasked_in_the_restarted_run() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     make_real(&mut app);
-    app.picker.synced_sticker_fetching.insert("a22-sticker-hash".to_owned());
+    app.conversation.picker.synced_sticker_fetching.insert("a22-sticker-hash".to_owned());
     assert!(
-        app.picker.synced_sticker_fetching.contains("a22-sticker-hash"),
+        app.conversation.picker.synced_sticker_fetching.contains("a22-sticker-hash"),
         "control: the set contains the hash"
     );
     tx.send(BackendEvent::Crashed { summary: "boom".to_owned(), restarted: true }).unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.session.live.is_some(), "control: the session survives the crash restart");
     assert!(
-        app.picker.synced_sticker_fetching.is_empty(),
+        app.conversation.picker.synced_sticker_fetching.is_empty(),
         "the crashed run's synced sticker fetch mark is released"
     );
     assert!(
-        app.picker.synced_sticker_textures.get("a22-sticker-hash").is_none()
-            && !app.picker.synced_sticker_bytes.contains_key("a22-sticker-hash")
-            && !app.picker.synced_sticker_fetching.contains("a22-sticker-hash")
-            && !app.picker.synced_sticker_failed.contains("a22-sticker-hash"),
+        app.conversation.picker.synced_sticker_textures.get("a22-sticker-hash").is_none()
+            && !app.conversation.picker.synced_sticker_bytes.contains_key("a22-sticker-hash")
+            && !app.conversation.picker.synced_sticker_fetching.contains("a22-sticker-hash")
+            && !app.conversation.picker.synced_sticker_failed.contains("a22-sticker-hash"),
         "the restarted run's picker guard re-asks for the hash"
     );
 }
@@ -7138,7 +7208,10 @@ pub(super) fn business_profile_fetches_in_flight_at_session_end_are_released_and
     // earlier and is staged as the preservation control.
     app.ensure_business_profile(CHAT_JID);
     app.ensure_own_business_profile();
-    app.business.profiles_failed.insert("other@s.whatsapp.net".to_owned(), "boom".to_owned());
+    app.panels
+        .business
+        .profiles_failed
+        .insert("other@s.whatsapp.net".to_owned(), "boom".to_owned());
     let mut saw_profile = false;
     let mut saw_own = false;
     while let Ok(command) = cmd_rx.try_recv() {
@@ -7151,22 +7224,25 @@ pub(super) fn business_profile_fetches_in_flight_at_session_end_are_released_and
     assert!(saw_profile, "control: the profile fetch left");
     assert!(saw_own, "control: the own profile fetch left");
     assert!(
-        app.business.profile_fetching.contains(CHAT_JID),
+        app.panels.business.profile_fetching.contains(CHAT_JID),
         "control: the dispatched fetch arms the fetching mark"
     );
-    assert!(app.business.own_profile_fetching, "control: the own fetching flag is armed");
+    assert!(app.panels.business.own_profile_fetching, "control: the own fetching flag is armed");
     // The session ends with both fetches unsettled.
     app.end_live_session();
     assert!(app.session.live.is_none(), "control: the session is gone");
     // Discriminating asserts: both marks are released,
     // and the unrelated failure latch is untouched.
     assert!(
-        app.business.profile_fetching.is_empty(),
+        app.panels.business.profile_fetching.is_empty(),
         "the ended session's fetching marks are released"
     );
-    assert!(!app.business.own_profile_fetching, "the ended session's own fetching flag clears");
+    assert!(
+        !app.panels.business.own_profile_fetching,
+        "the ended session's own fetching flag clears"
+    );
     assert_eq!(
-        app.business.profiles_failed.get("other@s.whatsapp.net").map(String::as_str),
+        app.panels.business.profiles_failed.get("other@s.whatsapp.net").map(String::as_str),
         Some("boom"),
         "a recorded failure latch survives the boundary"
     );
@@ -7196,7 +7272,10 @@ pub(super) fn business_profile_fetches_in_flight_at_a_crash_are_released_and_ref
     let (mut app, tx, ctx, cmd_rx) = live_app();
     app.ensure_business_profile(CHAT_JID);
     app.ensure_own_business_profile();
-    app.business.profiles_failed.insert("other@s.whatsapp.net".to_owned(), "boom".to_owned());
+    app.panels
+        .business
+        .profiles_failed
+        .insert("other@s.whatsapp.net".to_owned(), "boom".to_owned());
     let mut saw_profile = false;
     let mut saw_own = false;
     while let Ok(command) = cmd_rx.try_recv() {
@@ -7209,20 +7288,23 @@ pub(super) fn business_profile_fetches_in_flight_at_a_crash_are_released_and_ref
     assert!(saw_profile, "control: the profile fetch left");
     assert!(saw_own, "control: the own profile fetch left");
     assert!(
-        app.business.profile_fetching.contains(CHAT_JID),
+        app.panels.business.profile_fetching.contains(CHAT_JID),
         "control: the dispatched fetch arms the fetching mark"
     );
-    assert!(app.business.own_profile_fetching, "control: the own fetching flag is armed");
+    assert!(app.panels.business.own_profile_fetching, "control: the own fetching flag is armed");
     tx.send(BackendEvent::Crashed { summary: "boom".to_owned(), restarted: true }).unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.session.live.is_some(), "control: the session survives the crash restart");
     assert!(
-        app.business.profile_fetching.is_empty(),
+        app.panels.business.profile_fetching.is_empty(),
         "the crashed run's fetching marks are released"
     );
-    assert!(!app.business.own_profile_fetching, "the crashed run's own fetching flag clears");
+    assert!(
+        !app.panels.business.own_profile_fetching,
+        "the crashed run's own fetching flag clears"
+    );
     assert_eq!(
-        app.business.profiles_failed.get("other@s.whatsapp.net").map(String::as_str),
+        app.panels.business.profiles_failed.get("other@s.whatsapp.net").map(String::as_str),
         Some("boom"),
         "a recorded failure latch survives the boundary"
     );
@@ -7285,7 +7367,7 @@ pub(super) fn catalog_and_product_image_loads_in_flight_at_session_end_are_relea
         crate::profile::business::catalog_body(
             &mut root,
             tokens,
-            &mut app.business,
+            &mut app.panels.business,
             CHAT_JID,
             &mut commands,
         );
@@ -7300,7 +7382,7 @@ pub(super) fn catalog_and_product_image_loads_in_flight_at_session_end_are_relea
     );
     assert!(
         matches!(
-            app.business.product_images.get(IMAGE_URL),
+            app.panels.business.product_images.get(IMAGE_URL),
             Some(crate::state::ProductImageState::Loading)
         ),
         "control: the paint arms the image's Loading state"
@@ -7312,10 +7394,10 @@ pub(super) fn catalog_and_product_image_loads_in_flight_at_session_end_are_relea
     // (the load-more row's own staging, as in the
     // dispatch-failure test above), and another business's
     // first page is in flight in the opener's entry shape.
-    if let Some(state) = app.business.catalogs.get_mut(CHAT_JID) {
+    if let Some(state) = app.panels.business.catalogs.get_mut(CHAT_JID) {
         state.loading = true;
     }
-    app.business.catalogs.insert(
+    app.panels.business.catalogs.insert(
         OTHER_JID.to_owned(),
         crate::state::CatalogState {
             products: Vec::new(),
@@ -7334,12 +7416,12 @@ pub(super) fn catalog_and_product_image_loads_in_flight_at_session_end_are_relea
     // Discriminating asserts: both loading flags release,
     // the landed page and its cursor survive, and the
     // image's Loading entry is gone while Failed stays.
-    let state = app.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
+    let state = app.panels.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
     assert!(!state.loading, "the ended session's catalog loading flag is released");
     assert_eq!(state.products.len(), 1, "the loaded page survives the boundary");
     assert_eq!(state.after.as_deref(), Some("page-2"), "the cursor survives the boundary");
     assert!(state.offers_next_page(), "the surviving cursor offers its page again");
-    let other = app.business.catalogs.get(OTHER_JID).expect("the other catalog exists");
+    let other = app.panels.business.catalogs.get(OTHER_JID).expect("the other catalog exists");
     assert!(!other.loading, "the other catalog's loading flag is released too");
     assert!(
         other.fetch_plan().0,
@@ -7347,12 +7429,12 @@ pub(super) fn catalog_and_product_image_loads_in_flight_at_session_end_are_relea
              instead of reading the entry as a landed empty catalog"
     );
     assert!(
-        !app.business.product_images.contains_key(IMAGE_URL),
+        !app.panels.business.product_images.contains_key(IMAGE_URL),
         "the ended session's product image Loading entry is released"
     );
     assert!(
         matches!(
-            app.business.product_images.get(FAILED_URL),
+            app.panels.business.product_images.get(FAILED_URL),
             Some(crate::state::ProductImageState::Failed)
         ),
         "a Failed product image entry survives the boundary"
@@ -7374,7 +7456,7 @@ pub(super) fn catalog_and_product_image_loads_in_flight_at_session_end_are_relea
         crate::profile::business::catalog_body(
             &mut root,
             tokens,
-            &mut app.business,
+            &mut app.panels.business,
             CHAT_JID,
             &mut commands,
         );
@@ -7389,7 +7471,7 @@ pub(super) fn catalog_and_product_image_loads_in_flight_at_session_end_are_relea
     );
     assert!(
         matches!(
-            app.business.product_images.get(IMAGE_URL),
+            app.panels.business.product_images.get(IMAGE_URL),
             Some(crate::state::ProductImageState::Loading)
         ),
         "the re-queued fetch arms Loading again"
@@ -7436,7 +7518,7 @@ pub(super) fn a_collections_fetch_in_flight_at_session_end_is_reasked_on_reopen(
         image_url: None,
     };
     app.apply_catalog_fetched(CHAT_JID.to_owned(), vec![visible], None);
-    let state = app.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
+    let state = app.panels.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
     assert_eq!(state.products.len(), 1, "control: the catalog page landed");
     assert!(state.collections.is_none(), "control: no collections answer landed");
     assert!(state.collections_loading, "control: the collections fetch is still in flight");
@@ -7452,7 +7534,7 @@ pub(super) fn a_collections_fetch_in_flight_at_session_end_is_reasked_on_reopen(
     // Reopen leg: the opener follows the state's fetch
     // plan, queueing a collections command only when the
     // plan's collections leg is set.
-    let state = app.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
+    let state = app.panels.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
     let plan = state.fetch_plan();
     let (fetch_catalog, fetch_collections) = plan;
     let mut commands: Vec<BackendCommand> = Vec::new();
@@ -7501,10 +7583,10 @@ pub(super) fn a_collections_fetch_in_flight_at_a_crash_is_reasked_in_the_restart
     // A page fetch is also in flight at the crash, staged
     // as the load-more row stages it in the shipped
     // catalog test.
-    if let Some(state) = app.business.catalogs.get_mut(CHAT_JID) {
+    if let Some(state) = app.panels.business.catalogs.get_mut(CHAT_JID) {
         state.loading = true;
     }
-    let state = app.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
+    let state = app.panels.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
     assert_eq!(state.products.len(), 1, "control: the catalog page landed");
     assert!(state.collections.is_none(), "control: no collections answer landed");
     assert!(state.collections_loading, "control: the collections fetch is in flight");
@@ -7512,7 +7594,7 @@ pub(super) fn a_collections_fetch_in_flight_at_a_crash_is_reasked_in_the_restart
     tx.send(BackendEvent::Crashed { summary: "boom".to_owned(), restarted: true }).unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.session.live.is_some(), "control: the session survives the crash restart");
-    let state = app.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
+    let state = app.panels.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
     assert!(!state.loading, "the crashed run's catalog loading flag is released");
     assert!(!state.collections_loading, "the crashed run's collections loading flag is released");
     let plan = state.fetch_plan();
@@ -7728,7 +7810,7 @@ pub(super) fn a_duplicate_collapse_of_the_memo_source_keeps_the_confirmed_rows_e
         session.messages.entry(chat_id).or_default().push((BASE_TS + 220, echo));
     }
     app.session.protocol_ids.insert(9_000_021, "proto-P".to_owned());
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "v1".to_owned();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "v1".to_owned();
 
     // An older peer upsert drives the placement judgment:
     // the cold compute names the echo, the unique newest.
@@ -7743,7 +7825,7 @@ pub(super) fn a_duplicate_collapse_of_the_memo_source_keeps_the_confirmed_rows_e
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.preview_sources.get(&chat_id),
+        app.chatlist.preview_sources.get(&chat_id),
         Some(&(BASE_TS + 220, 9_000_021)),
         "the memo names the echo before the collapse"
     );
@@ -7765,11 +7847,11 @@ pub(super) fn a_duplicate_collapse_of_the_memo_source_keeps_the_confirmed_rows_e
         1,
         "the echo collapsed into the confirmed row"
     );
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(chat.preview, "v2", "the confirmed row's edit moves the preview");
     assert_eq!(store_row(&app).preview, "v2", "and the archive preview follows");
     assert_eq!(
-        app.preview_sources.get(&chat_id),
+        app.chatlist.preview_sources.get(&chat_id),
         Some(&(BASE_TS + 100, confirmed_id)),
         "the memo names the surviving row after the collapse"
     );
@@ -7785,7 +7867,7 @@ pub(super) fn a_duplicate_collapse_of_the_memo_source_keeps_the_confirmed_rows_e
     )))
     .unwrap();
     drain_all(&mut app, &ctx);
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(chat.preview, "v3", "a later re-upsert still moves the preview");
 }
 
@@ -7813,7 +7895,7 @@ pub(super) fn a_duplicate_collapse_at_a_tied_stamp_keeps_the_confirmed_rows_edit
         session.messages.entry(chat_id).or_default().push((BASE_TS + 100, echo));
     }
     app.session.protocol_ids.insert(9_000_021, "proto-P".to_owned());
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "v1".to_owned();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "v1".to_owned();
 
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "proto-P",
@@ -7827,10 +7909,10 @@ pub(super) fn a_duplicate_collapse_at_a_tied_stamp_keeps_the_confirmed_rows_edit
     drain_all(&mut app, &ctx);
     let rows = &app.session.live.as_ref().unwrap().messages[&chat_id];
     assert_eq!(rows.iter().filter(|(_, m)| m.id == confirmed_id).count(), 1);
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(chat.preview, "v2", "the tied collapse keeps the preview fresh");
     assert_eq!(
-        app.preview_sources.get(&chat_id),
+        app.chatlist.preview_sources.get(&chat_id),
         Some(&(BASE_TS + 100, confirmed_id)),
         "the memo names the surviving row after the tied collapse"
     );
@@ -7860,7 +7942,7 @@ pub(super) fn a_receipt_collapse_of_the_memo_source_keeps_the_confirmed_rows_edi
         session.messages.entry(chat_id).or_default().push((BASE_TS + 220, echo));
     }
     app.session.protocol_ids.insert(9_000_021, "proto-P".to_owned());
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "v1".to_owned();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "v1".to_owned();
 
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "older-1",
@@ -7873,7 +7955,7 @@ pub(super) fn a_receipt_collapse_of_the_memo_source_keeps_the_confirmed_rows_edi
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.preview_sources.get(&chat_id),
+        app.chatlist.preview_sources.get(&chat_id),
         Some(&(BASE_TS + 220, 9_000_021)),
         "the memo names the echo before the collapse"
     );
@@ -7904,11 +7986,11 @@ pub(super) fn a_receipt_collapse_of_the_memo_source_keeps_the_confirmed_rows_edi
     )))
     .unwrap();
     drain_all(&mut app, &ctx);
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(chat.preview, "v2", "the confirmed row's edit moves the preview");
     assert_eq!(store_row(&app).preview, "v2", "and the archive preview follows");
     assert_eq!(
-        app.preview_sources.get(&chat_id),
+        app.chatlist.preview_sources.get(&chat_id),
         Some(&(BASE_TS + 100, confirmed_id)),
         "the memo names the surviving row after the collapse"
     );
@@ -7939,7 +8021,7 @@ pub(super) fn a_revoked_media_message_drops_its_preview_media_label() {
     };
     tx.send(BackendEvent::MessageUpsert(live)).unwrap();
     drain_all(&mut app, &ctx);
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(
         chat.preview_media,
         Some(core::model::PreviewMedia::Photo),
@@ -7951,7 +8033,7 @@ pub(super) fn a_revoked_media_message_drops_its_preview_media_label() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(chat.preview, "This message was deleted");
     assert_eq!(chat.preview_media, None, "a tombstone contributes no media label (mirror refresh)");
     assert_eq!(
@@ -7963,7 +8045,7 @@ pub(super) fn a_revoked_media_message_drops_its_preview_media_label() {
     // recompute must reach the same anatomy.
     app.session.live.as_mut().unwrap().messages.remove(&chat_id);
     app.refresh_preview_from_archive(chat_id);
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(
         chat.preview_media, None,
         "a tombstone contributes no media label (archive refresh)"
@@ -8007,7 +8089,7 @@ pub(super) fn a_paged_chat_keeps_the_preview_rules_past_the_retention_window() {
         .unwrap();
     }
     drain_all(&mut app, &ctx);
-    let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let preview = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(preview, "B body", "the later tied message is the preview");
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "tie-a",
@@ -8019,11 +8101,11 @@ pub(super) fn a_paged_chat_keeps_the_preview_rules_past_the_retention_window() {
     )))
     .unwrap();
     drain_all(&mut app, &ctx);
-    let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let preview = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(preview, "B body", "the tied non-source edit does not steal it");
     let b_id = crate::live::message_id(CHAT_JID, "tie-b");
     app.apply_message_deleted_for_me(chat_id, CHAT_JID, b_id, "tie-b");
-    let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let preview = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(preview, "A edited", "deleting the source falls back to the survivor");
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "tie-a",
@@ -8035,7 +8117,7 @@ pub(super) fn a_paged_chat_keeps_the_preview_rules_past_the_retention_window() {
     )))
     .unwrap();
     drain_all(&mut app, &ctx);
-    let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let preview = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(preview, "A edited twice", "the survivor's edit moves the preview");
     assert_eq!(store_row(&app).preview, "A edited twice", "the archive preview agrees");
 }
@@ -8070,10 +8152,11 @@ pub(super) fn a_delete_for_me_beyond_the_mirror_falls_the_preview_back_to_the_ar
         row.preview = "deleted newest".to_string();
         store.upsert_chat(&row).unwrap();
     }
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "deleted newest".to_string();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview =
+        "deleted newest".to_string();
     let msg_id = crate::live::message_id(CHAT_JID, "newest-id");
     app.apply_message_deleted_for_me(chat_id, CHAT_JID, msg_id, "newest-id");
-    let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let preview = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(
         preview, "survivor text",
         "the mirror preview falls back to the archive's newest survivor"
@@ -8102,9 +8185,10 @@ pub(super) fn a_clear_beyond_the_mirror_empties_the_preview() {
         row.preview = "cleared text".to_string();
         store.upsert_chat(&row).unwrap();
     }
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "cleared text".to_string();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview =
+        "cleared text".to_string();
     app.apply_chat_cleared(chat_id, CHAT_JID, true, None);
-    let preview = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let preview = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(preview, "", "the mirror preview empties with the archive");
     assert_eq!(store_row(&app).preview, "", "the archive preview empties too");
 }
@@ -8136,7 +8220,7 @@ pub(super) fn an_edit_of_the_surviving_newest_moves_the_preview_after_a_delete()
         false,
     ));
     app.apply_message_deleted_for_me(chat_id, CHAT_JID, message_id(CHAT_JID, "e2"), "e2");
-    let mirror = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let mirror = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(mirror, "first version", "the delete falls the preview back");
     app.apply_message_upsert(&LiveMessage::text(
         "e1",
@@ -8146,7 +8230,7 @@ pub(super) fn an_edit_of_the_surviving_newest_moves_the_preview_after_a_delete()
         BASE_TS + 100,
         false,
     ));
-    let mirror = app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+    let mirror = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(mirror, "edited version", "mirror preview after the edit");
     assert_eq!(store_row(&app).preview, "edited version", "archive preview after the edit");
 }
@@ -8193,7 +8277,7 @@ pub(super) fn engagement_sends_the_read_patch_with_or_without_receipts() {
     assert_eq!(chat_unread(&app), 1);
 
     app.read_receipts = false;
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     assert_eq!(app.note_read_engagement(), 1, "the queued message is marked");
     // Other commands (a presence subscription for the open
     // chat) may share the channel; the claim is about which
@@ -8261,7 +8345,7 @@ pub(super) fn engagement_clears_a_seeded_badge_with_an_empty_receipt_queue() {
         app.session.unread_live.get(&chat_id).is_none_or(Vec::is_empty),
         "nothing is queued for receipts in this session"
     );
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     assert_eq!(
         app.note_read_engagement(),
         0,
@@ -8313,10 +8397,11 @@ pub(super) fn engagement_clears_a_seeded_group_badge_with_an_empty_receipt_queue
     .unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(GROUP_JID);
-    let unread_of =
-        |app: &App| app.chats.iter().find(|c| c.id == chat_id).expect("group exists").unread;
+    let unread_of = |app: &App| {
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).expect("group exists").unread
+    };
     assert_eq!(unread_of(&app), 16, "the seeded group count stands");
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     assert_eq!(app.note_read_engagement(), 0, "no receipts are queued to mark");
     assert_eq!(unread_of(&app), 0, "the engagement clears the group badge");
     let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
@@ -8362,15 +8447,15 @@ pub(super) fn server_chat_deleted_removes_the_chat_everywhere() {
     )))
     .unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
-    assert_eq!(app.conversation.len(), 1, "the doomed chat is open");
+    assert_eq!(app.conversation.conversation.len(), 1, "the doomed chat is open");
 
     tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned() }).unwrap();
     drain_all(&mut app, &ctx);
 
-    assert!(app.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
-    assert_eq!(app.chats.len(), 1, "the other chat stays");
+    assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
+    assert_eq!(app.chatlist.chats.len(), 1, "the other chat stays");
     let session = app.session.live.as_ref().unwrap();
     assert!(!session.messages.contains_key(&chat_id), "the mirror drops its messages");
     assert!(!session.jids.contains_key(&chat_id), "and its JID mapping");
@@ -8385,8 +8470,11 @@ pub(super) fn server_chat_deleted_removes_the_chat_everywhere() {
     );
     assert!(store.messages(CHAT_JID).unwrap().is_empty(), "and its archive messages");
     assert_eq!(store.chats().unwrap().len(), 1, "the other archive row stays");
-    assert_eq!(app.selected_chat, jid_id(OTHER_JID), "the selection moves to a survivor");
-    assert!(app.conversation.is_empty(), "the open conversation follows the selection");
+    assert_eq!(app.chatlist.selected_chat, jid_id(OTHER_JID), "the selection moves to a survivor");
+    assert!(
+        app.conversation.conversation.is_empty(),
+        "the open conversation follows the selection"
+    );
     // The adoption itself sends nothing back. The only
     // commands on the channel are the presence watch
     // following the moved selection: it subscribes to the
@@ -8439,9 +8527,9 @@ pub(super) fn server_chat_cleared_empties_messages_but_keeps_the_chat() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
-    assert_eq!(app.conversation.len(), 3, "the chat is open with all three messages");
+    assert_eq!(app.conversation.conversation.len(), 3, "the chat is open with all three messages");
     // One settle frame: opening the conversation starts
     // its presence watch (a subscription command), which
     // belongs to the opening, not to the server events
@@ -8462,7 +8550,7 @@ pub(super) fn server_chat_cleared_empties_messages_but_keeps_the_chat() {
     assert_eq!(mirror_bodies(&app, chat_id), ["starred", "newest"]);
     assert_eq!(archived_bodies(&app), ["starred", "newest"], "the archive clears with the mirror");
     assert_eq!(
-        app.conversation.len(),
+        app.conversation.conversation.len(),
         2,
         "the open conversation rebuilds without the cleared message"
     );
@@ -8470,7 +8558,8 @@ pub(super) fn server_chat_cleared_empties_messages_but_keeps_the_chat() {
         !app.session.protocol_ids.contains_key(&message_id(CHAT_JID, "c1")),
         "the cleared message's helper entries go with it"
     );
-    let chat = app.chats.iter().find(|c| c.id == chat_id).expect("the chat stays in the list");
+    let chat =
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).expect("the chat stays in the list");
     assert!(chat.pinned && chat.muted, "its settings are untouched");
     assert_eq!(chat.preview, "newest", "the preview follows the newest survivor");
     let row = store_row(&app);
@@ -8494,8 +8583,8 @@ pub(super) fn server_chat_cleared_empties_messages_but_keeps_the_chat() {
     drain_all(&mut app, &ctx);
     assert!(mirror_bodies(&app, chat_id).is_empty(), "the mirror empties");
     assert!(archived_bodies(&app).is_empty(), "and so does the archive");
-    assert!(app.conversation.is_empty(), "the open conversation empties with it");
-    let chat = app.chats.iter().find(|c| c.id == chat_id).expect("the chat still stays");
+    assert!(app.conversation.conversation.is_empty(), "the open conversation empties with it");
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).expect("the chat still stays");
     assert_eq!(chat.preview, "", "with nothing left, the preview empties");
     assert!(chat.pinned && chat.muted, "and its settings still survive");
     assert!(cmd_rx.try_recv().is_err(), "adopting a clear sends nothing back");
@@ -8563,8 +8652,8 @@ pub(super) fn server_chat_cleared_removes_unmirrored_rows_media_files() {
             msgs.retain(|(_, m)| !mids.contains(&m.id));
         }
     }
-    app.selected_chat = 0;
-    app.conversation.clear();
+    app.chatlist.selected_chat = 0;
+    app.conversation.conversation.clear();
     assert_eq!(archived_bodies(&app), ["plain", "starred"], "the archive holds both rows");
     let (u1_download, u1_cache) = seed_media_files(CHAT_JID, "u1");
     let (u2_download, u2_cache) = seed_media_files(CHAT_JID, "u2");
@@ -8622,9 +8711,9 @@ pub(super) fn server_message_deleted_for_me_removes_exactly_that_message() {
         .unwrap();
     }
     drain_all(&mut app, &ctx);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
-    assert_eq!(app.conversation.len(), 3);
+    assert_eq!(app.conversation.conversation.len(), 3);
     // One settle frame: opening the conversation starts
     // its presence watch (a subscription command), which
     // belongs to the opening, not to the server events
@@ -8641,13 +8730,13 @@ pub(super) fn server_message_deleted_for_me_removes_exactly_that_message() {
     drain_all(&mut app, &ctx);
     assert_eq!(mirror_bodies(&app, chat_id), ["one", "three"]);
     assert_eq!(archived_bodies(&app), ["one", "three"], "the archive removes it too");
-    assert_eq!(app.conversation.len(), 2, "the open conversation rebuilds without it");
+    assert_eq!(app.conversation.conversation.len(), 2, "the open conversation rebuilds without it");
     assert!(
         !app.session.protocol_ids.contains_key(&message_id(CHAT_JID, "m2")),
         "its helper entries go with it"
     );
     assert_eq!(
-        app.chats.iter().find(|c| c.id == chat_id).unwrap().preview,
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview,
         "three",
         "the preview still shows the newest message"
     );
@@ -8662,7 +8751,7 @@ pub(super) fn server_message_deleted_for_me_removes_exactly_that_message() {
     drain_all(&mut app, &ctx);
     assert_eq!(mirror_bodies(&app, chat_id), ["one"]);
     assert_eq!(
-        app.chats.iter().find(|c| c.id == chat_id).unwrap().preview,
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview,
         "one",
         "the preview follows the new newest message"
     );
@@ -8743,14 +8832,14 @@ pub(super) fn a_collections_dispatch_failure_is_recorded_and_retried_on_reopen()
         image_url: None,
     };
     app.apply_catalog_fetched(CHAT_JID.to_owned(), vec![visible], None);
-    if let Some(state) = app.business.catalogs.get_mut(CHAT_JID) {
+    if let Some(state) = app.panels.business.catalogs.get_mut(CHAT_JID) {
         state.collections_loading = true;
     }
     drop(cmd_rx);
     app.dispatch_dock_commands(vec![BackendCommand::FetchCollections {
         chat_jid: CHAT_JID.to_owned(),
     }]);
-    let state = app.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
+    let state = app.panels.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
     assert!(
         !state.collections_loading,
         "the dispatch failure releases the collections loading flag"
@@ -8792,7 +8881,7 @@ pub(super) fn a_product_image_dispatch_failure_releases_the_loading_state() {
         crate::profile::business::catalog_body(
             &mut root,
             tokens,
-            &mut app.business,
+            &mut app.panels.business,
             CHAT_JID,
             &mut commands,
         );
@@ -8807,7 +8896,7 @@ pub(super) fn a_product_image_dispatch_failure_releases_the_loading_state() {
     );
     assert!(
         matches!(
-            app.business.product_images.get(IMAGE_URL),
+            app.panels.business.product_images.get(IMAGE_URL),
             Some(crate::state::ProductImageState::Loading)
         ),
         "control: the paint arms the image's Loading state"
@@ -8816,7 +8905,7 @@ pub(super) fn a_product_image_dispatch_failure_releases_the_loading_state() {
     app.dispatch_dock_commands(commands);
     assert!(
         matches!(
-            app.business.product_images.get(IMAGE_URL),
+            app.panels.business.product_images.get(IMAGE_URL),
             Some(crate::state::ProductImageState::Failed)
         ),
         "a failed dispatch releases the image state to Failed, not stranded Loading"
@@ -8843,12 +8932,12 @@ pub(super) fn an_order_details_dispatch_failure_does_not_strand_the_dialog_loadi
     tx.send(BackendEvent::MessageUpsert(order)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHAT_JID);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
     let mid = message_id(CHAT_JID, "ord-1");
     drop(cmd_rx);
     app.open_order_dialog(chat_id, mid);
-    let dialog = app.business.order_dialog.as_ref().expect("the order dialog opens");
+    let dialog = app.panels.business.order_dialog.as_ref().expect("the order dialog opens");
     assert!(
         matches!(dialog.state, crate::state::OrderDialogState::Failed(_)),
         "a failed dispatch settles the dialog to Failed, not stranded Loading"
@@ -8872,7 +8961,7 @@ pub(super) fn poster_fetch_releases_when_the_dispatch_fails() {
     });
     tx.send(BackendEvent::MessageUpsert(live)).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "vid-p");
     drop(cmd_rx);
     app.ensure_poster_fetch(mid);
@@ -8910,8 +8999,8 @@ pub(super) fn a_reported_messages_fetch_on_a_dead_channel_keeps_the_chat_unreque
     const GROUP_JID: &str = "120363001234567892@g.us";
     let (mut app, tx, ctx, cmd_rx) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
-    app.groups.own_admin.insert(chat_id, true);
-    app.selected_chat = chat_id;
+    app.panels.groups.own_admin.insert(chat_id, true);
+    app.chatlist.selected_chat = chat_id;
     drop(cmd_rx);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(480.0, 800.0));
     let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
@@ -8925,7 +9014,7 @@ pub(super) fn a_reported_messages_fetch_on_a_dead_channel_keeps_the_chat_unreque
     });
     out.textures_delta.clear();
     assert!(
-        !app.groups.reported_requested.contains(&chat_id),
+        !app.panels.groups.reported_requested.contains(&chat_id),
         "a reported-messages fetch that never left keeps the chat unrequested"
     );
 }
@@ -8942,11 +9031,14 @@ pub(super) fn a_group_info_save_on_a_dead_channel_files_no_pending_snapshot_and_
     const GROUP_JID: &str = "120363001234567893@g.us";
     let (mut app, tx, ctx, cmd_rx) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
-    app.group_subject_edit = "Alpha".to_owned();
-    app.group_desc_edit = String::new();
+    app.panels.group_subject_edit = "Alpha".to_owned();
+    app.panels.group_desc_edit = String::new();
     drop(cmd_rx);
     app.save_group_info(chat_id);
-    assert!(app.pending_group_info.is_empty(), "a save that never left files no snapshot");
+    assert!(
+        app.conversation.pending_group_info.is_empty(),
+        "a save that never left files no snapshot"
+    );
     assert_eq!(
         app.notice.as_ref().map(|n| n.kind),
         Some(crate::state::NoticeKind::Error),
@@ -8956,12 +9048,17 @@ pub(super) fn a_group_info_save_on_a_dead_channel_files_no_pending_snapshot_and_
     // subject, and the backend's confirmation.
     let (cmd_tx, _cmd_rx2) = std::sync::mpsc::channel::<BackendCommand>();
     app.session.live.as_mut().unwrap().channels.commands = cmd_tx;
-    app.group_subject_edit = "Beta".to_owned();
+    app.panels.group_subject_edit = "Beta".to_owned();
     app.save_group_info(chat_id);
     tx.send(BackendEvent::GroupInfoSaved { chat_jid: GROUP_JID.to_owned() }).unwrap();
     drain_all(&mut app, &ctx);
-    let roster_title =
-        app.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone()).unwrap_or_default();
+    let roster_title = app
+        .chatlist
+        .chats
+        .iter()
+        .find(|c| c.id == chat_id)
+        .map(|c| c.title.clone())
+        .unwrap_or_default();
     assert_eq!(roster_title, "Beta", "the roster takes the confirmed save's subject");
     let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
     let archive_title = store
@@ -9005,7 +9102,7 @@ pub(super) fn seed_group_chat_c18(
     .unwrap();
     drain_all(app, ctx);
     let chat_id = jid_id(group_jid);
-    assert!(app.chats.iter().any(|c| c.id == chat_id), "the upsert seeds the group");
+    assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "the upsert seeds the group");
     chat_id
 }
 
@@ -9020,7 +9117,10 @@ pub(super) fn a_clear_chat_on_a_dead_channel_arms_no_pending_clear() {
     let chat_id = jid_id(CHAT_JID);
     drop(cmd_rx);
     app.clear_chat(chat_id, true);
-    assert!(app.pending_clears.is_empty(), "a clear that never left arms no pending clear");
+    assert!(
+        app.conversation.pending_clears.is_empty(),
+        "a clear that never left arms no pending clear"
+    );
     assert_eq!(
         app.notice.as_ref().map(|n| n.kind),
         Some(crate::state::NoticeKind::Error),
@@ -9038,7 +9138,10 @@ pub(super) fn a_delete_chat_on_a_dead_channel_arms_no_pending_delete() {
     let chat_id = jid_id(CHAT_JID);
     drop(cmd_rx);
     app.delete_chat(chat_id);
-    assert!(app.pending_chat_deletes.is_empty(), "a delete that never left arms no pending delete");
+    assert!(
+        app.conversation.pending_chat_deletes.is_empty(),
+        "a delete that never left arms no pending delete"
+    );
 }
 
 /// A read-receipts toggle whose
@@ -9081,12 +9184,12 @@ pub(super) fn a_group_member_fetch_on_a_dead_channel_keeps_the_chat_unrequested(
     const GROUP_JID: &str = "120363001234567891@g.us";
     let (mut app, tx, ctx, cmd_rx) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     drop(cmd_rx);
     app.sync_presence_watch();
     app.sync_presence_watch();
     assert!(
-        !app.groups.members_requested.contains(&chat_id),
+        !app.panels.groups.members_requested.contains(&chat_id),
         "a member fetch that never left keeps the chat unrequested"
     );
 }
@@ -9103,7 +9206,7 @@ pub(super) fn a_member_fetch_from_an_ended_session_does_not_suppress_the_next_se
     const GROUP_JID: &str = "120363001234567893@g.us";
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_presence_watch();
     tx.send(BackendEvent::GroupMembers {
         chat_jid: GROUP_JID.to_owned(),
@@ -9119,16 +9222,16 @@ pub(super) fn a_member_fetch_from_an_ended_session_does_not_suppress_the_next_se
     .unwrap();
     drain_all(&mut app, &ctx);
     assert!(
-        app.groups.live_members.contains_key(&chat_id),
+        app.panels.groups.live_members.contains_key(&chat_id),
         "control: the fetched member rows are stored"
     );
     assert_eq!(
-        app.groups.own_admin.get(&chat_id),
+        app.panels.groups.own_admin.get(&chat_id),
         Some(&true),
         "control: the fetched own-admin flag is stored"
     );
     assert!(
-        app.groups.members_requested.contains(&chat_id),
+        app.panels.groups.members_requested.contains(&chat_id),
         "control: the member fetch is marked requested"
     );
     // The session ends: its event channel drops with it,
@@ -9139,11 +9242,11 @@ pub(super) fn a_member_fetch_from_an_ended_session_does_not_suppress_the_next_se
     // session's fetch survives the boundary, so the next
     // session asks for the member list again.
     assert!(
-        !app.groups.live_members.contains_key(&chat_id),
+        !app.panels.groups.live_members.contains_key(&chat_id),
         "the ended session's member rows do not survive the boundary"
     );
     assert!(
-        !app.groups.members_requested.contains(&chat_id),
+        !app.panels.groups.members_requested.contains(&chat_id),
         "the ended session's fetch-once mark does not suppress the next session's fetch"
     );
 }
@@ -9155,7 +9258,7 @@ pub(super) fn a_member_fetch_from_a_crashed_run_does_not_suppress_the_restarted_
     const GROUP_JID: &str = "120363001234567893@g.us";
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_presence_watch();
     tx.send(BackendEvent::GroupMembers {
         chat_jid: GROUP_JID.to_owned(),
@@ -9171,35 +9274,35 @@ pub(super) fn a_member_fetch_from_a_crashed_run_does_not_suppress_the_restarted_
     .unwrap();
     drain_all(&mut app, &ctx);
     assert!(
-        app.groups.live_members.contains_key(&chat_id),
+        app.panels.groups.live_members.contains_key(&chat_id),
         "control: the fetched member rows are stored"
     );
     assert_eq!(
-        app.groups.own_admin.get(&chat_id),
+        app.panels.groups.own_admin.get(&chat_id),
         Some(&true),
         "control: the fetched own-admin flag is stored"
     );
     assert!(
-        app.groups.members_requested.contains(&chat_id),
+        app.panels.groups.members_requested.contains(&chat_id),
         "control: the member fetch is marked requested"
     );
     tx.send(BackendEvent::Crashed { summary: "boom".to_owned(), restarted: true }).unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.session.live.is_some(), "control: the session survives the crash restart");
     assert!(
-        !app.groups.live_members.contains_key(&chat_id),
+        !app.panels.groups.live_members.contains_key(&chat_id),
         "the crashed run's member rows do not survive the boundary"
     );
     assert!(
-        !app.groups.own_admin.contains_key(&chat_id),
+        !app.panels.groups.own_admin.contains_key(&chat_id),
         "the crashed run's own-admin flag does not survive the boundary"
     );
     assert!(
-        !app.groups.own_member_labels.contains_key(&chat_id),
+        !app.panels.groups.own_member_labels.contains_key(&chat_id),
         "the crashed run's own member labels do not survive the boundary"
     );
     assert!(
-        !app.groups.members_requested.contains(&chat_id),
+        !app.panels.groups.members_requested.contains(&chat_id),
         "the crashed run's fetch-once mark does not suppress the restarted run's fetch"
     );
 }
@@ -9216,7 +9319,7 @@ pub(super) fn a_status_privacy_ask_on_a_dead_channel_stays_unasked() {
     tx.send(BackendEvent::PrivacyState(map)).unwrap();
     drain_all(&mut app, &ctx);
     assert!(
-        !app.updates.status_privacy_synced,
+        !app.panels.updates.status_privacy_synced,
         "an ask that never left stays unasked, so the next PrivacyState re-asks"
     );
 }
@@ -9300,11 +9403,11 @@ pub(super) fn a_presence_subscribe_on_a_dead_channel_does_not_arm_the_watch() {
     // and syncs the watch as events land, all while the
     // channel is alive. Move the selection away first so
     // the watch is provably unarmed before the channel dies.
-    app.selected_chat = 0;
+    app.chatlist.selected_chat = 0;
     app.sync_presence_watch();
     assert!(app.session.presence_watch.is_none(), "control: the watch is unarmed");
     drop(cmd_rx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     app.sync_presence_watch();
     assert!(
         app.session.presence_watch.is_none(),
@@ -9321,16 +9424,21 @@ pub(super) fn a_second_group_info_save_before_the_first_confirms_applies_the_sec
     const GROUP_JID: &str = "120363001234567893@g.us";
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
-    app.group_subject_edit = "Alpha".to_owned();
-    app.group_desc_edit = String::new();
+    app.panels.group_subject_edit = "Alpha".to_owned();
+    app.panels.group_desc_edit = String::new();
     app.save_group_info(chat_id);
-    app.group_subject_edit = "Beta".to_owned();
+    app.panels.group_subject_edit = "Beta".to_owned();
     app.save_group_info(chat_id);
     tx.send(BackendEvent::GroupInfoSaved { chat_jid: GROUP_JID.to_owned() }).unwrap();
     tx.send(BackendEvent::GroupInfoSaved { chat_jid: GROUP_JID.to_owned() }).unwrap();
     drain_all(&mut app, &ctx);
-    let roster_title =
-        app.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone()).unwrap_or_default();
+    let roster_title = app
+        .chatlist
+        .chats
+        .iter()
+        .find(|c| c.id == chat_id)
+        .map(|c| c.title.clone())
+        .unwrap_or_default();
     assert_eq!(roster_title, "Beta", "the roster takes the second save's subject");
     let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
     let archive_title = store
@@ -9352,10 +9460,10 @@ pub(super) fn a_group_info_failure_for_the_first_of_two_saves_does_not_strand_th
     const GROUP_JID: &str = "120363001234567893@g.us";
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
-    app.group_subject_edit = "Alpha".to_owned();
-    app.group_desc_edit = String::new();
+    app.panels.group_subject_edit = "Alpha".to_owned();
+    app.panels.group_desc_edit = String::new();
     app.save_group_info(chat_id);
-    app.group_subject_edit = "Beta".to_owned();
+    app.panels.group_subject_edit = "Beta".to_owned();
     app.save_group_info(chat_id);
     tx.send(BackendEvent::GroupInfoFailed {
         chat_jid: GROUP_JID.to_owned(),
@@ -9364,8 +9472,13 @@ pub(super) fn a_group_info_failure_for_the_first_of_two_saves_does_not_strand_th
     .unwrap();
     tx.send(BackendEvent::GroupInfoSaved { chat_jid: GROUP_JID.to_owned() }).unwrap();
     drain_all(&mut app, &ctx);
-    let roster_title =
-        app.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone()).unwrap_or_default();
+    let roster_title = app
+        .chatlist
+        .chats
+        .iter()
+        .find(|c| c.id == chat_id)
+        .map(|c| c.title.clone())
+        .unwrap_or_default();
     assert_eq!(roster_title, "Beta", "the roster takes the surviving save's subject");
     let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
     let archive_title = store
@@ -9393,8 +9506,8 @@ pub(super) fn a_group_info_save_from_an_ended_session_cannot_rename_the_next_ses
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     // Session 1: the "Alpha" save leaves and its subject
     // queues; no outcome ever arrives for it.
-    app.group_subject_edit = "Alpha".to_owned();
-    app.group_desc_edit = String::new();
+    app.panels.group_subject_edit = "Alpha".to_owned();
+    app.panels.group_desc_edit = String::new();
     app.save_group_info(chat_id);
     let left = std::iter::from_fn(|| cmd_rx.try_recv().ok()).find_map(|command| match command {
         BackendCommand::SetGroupInfo { subject, .. } => Some(subject),
@@ -9402,7 +9515,7 @@ pub(super) fn a_group_info_save_from_an_ended_session_cannot_rename_the_next_ses
     });
     assert_eq!(left, Some(Some("Alpha".to_owned())), "control: the session 1 save left");
     assert_eq!(
-        app.pending_group_info.get(&chat_id).map(|(_, queue)| queue.len()),
+        app.conversation.pending_group_info.get(&chat_id).map(|(_, queue)| queue.len()),
         Some(1),
         "control: the dispatched subject is queued"
     );
@@ -9420,8 +9533,8 @@ pub(super) fn a_group_info_save_from_an_ended_session_cannot_rename_the_next_ses
     app.session.live = app2.session.live.take();
     let chat_id2 = seed_group_chat_c18(&mut app, &tx2, &ctx, GROUP_JID);
     assert_eq!(chat_id2, chat_id, "control: the re-seeded group keeps its chat id");
-    app.group_subject_edit = "Beta".to_owned();
-    app.group_desc_edit = String::new();
+    app.panels.group_subject_edit = "Beta".to_owned();
+    app.panels.group_desc_edit = String::new();
     app.save_group_info(chat_id);
     let left = std::iter::from_fn(|| cmd_rx2.try_recv().ok()).find_map(|command| match command {
         BackendCommand::SetGroupInfo { subject, .. } => Some(subject),
@@ -9434,11 +9547,16 @@ pub(super) fn a_group_info_save_from_an_ended_session_cannot_rename_the_next_ses
     // session survives into this one, and the one
     // confirmed save applies its own subject.
     assert!(
-        app.pending_group_info.is_empty(),
+        app.conversation.pending_group_info.is_empty(),
         "the ended session's queued save is gone, not spent on the next session"
     );
-    let roster_title =
-        app.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone()).unwrap_or_default();
+    let roster_title = app
+        .chatlist
+        .chats
+        .iter()
+        .find(|c| c.id == chat_id)
+        .map(|c| c.title.clone())
+        .unwrap_or_default();
     assert_eq!(roster_title, "Beta", "the roster takes the session 2 save's subject");
     let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
     let archive_title = store
@@ -9469,7 +9587,7 @@ pub(super) fn a_member_label_pending_from_an_ended_session_does_not_disable_save
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     // Session 1: the label set leaves and arms the
     // pending flag; no outcome ever arrives for it.
-    app.groups.member_label_draft = "Crew".to_owned();
+    app.panels.groups.member_label_draft = "Crew".to_owned();
     app.set_own_member_label(chat_id);
     let left = std::iter::from_fn(|| cmd_rx.try_recv().ok()).find_map(|command| match command {
         BackendCommand::SetOwnMemberLabel { label, .. } => Some(label),
@@ -9477,7 +9595,7 @@ pub(super) fn a_member_label_pending_from_an_ended_session_does_not_disable_save
     });
     assert_eq!(left, Some("Crew".to_owned()), "control: the label set left");
     assert_eq!(
-        app.groups.member_label_pending,
+        app.panels.groups.member_label_pending,
         Some(chat_id),
         "control: the dispatched set arms the pending flag"
     );
@@ -9497,7 +9615,7 @@ pub(super) fn a_member_label_pending_from_an_ended_session_does_not_disable_save
     // boundary, so it no longer equals the relinked chat's
     // id and the editor's Save is enabled again.
     assert!(
-        app.groups.member_label_pending.is_none(),
+        app.panels.groups.member_label_pending.is_none(),
         "the ended session's pending flag is released at the boundary"
     );
 }
@@ -9517,8 +9635,8 @@ pub(super) fn a_group_info_save_from_a_crashed_run_cannot_rename_the_relinked_gr
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     // Run 1: the "Alpha" save leaves and its subject
     // queues; no outcome ever arrives for it.
-    app.group_subject_edit = "Alpha".to_owned();
-    app.group_desc_edit = String::new();
+    app.panels.group_subject_edit = "Alpha".to_owned();
+    app.panels.group_desc_edit = String::new();
     app.save_group_info(chat_id);
     let left = std::iter::from_fn(|| cmd_rx.try_recv().ok()).find_map(|command| match command {
         BackendCommand::SetGroupInfo { subject, .. } => Some(subject),
@@ -9526,7 +9644,7 @@ pub(super) fn a_group_info_save_from_a_crashed_run_cannot_rename_the_relinked_gr
     });
     assert_eq!(left, Some(Some("Alpha".to_owned())), "control: the run 1 save left");
     assert_eq!(
-        app.pending_group_info.get(&chat_id).map(|(_, queue)| queue.len()),
+        app.conversation.pending_group_info.get(&chat_id).map(|(_, queue)| queue.len()),
         Some(1),
         "control: the dispatched subject is queued"
     );
@@ -9538,8 +9656,8 @@ pub(super) fn a_group_info_save_from_a_crashed_run_cannot_rename_the_relinked_gr
     drain_all(&mut app, &ctx);
     // Run 2 on the same session: a new subject is saved
     // and confirmed by the run's first GroupInfoSaved.
-    app.group_subject_edit = "Beta".to_owned();
-    app.group_desc_edit = String::new();
+    app.panels.group_subject_edit = "Beta".to_owned();
+    app.panels.group_desc_edit = String::new();
     app.save_group_info(chat_id);
     let left = std::iter::from_fn(|| cmd_rx.try_recv().ok()).find_map(|command| match command {
         BackendCommand::SetGroupInfo { subject, .. } => Some(subject),
@@ -9551,8 +9669,13 @@ pub(super) fn a_group_info_save_from_a_crashed_run_cannot_rename_the_relinked_gr
     // Discriminating asserts: nothing from the crashed
     // run survives into this one, and the one confirmed
     // save applies its own subject.
-    let roster_title =
-        app.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone()).unwrap_or_default();
+    let roster_title = app
+        .chatlist
+        .chats
+        .iter()
+        .find(|c| c.id == chat_id)
+        .map(|c| c.title.clone())
+        .unwrap_or_default();
     assert_eq!(roster_title, "Beta", "the roster takes the relinked run's save subject");
     let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
     let archive_title = store
@@ -9564,7 +9687,11 @@ pub(super) fn a_group_info_save_from_a_crashed_run_cannot_rename_the_relinked_gr
         .unwrap_or_default();
     assert_eq!(archive_title, "Beta", "the archive takes the relinked run's save subject");
     assert_eq!(
-        app.pending_group_info.get(&chat_id).map(|(_, queue)| queue.len()).unwrap_or(0),
+        app.conversation
+            .pending_group_info
+            .get(&chat_id)
+            .map(|(_, queue)| queue.len())
+            .unwrap_or(0),
         0,
         "the crashed run's queued save is gone, not spent on the relinked run"
     );
@@ -9585,7 +9712,7 @@ pub(super) fn a_member_label_pending_from_a_crashed_run_does_not_disable_save() 
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     // Run 1: the label set leaves and arms the pending
     // flag; no outcome ever arrives for it.
-    app.groups.member_label_draft = "Crew".to_owned();
+    app.panels.groups.member_label_draft = "Crew".to_owned();
     app.set_own_member_label(chat_id);
     let left = std::iter::from_fn(|| cmd_rx.try_recv().ok()).find_map(|command| match command {
         BackendCommand::SetOwnMemberLabel { label, .. } => Some(label),
@@ -9593,7 +9720,7 @@ pub(super) fn a_member_label_pending_from_a_crashed_run_does_not_disable_save() 
     });
     assert_eq!(left, Some("Crew".to_owned()), "control: the label set left");
     assert_eq!(
-        app.groups.member_label_pending,
+        app.panels.groups.member_label_pending,
         Some(chat_id),
         "control: the dispatched set arms the pending flag"
     );
@@ -9607,7 +9734,7 @@ pub(super) fn a_member_label_pending_from_a_crashed_run_does_not_disable_save() 
     // crash boundary, so the relinked group's Save is
     // enabled again.
     assert!(
-        app.groups.member_label_pending.is_none(),
+        app.panels.groups.member_label_pending.is_none(),
         "the crashed run's pending flag is released at the crash boundary"
     );
 }
@@ -9658,13 +9785,13 @@ pub(super) fn a_mark_unread_snapshot_from_an_ended_session_cannot_roll_back_the_
     tx.send(counted_history_upsert(3)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
         3,
         "control: the reported count seeds the badge"
     );
     app.mark_chat_unread(chat_id);
     assert_eq!(
-        app.pending_unread.get(&chat_id),
+        app.conversation.pending_unread.get(&chat_id),
         Some(&3),
         "control: the session 1 mark snapshots the current count"
     );
@@ -9674,7 +9801,7 @@ pub(super) fn a_mark_unread_snapshot_from_an_ended_session_cannot_roll_back_the_
     app.end_live_session();
     assert!(app.session.live.is_none(), "control: the session is gone");
     assert!(
-        app.pending_unread.is_empty(),
+        app.conversation.pending_unread.is_empty(),
         "the ended session's mark-unread snapshot is gone at the boundary"
     );
     // Session 2 in the same app run: a fresh harness
@@ -9687,13 +9814,13 @@ pub(super) fn a_mark_unread_snapshot_from_an_ended_session_cannot_roll_back_the_
     tx2.send(counted_history_upsert(0)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
         0,
         "control: the re-seeded chat starts read in session 2"
     );
     app.mark_chat_unread(chat_id);
     assert_eq!(
-        app.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
         1,
         "control: the session 2 mark raises the badge"
     );
@@ -9707,7 +9834,7 @@ pub(super) fn a_mark_unread_snapshot_from_an_ended_session_cannot_roll_back_the_
     // session 2's true pre-mark count (0), in the mirror
     // and the archive, not to the stale session 1 count.
     assert_eq!(
-        app.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
         0,
         "the failed session 2 mark rolls back to 0, not the stale session 1 count"
     );
@@ -9763,13 +9890,13 @@ pub(super) fn a_mark_unread_snapshot_from_a_crashed_run_cannot_roll_back_the_res
     tx.send(counted_history_upsert(3)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
         3,
         "control: the reported count seeds the badge"
     );
     app.mark_chat_unread(chat_id);
     assert_eq!(
-        app.pending_unread.get(&chat_id),
+        app.conversation.pending_unread.get(&chat_id),
         Some(&3),
         "control: the run 1 mark snapshots the current count"
     );
@@ -9780,7 +9907,7 @@ pub(super) fn a_mark_unread_snapshot_from_a_crashed_run_cannot_roll_back_the_res
     drain_all(&mut app, &ctx);
     assert!(app.session.live.is_some(), "control: the session survives the crash restart");
     assert!(
-        app.pending_unread.is_empty(),
+        app.conversation.pending_unread.is_empty(),
         "the crashed run's mark-unread snapshot is gone at the crash boundary"
     );
     // The restarted run on the same session object: the
@@ -9789,13 +9916,13 @@ pub(super) fn a_mark_unread_snapshot_from_a_crashed_run_cannot_roll_back_the_res
     tx.send(counted_history_upsert(0)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
         0,
         "control: the resynced chat starts read in the restarted run"
     );
     app.mark_chat_unread(chat_id);
     assert_eq!(
-        app.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
         1,
         "control: the restarted run's mark raises the badge"
     );
@@ -9810,7 +9937,7 @@ pub(super) fn a_mark_unread_snapshot_from_a_crashed_run_cannot_roll_back_the_res
     // mirror and the archive, not to the stale crashed
     // run's count.
     assert_eq!(
-        app.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
         0,
         "the failed restarted run mark rolls back to 0, not the stale crashed run count"
     );
@@ -9828,7 +9955,7 @@ pub(super) fn a_mark_unread_snapshot_from_a_crashed_run_cannot_roll_back_the_res
 #[test]
 pub(super) fn an_order_line_total_from_wire_maximum_price_and_quantity_does_not_overflow() {
     let (mut app, _tx, ctx, _cmd_rx) = live_app();
-    app.business.order_dialog = Some(crate::state::OrderDialog {
+    app.panels.business.order_dialog = Some(crate::state::OrderDialog {
         chat_jid: CHAT_JID.to_owned(),
         order_id: "o1".to_owned(),
         item_count: 1,
@@ -9875,7 +10002,7 @@ pub(super) fn a_read_mark_on_a_dead_channel_keeps_the_queue_and_the_badge() {
     assert_eq!(chat_unread(&app), 1, "control: the arrival raises the badge");
     app.session.unread_live.insert(chat_id, vec!["r1".to_owned()]);
     app.session.live.as_mut().unwrap().engaged_chats.insert(chat_id);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     drop(cmd_rx);
     app.mark_selected_chat_read();
     assert_eq!(
@@ -9972,16 +10099,16 @@ pub(super) fn a_default_timer_pick_on_a_dead_channel_does_not_flip_or_persist() 
 #[test]
 pub(super) fn a_status_privacy_change_on_a_dead_channel_leaves_the_mirror_alone() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
-    assert_eq!(app.updates.status_privacy_mode, "contacts", "control: the known mode");
-    assert!(app.updates.status_privacy_list.is_empty(), "control: the known list is empty");
+    assert_eq!(app.panels.updates.status_privacy_mode, "contacts", "control: the known mode");
+    assert!(app.panels.updates.status_privacy_list.is_empty(), "control: the known list is empty");
     drop(cmd_rx);
     app.set_status_privacy("except", vec![CHAT_JID.to_owned()]);
     assert_eq!(
-        app.updates.status_privacy_mode, "contacts",
+        app.panels.updates.status_privacy_mode, "contacts",
         "a change that never left keeps the known mode"
     );
     assert!(
-        app.updates.status_privacy_list.is_empty(),
+        app.panels.updates.status_privacy_list.is_empty(),
         "a change that never left keeps the known list"
     );
 }
@@ -10005,11 +10132,11 @@ pub(super) fn a_privacy_exception_edit_on_a_dead_channel_leaves_the_mirror_alone
 #[test]
 pub(super) fn a_status_mute_on_a_dead_channel_does_not_flip_the_mirror() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
-    assert!(!app.updates.status_muted.contains(CHAT_JID), "control: the author is unmuted");
+    assert!(!app.panels.updates.status_muted.contains(CHAT_JID), "control: the author is unmuted");
     drop(cmd_rx);
     app.set_status_muted(CHAT_JID, true);
     assert!(
-        !app.updates.status_muted.contains(CHAT_JID),
+        !app.panels.updates.status_muted.contains(CHAT_JID),
         "a mute that never left does not flip the mirror"
     );
 }
@@ -10019,7 +10146,7 @@ pub(super) fn the_encryption_notice_fits_the_dock_at_the_minimum_window() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     tx.send(dm_upsert(CHAT_JID)).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let fill = crate::theme::rgb(app.tokens().bg_panel);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
@@ -10069,19 +10196,24 @@ pub(super) fn a_group_info_success_for_the_first_of_two_saves_does_not_apply_the
     const GROUP_JID: &str = "120363001234567921@g.us";
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
-    app.group_subject_edit = "Alpha".to_owned();
-    app.group_desc_edit = String::new();
+    app.panels.group_subject_edit = "Alpha".to_owned();
+    app.panels.group_desc_edit = String::new();
     app.save_group_info(chat_id);
-    app.group_subject_edit = "Beta".to_owned();
-    app.group_desc_edit = String::new();
+    app.panels.group_subject_edit = "Beta".to_owned();
+    app.panels.group_desc_edit = String::new();
     app.save_group_info(chat_id);
     assert_eq!(
-        app.pending_group_info.get(&chat_id).map(|(_, q)| q.len()),
+        app.conversation.pending_group_info.get(&chat_id).map(|(_, q)| q.len()),
         Some(2),
         "control: both saves are queued in flight"
     );
-    let roster_title =
-        app.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone()).unwrap_or_default();
+    let roster_title = app
+        .chatlist
+        .chats
+        .iter()
+        .find(|c| c.id == chat_id)
+        .map(|c| c.title.clone())
+        .unwrap_or_default();
     assert_eq!(roster_title, "Group", "control: no title applies before any outcome");
     tx.send(BackendEvent::GroupInfoSaved { chat_jid: GROUP_JID.to_owned() }).unwrap();
     tx.send(BackendEvent::GroupInfoFailed {
@@ -10090,8 +10222,13 @@ pub(super) fn a_group_info_success_for_the_first_of_two_saves_does_not_apply_the
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let roster_title =
-        app.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone()).unwrap_or_default();
+    let roster_title = app
+        .chatlist
+        .chats
+        .iter()
+        .find(|c| c.id == chat_id)
+        .map(|c| c.title.clone())
+        .unwrap_or_default();
     assert_eq!(roster_title, "Alpha", "the roster keeps the subject of the save that landed");
     let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
     let archive_title = store
@@ -10487,7 +10624,7 @@ pub(super) fn an_event_edit_of_the_newest_message_moves_the_preview() {
     tx.send(BackendEvent::MessageUpsert(msg)).unwrap();
     drain_all(&mut app, &ctx);
     let mirror_preview =
-        |app: &App| app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+        |app: &App| app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     let archive_preview = |app: &App| {
         let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
         store
@@ -10585,7 +10722,7 @@ pub(super) fn an_event_edit_beyond_the_mirror_inside_a_batch_moves_the_preview()
     tx.send(dm_upsert(A21_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(A21_JID);
-    assert!(app.chats.iter().any(|c| c.id == chat_id), "control: the chat is seeded");
+    assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "control: the chat is seeded");
     // Archive only: the event row lives in the store and
     // the store chat row's preview names it; the session
     // mirror holds no message row for this chat (item
@@ -10627,9 +10764,10 @@ pub(super) fn an_event_edit_beyond_the_mirror_inside_a_batch_moves_the_preview()
         row.preview = "Sunday hike".to_string();
         store.upsert_chat(&row).unwrap();
     }
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "Sunday hike".to_string();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview =
+        "Sunday hike".to_string();
     let mirror_preview =
-        |app: &App| app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+        |app: &App| app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     let archive_preview = |app: &App| {
         let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
         store
@@ -10733,7 +10871,7 @@ pub(super) fn an_event_edit_followed_in_the_same_batch_by_an_older_upsert_keeps_
     tx.send(dm_upsert(A22_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(A22_JID);
-    assert!(app.chats.iter().any(|c| c.id == chat_id), "control: the chat is seeded");
+    assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "control: the chat is seeded");
     // Archive only: the event row lives in the store and
     // the store chat row's preview names it; the session
     // mirror holds no message row for this chat (item
@@ -10775,9 +10913,10 @@ pub(super) fn an_event_edit_followed_in_the_same_batch_by_an_older_upsert_keeps_
         row.preview = "Sunday hike".to_string();
         store.upsert_chat(&row).unwrap();
     }
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "Sunday hike".to_string();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview =
+        "Sunday hike".to_string();
     let mirror_preview =
-        |app: &App| app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+        |app: &App| app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     let archive_preview = |app: &App| {
         let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
         store
@@ -10863,7 +11002,7 @@ pub(super) fn an_event_edit_followed_in_the_same_batch_by_an_upsert_of_the_edite
     tx.send(dm_upsert(A22_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(A22_JID);
-    assert!(app.chats.iter().any(|c| c.id == chat_id), "control: the chat is seeded");
+    assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "control: the chat is seeded");
     {
         let session = app.session.live.as_ref().unwrap();
         let store = session.store.as_ref().unwrap();
@@ -10900,9 +11039,10 @@ pub(super) fn an_event_edit_followed_in_the_same_batch_by_an_upsert_of_the_edite
         row.preview = "Sunday hike".to_string();
         store.upsert_chat(&row).unwrap();
     }
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "Sunday hike".to_string();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview =
+        "Sunday hike".to_string();
     let mirror_preview =
-        |app: &App| app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+        |app: &App| app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     let archive_preview = |app: &App| {
         let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
         store
@@ -10997,7 +11137,7 @@ pub(super) fn a_text_edit_of_an_unmirrored_newest_message_restores_the_preview_a
     tx.send(dm_upsert(C23_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(C23_JID);
-    assert!(app.chats.iter().any(|c| c.id == chat_id), "control: the chat is seeded");
+    assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "control: the chat is seeded");
     {
         let session = app.session.live.as_ref().unwrap();
         let store = session.store.as_ref().unwrap();
@@ -11019,9 +11159,10 @@ pub(super) fn a_text_edit_of_an_unmirrored_newest_message_restores_the_preview_a
         row.preview = "pre edit".to_string();
         store.upsert_chat(&row).unwrap();
     }
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "pre edit".to_string();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview =
+        "pre edit".to_string();
     let mirror_preview =
-        |app: &App| app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+        |app: &App| app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     let archive_preview = |app: &App| {
         let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
         store
@@ -11090,7 +11231,7 @@ pub(super) fn a_lone_older_upsert_keeps_the_archive_only_newer_preview() {
     tx.send(dm_upsert(C23B_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(C23B_JID);
-    assert!(app.chats.iter().any(|c| c.id == chat_id), "control: the chat is seeded");
+    assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "control: the chat is seeded");
     {
         let session = app.session.live.as_ref().unwrap();
         let store = session.store.as_ref().unwrap();
@@ -11112,9 +11253,10 @@ pub(super) fn a_lone_older_upsert_keeps_the_archive_only_newer_preview() {
         row.preview = "pre edit".to_string();
         store.upsert_chat(&row).unwrap();
     }
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview = "pre edit".to_string();
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().preview =
+        "pre edit".to_string();
     let mirror_preview =
-        |app: &App| app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+        |app: &App| app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     let archive_preview = |app: &App| {
         let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
         store
@@ -11190,10 +11332,14 @@ pub(super) fn a_second_event_edit_whose_predecessor_confirmed_keeps_its_rollback
     };
     tx.send(BackendEvent::MessageUpsert(msg)).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
     let mid = message_id(A21_GROUP_JID, "a21-evt-1");
-    assert_eq!(app.conversation.len(), 1, "control: the event is open in the conversation");
+    assert_eq!(
+        app.conversation.conversation.len(),
+        1,
+        "control: the event is open in the conversation"
+    );
     let event_name = |kind: &core::model::MessageKind| -> String {
         match kind {
             core::model::MessageKind::Event { name, .. } => name.clone(),
@@ -11201,7 +11347,7 @@ pub(super) fn a_second_event_edit_whose_predecessor_confirmed_keeps_its_rollback
         }
     };
     let view_event = |app: &App| {
-        let m = app.conversation.iter().find(|m| m.id == mid).unwrap();
+        let m = app.conversation.conversation.iter().find(|m| m.id == mid).unwrap();
         (event_name(&m.kind), m.body.clone())
     };
     let mirror_event = |app: &App| {
@@ -11231,10 +11377,10 @@ pub(super) fn a_second_event_edit_whose_predecessor_confirmed_keeps_its_rollback
     // the callers of apply_event_fields), with no backend
     // answer in between.
     app.open_event_edit(mid);
-    app.event_edit_draft.as_mut().unwrap().2.name = "Bravo hike".to_owned();
+    app.conversation.event_edit_draft.as_mut().unwrap().2.name = "Bravo hike".to_owned();
     app.submit_event_edit();
     app.open_event_edit(mid);
-    app.event_edit_draft.as_mut().unwrap().2.name = "Charlie hike".to_owned();
+    app.conversation.event_edit_draft.as_mut().unwrap().2.name = "Charlie hike".to_owned();
     app.submit_event_edit();
     assert_eq!(
         view_event(&app),
@@ -11248,7 +11394,11 @@ pub(super) fn a_second_event_edit_whose_predecessor_confirmed_keeps_its_rollback
     );
     assert_eq!(archived_body(&app), "Charlie hike", "control: both edits reached the archive");
     assert_eq!(
-        app.pending_event_edits.get(&mid).and_then(|queue| queue.front()).map(&event_name),
+        app.conversation
+            .pending_event_edits
+            .get(&mid)
+            .and_then(|queue| queue.front())
+            .map(&event_name),
         Some("Alpha hike".to_owned()),
         "control: the parked snapshot is the first edit's Alpha kind, in the shared slot"
     );
@@ -11269,7 +11419,11 @@ pub(super) fn a_second_event_edit_whose_predecessor_confirmed_keeps_its_rollback
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.pending_event_edits.get(&mid).and_then(|queue| queue.front()).map(event_name),
+        app.conversation
+            .pending_event_edits
+            .get(&mid)
+            .and_then(|queue| queue.front())
+            .map(event_name),
         Some("Bravo hike".to_owned()),
         "the second edit's rollback snapshot survives the first edit's confirmation"
     );
@@ -11344,19 +11498,19 @@ pub(super) fn an_event_edit_that_moves_the_date_moves_the_end_with_it() {
     };
     tx.send(BackendEvent::MessageUpsert(msg)).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
     let mid = message_id(A23_GROUP_JID, "a23-evt-1");
     app.open_event_edit(mid);
     {
-        let draft = &app.event_edit_draft.as_ref().unwrap().2;
+        let draft = &app.conversation.event_edit_draft.as_ref().unwrap().2;
         assert_eq!(draft.date, "2026-11-15", "control: the form opens on the event's date");
         assert_eq!(draft.end_time, "11:00", "control: the same-day end is pre-filled");
     }
-    app.event_edit_draft.as_mut().unwrap().2.date = "2026-11-16".to_owned();
+    app.conversation.event_edit_draft.as_mut().unwrap().2.date = "2026-11-16".to_owned();
     app.submit_event_edit();
-    assert!(app.event_edit_draft.is_none(), "the edit applies, it is not rejected");
-    let m = app.conversation.iter().find(|m| m.id == mid).unwrap();
+    assert!(app.conversation.event_edit_draft.is_none(), "the edit applies, it is not rejected");
+    let m = app.conversation.conversation.iter().find(|m| m.id == mid).unwrap();
     match &m.kind {
         core::model::MessageKind::Event { start_time, end_time, .. } => {
             let want_start = crate::live::unix_from_local_wall(
@@ -11418,7 +11572,7 @@ pub(super) fn an_event_edit_snapshot_from_an_ended_session_cannot_roll_back_the_
     };
     seed_event(&tx, "Alpha hike");
     drain_all(&mut app, &ctx);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
     let mid = message_id(GROUP_JID, "a22-evt-1");
     let event_name = |kind: &core::model::MessageKind| -> String {
@@ -11428,7 +11582,7 @@ pub(super) fn an_event_edit_snapshot_from_an_ended_session_cannot_roll_back_the_
         }
     };
     let view_event = |app: &App| {
-        let m = app.conversation.iter().find(|m| m.id == mid).unwrap();
+        let m = app.conversation.conversation.iter().find(|m| m.id == mid).unwrap();
         (event_name(&m.kind), m.body.clone())
     };
     let mirror_event = |app: &App| {
@@ -11457,7 +11611,7 @@ pub(super) fn an_event_edit_snapshot_from_an_ended_session_cannot_roll_back_the_
     // the edit form's product path; no outcome ever
     // arrives for it.
     app.open_event_edit(mid);
-    app.event_edit_draft.as_mut().unwrap().2.name = "Bravo hike".to_owned();
+    app.conversation.event_edit_draft.as_mut().unwrap().2.name = "Bravo hike".to_owned();
     app.submit_event_edit();
     let left = std::iter::from_fn(|| cmd_rx.try_recv().ok()).find_map(|command| match command {
         BackendCommand::EditEvent { name, .. } => Some(name),
@@ -11465,12 +11619,16 @@ pub(super) fn an_event_edit_snapshot_from_an_ended_session_cannot_roll_back_the_
     });
     assert_eq!(left, Some("Bravo hike".to_owned()), "control: the session 1 edit left");
     assert_eq!(
-        app.pending_event_edits.get(&mid).map(|queue| queue.len()),
+        app.conversation.pending_event_edits.get(&mid).map(|queue| queue.len()),
         Some(1),
         "control: exactly one rollback snapshot is queued for the event"
     );
     assert_eq!(
-        app.pending_event_edits.get(&mid).and_then(|queue| queue.front()).map(&event_name),
+        app.conversation
+            .pending_event_edits
+            .get(&mid)
+            .and_then(|queue| queue.front())
+            .map(&event_name),
         Some("Alpha hike".to_owned()),
         "control: the queued snapshot is the Alpha kind"
     );
@@ -11490,7 +11648,7 @@ pub(super) fn an_event_edit_snapshot_from_an_ended_session_cannot_roll_back_the_
     assert_eq!(chat_id2, chat_id, "control: the re-seeded group keeps its chat id");
     seed_event(&tx2, "Bravo hike");
     drain_all(&mut app, &ctx);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
     assert_eq!(
         view_event(&app),
@@ -11501,7 +11659,7 @@ pub(super) fn an_event_edit_snapshot_from_an_ended_session_cannot_roll_back_the_
     // Session 2 edits the confirmed event Bravo ->
     // Charlie, again through the product path.
     app.open_event_edit(mid);
-    app.event_edit_draft.as_mut().unwrap().2.name = "Charlie hike".to_owned();
+    app.conversation.event_edit_draft.as_mut().unwrap().2.name = "Charlie hike".to_owned();
     app.submit_event_edit();
     let left = std::iter::from_fn(|| cmd_rx2.try_recv().ok()).find_map(|command| match command {
         BackendCommand::EditEvent { name, .. } => Some(name),
@@ -11541,7 +11699,7 @@ pub(super) fn an_event_edit_snapshot_from_an_ended_session_cannot_roll_back_the_
         "the failed session 2 edit rolls the archive back to the confirmed name"
     );
     assert!(
-        !app.pending_event_edits.contains_key(&mid),
+        !app.conversation.pending_event_edits.contains_key(&mid),
         "the failure settles the session 2 edit's own snapshot, leaving nothing queued"
     );
 }
@@ -11594,7 +11752,7 @@ pub(super) fn an_event_edit_snapshot_from_a_crashed_run_cannot_roll_back_the_res
     };
     seed_event(&tx, "Alpha hike");
     drain_all(&mut app, &ctx);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
     let mid = message_id(GROUP_JID, "a22-evt-1");
     let event_name = |kind: &core::model::MessageKind| -> String {
@@ -11604,7 +11762,7 @@ pub(super) fn an_event_edit_snapshot_from_a_crashed_run_cannot_roll_back_the_res
         }
     };
     let view_event = |app: &App| {
-        let m = app.conversation.iter().find(|m| m.id == mid).unwrap();
+        let m = app.conversation.conversation.iter().find(|m| m.id == mid).unwrap();
         (event_name(&m.kind), m.body.clone())
     };
     let mirror_event = |app: &App| {
@@ -11633,7 +11791,7 @@ pub(super) fn an_event_edit_snapshot_from_a_crashed_run_cannot_roll_back_the_res
     // the edit form's product path; no outcome ever
     // arrives for it.
     app.open_event_edit(mid);
-    app.event_edit_draft.as_mut().unwrap().2.name = "Bravo hike".to_owned();
+    app.conversation.event_edit_draft.as_mut().unwrap().2.name = "Bravo hike".to_owned();
     app.submit_event_edit();
     let left = std::iter::from_fn(|| cmd_rx.try_recv().ok()).find_map(|command| match command {
         BackendCommand::EditEvent { name, .. } => Some(name),
@@ -11641,12 +11799,16 @@ pub(super) fn an_event_edit_snapshot_from_a_crashed_run_cannot_roll_back_the_res
     });
     assert_eq!(left, Some("Bravo hike".to_owned()), "control: the run 1 edit left");
     assert_eq!(
-        app.pending_event_edits.get(&mid).map(|queue| queue.len()),
+        app.conversation.pending_event_edits.get(&mid).map(|queue| queue.len()),
         Some(1),
         "control: exactly one rollback snapshot is queued for the event"
     );
     assert_eq!(
-        app.pending_event_edits.get(&mid).and_then(|queue| queue.front()).map(&event_name),
+        app.conversation
+            .pending_event_edits
+            .get(&mid)
+            .and_then(|queue| queue.front())
+            .map(&event_name),
         Some("Alpha hike".to_owned()),
         "control: the queued snapshot is the Alpha kind"
     );
@@ -11660,7 +11822,7 @@ pub(super) fn an_event_edit_snapshot_from_a_crashed_run_cannot_roll_back_the_res
     // at the crash boundary, not spent by the restarted
     // run.
     assert!(
-        app.pending_event_edits.is_empty(),
+        app.conversation.pending_event_edits.is_empty(),
         "the crashed run's event-edit snapshot is gone at the crash boundary"
     );
     // The restarted run on the same session object: the
@@ -11673,7 +11835,7 @@ pub(super) fn an_event_edit_snapshot_from_a_crashed_run_cannot_roll_back_the_res
         "control: the event stands at the Bravo name in the restarted run"
     );
     app.open_event_edit(mid);
-    app.event_edit_draft.as_mut().unwrap().2.name = "Charlie hike".to_owned();
+    app.conversation.event_edit_draft.as_mut().unwrap().2.name = "Charlie hike".to_owned();
     app.submit_event_edit();
     let left = std::iter::from_fn(|| cmd_rx.try_recv().ok()).find_map(|command| match command {
         BackendCommand::EditEvent { name, .. } => Some(name),
@@ -11713,7 +11875,7 @@ pub(super) fn an_event_edit_snapshot_from_a_crashed_run_cannot_roll_back_the_res
         "the failed restarted run edit rolls the archive back to the Bravo name"
     );
     assert!(
-        !app.pending_event_edits.contains_key(&mid),
+        !app.conversation.pending_event_edits.contains_key(&mid),
         "the failure settles the restarted run edit's own snapshot, leaving nothing queued"
     );
 }
@@ -11762,11 +11924,17 @@ pub(super) fn a_poll_vote_snapshot_from_an_ended_session_cannot_roll_back_the_ne
         };
         tx.send(BackendEvent::MessageUpsert(msg)).unwrap();
     };
-    let view_votes =
-        |app: &App, mid: u64| match &app.conversation.iter().find(|m| m.id == mid).unwrap().kind {
-            core::model::MessageKind::Poll { ref my_votes, .. } => my_votes.clone(),
-            _ => panic!("not a poll"),
-        };
+    let view_votes = |app: &App, mid: u64| match &app
+        .conversation
+        .conversation
+        .iter()
+        .find(|m| m.id == mid)
+        .unwrap()
+        .kind
+    {
+        core::model::MessageKind::Poll { ref my_votes, .. } => my_votes.clone(),
+        _ => panic!("not a poll"),
+    };
     let mirror_votes = |app: &App, mid: u64| {
         let entry = app.session.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
         match &entry.iter().find(|(_, m)| m.id == mid).unwrap().1.kind {
@@ -11788,7 +11956,7 @@ pub(super) fn a_poll_vote_snapshot_from_an_ended_session_cannot_roll_back_the_ne
     };
     seed_poll(&tx, &[1]);
     drain_all(&mut app, &ctx);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
     let mid = message_id(GROUP_JID, "a23-poll-1");
     assert_eq!(view_votes(&app, mid), vec![1], "control: the poll seeds at my vote 1");
@@ -11807,7 +11975,7 @@ pub(super) fn a_poll_vote_snapshot_from_an_ended_session_cannot_roll_back_the_ne
     });
     assert_eq!(left, Some(vec![2]), "control: the session 1 vote left");
     assert_eq!(
-        app.pending_poll_votes.get(&mid),
+        app.conversation.pending_poll_votes.get(&mid),
         Some(&vec![1]),
         "control: the session 1 vote parks its previous selection"
     );
@@ -11823,7 +11991,7 @@ pub(super) fn a_poll_vote_snapshot_from_an_ended_session_cannot_roll_back_the_ne
     app.end_live_session();
     assert!(app.session.live.is_none(), "control: the session is gone");
     assert!(
-        app.pending_poll_votes.is_empty(),
+        app.conversation.pending_poll_votes.is_empty(),
         "the ended session's poll vote snapshot is gone at the boundary"
     );
     // Session 2 in the same app run: a fresh harness
@@ -11837,7 +12005,7 @@ pub(super) fn a_poll_vote_snapshot_from_an_ended_session_cannot_roll_back_the_ne
     assert_eq!(chat_id2, chat_id, "control: the re-seeded group keeps its chat id");
     seed_poll(&tx2, &[2]);
     drain_all(&mut app, &ctx);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
     assert_eq!(view_votes(&app, mid), vec![2], "control: the poll re-seeds at my vote 2");
     assert_eq!(
@@ -11936,13 +12104,17 @@ pub(super) fn an_event_rsvp_snapshot_from_an_ended_session_cannot_roll_back_the_
         };
         tx.send(BackendEvent::MessageUpsert(msg)).unwrap();
     };
-    let view_event =
-        |app: &App, mid: u64| match &app.conversation.iter().find(|m| m.id == mid).unwrap().kind {
-            core::model::MessageKind::Event { my_rsvp, going, maybe, .. } => {
-                (*my_rsvp, *going, *maybe)
-            }
-            _ => panic!("not an event"),
-        };
+    let view_event = |app: &App, mid: u64| match &app
+        .conversation
+        .conversation
+        .iter()
+        .find(|m| m.id == mid)
+        .unwrap()
+        .kind
+    {
+        core::model::MessageKind::Event { my_rsvp, going, maybe, .. } => (*my_rsvp, *going, *maybe),
+        _ => panic!("not an event"),
+    };
     let mirror_event = |app: &App, mid: u64| {
         let entry = app.session.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
         match &entry.iter().find(|(_, m)| m.id == mid).unwrap().1.kind {
@@ -11966,7 +12138,7 @@ pub(super) fn an_event_rsvp_snapshot_from_an_ended_session_cannot_roll_back_the_
     };
     seed_event(&tx, None);
     drain_all(&mut app, &ctx);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
     let mid = message_id(GROUP_JID, "a23-evt-1");
     assert_eq!(view_event(&app, mid), (None, 0, 0), "control: the event seeds unanswered");
@@ -11980,7 +12152,7 @@ pub(super) fn an_event_rsvp_snapshot_from_an_ended_session_cannot_roll_back_the_
     });
     assert_eq!(left, Some(backend::EventRsvp::Going), "control: the session 1 answer left");
     assert_eq!(
-        app.pending_event_rsvps.get(&mid),
+        app.conversation.pending_event_rsvps.get(&mid),
         Some(&None),
         "control: the session 1 answer parks its previous answer, none"
     );
@@ -12000,7 +12172,7 @@ pub(super) fn an_event_rsvp_snapshot_from_an_ended_session_cannot_roll_back_the_
     app.end_live_session();
     assert!(app.session.live.is_none(), "control: the session is gone");
     assert!(
-        app.pending_event_rsvps.is_empty(),
+        app.conversation.pending_event_rsvps.is_empty(),
         "the ended session's event RSVP snapshot is gone at the boundary"
     );
     // Session 2 in the same app run: a fresh harness
@@ -12014,7 +12186,7 @@ pub(super) fn an_event_rsvp_snapshot_from_an_ended_session_cannot_roll_back_the_
     assert_eq!(chat_id2, chat_id, "control: the re-seeded group keeps its chat id");
     seed_event(&tx2, Some(backend::EventRsvp::Going));
     drain_all(&mut app, &ctx);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
     assert_eq!(
         view_event(&app, mid),
@@ -12112,10 +12284,14 @@ pub(super) fn two_failed_event_edits_restore_the_original_event_fields() {
     };
     tx.send(BackendEvent::MessageUpsert(msg)).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
     let mid = message_id(A21_GROUP_JID, "a21-evt-1");
-    assert_eq!(app.conversation.len(), 1, "control: the event is open in the conversation");
+    assert_eq!(
+        app.conversation.conversation.len(),
+        1,
+        "control: the event is open in the conversation"
+    );
     let event_name = |kind: &core::model::MessageKind| -> String {
         match kind {
             core::model::MessageKind::Event { name, .. } => name.clone(),
@@ -12123,7 +12299,7 @@ pub(super) fn two_failed_event_edits_restore_the_original_event_fields() {
         }
     };
     let view_event = |app: &App| {
-        let m = app.conversation.iter().find(|m| m.id == mid).unwrap();
+        let m = app.conversation.conversation.iter().find(|m| m.id == mid).unwrap();
         (event_name(&m.kind), m.body.clone())
     };
     let mirror_event = |app: &App| {
@@ -12143,7 +12319,7 @@ pub(super) fn two_failed_event_edits_restore_the_original_event_fields() {
             .body
     };
     let mirror_preview =
-        |app: &App| app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+        |app: &App| app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
     assert_eq!(
         view_event(&app),
         ("Alpha hike".to_owned(), "Alpha hike".to_owned()),
@@ -12155,10 +12331,10 @@ pub(super) fn two_failed_event_edits_restore_the_original_event_fields() {
     // the callers of apply_event_fields), with no backend
     // answer in between.
     app.open_event_edit(mid);
-    app.event_edit_draft.as_mut().unwrap().2.name = "Bravo hike".to_owned();
+    app.conversation.event_edit_draft.as_mut().unwrap().2.name = "Bravo hike".to_owned();
     app.submit_event_edit();
     app.open_event_edit(mid);
-    app.event_edit_draft.as_mut().unwrap().2.name = "Charlie hike".to_owned();
+    app.conversation.event_edit_draft.as_mut().unwrap().2.name = "Charlie hike".to_owned();
     app.submit_event_edit();
     assert_eq!(
         view_event(&app),
@@ -12172,7 +12348,11 @@ pub(super) fn two_failed_event_edits_restore_the_original_event_fields() {
     );
     assert_eq!(archived_body(&app), "Charlie hike", "control: both edits reached the archive");
     assert_eq!(
-        app.pending_event_edits.get(&mid).and_then(|queue| queue.front()).map(&event_name),
+        app.conversation
+            .pending_event_edits
+            .get(&mid)
+            .and_then(|queue| queue.front())
+            .map(&event_name),
         Some("Alpha hike".to_owned()),
         "control: the parked snapshot is the first edit's Alpha kind, in the shared slot"
     );
@@ -12229,8 +12409,8 @@ pub(super) fn a_call_start_on_a_dead_channel_arms_no_outgoing_video() {
     tx.send(dm_upsert(CALL_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CALL_JID);
-    assert!(app.chats.iter().any(|c| c.id == chat_id), "control: the chat is seeded");
-    app.selected_chat = chat_id;
+    assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "control: the chat is seeded");
+    app.chatlist.selected_chat = chat_id;
     assert!(!app.calls.outgoing_video, "control: no outgoing video is armed yet");
     assert!(app.calls.active.is_none(), "control: no call is active yet");
     drop(cmd_rx);
@@ -12265,10 +12445,10 @@ pub(super) fn a_failed_business_profile_fetch_is_retried_when_the_dock_returns_b
     drain_all(&mut app, &ctx);
     let a_id = jid_id(BIZ_A_JID);
     let b_id = jid_id(BIZ_B_JID);
-    assert!(app.chats.iter().any(|c| c.id == a_id), "control: chat A is seeded");
-    assert!(app.chats.iter().any(|c| c.id == b_id), "control: chat B is seeded");
-    app.profile_open = true;
-    app.selected_chat = a_id;
+    assert!(app.chatlist.chats.iter().any(|c| c.id == a_id), "control: chat A is seeded");
+    assert!(app.chatlist.chats.iter().any(|c| c.id == b_id), "control: chat B is seeded");
+    app.panels.profile_open = true;
+    app.chatlist.selected_chat = a_id;
     app.ensure_business_profile(BIZ_A_JID);
     loop {
         match cmd_rx.try_recv() {
@@ -12281,9 +12461,12 @@ pub(super) fn a_failed_business_profile_fetch_is_retried_when_the_dock_returns_b
         }
     }
     app.apply_business_profile_fetch_failed(BIZ_A_JID.to_owned(), "boom".to_owned());
-    assert!(app.business.profiles_failed.contains_key(BIZ_A_JID), "control: the failure latched");
+    assert!(
+        app.panels.business.profiles_failed.contains_key(BIZ_A_JID),
+        "control: the failure latched"
+    );
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(480.0, 800.0));
-    app.selected_chat = b_id;
+    app.chatlist.selected_chat = b_id;
     let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
     let mut out = ctx.run_pass(input, |ctx| {
         let mut root = egui::Ui::new(
@@ -12295,7 +12478,7 @@ pub(super) fn a_failed_business_profile_fetch_is_retried_when_the_dock_returns_b
     });
     out.textures_delta.clear();
     while cmd_rx.try_recv().is_ok() {}
-    app.selected_chat = a_id;
+    app.chatlist.selected_chat = a_id;
     let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
     let mut out = ctx.run_pass(input, |ctx| {
         let mut root = egui::Ui::new(
@@ -12331,9 +12514,9 @@ pub(super) fn a_contact_about_fetch_whose_dispatch_fails_releases_its_requested_
     tx.send(dm_upsert(ABOUT_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(ABOUT_JID);
-    assert!(app.chats.iter().any(|c| c.id == chat_id), "control: the chat is seeded");
-    app.selected_chat = chat_id;
-    app.profile_open = true;
+    assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "control: the chat is seeded");
+    app.chatlist.selected_chat = chat_id;
+    app.panels.profile_open = true;
     assert!(
         !app.session.contact_about_requested.contains(ABOUT_JID),
         "control: the About fetch is unrequested yet"
@@ -12418,15 +12601,15 @@ pub(super) fn the_block_picker_row_fits_the_minimum_window() {
     tx.send(super::burst_drain_tests::dm_upsert_titled(CANDIDATE_JID, CANDIDATE_NAME)).unwrap();
     drain_all(&mut app, &ctx);
     assert!(
-        app.chats.iter().any(|c| c.title == CANDIDATE_NAME),
+        app.chatlist.chats.iter().any(|c| c.title == CANDIDATE_NAME),
         "control: the candidate chat is on the roster"
     );
     app.motion = crate::motion::MotionSetting::Off;
     app.single_pane = true;
     app.settings_page_open = true;
     app.settings_tab = "Privacy & Security";
-    app.settings_blocked_open = true;
-    app.block_picker_open = true;
+    app.panels.settings_blocked_open = true;
+    app.panels.block_picker_open = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {
@@ -12474,10 +12657,10 @@ pub(super) fn join_request_row_buttons_stay_on_screen_at_the_minimum_window() {
     const REQUESTER_NAME: &str = "Alexander Maximilian Christopher";
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
-    app.groups.approval.insert(chat_id, true);
-    app.groups.join_requests =
+    app.panels.groups.approval.insert(chat_id, true);
+    app.panels.groups.join_requests =
         Some((chat_id, vec![(REQUESTER_JID.to_owned(), REQUESTER_NAME.to_owned())]));
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.motion = crate::motion::MotionSetting::Off;
     let fill = crate::theme::rgb(app.tokens().bg_panel);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
@@ -12558,8 +12741,12 @@ pub(super) fn long_member_label_keeps_a_visible_member_name_in_the_profile_dock(
     .unwrap();
     drain_all(&mut app, &ctx);
     {
-        let rows =
-            app.groups.live_members.get(&chat_id).expect("control: the member rows are stored");
+        let rows = app
+            .panels
+            .groups
+            .live_members
+            .get(&chat_id)
+            .expect("control: the member rows are stored");
         assert_eq!(rows.len(), 1, "control: exactly the seeded member is stored");
         assert_eq!(rows[0].label, NAME, "control: the member row carries the member name");
         assert_eq!(
@@ -12568,7 +12755,7 @@ pub(super) fn long_member_label_keeps_a_visible_member_name_in_the_profile_dock(
             "control: the member row carries the long member label"
         );
     }
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.motion = crate::motion::MotionSetting::Off;
     let fill = crate::theme::rgb(app.tokens().bg_panel);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
@@ -12642,7 +12829,7 @@ pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge
     const CHANNEL_JID: &str = "120363000000000002@newsletter";
     const NAME: &str = "Alexander Maximilian Christopher Junior";
     let (mut app, _tx, ctx, _cmd_rx) = live_app();
-    app.channel_found = Some(backend::LiveChannel {
+    app.panels.channel_found = Some(backend::LiveChannel {
         jid: CHANNEL_JID.to_owned(),
         name: NAME.to_owned(),
         description: String::new(),
@@ -12654,7 +12841,7 @@ pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge
         created_at: 0,
     });
     assert_eq!(
-        app.channel_found.as_ref().map(|c| c.name.as_str()),
+        app.panels.channel_found.as_ref().map(|c| c.name.as_str()),
         Some(NAME),
         "control: the found channel carries the long server name"
     );
@@ -12747,7 +12934,7 @@ pub(super) fn channel_info_dialog_keeps_a_long_name_fully_on_screen() {
             created_at: 0,
         },
     );
-    app.channel_info_for = Some(chat_id);
+    app.panels.channel_info_for = Some(chat_id);
     app.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -12836,7 +13023,7 @@ pub(super) fn channel_info_dialog_keeps_the_invite_link_on_screen() {
             created_at: 0,
         },
     );
-    app.channel_info_for = Some(chat_id);
+    app.panels.channel_info_for = Some(chat_id);
     app.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -12924,7 +13111,11 @@ pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row(
             video_height: None,
         });
     }
-    assert_eq!(app.updates.feed.len(), 3, "control: the author's three statuses are in the feed");
+    assert_eq!(
+        app.panels.updates.feed.len(),
+        3,
+        "control: the author's three statuses are in the feed"
+    );
     app.motion = crate::motion::MotionSetting::Off;
     app.single_pane = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
@@ -13025,7 +13216,7 @@ pub(super) fn channel_info_dialog_keeps_the_follower_sample_on_screen() {
             follower_names: (1..=50).map(|n| format!("Follower Number {n:02}")).collect(),
         },
     );
-    app.channel_info_for = Some(chat_id);
+    app.panels.channel_info_for = Some(chat_id);
     app.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -13135,9 +13326,9 @@ pub(super) fn channel_poll_composer_keeps_cancel_and_send_on_screen_at_twelve_op
     .unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHANNEL_JID);
-    app.channel_poll_for = Some(chat_id);
-    app.channel_poll_question = "Lunch?".to_owned();
-    app.channel_poll_options = (1..=12).map(|n| format!("Option {n:02}")).collect();
+    app.panels.channel_poll_for = Some(chat_id);
+    app.panels.channel_poll_question = "Lunch?".to_owned();
+    app.panels.channel_poll_options = (1..=12).map(|n| format!("Option {n:02}")).collect();
     app.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;

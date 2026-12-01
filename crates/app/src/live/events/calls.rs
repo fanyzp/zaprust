@@ -42,7 +42,7 @@ pub(super) fn try_apply(
             if adopted {
                 let title =
                     app.calls.active.as_ref().map(|call| call.title.clone()).unwrap_or_default();
-                let chat = app.chats.iter().find(|c| c.id == chat_id);
+                let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id);
                 let settings = crate::notify::NotifySettings {
                     messages: app.notify_messages,
                     groups: app.notify_groups,
@@ -189,6 +189,7 @@ pub(super) fn try_apply(
             // caller resolves through the roster, like every
             // other surface.
             let title = app
+                .chatlist
                 .chats
                 .iter()
                 .find(|c| c.id == jid_id(&chat_jid))

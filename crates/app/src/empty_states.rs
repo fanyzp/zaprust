@@ -433,11 +433,11 @@ impl App {
         );
         match action {
             Some(EmptyAction::NewChatPicker) => {
-                self.new_chat.open = true;
+                self.panels.new_chat.open = true;
             }
             Some(EmptyAction::AddContact) => {
-                self.new_chat.open = true;
-                self.new_chat.step = NewChatStep::ContactForm;
+                self.panels.new_chat.open = true;
+                self.panels.new_chat.step = NewChatStep::ContactForm;
             }
             Some(EmptyAction::StartCall) => {
                 self.calls.picker_search.clear();
@@ -448,19 +448,19 @@ impl App {
                 self.calls.link_created = None;
             }
             Some(EmptyAction::TextStatus) => {
-                self.updates.composer_open = true;
-                self.updates.error = None;
+                self.panels.updates.composer_open = true;
+                self.panels.updates.error = None;
             }
             Some(EmptyAction::MediaStatus) => {
                 self.pick_status_media();
             }
             Some(EmptyAction::CreateChannel) => {
-                self.channel_create_open = true;
-                self.channel_find_open = false;
+                self.panels.channel_create_open = true;
+                self.panels.channel_find_open = false;
             }
             Some(EmptyAction::ExploreChannels) => {
-                self.channel_find_open = true;
-                self.channel_create_open = false;
+                self.panels.channel_find_open = true;
+                self.panels.channel_create_open = false;
             }
             None => {}
         }

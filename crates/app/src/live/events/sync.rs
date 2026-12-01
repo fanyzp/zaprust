@@ -96,6 +96,7 @@ pub(super) fn try_apply(
             // number on any later launch.
             let healable_titles: Vec<String> = match &app.session.live {
                 Some(session) => app
+                    .chatlist
                     .chats
                     .iter()
                     .filter(|chat| {
@@ -246,7 +247,7 @@ pub(super) fn try_apply(
                 }
             }
             if episode_started {
-                let selected = app.selected_chat;
+                let selected = app.chatlist.selected_chat;
                 app.warm_chat_cache(selected);
             }
         }
@@ -282,6 +283,7 @@ pub(super) fn try_apply(
             // repeat it.
             let healable_titles: Vec<String> = match &app.session.live {
                 Some(session) if !session.synced_once => app
+                    .chatlist
                     .chats
                     .iter()
                     .filter(|chat| {
@@ -388,7 +390,7 @@ pub(super) fn try_apply(
             // the error replaces the Busy notice below, and
             // no stale pending flag may let a later unrelated
             // group upsert claim the outcome.
-            app.groups.create_pending = false;
+            app.panels.groups.create_pending = false;
             // Backend error text is largely library error
             // Display output and can embed server-supplied
             // strings and identifiers. Everything below

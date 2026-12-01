@@ -812,7 +812,7 @@ impl App {
                 self.settings_panel_body(ui, t);
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
-        if self.settings_dest_open || self.settings_blocked_open {
+        if self.settings_dest_open || self.panels.settings_blocked_open {
             egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
                 root,
                 |ui| {
@@ -905,11 +905,11 @@ impl App {
     /// else the demo account's name (the same fallback chain
     /// the account modal's header uses).
     fn settings_account_name(&self) -> String {
-        let own = self.my_profile.name.trim();
+        let own = self.panels.my_profile.name.trim();
         if !own.is_empty() {
             return own.to_owned();
         }
-        if let Some(account) = &self.my_profile.account {
+        if let Some(account) = &self.panels.my_profile.account {
             if !account.name.trim().is_empty() {
                 return account.name.clone();
             }
@@ -979,7 +979,7 @@ impl App {
                                 // Row navigation leaves the blocked
                                 // page: it belongs to Privacy &
                                 // Security's flow, not to the panel.
-                                self.settings_blocked_open = false;
+                                self.panels.settings_blocked_open = false;
                                 self.settings_dest_open = true;
                                 // In single-pane mode this swaps the
                                 // panel for the page (ignored in
@@ -1050,7 +1050,7 @@ impl App {
     /// recorded so the modal's outside-click check does not
     /// read this click as a dismissal.
     fn settings_avatar_block(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        let about = self.my_profile.about.trim();
+        let about = self.panels.my_profile.about.trim();
         let bubble_text = if about.is_empty() {
             crate::i18n::t("settings.panel_mood_hint")
         } else {
@@ -1112,7 +1112,7 @@ impl App {
             ui.painter(),
             Pos2::new(rect.center().x, rect.top() + bubble_h + tail_h + avatar_r),
             avatar_r,
-            &self.my_profile,
+            &self.panels.my_profile,
             t,
         );
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -1208,7 +1208,7 @@ impl App {
         // The key is compared before the page draws, and the nav
         // is drawn earlier in the same frame, so a click's first
         // frame of the new page already starts at zero.
-        let key = (self.settings_tab, self.settings_blocked_open);
+        let key = (self.settings_tab, self.panels.settings_blocked_open);
         match self.anim.settings_key {
             None => self.anim.settings_key = Some(key),
             Some(prev) if prev != key => {
@@ -1245,7 +1245,7 @@ impl App {
                     if self.settings_tab != "Shortcuts" {
                         self.shortcuts_page_seen = false;
                     }
-                    if self.settings_blocked_open {
+                    if self.panels.settings_blocked_open {
                         // The blocked-contacts page lives inside
                         // the settings panel (reached from Privacy
                         // & Security): a left list panel like every
@@ -1284,7 +1284,7 @@ impl App {
     /// arm the row highlight, and clear the search field.
     pub(crate) fn open_setting(&mut self, tab: &'static str, id: &'static str, now: f64) {
         self.settings_tab = tab;
-        self.settings_blocked_open = false;
+        self.panels.settings_blocked_open = false;
         self.settings_dest_open = true;
         self.settings_page_open = true;
         self.settings_highlight = Some(SettingHighlight { id, started: now, scroll: true });

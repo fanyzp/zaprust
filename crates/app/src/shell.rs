@@ -118,7 +118,7 @@ impl eframe::App for App {
         // privacy boundary, not a filing state.)
         if self.screen != Screen::Locked && self.session.folder_unlocked {
             self.session.folder_unlocked = false;
-            if self.chats.iter().any(|c| c.id == self.selected_chat && c.locked) {
+            if self.chatlist.chats.iter().any(|c| c.id == self.chatlist.selected_chat && c.locked) {
                 self.conversation_open = false;
             }
         }
@@ -184,7 +184,7 @@ impl eframe::App for App {
                     Screen::Calls => self.draw_calls_panel(ui),
                     Screen::Channels => self.draw_channels_panel(ui),
                     Screen::Communities => self.draw_communities_panel(ui),
-                    _ if self.new_chat.open => self.draw_new_chat_panel(ui),
+                    _ if self.panels.new_chat.open => self.draw_new_chat_panel(ui),
                     _ => self.draw_chat_list(ui),
                 }
             }
@@ -218,7 +218,7 @@ impl eframe::App for App {
         // profile editor maintains; keep its texture current
         // even while the editor is closed.
         let profile_mode = self.my_profile_mode();
-        crate::profile::my_profile_sync_photo(&ctx, &mut self.my_profile, profile_mode);
+        crate::profile::my_profile_sync_photo(&ctx, &mut self.panels.my_profile, profile_mode);
         self.draw_account_menu(ui);
         self.draw_label_picker(&ctx);
         self.draw_shortcuts_dialog(&ctx);
@@ -260,7 +260,7 @@ impl App {
     /// community's home) is the pane on screen in single-pane
     /// mode: a chat was opened, or a community home is up.
     pub(crate) fn content_visible(&self) -> bool {
-        self.conversation_open || self.open_community.is_some()
+        self.conversation_open || self.panels.open_community.is_some()
     }
 
     /// The Ui the banner pass draws into: the
@@ -672,7 +672,7 @@ impl App {
     /// the conversation's place, so the two panes never disagree
     /// about what is selected.
     fn draw_content(&mut self, root: &mut egui::Ui) {
-        if self.open_community.is_some() {
+        if self.panels.open_community.is_some() {
             self.draw_community_home(root);
         } else if !self.selection_in_current_filter() || !self.conversation_open {
             // No conversation is open in the pane: the
@@ -756,8 +756,8 @@ impl App {
         let intents = crate::profile::draw_my_profile_panel(
             ctx,
             self.tokens(),
-            &mut self.my_profile,
-            self.my_profile_open,
+            &mut self.panels.my_profile,
+            self.panels.my_profile_open,
             self.motion,
             mode,
         );
@@ -768,7 +768,7 @@ impl App {
             self.save_my_profile();
         }
         if intents.close {
-            self.my_profile_open = false;
+            self.panels.my_profile_open = false;
         }
     }
 }
@@ -789,9 +789,9 @@ impl App {
     // skipped by owner decision.
     pub(crate) fn draw_rail(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let unread = total_unread(&self.chats);
+        let unread = total_unread(&self.chatlist.chats);
         let status_unviewed = self.updates_has_unviewed();
-        let channels_unread = core::filter::channels_has_unread(&self.chats);
+        let channels_unread = core::filter::channels_has_unread(&self.chatlist.chats);
         let panel = egui::Panel::left("rail")
             .exact_size(RAIL_WIDTH)
             .frame(egui::Frame::new().fill(rgb(t.bg_app)))
@@ -845,10 +845,10 @@ impl App {
                             // an open conversation closes back to
                             // it (the two-pane layout ignores this).
                             self.conversation_open = false;
-                            self.filter = screen.filter();
-                            self.open_community = None;
-                            self.community_home_from_overview = false;
-                            self.community_origin = None;
+                            self.chatlist.filter = screen.filter();
+                            self.panels.open_community = None;
+                            self.panels.community_home_from_overview = false;
+                            self.panels.community_origin = None;
                         }
                         ui.add_space(SP_1);
                     }
@@ -899,7 +899,7 @@ impl App {
                                 ui.painter(),
                                 rect.center(),
                                 19.0,
-                                &self.my_profile,
+                                &self.panels.my_profile,
                                 t,
                             );
                             if resp.clicked() {
@@ -977,6 +977,7 @@ impl App {
         let reveal_p = crate::motion::Anim::drive(&mut self.anim.viewer_reveal, root.ctx(), now);
         let (caption, view_once, is_photo, video_secs, sender_name, day_label, time_label) = self
             .conversation
+            .conversation
             .iter()
             .find(|m| m.id == id)
             .map(|m| {
@@ -1010,6 +1011,7 @@ impl App {
         // part of it; the item currently open always is, because
         // its single view is spent only when this viewing ends.
         let media_ids: Vec<u64> = self
+            .conversation
             .conversation
             .iter()
             .filter(|m| {
@@ -2064,19 +2066,19 @@ mod tests {
         // dataset (chat 1 a group, chat 5 a channel); the shell
         // fixture's own chat list depends on the machine's data
         // dir, so load the dataset explicitly.
-        app.chats = core::model::demo_chats();
+        app.chatlist.chats = core::model::demo_chats();
         app.screen = Screen::Channels;
-        app.filter = core::filter::ChatFilter::Channels;
+        app.chatlist.filter = core::filter::ChatFilter::Channels;
         // The shell app starts on chat 1, a group: foreign here.
-        assert_eq!(app.selected_chat, 1);
+        assert_eq!(app.chatlist.selected_chat, 1);
         assert!(!app.selection_in_current_filter());
         let mut time = 0.0;
         run_empty(&mut app, &ctx, 3, &mut time);
-        assert_eq!(app.selected_chat, 1, "the placeholder never moves the selection");
-        app.selected_chat = 5;
+        assert_eq!(app.chatlist.selected_chat, 1, "the placeholder never moves the selection");
+        app.chatlist.selected_chat = 5;
         assert!(app.selection_in_current_filter(), "chat 5 is a channel");
         run_empty(&mut app, &ctx, 3, &mut time);
-        assert_eq!(app.selected_chat, 5);
+        assert_eq!(app.chatlist.selected_chat, 5);
     }
 
     /// A second avatar click is no toggle: Settings simply

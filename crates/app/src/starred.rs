@@ -195,7 +195,7 @@ impl App {
                 fold_mix(&mut fold, flags as u64);
             }
         }
-        for chat in &self.chats {
+        for chat in &self.chatlist.chats {
             fold_mix(&mut fold, chat.id);
             fold_bytes(&mut fold, chat.title.as_bytes());
             if !self.session.live_mode {
@@ -206,7 +206,7 @@ impl App {
                 }
             }
         }
-        if let Some(detached) = &self.detached_chat {
+        if let Some(detached) = &self.conversation.detached_chat {
             fold_mix(&mut fold, detached.id);
             if !self.session.live_mode {
                 for m in &detached.messages {
@@ -215,15 +215,15 @@ impl App {
                 }
             }
         }
-        for m in &self.conversation {
+        for m in &self.conversation.conversation {
             fold_mix(&mut fold, m.id);
             fold_mix(&mut fold, u64::from(m.starred));
             fold_bytes(&mut fold, m.body.as_bytes());
         }
         StarredKey {
             live_mode: self.session.live_mode,
-            selected_chat: self.selected_chat,
-            query: self.starred_search.clone(),
+            selected_chat: self.chatlist.selected_chat,
+            query: self.panels.starred_search.clone(),
             fold,
         }
     }
@@ -232,14 +232,14 @@ impl App {
     /// moves.
     pub(crate) fn starred_view(&self) -> std::cell::Ref<'_, StarredMemo> {
         let key = self.starred_key();
-        if self.starred_memo.borrow().as_ref().is_some_and(|memo| memo.key == key) {
-            return std::cell::Ref::map(self.starred_memo.borrow(), |memo| {
+        if self.panels.starred_memo.borrow().as_ref().is_some_and(|memo| memo.key == key) {
+            return std::cell::Ref::map(self.panels.starred_memo.borrow(), |memo| {
                 memo.as_ref().expect("the memo was just checked")
             });
         }
         let memo = self.build_starred_memo(key);
-        *self.starred_memo.borrow_mut() = Some(memo);
-        std::cell::Ref::map(self.starred_memo.borrow(), |memo| {
+        *self.panels.starred_memo.borrow_mut() = Some(memo);
+        std::cell::Ref::map(self.panels.starred_memo.borrow(), |memo| {
             memo.as_ref().expect("the memo was just stored")
         })
     }
@@ -255,7 +255,7 @@ impl App {
         // announcement chat appended when present), so the flat
         // core helper can take one slice. The stored chats are
         // never mutated.
-        let mut view: Vec<Chat> = Vec::with_capacity(self.chats.len() + 1);
+        let mut view: Vec<Chat> = Vec::with_capacity(self.chatlist.chats.len() + 1);
         if self.session.live_mode {
             // Live mode's data source is the archive, not
             // chat.messages: live conversion builds every chat
@@ -281,7 +281,7 @@ impl App {
                     .or_default()
                     .push(crate::live::to_message_with_flags(live_msg, *flags));
             }
-            for chat in &self.chats {
+            for chat in &self.chatlist.chats {
                 let mut entry = chat.clone();
                 entry.messages = by_chat.remove(&chat.id).unwrap_or_default();
                 view.push(entry);
@@ -301,9 +301,14 @@ impl App {
                 }
             }
             for entry in &mut view {
-                if entry.id == self.selected_chat {
-                    let mut fresh: Vec<Message> =
-                        self.conversation.iter().filter(|m| m.starred).cloned().collect();
+                if entry.id == self.chatlist.selected_chat {
+                    let mut fresh: Vec<Message> = self
+                        .conversation
+                        .conversation
+                        .iter()
+                        .filter(|m| m.starred)
+                        .cloned()
+                        .collect();
                     let fresh_ids: std::collections::HashSet<u64> =
                         fresh.iter().map(|m| m.id).collect();
                     entry.messages.retain(|m| !fresh_ids.contains(&m.id));
@@ -311,19 +316,19 @@ impl App {
                 }
             }
         } else {
-            for chat in &self.chats {
+            for chat in &self.chatlist.chats {
                 let mut entry = chat.clone();
-                if chat.id == self.selected_chat {
-                    entry.messages = self.conversation.clone();
+                if chat.id == self.chatlist.selected_chat {
+                    entry.messages = self.conversation.conversation.clone();
                 }
                 entry.messages.retain(|m| m.starred);
                 view.push(entry);
             }
         }
-        if let Some(detached) = &self.detached_chat {
+        if let Some(detached) = &self.conversation.detached_chat {
             let mut entry = detached.clone();
-            if detached.id == self.selected_chat {
-                entry.messages = self.conversation.clone();
+            if detached.id == self.chatlist.selected_chat {
+                entry.messages = self.conversation.conversation.clone();
             }
             entry.messages.retain(|m| m.starred);
             view.push(entry);
@@ -404,7 +409,7 @@ impl App {
         // clone-and-drop discipline the chat list's filter
         // memo uses). A query edit lands in the key, and so
         // in the rebuilt view, on the next frame.
-        let mut search_local = self.starred_search.clone();
+        let mut search_local = self.panels.starred_search.clone();
         let mut open: Option<(u64, u64)> = None;
         let mut back = false;
         let panel = self
@@ -635,12 +640,12 @@ impl App {
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         drop(memo);
-        if search_local != self.starred_search {
-            self.starred_search = search_local;
+        if search_local != self.panels.starred_search {
+            self.panels.starred_search = search_local;
         }
         if back {
             self.screen = Screen::Chats;
-            self.filter = ChatFilter::All;
+            self.chatlist.filter = ChatFilter::All;
         }
         if let Some((id, msg_id)) = open {
             // Switching chats: write the working copy back first
@@ -649,14 +654,14 @@ impl App {
             // chat only locates the message. The panel itself
             // stays: the back chevron is the way back to the
             // chat list.
-            if id != self.selected_chat {
+            if id != self.chatlist.selected_chat {
                 if !self.session.live_mode {
-                    let previous = self.selected_chat;
+                    let previous = self.chatlist.selected_chat;
                     self.write_back_conversation(previous);
                 }
-                self.open_community = None;
-                self.community_home_from_overview = false;
-                self.community_origin = None;
+                self.panels.open_community = None;
+                self.panels.community_home_from_overview = false;
+                self.panels.community_origin = None;
                 self.select_chat_now(id);
             } else {
                 // Already the open chat: selecting its row
@@ -666,9 +671,9 @@ impl App {
             }
             // Locate the starred message in the stream: scroll it
             // into view and flash the highlight over its bubble.
-            self.scroll_to_message = Some(msg_id);
-            self.highlight_message = Some(msg_id);
-            self.highlight_started = None;
+            self.conversation.scroll_to_message = Some(msg_id);
+            self.conversation.highlight_message = Some(msg_id);
+            self.conversation.highlight_started = None;
         }
     }
 }
@@ -698,9 +703,9 @@ mod tests {
                 }
             }
         }
-        app.conversation =
+        app.conversation.conversation =
             chats.iter().find(|c| c.id == 1).map(|c| c.messages.clone()).unwrap_or_default();
-        app.chats = chats;
+        app.chatlist.chats = chats;
         app
     }
 
@@ -714,6 +719,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = demo_app(&ctx);
         let sarah = app
+            .chatlist
             .chats
             .iter()
             .find(|c| c.title == "Sarah Miller")
@@ -738,6 +744,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = demo_app(&ctx);
         let group = app
+            .chatlist
             .chats
             .iter()
             .find(|c| c.title == "Lake House Christmas")

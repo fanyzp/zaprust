@@ -130,7 +130,7 @@ pub(super) fn try_apply(
                 // nothing.
                 let mut any_followed = false;
                 let mut followed: Vec<String> = Vec::new();
-                for jid in &app.updates.status_privacy_list {
+                for jid in &app.panels.updates.status_privacy_list {
                     if let Some(resolved) = session.heal_stored_entry(jid) {
                         any_followed |= resolved != *jid;
                         followed.push(resolved);
@@ -145,7 +145,7 @@ pub(super) fn try_apply(
                     let mut seen = std::collections::HashSet::new();
                     followed.retain(|jid| seen.insert(jid.clone()));
                 }
-                if followed != app.updates.status_privacy_list {
+                if followed != app.panels.updates.status_privacy_list {
                     healed_list = Some(followed);
                 }
             }
@@ -160,10 +160,10 @@ pub(super) fn try_apply(
                 // the discipline the privacy editors keep:
                 // nothing is ever sent for merely opening an
                 // editor.
-                app.updates.status_privacy_list = list.clone();
+                app.panels.updates.status_privacy_list = list.clone();
                 if app.session.live_mode {
                     app.send_backend(BackendCommand::SetStatusPrivacy {
-                        mode: app.updates.status_privacy_mode.clone(),
+                        mode: app.panels.updates.status_privacy_mode.clone(),
                         jids: list,
                     });
                 }
@@ -272,6 +272,7 @@ pub(super) fn try_apply(
             // here, and only here does its success get
             // announced: at click time nothing was claimed.
             let confirmed: Vec<u64> = app
+                .conversation
                 .pending_blocks
                 .keys()
                 .filter(|id| {
@@ -279,13 +280,13 @@ pub(super) fn try_apply(
                     // the state it replaced: it is confirmed
                     // when the adopted set now holds the chat
                     // exactly when the toggle blocked it.
-                    let was_blocked = app.pending_blocks[*id];
+                    let was_blocked = app.conversation.pending_blocks[*id];
                     app.session.blocked_chats.contains(id) != was_blocked
                 })
                 .copied()
                 .collect();
             for chat_id in confirmed {
-                app.pending_blocks.remove(&chat_id);
+                app.conversation.pending_blocks.remove(&chat_id);
                 app.notice = Some(Notice::info(if app.session.blocked_chats.contains(&chat_id) {
                     "Contact blocked.".to_owned()
                 } else {
@@ -368,7 +369,7 @@ pub(super) fn try_apply(
             // Only a dialog still open acts on the answer:
             // a lookup the user cancelled while it was in
             // flight does not yank them into a conversation.
-            if app.new_chat.open {
+            if app.panels.new_chat.open {
                 app.apply_contact_resolved(chat, alt_jid);
             }
         }
@@ -376,16 +377,16 @@ pub(super) fn try_apply(
             // Only the dialog's own outstanding check moves
             // (section 23): a stale outcome for an input the
             // user has since replaced is ignored.
-            if app.new_chat.checking.as_deref() == Some(phone.as_str()) {
-                app.new_chat.checking = None;
-                app.new_chat.not_found = Some(phone);
-                app.new_chat.error = None;
+            if app.panels.new_chat.checking.as_deref() == Some(phone.as_str()) {
+                app.panels.new_chat.checking = None;
+                app.panels.new_chat.not_found = Some(phone);
+                app.panels.new_chat.error = None;
             }
         }
         BackendEvent::ContactLookupFailed { phone, message } => {
-            if app.new_chat.checking.as_deref() == Some(phone.as_str()) {
-                app.new_chat.checking = None;
-                app.new_chat.error = Some(message);
+            if app.panels.new_chat.checking.as_deref() == Some(phone.as_str()) {
+                app.panels.new_chat.checking = None;
+                app.panels.new_chat.error = Some(message);
             }
         }
         BackendEvent::ContactSaved { phone, request_id } => {
@@ -395,11 +396,11 @@ pub(super) fn try_apply(
             app.apply_contact_saved(&phone, request_id);
         }
         BackendEvent::ContactSaveFailed { phone, message, request_id } => {
-            if app.new_chat.saving.as_ref().map(|(p, id)| (p.as_str(), *id))
+            if app.panels.new_chat.saving.as_ref().map(|(p, id)| (p.as_str(), *id))
                 == Some((phone.as_str(), request_id))
             {
-                app.new_chat.saving = None;
-                app.new_chat.save_error = Some(message);
+                app.panels.new_chat.saving = None;
+                app.panels.new_chat.save_error = Some(message);
             }
         }
         BackendEvent::TypingReceived { chat_jid, typing } => {

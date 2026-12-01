@@ -30,8 +30,9 @@ impl App {
     /// line.
     pub(crate) fn chat_tags(&self, chat_id: u64) -> Vec<ChatTag> {
         let Some(jid) = self.live_jid(chat_id) else { return Vec::new() };
-        let Some(ids) = self.business.chat_labels.get(&jid) else { return Vec::new() };
+        let Some(ids) = self.panels.business.chat_labels.get(&jid) else { return Vec::new() };
         let mut tags: Vec<ChatTag> = self
+            .panels
             .business
             .labels
             .iter()
@@ -52,10 +53,11 @@ impl App {
         else {
             return Vec::new();
         };
-        let Some(ids) = self.business.message_labels.get(&(jid, proto.clone())) else {
+        let Some(ids) = self.panels.business.message_labels.get(&(jid, proto.clone())) else {
             return Vec::new();
         };
         let mut tags: Vec<ChatTag> = self
+            .panels
             .business
             .labels
             .iter()
@@ -78,14 +80,14 @@ impl App {
         let mut edit: Option<String> = None;
         let mut delete: Option<String> = None;
         let labels: Vec<backend::LiveLabel> = {
-            let mut sorted = self.business.labels.clone();
+            let mut sorted = self.panels.business.labels.clone();
             sorted.sort_by(|a, b| a.name.cmp(&b.name));
             sorted
         };
         let counts: std::collections::HashMap<String, usize> = {
             let mut map: std::collections::HashMap<String, usize> =
                 std::collections::HashMap::new();
-            for set in self.business.chat_labels.values() {
+            for set in self.panels.business.chat_labels.values() {
                 for id in set {
                     *map.entry(id.clone()).or_default() += 1;
                 }
@@ -161,7 +163,7 @@ impl App {
                     });
                 });
                 ui.add_space(SP_2_5);
-                if labels.is_empty() && self.business.label_editor.is_none() {
+                if labels.is_empty() && self.panels.business.label_editor.is_none() {
                     crate::widgets::empty_state(ui, t, &crate::i18n::t("labels.empty"));
                     return;
                 }
@@ -177,7 +179,7 @@ impl App {
                         // than their paint (measured at 26 px), while rows
                         // inside the area hit exactly. Inside the area the
                         // editor shares the rows' layout pass.
-                        if self.business.label_editor.is_some() {
+                        if self.panels.business.label_editor.is_some() {
                             self.draw_label_editor(ui, t);
                             ui.add_space(SP_3);
                         }
@@ -274,27 +276,27 @@ impl App {
             self.screen = Screen::Chats;
         }
         if new_label {
-            self.business.label_editor =
+            self.panels.business.label_editor =
                 Some(crate::state::LabelForm { id: None, name: String::new(), color: 5 });
-            self.business.label_editor_error = None;
+            self.panels.business.label_editor_error = None;
         }
         if let Some(id) = edit {
-            if let Some(label) = self.business.labels.iter().find(|l| l.id == id) {
-                self.business.label_editor = Some(crate::state::LabelForm {
+            if let Some(label) = self.panels.business.labels.iter().find(|l| l.id == id) {
+                self.panels.business.label_editor = Some(crate::state::LabelForm {
                     id: Some(label.id.clone()),
                     name: label.name.clone(),
                     color: label.color,
                 });
-                self.business.label_editor_error = None;
+                self.panels.business.label_editor_error = None;
             }
         }
         if let Some(id) = delete {
             self.request_delete_label(&id);
         }
         if let Some(id) = filter_by {
-            self.business.label_filter = Some(id);
+            self.panels.business.label_filter = Some(id);
             self.screen = Screen::Chats;
-            self.filter = core::filter::ChatFilter::All;
+            self.chatlist.filter = core::filter::ChatFilter::All;
         }
     }
 
@@ -309,18 +311,19 @@ impl App {
             .corner_radius(CornerRadius::same(12))
             .inner_margin(Margin::symmetric(12, 10))
             .show(ui, |ui| {
-                let title = if self.business.label_editor.as_ref().is_some_and(|f| f.id.is_some()) {
-                    crate::i18n::t("labels.edit")
-                } else {
-                    crate::i18n::t("labels.new")
-                };
+                let title =
+                    if self.panels.business.label_editor.as_ref().is_some_and(|f| f.id.is_some()) {
+                        crate::i18n::t("labels.edit")
+                    } else {
+                        crate::i18n::t("labels.new")
+                    };
                 ui.label(
                     RichText::new(title)
                         .font(crate::theme::medium(15.0))
                         .color(rgb(t.text_primary)),
                 );
                 ui.add_space(SP_2);
-                if let Some(form) = &mut self.business.label_editor {
+                if let Some(form) = &mut self.panels.business.label_editor {
                     // The field takes the frame's inner width
                     // as its total: the
                     // frame's margins are already outside
@@ -353,6 +356,7 @@ impl App {
                                 ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
                             ui.painter().circle_filled(rect.center(), 8.0, rgb(color));
                             let chosen = self
+                                .panels
                                 .business
                                 .label_editor
                                 .as_ref()
@@ -371,13 +375,14 @@ impl App {
                     });
                     ui.add_space(4.0);
                 }
-                if let (Some(index), Some(form)) = (picked, &mut self.business.label_editor) {
+                if let (Some(index), Some(form)) = (picked, &mut self.panels.business.label_editor)
+                {
                     form.color = index;
                 }
-                if let Some(error) = self.business.label_editor_error.clone() {
+                if let Some(error) = self.panels.business.label_editor_error.clone() {
                     ui.add_space(SP_1);
                     ui.label(RichText::new(&error).size(12.0).color(rgb(t.danger)));
-                    if self.business.label_editor_error_reportable {
+                    if self.panels.business.label_editor_error_reportable {
                         self.draw_error_actions(ui, &error, None, "labels: label editor");
                     }
                 }
@@ -409,8 +414,8 @@ impl App {
             self.submit_label_editor();
         }
         if cancel {
-            self.business.label_editor = None;
-            self.business.label_editor_error = None;
+            self.panels.business.label_editor = None;
+            self.panels.business.label_editor_error = None;
         }
     }
 
@@ -419,13 +424,13 @@ impl App {
     /// Toggles apply at once through the optimistic path;
     /// the popup stays open until closed.
     pub(crate) fn draw_label_picker(&mut self, ctx: &egui::Context) {
-        let Some(target) = self.business.label_picker else { return };
+        let Some(target) = self.panels.business.label_picker else { return };
         let t = self.tokens();
         let (title_key, active_ids): (&str, std::collections::HashSet<String>) = match target {
             LabelPickerTarget::Chat(chat_id) => (
                 "labels.on_chat",
                 self.live_jid(chat_id)
-                    .and_then(|jid| self.business.chat_labels.get(&jid).cloned())
+                    .and_then(|jid| self.panels.business.chat_labels.get(&jid).cloned())
                     .unwrap_or_default(),
             ),
             LabelPickerTarget::Message(chat_id, msg_id) => (
@@ -433,13 +438,13 @@ impl App {
                 (|| {
                     let jid = self.live_jid(chat_id)?;
                     let proto = self.session.protocol_ids.get(&msg_id)?;
-                    self.business.message_labels.get(&(jid, proto.clone())).cloned()
+                    self.panels.business.message_labels.get(&(jid, proto.clone())).cloned()
                 })()
                 .unwrap_or_default(),
             ),
         };
         let labels: Vec<backend::LiveLabel> = {
-            let mut sorted = self.business.labels.clone();
+            let mut sorted = self.panels.business.labels.clone();
             sorted.sort_by(|a, b| a.name.cmp(&b.name));
             sorted
         };
@@ -557,7 +562,7 @@ impl App {
             }
         }
         if close {
-            self.business.label_picker = None;
+            self.panels.business.label_picker = None;
         }
     }
 }

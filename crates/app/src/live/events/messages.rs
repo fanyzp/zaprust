@@ -98,6 +98,7 @@ pub(super) fn try_apply(
                 // most; Read in a group is the aggregate the
                 // library reports without a single actor.
                 let is_group = app
+                    .chatlist
                     .chats
                     .iter()
                     .find(|c| c.id == chat_id)
@@ -210,9 +211,11 @@ pub(super) fn try_apply(
                     if let Some((pos, old_id)) = bound_echo {
                         session.reindex_message_id(chat_id, pos, old_id, mid);
                         if old_id != mid {
-                            if let Some((ts, id)) = app.preview_sources.get(&chat_id).copied() {
+                            if let Some((ts, id)) =
+                                app.chatlist.preview_sources.get(&chat_id).copied()
+                            {
                                 if id == old_id {
-                                    app.preview_sources.insert(chat_id, (ts, mid));
+                                    app.chatlist.preview_sources.insert(chat_id, (ts, mid));
                                 }
                             }
                         }
@@ -242,6 +245,7 @@ pub(super) fn try_apply(
                     let group_named_actor = !self_receipt
                         && actor.is_some()
                         && app
+                            .chatlist
                             .chats
                             .iter()
                             .find(|c| c.id == chat_id)
@@ -276,7 +280,7 @@ pub(super) fn try_apply(
             // refresh removed it and a paging refill
             // restored the mirror row without restoring
             // the memo, so without this the leg never runs.
-            if !app.preview_sources.contains_key(&chat_id) {
+            if !app.chatlist.preview_sources.contains_key(&chat_id) {
                 let cold = app
                     .session
                     .live
@@ -286,10 +290,10 @@ pub(super) fn try_apply(
                         rows.iter().max_by_key(|(ts, _)| *ts).map(|(ts, m)| (*ts, m.id))
                     });
                 if let Some(source) = cold {
-                    app.preview_sources.insert(chat_id, source);
+                    app.chatlist.preview_sources.insert(chat_id, source);
                 }
             }
-            if let Some((_, source)) = app.preview_sources.get(&chat_id).copied() {
+            if let Some((_, source)) = app.chatlist.preview_sources.get(&chat_id).copied() {
                 if message_ids.iter().any(|pid| message_id(&chat_jid, pid) == source) {
                     let delivery = app
                         .session
@@ -299,7 +303,7 @@ pub(super) fn try_apply(
                         .and_then(|rows| rows.iter().find(|(_, m)| m.id == source))
                         .and_then(|(_, m)| m.delivery);
                     let mut changed = false;
-                    if let Some(chat) = app.chats.iter_mut().find(|c| c.id == chat_id) {
+                    if let Some(chat) = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                         if chat.preview_mine && chat.preview_delivery != delivery {
                             chat.preview_delivery = delivery;
                             changed = true;
@@ -319,7 +323,7 @@ pub(super) fn try_apply(
             if self_receipt {
                 app.apply_self_read_receipt(chat_id, &message_ids);
             }
-            if app.selected_chat == chat_id {
+            if app.chatlist.selected_chat == chat_id {
                 app.sync_conversation();
             }
         }
@@ -337,15 +341,15 @@ pub(super) fn try_apply(
                     // The server has spoken for my reaction: any
                     // optimistic change awaiting settlement is
                     // confirmed by this report, whatever it says.
-                    app.pending_reactions.remove(&mid);
+                    app.conversation.pending_reactions.remove(&mid);
                     if emoji.is_empty() {
-                        app.my_reactions.remove(&mid);
+                        app.conversation.my_reactions.remove(&mid);
                     } else {
-                        app.my_reactions.insert(mid, emoji.clone());
+                        app.conversation.my_reactions.insert(mid, emoji.clone());
                     }
                 }
                 {
-                    let actors = app.reaction_actors.entry(key.clone()).or_default();
+                    let actors = app.conversation.reaction_actors.entry(key.clone()).or_default();
                     if emoji.is_empty() {
                         actors.remove(&actor);
                     } else {
@@ -367,7 +371,7 @@ pub(super) fn try_apply(
                         // holds only messages with live reactions
                         // instead of an empty set per message ever
                         // reacted to.
-                        app.reaction_actors.remove(&key);
+                        app.conversation.reaction_actors.remove(&key);
                     }
                 }
                 // The archive learns the summary too:
@@ -381,8 +385,13 @@ pub(super) fn try_apply(
                 // (the message's own upsert may still land in
                 // this batch); outside a batch it lands
                 // directly.
-                let counts = app.reaction_actors.get(&key).map(count_reactions).unwrap_or_default();
-                let mine = app.my_reactions.get(&mid).cloned();
+                let counts = app
+                    .conversation
+                    .reaction_actors
+                    .get(&key)
+                    .map(count_reactions)
+                    .unwrap_or_default();
+                let mine = app.conversation.my_reactions.get(&mid).cloned();
                 if app.session.event_batch.active {
                     let mut queued = false;
                     for write in &mut app.session.event_batch.store_writes {
@@ -406,7 +415,7 @@ pub(super) fn try_apply(
                 {
                     let _ = store.set_message_reactions(&chat_jid, &pid, &counts, mine.as_deref());
                 }
-                if app.selected_chat == chat_id {
+                if app.chatlist.selected_chat == chat_id {
                     app.sync_conversation();
                 }
             }
@@ -426,17 +435,17 @@ pub(super) fn try_apply(
                 // the notice banner.
                 let message = core::crash::scrub_for_display(&message);
                 tracing::warn!("reaction failed: {message}");
-                if let Some(previous) = app.pending_reactions.remove(&mid) {
+                if let Some(previous) = app.conversation.pending_reactions.remove(&mid) {
                     // The change never reached the server: put my
                     // reaction back to what it was before it, in
                     // the picker state and in the actor-derived
                     // counts alike.
                     match &previous {
                         Some(emoji) => {
-                            app.my_reactions.insert(mid, emoji.clone());
+                            app.conversation.my_reactions.insert(mid, emoji.clone());
                         }
                         None => {
-                            app.my_reactions.remove(&mid);
+                            app.conversation.my_reactions.remove(&mid);
                         }
                     }
                     app.apply_my_reaction_to_actors(chat_id, mid, previous.as_deref());
@@ -453,7 +462,7 @@ pub(super) fn try_apply(
             // the notice banner.
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("star failed: {message}");
-            if let Some(previous) = app.pending_stars.remove(&mid) {
+            if let Some(previous) = app.conversation.pending_stars.remove(&mid) {
                 // The change never reached the server: put
                 // the star back to what it was before it,
                 // through the same adoption path a server
@@ -469,7 +478,7 @@ pub(super) fn try_apply(
             // above and the generic error path.
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("pin failed: {message}");
-            if let Some(previous) = app.pending_pins.remove(&mid) {
+            if let Some(previous) = app.conversation.pending_pins.remove(&mid) {
                 // The change never reached the server: put
                 // the pin back to what it was before it.
                 app.apply_pin_restored(chat_id, mid, &pid, previous);
@@ -488,7 +497,7 @@ pub(super) fn try_apply(
             // failure paths above.
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("keep failed: {message}");
-            if let Some(previous) = app.pending_keeps.remove(&mid) {
+            if let Some(previous) = app.conversation.pending_keeps.remove(&mid) {
                 // The change never reached the server: put
                 // the kept state back to what it was.
                 app.apply_keep_changed(chat_id, mid, &pid, previous);
@@ -502,7 +511,7 @@ pub(super) fn try_apply(
             // failure paths above.
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("poll vote failed: {message}");
-            if let Some(previous) = app.pending_poll_votes.remove(&mid) {
+            if let Some(previous) = app.conversation.pending_poll_votes.remove(&mid) {
                 // The vote never reached the server: re-apply
                 // the selection it replaced as my ballot,
                 // which recomputes the tally back in the
@@ -518,7 +527,7 @@ pub(super) fn try_apply(
             let mid = message_id(&chat_jid, &pid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("edit failed: {message}");
-            if let Some((body, edited)) = app.pending_edits.remove(&mid) {
+            if let Some((body, edited)) = app.conversation.pending_edits.remove(&mid) {
                 // The edit never reached the server: the
                 // message keeps its previous body, in the
                 // session mirror and the open view alike.
@@ -532,7 +541,7 @@ pub(super) fn try_apply(
                         }
                     }
                 }
-                if app.selected_chat == chat_id {
+                if app.chatlist.selected_chat == chat_id {
                     app.sync_conversation();
                 }
             }
@@ -543,7 +552,7 @@ pub(super) fn try_apply(
             let mid = message_id(&chat_jid, &pid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("revoke failed: {message}");
-            if let Some(previous) = app.pending_revokes.remove(&mid) {
+            if let Some(previous) = app.conversation.pending_revokes.remove(&mid) {
                 // The revoke never reached the server: the
                 // message is not deleted for anyone, so its
                 // deleted flag goes back to what it was.
@@ -556,7 +565,7 @@ pub(super) fn try_apply(
                         }
                     }
                 }
-                if app.selected_chat == chat_id {
+                if app.chatlist.selected_chat == chat_id {
                     app.sync_conversation();
                 }
             }
@@ -567,7 +576,9 @@ pub(super) fn try_apply(
             let mid = message_id(&chat_jid, &pid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("delete for me failed: {message}");
-            if let Some((snap_chat, row, flags)) = app.pending_delete_for_me.remove(&mid) {
+            if let Some((snap_chat, row, flags)) =
+                app.conversation.pending_delete_for_me.remove(&mid)
+            {
                 // The delete never reached the server: the
                 // message is still the account's, so its
                 // archived row goes back and the mirror
@@ -581,6 +592,7 @@ pub(super) fn try_apply(
         BackendEvent::SpamReported { chat_jid } => {
             let chat_id = jid_id(&chat_jid);
             let name = app
+                .chatlist
                 .chats
                 .iter()
                 .find(|c| c.id == chat_id)
@@ -617,7 +629,7 @@ pub(super) fn try_apply(
                 // My own vote reported back settles the
                 // pending change it confirms.
                 let mid = message_id(&chat_jid, &pid);
-                app.pending_poll_votes.remove(&mid);
+                app.conversation.pending_poll_votes.remove(&mid);
             }
             app.apply_poll_vote(&chat_jid, &pid, &voter_jid, from_me, &selected);
         }
@@ -633,7 +645,7 @@ pub(super) fn try_apply(
                 // My own answer reported back settles the
                 // pending change it confirms.
                 let mid = message_id(&chat_jid, &pid);
-                app.pending_event_rsvps.remove(&mid);
+                app.conversation.pending_event_rsvps.remove(&mid);
             }
             app.apply_event_response(&chat_jid, &pid, &responder_jid, from_me, response);
         }
@@ -644,7 +656,7 @@ pub(super) fn try_apply(
             // failure path above.
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("event response failed: {message}");
-            if let Some(previous) = app.pending_event_rsvps.remove(&mid) {
+            if let Some(previous) = app.conversation.pending_event_rsvps.remove(&mid) {
                 // The answer never reached the server: put
                 // my previous answer back (or clear mine
                 // when there was none), which recomputes
@@ -684,12 +696,12 @@ pub(super) fn try_apply(
             // oldest pending edit it confirms; a later
             // edit of the same event still in flight keeps
             // its own snapshot queued behind it.
-            let settled_empty = app.pending_event_edits.get_mut(&mid).map(|queue| {
+            let settled_empty = app.conversation.pending_event_edits.get_mut(&mid).map(|queue| {
                 queue.pop_front();
                 queue.is_empty()
             });
             if settled_empty == Some(true) {
-                app.pending_event_edits.remove(&mid);
+                app.conversation.pending_event_edits.remove(&mid);
             }
             app.apply_event_edit(
                 &chat_jid,
@@ -728,7 +740,7 @@ pub(super) fn try_apply(
             // failure re-applies its snapshot.
             let mut rollback = None;
             let mut drained = false;
-            if let Some(queue) = app.pending_event_edits.get_mut(&mid) {
+            if let Some(queue) = app.conversation.pending_event_edits.get_mut(&mid) {
                 if let Some(previous) = queue.pop_front() {
                     match queue.front_mut() {
                         Some(next) => *next = previous,
@@ -738,7 +750,7 @@ pub(super) fn try_apply(
                 drained = queue.is_empty();
             }
             if drained {
-                app.pending_event_edits.remove(&mid);
+                app.conversation.pending_event_edits.remove(&mid);
             }
             if let Some(previous) = rollback {
                 // The edit never reached the server: the
@@ -751,7 +763,7 @@ pub(super) fn try_apply(
         BackendEvent::MessageEdited { chat_jid, message_id: pid, new_body } => {
             let chat_id = jid_id(&chat_jid);
             let mid = message_id(&chat_jid, &pid);
-            app.pending_edits.remove(&mid);
+            app.conversation.pending_edits.remove(&mid);
             let mut mirrored = false;
             if let Some(entry) =
                 app.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id))
@@ -849,7 +861,7 @@ pub(super) fn try_apply(
                     app.refresh_preview_from_archive(chat_id);
                 }
             }
-            if app.selected_chat == chat_id {
+            if app.chatlist.selected_chat == chat_id {
                 app.sync_conversation();
             }
         }
@@ -862,7 +874,7 @@ pub(super) fn try_apply(
             } else {
                 let chat_id = jid_id(&chat_jid);
                 let mid = message_id(&chat_jid, &pid);
-                app.pending_revokes.remove(&mid);
+                app.conversation.pending_revokes.remove(&mid);
                 app.apply_revoke(chat_id, &chat_jid, mid, &pid);
             }
         }
@@ -875,7 +887,7 @@ pub(super) fn try_apply(
         // panel notice, the create form, or the banner).
         BackendEvent::DisappearingChanged { chat_jid, duration_secs } => {
             let chat_id = jid_id(&chat_jid);
-            app.pending_timers.remove(&chat_id);
+            app.conversation.pending_timers.remove(&chat_id);
             app.apply_disappearing_changed(chat_id, duration_secs);
         }
         BackendEvent::MessagePinChanged { chat_jid, message_id: pid, pinned } => {
@@ -885,7 +897,7 @@ pub(super) fn try_apply(
             let chat_id = jid_id(&chat_jid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("disappearing timer failed: {message}");
-            if let Some(previous) = app.pending_timers.remove(&chat_id) {
+            if let Some(previous) = app.conversation.pending_timers.remove(&chat_id) {
                 // The change never reached the server: the
                 // previous timer goes back quietly, with no
                 // new in-stream announcement (the one the
@@ -901,7 +913,7 @@ pub(super) fn try_apply(
         }
         BackendEvent::MuteChanged { chat_jid, muted, mute_until } => {
             let chat_id = jid_id(&chat_jid);
-            app.pending_chat_actions.remove(&(chat_id, "mute"));
+            app.conversation.pending_chat_actions.remove(&(chat_id, "mute"));
             app.apply_mute_changed(chat_id, muted, mute_until);
             app.note_sync_finishing_patch();
         }
@@ -914,13 +926,13 @@ pub(super) fn try_apply(
         }
         BackendEvent::PinChanged { chat_jid, pinned } => {
             let chat_id = jid_id(&chat_jid);
-            app.pending_chat_actions.remove(&(chat_id, "pin"));
+            app.conversation.pending_chat_actions.remove(&(chat_id, "pin"));
             app.apply_pin_changed(chat_id, pinned);
             app.note_sync_finishing_patch();
         }
         BackendEvent::ArchiveChanged { chat_jid, archived } => {
             let chat_id = jid_id(&chat_jid);
-            app.pending_chat_actions.remove(&(chat_id, "archive"));
+            app.conversation.pending_chat_actions.remove(&(chat_id, "archive"));
             app.apply_archive_changed(chat_id, archived);
             app.note_sync_finishing_patch();
         }
@@ -931,7 +943,7 @@ pub(super) fn try_apply(
             // and the confirming report for a pending lock
             // action of our own (section 27).
             let chat_id = jid_id(&chat_jid);
-            app.pending_lock_actions.remove(&chat_id);
+            app.conversation.pending_lock_actions.remove(&chat_id);
             app.apply_lock_changed(chat_id, locked);
         }
         BackendEvent::StarChanged { chat_jid, message_id: pid, starred } => {
@@ -944,13 +956,13 @@ pub(super) fn try_apply(
         BackendEvent::ChatReadChanged { chat_jid, read, unread_count } => {
             app.stamp_sync_activity();
             let chat_id = jid_id(&chat_jid);
-            app.pending_unread.remove(&chat_id);
+            app.conversation.pending_unread.remove(&chat_id);
             app.apply_chat_read_changed(chat_id, read, unread_count);
             app.note_sync_finishing_patch();
         }
         BackendEvent::ChatDeleted { chat_jid } => {
             let chat_id = jid_id(&chat_jid);
-            if app.pending_chat_deletes.remove(&chat_id) {
+            if app.conversation.pending_chat_deletes.remove(&chat_id) {
                 // My own delete, confirmed: its Busy notice
                 // has done its work.
                 app.clear_busy_notice();
@@ -958,13 +970,13 @@ pub(super) fn try_apply(
             // A deletion of a chat the roster actually holds
             // is a roster change; deleting one it
             // never held changes nothing.
-            let was_present = app.chats.iter().any(|c| c.id == chat_id);
+            let was_present = app.chatlist.chats.iter().any(|c| c.id == chat_id);
             app.apply_chat_deleted(chat_id, &chat_jid);
             // The removal shifted every row after the deleted
             // chat: rebuild the position map from the list as
             // it now stands.
             if let Some(session) = &mut app.session.live {
-                session.rebuild_chat_positions(&app.chats);
+                session.rebuild_chat_positions(&app.chatlist.chats);
                 if was_present {
                     session.note_roster_change();
                 }
@@ -972,7 +984,7 @@ pub(super) fn try_apply(
         }
         BackendEvent::ChatCleared { chat_jid, delete_starred, last_message_timestamp } => {
             let chat_id = jid_id(&chat_jid);
-            if app.pending_clears.remove(&chat_id).is_some() {
+            if app.conversation.pending_clears.remove(&chat_id).is_some() {
                 app.clear_busy_notice();
             }
             app.apply_chat_cleared(chat_id, &chat_jid, delete_starred, last_message_timestamp);
@@ -980,7 +992,7 @@ pub(super) fn try_apply(
         BackendEvent::MessageDeletedForMe { chat_jid, message_id: pid } => {
             let chat_id = jid_id(&chat_jid);
             let mid = message_id(&chat_jid, &pid);
-            app.pending_delete_for_me.remove(&mid);
+            app.conversation.pending_delete_for_me.remove(&mid);
             app.apply_message_deleted_for_me(chat_id, &chat_jid, mid, &pid);
         }
         BackendEvent::ChatActionFailed { chat_jid, action, message } => {
@@ -996,14 +1008,16 @@ pub(super) fn try_apply(
                 backend::ChatAction::Lock | backend::ChatAction::Unlock => "lock",
             };
             if group == "lock" {
-                if let Some(was_locked) = app.pending_lock_actions.remove(&chat_id) {
+                if let Some(was_locked) = app.conversation.pending_lock_actions.remove(&chat_id) {
                     // The lock change never reached the
                     // server: the flag goes back to its
                     // snapshot, in the mirror and the
                     // archive alike.
                     app.restore_lock_action(chat_id, was_locked);
                 }
-            } else if let Some(snapshot) = app.pending_chat_actions.remove(&(chat_id, group)) {
+            } else if let Some(snapshot) =
+                app.conversation.pending_chat_actions.remove(&(chat_id, group))
+            {
                 // The action never reached the server: the
                 // fields it owns go back to the snapshot, in
                 // the mirror and the archive alike.
@@ -1018,7 +1032,7 @@ pub(super) fn try_apply(
             // Nothing was staged locally for this command,
             // so there is nothing to restore: the pending
             // entry and its Busy notice are all that go.
-            app.pending_clears.remove(&chat_id);
+            app.conversation.pending_clears.remove(&chat_id);
             app.clear_busy_notice();
             app.notice = Some(Notice::error(human_error(&message)));
         }
@@ -1026,7 +1040,7 @@ pub(super) fn try_apply(
             let chat_id = jid_id(&chat_jid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("delete chat failed: {message}");
-            app.pending_chat_deletes.remove(&chat_id);
+            app.conversation.pending_chat_deletes.remove(&chat_id);
             app.clear_busy_notice();
             app.notice = Some(Notice::error(human_error(&message)));
         }
@@ -1043,7 +1057,7 @@ pub(super) fn try_apply(
             let chat_id = jid_id(&chat_jid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("mark unread failed: {message}");
-            if let Some(previous) = app.pending_unread.remove(&chat_id) {
+            if let Some(previous) = app.conversation.pending_unread.remove(&chat_id) {
                 // The badge was mine alone: the count goes
                 // back to what it was before the mark.
                 if previous == 0 {
@@ -1058,7 +1072,7 @@ pub(super) fn try_apply(
             let chat_id = jid_id(&chat_jid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("block failed: {message}");
-            if let Some(previous) = app.pending_blocks.remove(&chat_id) {
+            if let Some(previous) = app.conversation.pending_blocks.remove(&chat_id) {
                 // The toggle never reached the server: the
                 // set (and its persisted copy) goes back.
                 if previous {
@@ -1173,7 +1187,7 @@ pub(super) fn try_apply(
                 }
                 session.history_armed.remove(&id);
             }
-            if app.selected_chat == id && app.session.live_mode {
+            if app.chatlist.selected_chat == id && app.session.live_mode {
                 app.sync_conversation();
             }
         }
@@ -1191,7 +1205,7 @@ pub(super) fn try_apply(
             if let Some(session) = &mut app.session.live {
                 session.history.remove(&id);
             }
-            if app.selected_chat == id && app.session.live_mode {
+            if app.chatlist.selected_chat == id && app.session.live_mode {
                 app.notice = Some(Notice::error(message));
             }
         }
@@ -1240,15 +1254,15 @@ pub(super) fn try_apply(
             // A synced picker's sticker landed: the bytes
             // are kept for the send, and the texture
             // decodes from them for the tile.
-            app.picker.synced_sticker_fetching.remove(&filehash);
+            app.conversation.picker.synced_sticker_fetching.remove(&filehash);
             if let Some(tex) = crate::media::decode_photo(ctx, &bytes) {
-                app.picker.synced_sticker_textures.insert(filehash.clone(), tex);
+                app.conversation.picker.synced_sticker_textures.insert(filehash.clone(), tex);
             }
-            app.picker.synced_sticker_bytes.insert(filehash, bytes);
+            app.conversation.picker.synced_sticker_bytes.insert(filehash, bytes);
         }
         BackendEvent::StickerRefFetchFailed { filehash } => {
-            app.picker.synced_sticker_fetching.remove(&filehash);
-            app.picker.synced_sticker_failed.insert(filehash);
+            app.conversation.picker.synced_sticker_fetching.remove(&filehash);
+            app.conversation.picker.synced_sticker_failed.insert(filehash);
         }
         BackendEvent::MessageUnavailable {
             chat_jid,

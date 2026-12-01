@@ -24,7 +24,7 @@ impl crate::state::App {
                 _ => None,
             });
         if let Some((options, my_votes)) = restored {
-            for m in self.conversation.iter_mut().filter(|m| m.id == mid) {
+            for m in self.conversation.conversation.iter_mut().filter(|m| m.id == mid) {
                 if let MessageKind::Poll { options: o, my_votes: v, .. } = &mut m.kind {
                     *o = options.clone();
                     *v = my_votes.clone();
@@ -57,10 +57,10 @@ impl crate::state::App {
         // memoized preview source the upsert judgment reads.
         match &last {
             Some((ts, m)) => {
-                self.preview_sources.insert(chat_id, (*ts, m.id));
+                self.chatlist.preview_sources.insert(chat_id, (*ts, m.id));
             }
             None => {
-                self.preview_sources.remove(&chat_id);
+                self.chatlist.preview_sources.remove(&chat_id);
             }
         }
         // The preview is a search input: a recompute that
@@ -68,7 +68,7 @@ impl crate::state::App {
         // change, or a search over the removed
         // message's text would keep matching a ghost.
         let mut roster_changed = false;
-        if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+        if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
             match &last {
                 Some((ts, m)) => {
                     // The preview form is one line: every
@@ -153,9 +153,9 @@ impl crate::state::App {
         let newest = newest.filter(|(m, _)| m.sender_jid.as_deref() != Some("\u{1}corrupt"));
         // The mirror holds no row for this chat, so it has
         // no preview source to memoize.
-        self.preview_sources.remove(&chat_id);
+        self.chatlist.preview_sources.remove(&chat_id);
         let mut roster_changed = false;
-        if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+        if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
             let (preview, mine, delivery, media) = match &newest {
                 Some((live, flags)) => (
                     if flags & store::FLAG_DELETED != 0 {
@@ -306,7 +306,7 @@ impl crate::state::App {
         if let Some(tally) = tally {
             self.persist_poll_tally(tally);
         }
-        if self.selected_chat == chat_id {
+        if self.chatlist.selected_chat == chat_id {
             self.sync_conversation();
         }
     }
@@ -330,7 +330,7 @@ impl crate::state::App {
                 _ => None,
             });
         if let Some((going, maybe, not_going, my_rsvp)) = restored {
-            for m in self.conversation.iter_mut().filter(|m| m.id == mid) {
+            for m in self.conversation.conversation.iter_mut().filter(|m| m.id == mid) {
                 if let MessageKind::Event {
                     going: g,
                     maybe: mb,
@@ -458,7 +458,7 @@ impl crate::state::App {
         if let Some(tally) = tally {
             self.persist_event_tally(tally);
         }
-        if self.selected_chat == chat_id {
+        if self.chatlist.selected_chat == chat_id {
             self.sync_conversation();
         }
     }
@@ -549,7 +549,7 @@ impl crate::state::App {
         if let Some(tally) = tally {
             self.persist_event_tally(tally);
         }
-        if self.selected_chat == chat_id {
+        if self.chatlist.selected_chat == chat_id {
             self.sync_conversation();
         }
     }
@@ -633,7 +633,7 @@ impl crate::state::App {
                 mirrored = true;
             }
         }
-        for m in self.conversation.iter_mut().filter(|m| m.id == mid) {
+        for m in self.conversation.conversation.iter_mut().filter(|m| m.id == mid) {
             merge(&mut m.kind);
             m.body = new_body.clone();
         }
@@ -688,7 +688,7 @@ impl crate::state::App {
                 self.refresh_preview_from_archive(chat_id);
             }
         }
-        if self.selected_chat == chat_id {
+        if self.chatlist.selected_chat == chat_id {
             self.sync_conversation();
         }
     }
@@ -821,7 +821,7 @@ impl crate::state::App {
         // entry can name a stale position.
         session.rebuild_msg_index(chat_id);
         Self::retarget_preview_source(
-            &mut self.preview_sources,
+            &mut self.chatlist.preview_sources,
             chat_id,
             removed_msg.id,
             session.messages.get(&chat_id),
@@ -998,11 +998,11 @@ impl crate::state::App {
             // (it may predate the change). No event reports a
             // message pin adopted elsewhere, so this adoption is
             // the pin's only confirmation path.
-            if live.starred && self.pending_stars.get(&msg_id) == Some(&false) {
-                self.pending_stars.remove(&msg_id);
+            if live.starred && self.conversation.pending_stars.get(&msg_id) == Some(&false) {
+                self.conversation.pending_stars.remove(&msg_id);
             }
-            if live.pinned && self.pending_pins.get(&msg_id) == Some(&false) {
-                self.pending_pins.remove(&msg_id);
+            if live.pinned && self.conversation.pending_pins.get(&msg_id) == Some(&false) {
+                self.conversation.pending_pins.remove(&msg_id);
             }
             if flags != session.flags.get(&msg_id).copied().unwrap_or(0) {
                 if flags == 0 {
@@ -1090,7 +1090,7 @@ impl crate::state::App {
                             );
                             session.rebuild_msg_index(chat_id);
                             Self::retarget_preview_source(
-                                &mut self.preview_sources,
+                                &mut self.chatlist.preview_sources,
                                 chat_id,
                                 removed_msg.id,
                                 session.messages.get(&chat_id),
@@ -1202,7 +1202,7 @@ impl crate::state::App {
             // the placement below: an absent entry is computed
             // once from the rows the mirror already holds.
             if let std::collections::hash_map::Entry::Vacant(slot) =
-                self.preview_sources.entry(chat_id)
+                self.chatlist.preview_sources.entry(chat_id)
             {
                 if let Some((ts, m)) = entry.iter().max_by_key(|(ts, _)| *ts) {
                     slot.insert((*ts, m.id));
@@ -1214,7 +1214,7 @@ impl crate::state::App {
             // row stamped at or past the memo's stamp is the
             // selection (last among ties), so adopt it before
             // the judgment below reads the memo.
-            let prev_source = match self.preview_sources.get(&chat_id).copied() {
+            let prev_source = match self.chatlist.preview_sources.get(&chat_id).copied() {
                 Some((cts, cid)) => match entry.last() {
                     Some((lts, lm)) if *lts > cts || (*lts == cts && lm.id != cid) => {
                         Some((*lts, lm.id))
@@ -1332,15 +1332,15 @@ impl crate::state::App {
                     }
                 }
             };
-            self.preview_sources.insert(chat_id, source_after);
+            self.chatlist.preview_sources.insert(chat_id, source_after);
         }
         // "Keep chats archived" OFF: a new incoming message brings
         // an archived chat back to the main list (WhatsApp's rule).
-        if !live.from_me && !self.keep_archived {
+        if !live.from_me && !self.chatlist.keep_archived {
             let was_archived =
-                self.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.archived);
+                self.chatlist.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.archived);
             if was_archived {
-                if let Some(c) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+                if let Some(c) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                     c.archived = false;
                 }
                 if self.session.event_batch.active {
@@ -1351,7 +1351,7 @@ impl crate::state::App {
                     let snapshot = self.session.live.as_ref().and_then(|session| {
                         let jid = session.jids.get(&chat_id)?.clone();
                         let ts = session.times.get(&chat_id).copied().unwrap_or(0);
-                        let chat = self.chats.iter().find(|c| c.id == chat_id)?.clone();
+                        let chat = self.chatlist.chats.iter().find(|c| c.id == chat_id)?.clone();
                         Some((chat, jid, ts))
                     });
                     if let (Some((chat, jid, ts)), Some(session)) = (snapshot, &self.session.live) {
@@ -1363,7 +1363,7 @@ impl crate::state::App {
             }
         }
         // Keep the chat list preview in step even without a ChatUpsert.
-        if !self.chats.iter().any(|c| c.id == chat_id) {
+        if !self.chatlist.chats.iter().any(|c| c.id == chat_id) {
             self.apply_chat_upsert(&LiveChat {
                 jid: live.chat_jid.clone(),
                 title: live.sender.clone().unwrap_or_else(|| "Live chat".to_owned()),
@@ -1428,7 +1428,7 @@ impl crate::state::App {
                 !s.fake && crate::notify::is_history(live.timestamp, s.connected_at)
             });
         if new_incoming && !history {
-            if let Some(chat) = self.chats.iter().find(|c| c.id == chat_id) {
+            if let Some(chat) = self.chatlist.chats.iter().find(|c| c.id == chat_id) {
                 // Blocked state gates the popup like mute does:
                 // the chat itself for a direct chat with a
                 // blocked contact, the message's sender inside a
@@ -1483,7 +1483,7 @@ impl crate::state::App {
         // serving positions computed from the old row.
         let mut roster_changed = prev_activity.is_some_and(|prev| prev != live.timestamp);
         let mut preview_moved = false;
-        if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+        if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
             // The preview names the chat's newest message, the
             // same rule the archive's write enforces through
             // its stamp gate: an older message filing late (a
@@ -1513,7 +1513,7 @@ impl crate::state::App {
             let preview_fresh =
                 match self.session.live.as_ref().and_then(|s| s.messages.get(&chat_id)) {
                     Some(msgs) if !msgs.is_empty() => {
-                        let source = match self.preview_sources.get(&chat_id) {
+                        let source = match self.chatlist.preview_sources.get(&chat_id) {
                             Some(s) => *s,
                             None => {
                                 let s = msgs
@@ -1521,7 +1521,7 @@ impl crate::state::App {
                                     .max_by_key(|(ts, _)| *ts)
                                     .map(|(ts, m)| (*ts, m.id))
                                     .unwrap_or((live.timestamp, app_msg_id));
-                                self.preview_sources.insert(chat_id, s);
+                                self.chatlist.preview_sources.insert(chat_id, s);
                                 s
                             }
                         };
@@ -1625,7 +1625,7 @@ impl crate::state::App {
                 session.note_roster_change();
             }
         }
-        if chat_id == self.selected_chat {
+        if chat_id == self.chatlist.selected_chat {
             self.sync_conversation();
         }
         new_incoming
@@ -1648,7 +1648,7 @@ impl crate::state::App {
     pub(super) fn sort_live_chats_now(&mut self) {
         if let Some(session) = &self.session.live {
             let times = &session.times;
-            self.chats.sort_by(|a, b| {
+            self.chatlist.chats.sort_by(|a, b| {
                 times.get(&b.id).copied().unwrap_or(0).cmp(&times.get(&a.id).copied().unwrap_or(0))
             });
         }
@@ -1672,7 +1672,7 @@ impl crate::state::App {
     ) {
         let key = format!("{chat_id}:{msg_id}");
         let counts = {
-            let actors = self.reaction_actors.entry(key.clone()).or_default();
+            let actors = self.conversation.reaction_actors.entry(key.clone()).or_default();
             match mine {
                 Some(emoji) => {
                     actors.insert("Me".to_owned(), emoji.to_owned());
@@ -1691,10 +1691,10 @@ impl crate::state::App {
             }
         }
         if counts.is_empty() {
-            self.reaction_actors.remove(&key);
+            self.conversation.reaction_actors.remove(&key);
         }
-        if self.selected_chat == chat_id {
-            if let Some(msg) = self.conversation.iter_mut().find(|m| m.id == msg_id) {
+        if self.chatlist.selected_chat == chat_id {
+            if let Some(msg) = self.conversation.conversation.iter_mut().find(|m| m.id == msg_id) {
                 msg.reactions = counts;
             }
         }
@@ -1719,8 +1719,8 @@ impl crate::state::App {
                 }
             }
         }
-        if self.selected_chat == chat_id {
-            if let Some(msg) = self.conversation.iter_mut().find(|m| m.id == msg_id) {
+        if self.chatlist.selected_chat == chat_id {
+            if let Some(msg) = self.conversation.conversation.iter_mut().find(|m| m.id == msg_id) {
                 msg.reactions = counts;
             }
         }
@@ -1797,19 +1797,19 @@ impl crate::state::App {
         self.drop_sender_jid(msg_id);
         self.session.receipt_log.remove(&msg_id);
         self.session.receipt_log_order.retain(|id| *id != msg_id);
-        self.my_reactions.remove(&msg_id);
-        self.pending_reactions.remove(&msg_id);
-        self.pending_channel_reactions.remove(&msg_id);
+        self.conversation.my_reactions.remove(&msg_id);
+        self.conversation.pending_reactions.remove(&msg_id);
+        self.conversation.pending_channel_reactions.remove(&msg_id);
         // Pending action state for the forgotten message:
         // a star/pin/keep/vote outcome arriving later must
         // not resurrect bookkeeping for a message that is gone.
-        self.pending_stars.remove(&msg_id);
-        self.pending_pins.remove(&msg_id);
-        self.pending_keeps.remove(&msg_id);
-        self.pending_poll_votes.remove(&msg_id);
-        self.pending_edits.remove(&msg_id);
-        self.pending_revokes.remove(&msg_id);
-        self.reaction_actors.remove(&format!("{chat_id}:{msg_id}"));
+        self.conversation.pending_stars.remove(&msg_id);
+        self.conversation.pending_pins.remove(&msg_id);
+        self.conversation.pending_keeps.remove(&msg_id);
+        self.conversation.pending_poll_votes.remove(&msg_id);
+        self.conversation.pending_edits.remove(&msg_id);
+        self.conversation.pending_revokes.remove(&msg_id);
+        self.conversation.reaction_actors.remove(&format!("{chat_id}:{msg_id}"));
         if let Some(pid) = protocol_id {
             let mut drained = false;
             if let Some(pending) = self.session.unread_live.get_mut(&chat_id) {
@@ -1986,7 +1986,7 @@ impl crate::state::App {
                 self.refresh_preview_from_archive(chat_id);
             }
         }
-        if self.selected_chat == chat_id {
+        if self.chatlist.selected_chat == chat_id {
             self.sync_conversation();
         }
     }
@@ -2000,17 +2000,17 @@ impl crate::state::App {
         if !self.session.live_mode {
             return;
         }
-        let chat_id = self.selected_chat;
+        let chat_id = self.chatlist.selected_chat;
         if typing {
-            if self.typing_sent_for == Some(chat_id) {
+            if self.conversation.typing_sent_for == Some(chat_id) {
                 return;
             }
-            if let Some(old) = self.typing_sent_for.take() {
+            if let Some(old) = self.conversation.typing_sent_for.take() {
                 self.send_typing_to(old, false);
             }
-            self.typing_sent_for = Some(chat_id);
+            self.conversation.typing_sent_for = Some(chat_id);
             self.send_typing_to(chat_id, true);
-        } else if let Some(old) = self.typing_sent_for.take() {
+        } else if let Some(old) = self.conversation.typing_sent_for.take() {
             self.send_typing_to(old, false);
         }
     }
@@ -2164,8 +2164,8 @@ mod mirror_pruning_tests {
             app.session.protocol_ids.insert(mid, pid.to_owned());
             app.session.sender_jids.insert(mid, "6281234567890@s.whatsapp.net".to_owned());
             app.session.receipt_log.insert(mid, vec![(ReceiptKind::Read, "09:05".to_owned())]);
-            app.my_reactions.insert(mid, "thumbs-up".to_owned());
-            app.reaction_actors.insert(
+            app.conversation.my_reactions.insert(mid, "thumbs-up".to_owned());
+            app.conversation.reaction_actors.insert(
                 format!("{chat_id}:{mid}"),
                 HashMap::from([("Alice".to_owned(), "thumbs-up".to_owned())]),
             );
@@ -2187,12 +2187,12 @@ mod mirror_pruning_tests {
                 "protocol" => app.session.protocol_ids.contains_key(&mid),
                 "sender" => app.session.sender_jids.contains_key(&mid),
                 "receipt" => app.session.receipt_log.contains_key(&mid),
-                _ => app.my_reactions.contains_key(&mid),
+                _ => app.conversation.my_reactions.contains_key(&mid),
             };
             assert!(!present, "the expired message's {map} entry is pruned");
         }
         assert!(
-            !app.reaction_actors.contains_key(&format!("{chat_id}:{old_mid}")),
+            !app.conversation.reaction_actors.contains_key(&format!("{chat_id}:{old_mid}")),
             "the expired message's reaction entry is pruned"
         );
         assert!(
@@ -2210,20 +2210,22 @@ mod mirror_pruning_tests {
             Some("6281234567890@s.whatsapp.net")
         );
         assert!(app.session.receipt_log.contains_key(&new_mid));
-        assert!(app.my_reactions.contains_key(&new_mid));
-        assert!(app.reaction_actors.contains_key(&format!("{chat_id}:{new_mid}")));
+        assert!(app.conversation.my_reactions.contains_key(&new_mid));
+        assert!(app.conversation.reaction_actors.contains_key(&format!("{chat_id}:{new_mid}")));
         app.set_live_flag(chat_id, new_mid, store::FLAG_PINNED_MESSAGE, true);
         assert_eq!(
             app.session.live.as_ref().unwrap().flags.get(&new_mid).copied().unwrap_or(0),
             store::FLAG_STARRED | store::FLAG_PINNED_MESSAGE,
             "the flag path still finds the survivor's protocol id"
         );
-        app.selected_chat = chat_id;
+        app.chatlist.selected_chat = chat_id;
         app.sync_conversation();
-        app.composer.reply_to = Some((new_mid, "Sender".to_owned(), "stays".to_owned()));
+        app.conversation.composer.reply_to =
+            Some((new_mid, "Sender".to_owned(), "stays".to_owned()));
         let quote = app.live_quote_for_reply().expect("a reply to the survivor still resolves");
         assert_eq!(quote.message_id, "new-pid");
-        app.composer.reply_to = Some((old_mid, "Sender".to_owned(), "gone".to_owned()));
+        app.conversation.composer.reply_to =
+            Some((old_mid, "Sender".to_owned(), "gone".to_owned()));
         assert!(
             app.live_quote_for_reply().is_none(),
             "a reply to the expired message resolves to nothing, as before"
@@ -2271,7 +2273,7 @@ mod mirror_pruning_tests {
             is_parent: false,
             from_history: false,
         };
-        app.chats.push(to_chat(&live_row));
+        app.chatlist.chats.push(to_chat(&live_row));
         {
             let session = app.session.live.as_mut().unwrap();
             session.jids.insert(chat_id, CHAT_JID.to_owned());
@@ -2282,8 +2284,9 @@ mod mirror_pruning_tests {
         app.session.protocol_ids.insert(older_mid, "older-pid".to_owned());
         app.session.protocol_ids.insert(newer_mid, "newer-pid".to_owned());
 
-        let mirror_preview =
-            |app: &App| app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
+        let mirror_preview = |app: &App| {
+            app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone()
+        };
         let stored_preview = |app: &App| {
             app.session
                 .live
@@ -2339,7 +2342,10 @@ mod mirror_pruning_tests {
         .unwrap();
         drain_all(&mut app, &ctx);
         let key = format!("{chat_id}:{mid}");
-        assert!(app.reaction_actors.contains_key(&key), "the reaction registers its entry");
+        assert!(
+            app.conversation.reaction_actors.contains_key(&key),
+            "the reaction registers its entry"
+        );
         let mirror = app.session.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
         assert_eq!(mirror[0].1.reactions, vec![("thumbs-up".to_owned(), 1)]);
 
@@ -2351,7 +2357,10 @@ mod mirror_pruning_tests {
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        assert!(!app.reaction_actors.contains_key(&key), "the emptied entry is dropped");
+        assert!(
+            !app.conversation.reaction_actors.contains_key(&key),
+            "the emptied entry is dropped"
+        );
         let mirror = app.session.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
         assert!(mirror[0].1.reactions.is_empty(), "the mirror count still clears");
     }
@@ -2766,7 +2775,7 @@ mod reaction_tests {
         let proto = msg.id.clone();
         tx.send(BackendEvent::MessageUpsert(msg)).unwrap();
         drain_all(app, ctx);
-        app.selected_chat = jid_id(&chat_jid);
+        app.chatlist.selected_chat = jid_id(&chat_jid);
         app.sync_conversation();
         message_id(&chat_jid, &proto)
     }
@@ -2913,8 +2922,11 @@ mod reaction_tests {
 
         app.apply_reaction(mid, "👍");
         assert_eq!(mirror_reactions(&app, chat_id, mid), vec![("👍".to_owned(), 2)]);
-        assert_eq!(app.my_reactions.get(&mid).map(String::as_str), Some("👍"));
-        assert!(app.pending_reactions.contains_key(&mid), "the change awaits settlement");
+        assert_eq!(app.conversation.my_reactions.get(&mid).map(String::as_str), Some("👍"));
+        assert!(
+            app.conversation.pending_reactions.contains_key(&mid),
+            "the change awaits settlement"
+        );
 
         tx.send(BackendEvent::ReactionUpdate {
             chat_jid: GROUP_JID.to_owned(),
@@ -2929,8 +2941,11 @@ mod reaction_tests {
             vec![("👍".to_owned(), 2)],
             "the echo does not count me twice"
         );
-        assert!(!app.pending_reactions.contains_key(&mid), "the echo confirms the change");
-        assert_eq!(app.my_reactions.get(&mid).map(String::as_str), Some("👍"));
+        assert!(
+            !app.conversation.pending_reactions.contains_key(&mid),
+            "the echo confirms the change"
+        );
+        assert_eq!(app.conversation.my_reactions.get(&mid).map(String::as_str), Some("👍"));
     }
 
     /// My reaction disappearing server-side (removed from
@@ -2961,9 +2976,9 @@ mod reaction_tests {
         .unwrap();
         drain_all(&mut app, &ctx);
         assert!(mirror_reactions(&app, chat_id, mid).is_empty(), "my count is gone");
-        assert!(!app.my_reactions.contains_key(&mid), "my picker state clears");
+        assert!(!app.conversation.my_reactions.contains_key(&mid), "my picker state clears");
         assert!(
-            !app.reaction_actors.contains_key(&format!("{chat_id}:{mid}")),
+            !app.conversation.reaction_actors.contains_key(&format!("{chat_id}:{mid}")),
             "the emptied actor entry is dropped"
         );
     }
@@ -2989,7 +3004,7 @@ mod reaction_tests {
         let mut optimistic = mirror_reactions(&app, chat_id, mid);
         optimistic.sort();
         assert_eq!(optimistic, vec![("❤️".to_owned(), 1), ("👍".to_owned(), 1)]);
-        assert_eq!(app.my_reactions.get(&mid).map(String::as_str), Some("❤️"));
+        assert_eq!(app.conversation.my_reactions.get(&mid).map(String::as_str), Some("❤️"));
 
         tx.send(BackendEvent::ReactionFailed {
             chat_jid: GROUP_JID.to_owned(),
@@ -3003,9 +3018,12 @@ mod reaction_tests {
             vec![("👍".to_owned(), 1)],
             "only Alice's confirmed reaction remains"
         );
-        assert!(!app.my_reactions.contains_key(&mid), "my optimistic reaction is undone");
-        assert!(!app.pending_reactions.contains_key(&mid), "nothing stays pending");
-        let view = app.conversation.iter().find(|m| m.id == mid).unwrap();
+        assert!(
+            !app.conversation.my_reactions.contains_key(&mid),
+            "my optimistic reaction is undone"
+        );
+        assert!(!app.conversation.pending_reactions.contains_key(&mid), "nothing stays pending");
+        let view = app.conversation.conversation.iter().find(|m| m.id == mid).unwrap();
         assert_eq!(view.reactions, vec![("👍".to_owned(), 1)], "the open view rolls back too");
         let notice = app.notice_str().unwrap_or_default().to_owned();
         assert!(notice.contains("Reaction failed"), "the failure is surfaced: {notice}");
@@ -3040,7 +3058,7 @@ mod reaction_tests {
         .unwrap();
         drain_all(&mut app, &ctx);
         assert_eq!(mirror_reactions(&app, chat_id, mid), vec![("👍".to_owned(), 1)]);
-        assert_eq!(app.my_reactions.get(&mid).map(String::as_str), Some("👍"));
+        assert_eq!(app.conversation.my_reactions.get(&mid).map(String::as_str), Some("👍"));
     }
 
     /// A sent sticker's echo is a Sending sticker bubble, the
@@ -3105,7 +3123,7 @@ mod reaction_tests {
     fn a_media_send_is_archived_under_its_protocol_id_from_the_echo() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
-        app.selected_chat = chat_id;
+        app.chatlist.selected_chat = chat_id;
         app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         app.echo_live_media(
             chat_id,
@@ -3142,7 +3160,7 @@ mod reaction_tests {
     fn a_confirming_upsert_retires_its_own_echo_not_an_older_one() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
-        app.selected_chat = chat_id;
+        app.chatlist.selected_chat = chat_id;
         app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         app.echo_live_media(
             chat_id,
@@ -3188,7 +3206,7 @@ mod reaction_tests {
     fn a_crash_fails_pending_echoes_in_the_archive_too() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
-        app.selected_chat = chat_id;
+        app.chatlist.selected_chat = chat_id;
         app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         app.echo_live_media(
             chat_id,
@@ -3219,7 +3237,7 @@ mod reaction_tests {
     fn a_media_echo_after_a_chat_switch_is_archived() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let other_id = jid_id(GROUP_JID);
-        app.selected_chat = jid_id(DM_JID);
+        app.chatlist.selected_chat = jid_id(DM_JID);
         app.session.live.as_mut().unwrap().jids.insert(other_id, GROUP_JID.to_owned());
         app.echo_live_media(
             other_id,
@@ -3243,7 +3261,7 @@ mod reaction_tests {
     fn a_location_send_is_archived_under_its_protocol_id() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
-        app.selected_chat = chat_id;
+        app.chatlist.selected_chat = chat_id;
         app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         app.echo_live_media(
             chat_id,
@@ -3276,7 +3294,7 @@ mod reaction_tests {
     fn a_send_whose_dispatch_fails_files_no_sending_echo() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
-        app.selected_chat = chat_id;
+        app.chatlist.selected_chat = chat_id;
         app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         drop(cmd_rx);
         app.send_live_text("hello", None);
@@ -3300,7 +3318,7 @@ mod reaction_tests {
     fn a_resend_whose_dispatch_fails_keeps_the_echo_failed() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
-        app.selected_chat = chat_id;
+        app.chatlist.selected_chat = chat_id;
         app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         drop(cmd_rx);
         app.send_live_text("hello", None);
@@ -3330,16 +3348,16 @@ mod reaction_tests {
     fn a_poll_creation_whose_dispatch_fails_restores_the_draft() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
-        app.selected_chat = chat_id;
+        app.chatlist.selected_chat = chat_id;
         app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
-        app.composer.poll_draft = Some(crate::state::PollDraft {
+        app.conversation.composer.poll_draft = Some(crate::state::PollDraft {
             question: "Lunch?".to_owned(),
             options: vec!["Yes".to_owned(), "No".to_owned()],
             multiple: false,
         });
         drop(cmd_rx);
         app.send_poll_draft();
-        let draft = app.composer.poll_draft.as_ref().expect("the draft is restored");
+        let draft = app.conversation.composer.poll_draft.as_ref().expect("the draft is restored");
         assert_eq!(draft.question, "Lunch?");
         assert_eq!(draft.options.len(), 2);
         let notice = app.notice.as_ref().expect("a notice stands");
@@ -3354,7 +3372,7 @@ mod reaction_tests {
     fn a_contact_send_whose_dispatch_fails_keeps_the_error_notice() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
-        app.selected_chat = chat_id;
+        app.chatlist.selected_chat = chat_id;
         app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         drop(cmd_rx);
         app.send_contact_card(chat_id, "Ada", "+62000");
@@ -3370,12 +3388,12 @@ mod reaction_tests {
     #[test]
     fn a_status_post_whose_dispatch_fails_does_not_strand_the_posting_flag() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
-        app.updates.draft = "hello".to_owned();
-        app.updates.status_privacy_mode = "share_with".to_owned();
-        app.updates.status_privacy_list = vec![DM_JID.to_owned()];
+        app.panels.updates.draft = "hello".to_owned();
+        app.panels.updates.status_privacy_mode = "share_with".to_owned();
+        app.panels.updates.status_privacy_list = vec![DM_JID.to_owned()];
         drop(cmd_rx);
         app.post_my_status();
-        assert!(!app.updates.posting, "the composer must not stay disabled");
+        assert!(!app.panels.updates.posting, "the composer must not stay disabled");
     }
 
     /// a status reply whose dispatch fails must
@@ -3404,7 +3422,7 @@ mod reaction_tests {
             video_height: None,
         });
         app.open_status_viewer(Some(DM_JID.to_owned()), false, 0);
-        app.updates.viewer.as_mut().unwrap().reply = "hi".to_owned();
+        app.panels.updates.viewer.as_mut().unwrap().reply = "hi".to_owned();
         drop(cmd_rx);
         app.send_status_reply();
         let notice = app.notice.as_ref().expect("a notice stands");
@@ -3418,13 +3436,13 @@ mod reaction_tests {
     #[test]
     fn a_group_creation_whose_dispatch_fails_keeps_its_form() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
-        app.groups.create_name = "Study".to_owned();
-        app.groups.create_members = "+62000".to_owned();
+        app.panels.groups.create_name = "Study".to_owned();
+        app.panels.groups.create_members = "+62000".to_owned();
         drop(cmd_rx);
         assert!(!app.do_create_group(), "the dialog stays open on a dispatch failure");
-        assert!(!app.groups.create_pending);
-        assert_eq!(app.groups.create_name, "Study");
-        assert_eq!(app.groups.create_members, "+62000");
+        assert!(!app.panels.groups.create_pending);
+        assert_eq!(app.panels.groups.create_name, "Study");
+        assert_eq!(app.panels.groups.create_members, "+62000");
         let notice = app.notice.as_ref().expect("a notice stands");
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
@@ -3434,10 +3452,10 @@ mod reaction_tests {
     #[test]
     fn a_community_creation_whose_dispatch_fails_keeps_its_form() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
-        app.community_create_name = "Study".to_owned();
+        app.panels.community_create_name = "Study".to_owned();
         drop(cmd_rx);
         assert!(!app.do_create_community(), "the dialog stays open on a dispatch failure");
-        assert_eq!(app.community_create_name, "Study");
+        assert_eq!(app.panels.community_create_name, "Study");
         let notice = app.notice.as_ref().expect("a notice stands");
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
@@ -3454,10 +3472,10 @@ mod reaction_tests {
             .unwrap()
             .jids
             .insert(parent_id, "120363000000000001@g.us".to_owned());
-        app.community_subgroup_name = "Announcements".to_owned();
+        app.panels.community_subgroup_name = "Announcements".to_owned();
         drop(cmd_rx);
         app.create_community_subgroup(parent_id);
-        assert_eq!(app.community_subgroup_name, "Announcements");
+        assert_eq!(app.panels.community_subgroup_name, "Announcements");
         let notice = app.notice.as_ref().expect("a notice stands");
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
@@ -3523,10 +3541,10 @@ mod reaction_tests {
     #[test]
     fn a_new_chat_lookup_whose_dispatch_fails_releases_checking() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
-        app.new_chat.phone = "+62000".to_owned();
+        app.panels.new_chat.phone = "+62000".to_owned();
         drop(cmd_rx);
         app.start_new_chat_lookup();
-        assert_eq!(app.new_chat.checking, None, "the lookup must not strand");
+        assert_eq!(app.panels.new_chat.checking, None, "the lookup must not strand");
     }
 
     /// a join-by-link whose dispatch fails keeps
@@ -3534,10 +3552,10 @@ mod reaction_tests {
     #[test]
     fn a_join_whose_dispatch_fails_keeps_the_link_and_dialog() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
-        app.groups.join_link_input = "https://chat.whatsapp.com/abc".to_owned();
+        app.panels.groups.join_link_input = "https://chat.whatsapp.com/abc".to_owned();
         drop(cmd_rx);
         assert!(!app.do_join_group(), "the dialog stays open on a dispatch failure");
-        assert_eq!(app.groups.join_link_input, "https://chat.whatsapp.com/abc");
+        assert_eq!(app.panels.groups.join_link_input, "https://chat.whatsapp.com/abc");
     }
 
     /// a participant add whose dispatch fails
@@ -3552,10 +3570,10 @@ mod reaction_tests {
             .unwrap()
             .jids
             .insert(chat_id, "120363000000000002@g.us".to_owned());
-        app.groups.share_history = false;
+        app.panels.groups.share_history = false;
         drop(cmd_rx);
         app.group_participant_op(chat_id, Some("+62000".to_owned()), backend::ParticipantOp::Add);
-        assert_eq!(app.groups.participant_add_awaiting, None);
+        assert_eq!(app.panels.groups.participant_add_awaiting, None);
         let notice = app.notice.as_ref().expect("a notice stands");
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
@@ -3585,11 +3603,11 @@ mod reaction_tests {
             video_height: None,
         });
         app.open_status_viewer(None, true, 0);
-        app.updates.last_audience = vec!["123@s.whatsapp.net".to_owned()];
+        app.panels.updates.last_audience = vec!["123@s.whatsapp.net".to_owned()];
         drop(cmd_rx);
         app.delete_my_status("m1");
         assert!(
-            !app.updates.viewer.as_ref().unwrap().deleting,
+            !app.panels.updates.viewer.as_ref().unwrap().deleting,
             "the viewer must not strand in its Deleting state"
         );
     }
@@ -3598,7 +3616,7 @@ mod reaction_tests {
     fn a_text_send_archives_its_pending_echo() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
-        app.selected_chat = chat_id;
+        app.chatlist.selected_chat = chat_id;
         app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         app.send_live_text("hello", None);
         let rows =
@@ -3618,7 +3636,7 @@ mod reaction_tests {
     fn a_contact_confirmation_cannot_steal_a_pending_media_echo() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
-        app.selected_chat = chat_id;
+        app.chatlist.selected_chat = chat_id;
         app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         app.echo_live_media(
             chat_id,

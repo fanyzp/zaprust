@@ -147,6 +147,14 @@ entry only shrinks from there.
   lines against its 660 ceiling (the two nested constructor
   literals add four header/closer lines); its manifest entry
   moved to the `state/mod.rs` path at the measured size.
+  Step 3b landed: `state/chatlist.rs`, `state/conversation.rs`,
+  and `state/panels.rs` hold 13 + 56 + 47 more fields; the root
+  struct is down to 62 fields. Step 3c partitions the rest.
+  Measurement rule (learned at 3b): access-path lengthening
+  makes rustfmt reflow lines, so a step's manifest entries are
+  re-measured on the final formatted tree, never before the
+  formatting pass; entries corrected this way are reflow
+  corrections, not code growth, and the step record lists them.
 - Functions over 100 lines: 131 by the fence's brace-count measure,
   the largest `draw_profile_dock` at about 1,809 lines (frozen
   per-function ceilings in the manifest; split with their owning

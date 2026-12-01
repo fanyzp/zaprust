@@ -271,9 +271,10 @@ impl crate::state::App {
         if self.spell_checker.is_none() {
             self.spell_checker = SpellChecker::new(&self.spell_personal);
         }
-        if self.spell_names_chat != Some(self.selected_chat) {
-            self.spell_names_chat = Some(self.selected_chat);
-            let mut names: Vec<String> = self.chats.iter().map(|c| c.title.clone()).collect();
+        if self.spell_names_chat != Some(self.chatlist.selected_chat) {
+            self.spell_names_chat = Some(self.chatlist.selected_chat);
+            let mut names: Vec<String> =
+                self.chatlist.chats.iter().map(|c| c.title.clone()).collect();
             if let Some(session) = &self.session.live {
                 names.extend(session.names.values().cloned());
             }
@@ -284,7 +285,7 @@ impl crate::state::App {
         let Some(checker) = &self.spell_checker else {
             return;
         };
-        let draft = self.composer.draft.clone();
+        let draft = self.conversation.composer.draft.clone();
         let caret = output.cursor_range.and_then(|range| {
             let char_index: usize = range.primary.index.into();
             draft.char_indices().nth(char_index).map(|(byte, _)| byte).or(Some(draft.len()))

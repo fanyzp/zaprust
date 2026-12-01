@@ -231,7 +231,7 @@ impl App {
     /// the standard rfd pattern: the UI thread parks until the
     /// dialog closes, exactly like any native modal.
     pub(crate) fn pick_photos(&mut self, ctx: &egui::Context) {
-        self.composer.rich_menu_open = false;
+        self.conversation.composer.rich_menu_open = false;
         let Some(paths) = rfd::FileDialog::new()
             .add_filter(
                 crate::i18n::t("attach.filter_media").as_str(),
@@ -247,7 +247,7 @@ impl App {
     /// Opens the portal file dialog for one document of any type
     /// and stages it.
     pub(crate) fn pick_document(&mut self, ctx: &egui::Context) {
-        self.composer.rich_menu_open = false;
+        self.conversation.composer.rich_menu_open = false;
         let Some(path) = rfd::FileDialog::new().pick_file() else {
             return;
         };
@@ -281,7 +281,7 @@ impl App {
                     }
                 }
             }
-            self.composer.staged.push(staged_from_path(ctx, &path));
+            self.conversation.composer.staged.push(staged_from_path(ctx, &path));
         }
         if !refused.is_empty() {
             let mut notice = Notice::error(format!("Not attached: {}.", refused.join(", ")));
@@ -299,7 +299,7 @@ impl App {
         }
         // The stage belongs to the chat it was attached in;
         // `send_staged` refuses to send it anywhere else.
-        self.composer.staged_chat = Some(self.selected_chat);
+        self.conversation.composer.staged_chat = Some(self.chatlist.selected_chat);
     }
 
     /// Sends everything staged, as one media message per file
@@ -308,7 +308,7 @@ impl App {
     /// (see [`App::dispatch_staged_send`]); demo sends the
     /// canned equivalents right away.
     pub(crate) fn send_staged(&mut self, engaged: &mut bool) {
-        if self.composer.staged.is_empty() {
+        if self.conversation.composer.staged.is_empty() {
             return;
         }
         // Hard backstop behind the per-chat parking: a stage
@@ -316,15 +316,15 @@ impl App {
         // not park, restored state from an older build) is
         // refused and dropped, never sent into the conversation
         // that happens to be open.
-        if self.composer.staged_chat != Some(self.selected_chat) {
+        if self.conversation.composer.staged_chat != Some(self.chatlist.selected_chat) {
             // The dropped stage ends here: any pasted temp
             // files backing it are deleted with it.
-            let dropped = std::mem::take(&mut self.composer.staged);
+            let dropped = std::mem::take(&mut self.conversation.composer.staged);
             for item in &dropped {
                 discard_pasted_temp(&item.path);
             }
-            self.composer.staged_caption.clear();
-            self.composer.staged_chat = None;
+            self.conversation.composer.staged_caption.clear();
+            self.conversation.composer.staged_chat = None;
             self.notice = Some(Notice::info(
                 "Those files were attached in a different chat and were not sent.".to_owned(),
             ));
@@ -334,9 +334,9 @@ impl App {
             self.dispatch_staged_send(engaged);
             return;
         }
-        let staged = std::mem::take(&mut self.composer.staged);
-        let caption = std::mem::take(&mut self.composer.staged_caption);
-        self.composer.staged_chat = None;
+        let staged = std::mem::take(&mut self.conversation.composer.staged);
+        let caption = std::mem::take(&mut self.conversation.composer.staged_caption);
+        self.conversation.composer.staged_chat = None;
         // View-once only makes sense for one photo or video: an
         // album opens one photo at a time by its own rules.
         let single = staged.len() == 1;
@@ -366,8 +366,8 @@ impl App {
                 },
             };
             let size_bytes = std::fs::metadata(&item.path).map(|m| m.len()).unwrap_or(0);
-            self.sent_counter += 1;
-            let msg_id = 900 + self.sent_counter;
+            self.conversation.sent_counter += 1;
+            let msg_id = 900 + self.conversation.sent_counter;
             let kind = match item.kind {
                 StagedKind::Document => {
                     MessageKind::Document { name: item.name.clone(), size_bytes, page_count: None }
@@ -376,9 +376,9 @@ impl App {
             };
             let (stamp, expires_at) = self.demo_send_stamp();
             let msg = Message { kind, expires_at, ..Message::mine(msg_id, String::new(), stamp) };
-            self.conversation.push(msg.clone());
-            let chat_id = self.selected_chat;
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            self.conversation.conversation.push(msg.clone());
+            let chat_id = self.chatlist.selected_chat;
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 chat.messages.push(msg);
                 chat.sync_preview_from_last();
             }
@@ -400,20 +400,20 @@ impl App {
     /// collected there and reported by name when the worker
     /// finishes, never silently dropped.
     fn dispatch_staged_send(&mut self, engaged: &mut bool) {
-        if self.staged_send.is_some() {
+        if self.conversation.staged_send.is_some() {
             self.notice = Some(Notice::info(crate::i18n::t("attach.still_sending")));
             return;
         }
-        let Some(jid) = self.live_jid(self.selected_chat) else {
+        let Some(jid) = self.live_jid(self.chatlist.selected_chat) else {
             // Nothing is taken: the stage stays put for a retry
             // once a live chat is open.
             self.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
             return;
         };
-        let staged = std::mem::take(&mut self.composer.staged);
-        let caption = std::mem::take(&mut self.composer.staged_caption);
-        self.composer.staged_chat = None;
-        let chat_id = self.selected_chat;
+        let staged = std::mem::take(&mut self.conversation.composer.staged);
+        let caption = std::mem::take(&mut self.conversation.composer.staged_caption);
+        self.conversation.composer.staged_chat = None;
+        let chat_id = self.chatlist.selected_chat;
         let ephemeral_secs = self.ephemeral_secs_of(chat_id);
         // View-once only makes sense for one photo or video: an
         // album opens one photo at a time by its own rules.
@@ -436,7 +436,8 @@ impl App {
             });
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        self.staged_send = Some(StagedSendState { rx, pending, sent: 0, failed: Vec::new() });
+        self.conversation.staged_send =
+            Some(StagedSendState { rx, pending, sent: 0, failed: Vec::new() });
         // The reads run on the worker and can take seconds for
         // a large file; until the first message lands (or the
         // send completes), the send reads as in flight instead
@@ -460,14 +461,14 @@ impl App {
     /// that never produced a result counts as failed, and the
     /// summary notice names every file that did not go out.
     pub(crate) fn poll_staged_send(&mut self) {
-        if self.staged_send.is_none() {
+        if self.conversation.staged_send.is_none() {
             return;
         }
         // Drain the channel first (ending the borrow), then
         // pair each result with its descriptor in order.
         let mut results: Vec<Result<Vec<u8>, String>> = Vec::new();
         let mut disconnected = false;
-        if let Some(send) = &self.staged_send {
+        if let Some(send) = &self.conversation.staged_send {
             loop {
                 match send.rx.try_recv() {
                     Ok(result) => results.push(result),
@@ -480,7 +481,7 @@ impl App {
             }
         }
         let mut completed: Vec<(PendingStagedSend, Result<Vec<u8>, String>)> = Vec::new();
-        if let Some(send) = &mut self.staged_send {
+        if let Some(send) = &mut self.conversation.staged_send {
             for result in results {
                 let Some(entry) = send.pending.pop_front() else { break };
                 completed.push((entry, result));
@@ -495,7 +496,7 @@ impl App {
             let temp_path = entry.item.path.clone();
             match result {
                 Ok(bytes) if self.session.live.is_some() => {
-                    if let Some(send) = &mut self.staged_send {
+                    if let Some(send) = &mut self.conversation.staged_send {
                         send.sent += 1;
                     }
                     self.send_staged_item(entry, bytes);
@@ -503,7 +504,7 @@ impl App {
                 Ok(_) => {
                     // The session ended while the file was
                     // being read; the send has nowhere to go.
-                    if let Some(send) = &mut self.staged_send {
+                    if let Some(send) = &mut self.conversation.staged_send {
                         send.failed.push((
                             entry.item.name.clone(),
                             "the connection closed before it could be sent".to_owned(),
@@ -511,7 +512,7 @@ impl App {
                     }
                 }
                 Err(reason) => {
-                    if let Some(send) = &mut self.staged_send {
+                    if let Some(send) = &mut self.conversation.staged_send {
                         send.failed.push((entry.item.name.clone(), reason));
                     }
                 }
@@ -519,7 +520,7 @@ impl App {
             discard_pasted_temp(&temp_path);
         }
         if disconnected {
-            if let Some(mut send) = self.staged_send.take() {
+            if let Some(mut send) = self.conversation.staged_send.take() {
                 while let Some(entry) = send.pending.pop_front() {
                     send.failed.push((entry.item.name.clone(), "could not be read".to_owned()));
                     // The channel is disconnected, so the
@@ -599,23 +600,26 @@ impl App {
     /// Sends the location form's values as a location message.
     /// Demo echoes the canned card; live sends through the backend.
     pub(crate) fn send_location_draft(&mut self) {
-        let Some(draft) = self.composer.location_draft.take() else { return };
+        let Some(draft) = self.conversation.composer.location_draft.take() else { return };
         let lat = draft.latitude.trim().parse::<f64>().ok();
         let lon = draft.longitude.trim().parse::<f64>().ok();
         let (Some(lat), Some(lon)) = (lat, lon) else {
-            self.composer.location_draft = Some(draft);
+            self.conversation.composer.location_draft = Some(draft);
             self.notice = Some(Notice::info(crate::i18n::t("attach.location_needs_numbers")));
             return;
         };
         if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
-            self.composer.location_draft = Some(draft);
+            self.conversation.composer.location_draft = Some(draft);
             self.notice = Some(Notice::info(crate::i18n::t("attach.location_needs_numbers")));
             return;
         }
         let name = draft.name.trim().to_owned();
         if self.session.live_mode {
-            let Some(jid) =
-                self.session.live.as_ref().and_then(|s| s.jids.get(&self.selected_chat).cloned())
+            let Some(jid) = self
+                .session
+                .live
+                .as_ref()
+                .and_then(|s| s.jids.get(&self.chatlist.selected_chat).cloned())
             else {
                 self.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
                 return;
@@ -627,10 +631,10 @@ impl App {
                 name: name.clone(),
                 latitude: lat,
                 longitude: lon,
-                ephemeral_secs: self.ephemeral_secs_of(self.selected_chat),
+                ephemeral_secs: self.ephemeral_secs_of(self.chatlist.selected_chat),
             });
             self.echo_live_media(
-                self.selected_chat,
+                self.chatlist.selected_chat,
                 MessageKind::Location { name, latitude: lat, longitude: lon },
                 "Location",
                 &proto_id,
@@ -639,16 +643,16 @@ impl App {
                 self.fail_chat_sending_echo(&jid, &proto_id);
             }
         } else {
-            self.sent_counter += 1;
+            self.conversation.sent_counter += 1;
             let (stamp, expires_at) = self.demo_send_stamp();
             let msg = Message {
                 kind: MessageKind::Location { name, latitude: lat, longitude: lon },
                 expires_at,
-                ..Message::mine(900 + self.sent_counter, String::new(), stamp)
+                ..Message::mine(900 + self.conversation.sent_counter, String::new(), stamp)
             };
-            self.conversation.push(msg.clone());
-            let chat_id = self.selected_chat;
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            self.conversation.conversation.push(msg.clone());
+            let chat_id = self.chatlist.selected_chat;
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 chat.messages.push(msg);
                 chat.sync_preview_from_last();
             }
@@ -685,7 +689,7 @@ impl App {
         // Staging can refuse a file (empty, past the send
         // cap): a refused paste was never staged, so its temp
         // file has no owner left and is deleted right away.
-        if !self.composer.staged.iter().any(|s| s.path == path) {
+        if !self.conversation.composer.staged.iter().any(|s| s.path == path) {
             discard_pasted_temp(&path);
         }
     }
@@ -722,7 +726,7 @@ impl App {
                         .session
                         .live
                         .as_ref()
-                        .and_then(|s| s.jids.get(&self.selected_chat).cloned())
+                        .and_then(|s| s.jids.get(&self.chatlist.selected_chat).cloned())
                     else {
                         self.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
                         return;
@@ -740,10 +744,10 @@ impl App {
                             gif_playback: false,
                             seconds: secs,
                             view_once: false,
-                            ephemeral_secs: self.ephemeral_secs_of(self.selected_chat),
+                            ephemeral_secs: self.ephemeral_secs_of(self.chatlist.selected_chat),
                         });
                     self.echo_live_media(
-                        self.selected_chat,
+                        self.chatlist.selected_chat,
                         MessageKind::Voice { secs, waveform },
                         "Voice note",
                         &proto_id,
@@ -752,16 +756,16 @@ impl App {
                         self.fail_chat_sending_echo(&jid, &proto_id);
                     }
                 } else {
-                    self.sent_counter += 1;
+                    self.conversation.sent_counter += 1;
                     let (stamp, expires_at) = self.demo_send_stamp();
                     let msg = Message {
                         kind: MessageKind::Voice { secs, waveform },
                         expires_at,
-                        ..Message::mine(900 + self.sent_counter, String::new(), stamp)
+                        ..Message::mine(900 + self.conversation.sent_counter, String::new(), stamp)
                     };
-                    self.conversation.push(msg.clone());
-                    let chat_id = self.selected_chat;
-                    if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+                    self.conversation.conversation.push(msg.clone());
+                    let chat_id = self.chatlist.selected_chat;
+                    if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                         chat.messages.push(msg);
                         chat.sync_preview_from_last();
                     }
@@ -871,7 +875,7 @@ impl App {
     /// image; nothing about the staged item changes until
     /// Apply.
     pub(crate) fn open_photo_editor(&mut self, index: usize) {
-        let Some(item) = self.composer.staged.get(index) else { return };
+        let Some(item) = self.conversation.composer.staged.get(index) else { return };
         if !staged_photo_editable(item) {
             return;
         }
@@ -882,9 +886,13 @@ impl App {
             .and_then(|r| r.decode().map_err(|e| e.to_string()));
         match decoded {
             Ok(image) => {
-                self.photo_editor = Some(state::PhotoEditor {
+                self.conversation.photo_editor = Some(state::PhotoEditor {
                     staged_index: index,
-                    chat_id: self.composer.staged_chat.unwrap_or(self.selected_chat),
+                    chat_id: self
+                        .conversation
+                        .composer
+                        .staged_chat
+                        .unwrap_or(self.chatlist.selected_chat),
                     image,
                     texture: None,
                     crop: [0.0, 0.0, 1.0, 1.0],
@@ -905,9 +913,9 @@ impl App {
     /// at the new file. The send reads the staged path, so
     /// the edited bytes are by construction what gets sent.
     fn apply_photo_editor(&mut self, ctx: &egui::Context) {
-        let Some(editor) = self.photo_editor.take() else { return };
-        let valid = self.composer.staged_chat == Some(editor.chat_id)
-            && self.composer.staged.get(editor.staged_index).is_some();
+        let Some(editor) = self.conversation.photo_editor.take() else { return };
+        let valid = self.conversation.composer.staged_chat == Some(editor.chat_id)
+            && self.conversation.composer.staged.get(editor.staged_index).is_some();
         if !valid {
             self.notice = Some(Notice::error(
                 "That photo is no longer staged, so the edit was dropped.".to_owned(),
@@ -939,7 +947,7 @@ impl App {
             self.notice = Some(Notice::error("The edited photo could not be written.".to_owned()));
             return;
         }
-        let item = &mut self.composer.staged[editor.staged_index];
+        let item = &mut self.conversation.composer.staged[editor.staged_index];
         let old_path = std::mem::replace(&mut item.path, path.clone());
         item.mime = "image/jpeg".to_owned();
         item.thumb = crate::media::load_thumb(ctx, &path);
@@ -954,7 +962,7 @@ impl App {
     /// and Cancel / Apply. One modal over the conversation,
     /// drawn from the shell's overlay pass.
     pub(crate) fn draw_photo_editor(&mut self, ctx: &egui::Context) {
-        if self.photo_editor.is_none() {
+        if self.conversation.photo_editor.is_none() {
             return;
         }
         let t = self.tokens();
@@ -1031,11 +1039,15 @@ impl App {
                             ("16:9".to_owned(), state::CropAspect::SixteenNine),
                             ("9:16".to_owned(), state::CropAspect::NineSixteen),
                         ];
-                        let current =
-                            self.photo_editor.as_ref().map(|e| e.aspect).unwrap_or_default();
+                        let current = self
+                            .conversation
+                            .photo_editor
+                            .as_ref()
+                            .map(|e| e.aspect)
+                            .unwrap_or_default();
                         for (label, aspect) in aspects {
                             if crate::widgets::chip(ui, &label, current == aspect, t).clicked() {
-                                if let Some(editor) = &mut self.photo_editor {
+                                if let Some(editor) = &mut self.conversation.photo_editor {
                                     editor.aspect = aspect;
                                     if let Some(ratio) = aspect.ratio(
                                         editor.image.width() as f32
@@ -1079,7 +1091,7 @@ impl App {
                 });
             });
         if rotate {
-            if let Some(editor) = &mut self.photo_editor {
+            if let Some(editor) = &mut self.conversation.photo_editor {
                 editor.image = editor.image.rotate90();
                 editor.texture = None;
                 // The crop restarts from the full frame in the
@@ -1090,7 +1102,7 @@ impl App {
             }
         }
         if cancel {
-            self.photo_editor = None;
+            self.conversation.photo_editor = None;
         } else if apply {
             self.apply_photo_editor(ctx);
         }
@@ -1101,7 +1113,7 @@ impl App {
     /// accent border), dragged to move, corner-dragged to
     /// resize, and a press outside starts a new rectangle.
     fn editor_preview(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        let Some(editor) = &mut self.photo_editor else { return };
+        let Some(editor) = &mut self.conversation.photo_editor else { return };
         if editor.texture.is_none() {
             let preview = editor.image.thumbnail(1024, 1024);
             let rgba = preview.to_rgba8();

@@ -274,17 +274,19 @@ impl App {
     /// to.
     pub(crate) fn visible_chats(&self) -> std::cell::Ref<'_, Vec<usize>> {
         let key = self.visible_chats_key();
-        if self.filter_memo.borrow().as_ref().is_some_and(|memo| memo.key == key) {
-            return std::cell::Ref::map(self.filter_memo.borrow(), |memo| {
+        if self.chatlist.filter_memo.borrow().as_ref().is_some_and(|memo| memo.key == key) {
+            return std::cell::Ref::map(self.chatlist.filter_memo.borrow(), |memo| {
                 &memo.as_ref().expect("the memo was just checked").indices
             });
         }
-        let mut filtered = filter_chats(&self.chats, self.filter, &self.search);
-        if let Some(label_id) = &self.business.label_filter {
+        let mut filtered =
+            filter_chats(&self.chatlist.chats, self.chatlist.filter, &self.chatlist.search);
+        if let Some(label_id) = &self.panels.business.label_filter {
             // The label filter narrows the list to the chats
             // carrying the label, resolved through the live
             // session's JID book.
             let tagged_jids: std::collections::HashSet<&str> = self
+                .panels
                 .business
                 .chat_labels
                 .iter()
@@ -299,13 +301,13 @@ impl App {
                 .unwrap_or_default();
             filtered.retain(|c| jids.get(&c.id).is_some_and(|jid| tagged_jids.contains(jid)));
         }
-        let base = self.chats.as_ptr() as usize;
+        let base = self.chatlist.chats.as_ptr() as usize;
         let indices: Vec<usize> = filtered
             .iter()
             .map(|c| ((*c as *const Chat) as usize - base) / std::mem::size_of::<Chat>())
             .collect();
-        *self.filter_memo.borrow_mut() = Some(FilterMemo { key, indices });
-        std::cell::Ref::map(self.filter_memo.borrow(), |memo| {
+        *self.chatlist.filter_memo.borrow_mut() = Some(FilterMemo { key, indices });
+        std::cell::Ref::map(self.chatlist.filter_memo.borrow(), |memo| {
             &memo.as_ref().expect("the memo was just stored").indices
         })
     }
@@ -314,11 +316,10 @@ impl App {
     /// in live mode, the fingerprint fold in demo mode (see
     /// the key's doc comment for why the two modes differ).
     fn visible_chats_key(&self) -> VisibleChatsKey {
-        let label_members = self
-            .business
-            .label_filter
-            .as_ref()
-            .map_or(0, |label_id| label_members_fold(&self.business.chat_labels, label_id));
+        let label_members =
+            self.panels.business.label_filter.as_ref().map_or(0, |label_id| {
+                label_members_fold(&self.panels.business.chat_labels, label_id)
+            });
         let (roster_generation, demo_fingerprint) = match &self.session.live {
             Some(session) => (Some(session.roster_generation), 0),
             None => (None, self.roster_fingerprint()),
@@ -326,11 +327,11 @@ impl App {
         VisibleChatsKey {
             roster_generation,
             demo_fingerprint,
-            filter: self.filter as u8,
-            search: self.search.clone(),
-            label: self.business.label_filter.clone(),
+            filter: self.chatlist.filter as u8,
+            search: self.chatlist.search.clone(),
+            label: self.panels.business.label_filter.clone(),
             label_members,
-            chats_len: self.chats.len(),
+            chats_len: self.chatlist.chats.len(),
         }
     }
 
@@ -348,14 +349,14 @@ impl App {
                 fp = fp.wrapping_mul(0x0100_0000_01b3);
             }
         };
-        mix(self.search.as_bytes());
-        mix(&[self.filter as u8]);
-        if let Some(label_id) = &self.business.label_filter {
+        mix(self.chatlist.search.as_bytes());
+        mix(&[self.chatlist.filter as u8]);
+        if let Some(label_id) = &self.panels.business.label_filter {
             mix(label_id.as_bytes());
-            mix(&label_members_fold(&self.business.chat_labels, label_id).to_le_bytes());
+            mix(&label_members_fold(&self.panels.business.chat_labels, label_id).to_le_bytes());
         }
-        mix(&self.chats.len().to_le_bytes());
-        for c in &self.chats {
+        mix(&self.chatlist.chats.len().to_le_bytes());
+        for c in &self.chatlist.chats {
             mix(&c.id.to_le_bytes());
             mix(c.title.as_bytes());
             mix(c.preview.as_bytes());
@@ -445,7 +446,7 @@ impl App {
                     });
                     if back {
                         self.screen = crate::state::Screen::Chats;
-                        self.filter = ChatFilter::All;
+                        self.chatlist.filter = ChatFilter::All;
                     }
                 } else {
                     let mut go: Option<crate::state::Screen> = None;
@@ -468,7 +469,7 @@ impl App {
                                 crate::icons::Icon::ChatPlus,
                                 &crate::i18n::t("chats.new_chat"),
                             ) {
-                                self.new_chat.open = true;
+                                self.panels.new_chat.open = true;
                             }
                             ui.add_space(SP_1);
                             // The header kebab: the doors to the
@@ -549,7 +550,7 @@ impl App {
                     if let Some(screen) = go {
                         self.screen = screen;
                         if screen.is_list_screen() {
-                            self.filter = screen.filter();
+                            self.chatlist.filter = screen.filter();
                         }
                     }
                 }
@@ -563,7 +564,7 @@ impl App {
                     t,
                     egui::Id::unique("chat_search"),
                     &crate::i18n::t("chats.search_hint"),
-                    &mut self.search,
+                    &mut self.chatlist.search,
                 );
                 ui.add_space(SP_1_5);
                 // Session state row: while linked, the list says what
@@ -658,7 +659,7 @@ impl App {
                 // One pass over the roster for every count
                 // the header, the entry rows and the chips
                 // below paint (see `roster_counts`).
-                let counts = roster_counts(&self.chats);
+                let counts = roster_counts(&self.chatlist.chats);
                 // The filter chips live on ONE row that scrolls
                 // horizontally when the panel is too narrow for
                 // them (the owner's ruling: the row must never
@@ -682,8 +683,8 @@ impl App {
                     // of stranding the list on a filter no chip
                     // shows as selected. Groups keeps its chip
                     // here, so a Groups preset stays selected.
-                    if matches!(self.filter, ChatFilter::Channels | ChatFilter::Private) {
-                        self.filter = ChatFilter::All;
+                    if matches!(self.chatlist.filter, ChatFilter::Channels | ChatFilter::Private) {
+                        self.chatlist.filter = ChatFilter::All;
                     }
                     // Drag scrolling is hand-driven: egui's own
                     // drag-to-scroll never engages here because
@@ -770,7 +771,7 @@ impl App {
                                     ChatFilter::Favorites,
                                     ChatFilter::Groups,
                                 ] {
-                                    let selected = self.filter == f;
+                                    let selected = self.chatlist.filter == f;
                                     // Only Unread and Groups carry
                                     // counts, the way the native
                                     // client shows them (Unread 6,
@@ -798,7 +799,7 @@ impl App {
                                     };
                                     let resp = chip(ui, &label, selected, t);
                                     if resp.clicked() && !suppress_click {
-                                        self.filter = f;
+                                        self.chatlist.filter = f;
                                     }
                                 }
                                 // The chevron chip that closes
@@ -858,15 +859,15 @@ impl App {
                 // selected chip; clicking it clears the
                 // filter. Shown whenever a filter is set, so
                 // it can always be undone from here.
-                if let Some(label_id) = self.business.label_filter.clone() {
+                if let Some(label_id) = self.panels.business.label_filter.clone() {
                     if let Some(label) =
-                        self.business.labels.iter().find(|l| l.id == label_id).cloned()
+                        self.panels.business.labels.iter().find(|l| l.id == label_id).cloned()
                     {
                         ui.add_space(SP_1);
                         ui.horizontal(|ui| {
                             let resp = chip(ui, &label.name, true, t);
                             if resp.clicked() {
-                                self.business.label_filter = None;
+                                self.panels.business.label_filter = None;
                             }
                             ui.label(
                                 RichText::new(crate::i18n::t("labels.clear_filter"))
@@ -886,8 +887,8 @@ impl App {
                 // chats exist, and it carries the archived
                 // count at its right edge.
                 if self.screen != crate::state::Screen::Archived
-                    && self.filter == ChatFilter::All
-                    && self.search.trim().is_empty()
+                    && self.chatlist.filter == ChatFilter::All
+                    && self.chatlist.search.trim().is_empty()
                 {
                     let archived_count = counts.archived;
                     if archived_count > 0 {
@@ -902,7 +903,7 @@ impl App {
                         );
                         if resp.clicked() {
                             self.screen = crate::state::Screen::Archived;
-                            self.filter = ChatFilter::Archived;
+                            self.chatlist.filter = ChatFilter::Archived;
                         }
                     }
                 }
@@ -940,10 +941,10 @@ impl App {
                             );
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let mut v = self.keep_archived;
+                            let mut v = self.chatlist.keep_archived;
                             crate::widgets::switch(ui, &mut v, t);
-                            if v != self.keep_archived {
-                                self.keep_archived = v;
+                            if v != self.chatlist.keep_archived {
+                                self.chatlist.keep_archived = v;
                                 self.persist_settings();
                             }
                         });
@@ -958,8 +959,8 @@ impl App {
                 // prompt its click raises. No rail entry exists
                 // for the folder; this row is the way in.
                 if self.screen != crate::state::Screen::Locked
-                    && self.filter == ChatFilter::All
-                    && self.search.trim().is_empty()
+                    && self.chatlist.filter == ChatFilter::All
+                    && self.chatlist.search.trim().is_empty()
                 {
                     let locked_count = counts.locked;
                     if locked_count > 0 || self.session.lock_code.is_some() {
@@ -982,9 +983,9 @@ impl App {
                 // list while the account has labels. It carries
                 // the label count; the panel it opens is the
                 // way to manage them and to filter by one.
-                if self.filter == ChatFilter::All
-                    && self.search.trim().is_empty()
-                    && !self.business.labels.is_empty()
+                if self.chatlist.filter == ChatFilter::All
+                    && self.chatlist.search.trim().is_empty()
+                    && !self.panels.business.labels.is_empty()
                 {
                     ui.add_space(SP_1);
                     let resp = crate::widgets::entry_row(
@@ -993,7 +994,7 @@ impl App {
                         "labels_entry_row",
                         crate::icons::Icon::Label,
                         &crate::i18n::t("nav.labels"),
-                        &self.business.labels.len().to_string(),
+                        &self.panels.business.labels.len().to_string(),
                     );
                     if resp.clicked() {
                         self.screen = crate::state::Screen::Labels;
@@ -1025,7 +1026,7 @@ impl App {
                 // list keeps its full-height area untouched.
                 // The refresh runs before the row filter: the
                 // filter borrows the roster for its result list.
-                let searching = !self.search.trim().is_empty();
+                let searching = !self.chatlist.search.trim().is_empty();
                 if searching {
                     self.refresh_global_search();
                 }
@@ -1047,7 +1048,8 @@ impl App {
                     memo.key = badge_key;
                     memo.applied.clear();
                     memo.dm_jids = if self.session.live.is_some() {
-                        self.chats
+                        self.chatlist
+                            .chats
                             .iter()
                             .filter(|c| c.kind == ChatKind::Dm)
                             .filter_map(|c| {
@@ -1082,7 +1084,7 @@ impl App {
                 let row_heights: Vec<f32> = visible
                     .iter()
                     .map(|&i| {
-                        if self.chats.get(i).is_some_and(chat_has_parent_line) {
+                        if self.chatlist.chats.get(i).is_some_and(chat_has_parent_line) {
                             PARENT_ROW_H
                         } else {
                             ROW_H
@@ -1147,7 +1149,7 @@ impl App {
                     (u8, Option<egui::TextureId>),
                 > = if visible_idx
                     .iter()
-                    .any(|&i| self.chats.get(i).is_some_and(chat_has_parent_line))
+                    .any(|&i| self.chatlist.chats.get(i).is_some_and(chat_has_parent_line))
                 {
                     self.communities()
                         .into_iter()
@@ -1184,7 +1186,7 @@ impl App {
                         // lookup.
                         if self.session.live.is_some() {
                             for &row in &visible_idx[range.clone()] {
-                                let Some(chat) = self.chats.get(row) else { continue };
+                                let Some(chat) = self.chatlist.chats.get(row) else { continue };
                                 let chat_id = chat.id;
                                 let jid = self
                                     .session
@@ -1201,7 +1203,7 @@ impl App {
                             }
                         }
                         for idx in range {
-                            let Some(chat) = self.chats.get(visible_idx[idx]) else {
+                            let Some(chat) = self.chatlist.chats.get(visible_idx[idx]) else {
                                 continue;
                             };
                             let state = self.row_state_for(chat);
@@ -1211,7 +1213,7 @@ impl App {
                                 ui,
                                 chat,
                                 &row_title,
-                                chat.id == self.selected_chat,
+                                chat.id == self.chatlist.selected_chat,
                                 t,
                                 state,
                                 None,
@@ -1392,9 +1394,9 @@ impl App {
                     // conversation takes the content area back, and
                     // the chat was not entered through a community,
                     // so the header's way back to one goes away.
-                    self.open_community = None;
-                    self.community_home_from_overview = false;
-                    self.community_origin = None;
+                    self.panels.open_community = None;
+                    self.panels.community_home_from_overview = false;
+                    self.panels.community_origin = None;
                     // In single-pane mode the click must present
                     // the conversation: this
                     // application keeps its own switch sequence
@@ -1407,7 +1409,7 @@ impl App {
                     // detached-slot fallback), so the pane flag is
                     // set here directly.
                     self.conversation_open = true;
-                    let previous = self.selected_chat;
+                    let previous = self.chatlist.selected_chat;
                     if id != previous {
                         // Per-chat composer state: park
                         // everything the composer holds for the
@@ -1422,8 +1424,8 @@ impl App {
                     // badge: the divider snapshot is taken from
                     // it once the conversation is loaded.
                     let unread_at_open =
-                        self.chats.iter().find(|c| c.id == id).map_or(0, |c| c.unread);
-                    self.selected_chat = id;
+                        self.chatlist.chats.iter().find(|c| c.id == id).map_or(0, |c| c.unread);
+                    self.chatlist.selected_chat = id;
                     if self.session.live_mode {
                         self.sync_conversation();
                         // Read-by-action: merely opening a chat no
@@ -1446,23 +1448,26 @@ impl App {
                         // Opening a chat clears its unread badge;
                         // receipt semantics live in the demo
                         // data itself.
-                        if let Some(chat) = self.chats.iter_mut().find(|c| c.id == id) {
+                        if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == id) {
                             chat.unread = 0;
                         }
-                        self.conversation = self
+                        self.conversation.conversation = self
+                            .chatlist
                             .chats
                             .iter()
                             .find(|c| c.id == id)
                             .map(|c| c.messages.clone())
                             .unwrap_or_default();
                     }
-                    self.unread_divider =
-                        crate::state::unread_divider_for(unread_at_open, &self.conversation);
+                    self.conversation.unread_divider = crate::state::unread_divider_for(
+                        unread_at_open,
+                        &self.conversation.conversation,
+                    );
                 }
                 if let Some((id, pick)) = row_action.get() {
                     match pick {
                         RowPick::SetArchived(target_archived) => {
-                            if let Some(c) = self.chats.iter().find(|c| c.id == id) {
+                            if let Some(c) = self.chatlist.chats.iter().find(|c| c.id == id) {
                                 let (pinned, muted) = (c.pinned, c.muted);
                                 self.apply_chat_action(id, target_archived, pinned, muted);
                             }
@@ -1474,13 +1479,13 @@ impl App {
                             self.apply_favorite(id, target);
                         }
                         RowPick::SetPinned(target_pinned) => {
-                            if let Some(c) = self.chats.iter().find(|c| c.id == id) {
+                            if let Some(c) = self.chatlist.chats.iter().find(|c| c.id == id) {
                                 let (archived, muted) = (c.archived, c.muted);
                                 self.apply_chat_action(id, archived, target_pinned, muted);
                             }
                         }
                         RowPick::SetMuted(target_muted) => {
-                            if let Some(c) = self.chats.iter().find(|c| c.id == id) {
+                            if let Some(c) = self.chatlist.chats.iter().find(|c| c.id == id) {
                                 let (archived, pinned) = (c.archived, c.pinned);
                                 self.apply_chat_action(id, archived, pinned, target_muted);
                             }
@@ -1490,7 +1495,7 @@ impl App {
                         }
                         RowPick::ClearChat => {
                             self.clear_keep_starred = true;
-                            if let Some(c) = self.chats.iter().find(|c| c.id == id) {
+                            if let Some(c) = self.chatlist.chats.iter().find(|c| c.id == id) {
                                 self.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
                                     chat_id: id,
                                     name: c.title.clone(),
@@ -1498,11 +1503,11 @@ impl App {
                             }
                         }
                         RowPick::LabelPicker => {
-                            self.business.label_picker =
+                            self.panels.business.label_picker =
                                 Some(crate::state::LabelPickerTarget::Chat(id));
                         }
                         RowPick::DeleteChat => {
-                            if let Some(c) = self.chats.iter().find(|c| c.id == id) {
+                            if let Some(c) = self.chatlist.chats.iter().find(|c| c.id == id) {
                                 self.ui_confirm = Some(crate::state::UiConfirm::DeleteChat {
                                     chat_id: id,
                                     name: c.title.clone(),
@@ -1516,7 +1521,7 @@ impl App {
                     // filter or search active gets its own
                     // honest state: nothing was matched
                     // against anything, so "no match" would lie.
-                    let roster_empty = self.chats.is_empty() && !searching;
+                    let roster_empty = self.chatlist.chats.is_empty() && !searching;
                     ui.label(
                         RichText::new(crate::i18n::t(if roster_empty {
                             "chats.none_yet"
@@ -1695,12 +1700,12 @@ impl App {
             });
         });
         if new_chat {
-            self.new_chat.open = true;
+            self.panels.new_chat.open = true;
         }
         if let Some(screen) = go {
             self.screen = screen;
             if screen == crate::state::Screen::Chats {
-                self.filter = ChatFilter::All;
+                self.chatlist.filter = ChatFilter::All;
             }
         }
     }
@@ -1741,11 +1746,11 @@ impl App {
             // receipt glyph has no meaning next to a typing state.
             return Some(RowState::Typing(None));
         }
-        if chat.id == self.selected_chat {
-            if !self.composer.draft.trim().is_empty() {
-                return Some(RowState::Draft(self.composer.draft.clone()));
+        if chat.id == self.chatlist.selected_chat {
+            if !self.conversation.composer.draft.trim().is_empty() {
+                return Some(RowState::Draft(self.conversation.composer.draft.clone()));
             }
-        } else if let Some(d) = self.composer.chat_drafts.get(&chat.id) {
+        } else if let Some(d) = self.conversation.composer.chat_drafts.get(&chat.id) {
             if !d.trim().is_empty() {
                 return Some(RowState::Draft(d.clone()));
             }
@@ -1828,13 +1833,13 @@ impl App {
     /// the demo account's name in demo mode. No fetch is made
     /// for display purposes. Empty when nothing is known.
     pub(crate) fn own_display_name(&self) -> String {
-        if let Some(account) = &self.my_profile.account {
+        if let Some(account) = &self.panels.my_profile.account {
             if !account.name.trim().is_empty() {
                 return account.name.trim().to_owned();
             }
         }
-        if !self.my_profile.name.trim().is_empty() {
-            return self.my_profile.name.trim().to_owned();
+        if !self.panels.my_profile.name.trim().is_empty() {
+            return self.panels.my_profile.name.trim().to_owned();
         }
         // Demo mode has no read-back and no persisted name yet:
         // the demo dataset's own account is the identity, so the
@@ -1882,7 +1887,7 @@ impl App {
     /// is empty.
     pub(crate) fn own_jids(&self) -> Vec<String> {
         let mut jids = Vec::new();
-        if let Some(account) = &self.my_profile.account {
+        if let Some(account) = &self.panels.my_profile.account {
             for candidate in [&account.jid, &account.lid] {
                 let candidate = candidate.trim();
                 if !candidate.is_empty() {
@@ -2443,7 +2448,7 @@ impl App {
                 fold = fold.wrapping_mul(0x0100_0000_01b3);
             }
         };
-        for chat in &self.chats {
+        for chat in &self.chatlist.chats {
             mix(&chat.id.to_le_bytes());
             mix(&[u8::from(chat.locked)]);
             mix(chat.title.as_bytes());
@@ -2454,9 +2459,12 @@ impl App {
                 mix(&store.revision().to_le_bytes());
             }
         } else {
-            for chat in &self.chats {
-                let messages: &[core::model::Message] =
-                    if chat.id == self.selected_chat { &self.conversation } else { &chat.messages };
+            for chat in &self.chatlist.chats {
+                let messages: &[core::model::Message] = if chat.id == self.chatlist.selected_chat {
+                    &self.conversation.conversation
+                } else {
+                    &chat.messages
+                };
                 mix(&crate::conversation::chat_search_fold(messages).to_le_bytes());
             }
         }
@@ -2464,15 +2472,15 @@ impl App {
     }
 
     pub(crate) fn refresh_global_search(&mut self) {
-        let query = self.search.trim().to_owned();
+        let query = self.chatlist.search.trim().to_owned();
         let stamp = self.global_search_stamp();
-        if self.global_search.query == query && self.global_search.stamp == stamp {
+        if self.panels.global_search.query == query && self.panels.global_search.stamp == stamp {
             return;
         }
-        self.global_search.query = query.clone();
-        self.global_search.stamp = stamp;
-        self.global_search.hits.clear();
-        self.global_search.capped = false;
+        self.panels.global_search.query = query.clone();
+        self.panels.global_search.stamp = stamp;
+        self.panels.global_search.hits.clear();
+        self.panels.global_search.capped = false;
         if query.is_empty() {
             return;
         }
@@ -2500,7 +2508,7 @@ impl App {
                 let total = found.len();
                 for hit in found.into_iter().skip(seen) {
                     let chat_id = crate::live::jid_id(&hit.chat_jid);
-                    let Some(chat) = self.chats.iter().find(|c| c.id == chat_id) else {
+                    let Some(chat) = self.chatlist.chats.iter().find(|c| c.id == chat_id) else {
                         continue;
                     };
                     // Locked chats are invisible to global search:
@@ -2524,9 +2532,9 @@ impl App {
                 }
                 seen = total;
                 if hits.len() > CAP || total < want || want >= MAX_FETCH {
-                    self.global_search.capped = hits.len() > CAP;
+                    self.panels.global_search.capped = hits.len() > CAP;
                     hits.truncate(CAP);
-                    self.global_search.hits = hits;
+                    self.panels.global_search.hits = hits;
                     break;
                 }
                 want = (want * 10).min(MAX_FETCH);
@@ -2534,14 +2542,17 @@ impl App {
             return;
         }
         let mut hits: Vec<crate::state::GlobalHit> = Vec::new();
-        for chat in &self.chats {
+        for chat in &self.chatlist.chats {
             // Locked chats are skipped here too (demo path):
             // the same gate as the live search above.
             if chat.locked {
                 continue;
             }
-            let messages: &[core::model::Message] =
-                if chat.id == self.selected_chat { &self.conversation } else { &chat.messages };
+            let messages: &[core::model::Message] = if chat.id == self.chatlist.selected_chat {
+                &self.conversation.conversation
+            } else {
+                &chat.messages
+            };
             for msg in messages.iter().rev() {
                 if core::filter::message_text_matches(msg, &query) {
                     hits.push(crate::state::GlobalHit {
@@ -2561,9 +2572,9 @@ impl App {
                 break;
             }
         }
-        self.global_search.capped = hits.len() > CAP;
+        self.panels.global_search.capped = hits.len() > CAP;
         hits.truncate(CAP);
-        self.global_search.hits = hits;
+        self.panels.global_search.hits = hits;
     }
 
     /// Profile photos for the chats the current global search
@@ -2580,11 +2591,11 @@ impl App {
         ctx: &egui::Context,
     ) -> std::collections::HashMap<u64, egui::TextureId> {
         let mut inputs: Vec<(u64, core::model::ChatKind, String)> = Vec::new();
-        for hit in &self.global_search.hits {
+        for hit in &self.panels.global_search.hits {
             if inputs.iter().any(|(id, _, _)| *id == hit.chat_id) {
                 continue;
             }
-            if let Some(chat) = self.chats.iter().find(|c| c.id == hit.chat_id) {
+            if let Some(chat) = self.chatlist.chats.iter().find(|c| c.id == hit.chat_id) {
                 inputs.push((chat.id, chat.kind, chat.title.clone()));
             }
         }
@@ -2610,14 +2621,14 @@ impl App {
                 .color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_1);
-        if self.global_search.hits.is_empty() {
+        if self.panels.global_search.hits.is_empty() {
             ui.label(
                 RichText::new(crate::i18n::t("search.no_messages")).color(rgb(t.text_secondary)),
             );
             return;
         }
         let photos = self.search_photos(ui.ctx());
-        let hits = std::mem::take(&mut self.global_search.hits);
+        let hits = std::mem::take(&mut self.panels.global_search.hits);
         let mut open: Option<(u64, u64)> = None;
         crate::widgets::show_scroll_area(
             ui,
@@ -2637,7 +2648,7 @@ impl App {
                     );
                     let rect = row.rect;
                     let painter = ui.painter();
-                    if let Some(chat) = self.chats.iter().find(|c| c.id == hit.chat_id) {
+                    if let Some(chat) = self.chatlist.chats.iter().find(|c| c.id == hit.chat_id) {
                         crate::widgets::paint_chat_avatar_photo(
                             painter,
                             row.avatar_center(),
@@ -2687,20 +2698,20 @@ impl App {
                 }
             },
         );
-        self.global_search.hits = hits;
+        self.panels.global_search.hits = hits;
         if let Some((chat_id, msg_id)) = open {
             // Opening a result follows the Starred panel's path:
             // switch chats when needed (the demo working copy
             // goes back first), then locate the message in the
             // stream with the scroll and the highlight wash.
-            if chat_id != self.selected_chat {
+            if chat_id != self.chatlist.selected_chat {
                 if !self.session.live_mode {
-                    let previous = self.selected_chat;
+                    let previous = self.chatlist.selected_chat;
                     self.write_back_conversation(previous);
                 }
-                self.open_community = None;
-                self.community_home_from_overview = false;
-                self.community_origin = None;
+                self.panels.open_community = None;
+                self.panels.community_home_from_overview = false;
+                self.panels.community_origin = None;
                 self.select_chat_now(chat_id);
             } else {
                 // Already the open chat: selecting its result
@@ -2708,9 +2719,9 @@ impl App {
                 // single-pane mode.
                 self.conversation_open = true;
             }
-            self.scroll_to_message = Some(msg_id);
-            self.highlight_message = Some(msg_id);
-            self.highlight_started = None;
+            self.conversation.scroll_to_message = Some(msg_id);
+            self.conversation.highlight_message = Some(msg_id);
+            self.conversation.highlight_started = None;
         }
     }
 }
@@ -2769,8 +2780,8 @@ mod search_tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(Args::for_test(), &ctx);
-        app.chats = core::model::demo_chats();
-        for chat in &mut app.chats {
+        app.chatlist.chats = core::model::demo_chats();
+        for chat in &mut app.chatlist.chats {
             chat.messages = core::model::demo_messages_for(chat.id);
         }
         (app, ctx)
@@ -2783,16 +2794,17 @@ mod search_tests {
     #[test]
     fn search_rows_resolve_the_chat_list_photo() {
         let (mut app, ctx) = app();
-        app.search = "handover".to_owned();
+        app.chatlist.search = "handover".to_owned();
         app.refresh_global_search();
         let sarah = app
+            .chatlist
             .chats
             .iter()
             .find(|c| c.title == "Sarah Miller")
             .expect("the demo set has Sarah Miller")
             .id;
         assert!(
-            app.global_search.hits.iter().any(|h| h.chat_id == sarah),
+            app.panels.global_search.hits.iter().any(|h| h.chat_id == sarah),
             "the demo query lands a hit in Sarah Miller's chat"
         );
         let list_photo = app.demo_photos(&ctx).get(&sarah).copied();
@@ -2812,12 +2824,13 @@ mod search_tests {
     fn search_photos_invent_nothing_the_list_lacks() {
         let (mut app, ctx) = app();
         let group = app
+            .chatlist
             .chats
             .iter()
             .find(|c| c.kind == ChatKind::Group)
             .expect("the demo set has a group")
             .clone();
-        app.global_search.hits.push(crate::state::GlobalHit {
+        app.panels.global_search.hits.push(crate::state::GlobalHit {
             chat_id: group.id,
             msg_id: 1,
             chat_title: group.title.clone(),
@@ -3073,10 +3086,10 @@ mod fingerprint_tests {
         let mut app = App::new(Args::parse(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        app.chats = core::model::demo_chats();
-        assert!(!app.chats.is_empty(), "the demo roster is seeded");
+        app.chatlist.chats = core::model::demo_chats();
+        assert!(!app.chatlist.chats.is_empty(), "the demo roster is seeded");
         let before = app.roster_fingerprint();
-        app.chats[0].locked = !app.chats[0].locked;
+        app.chatlist.chats[0].locked = !app.chatlist.chats[0].locked;
         assert_ne!(
             app.roster_fingerprint(),
             before,
@@ -3095,23 +3108,23 @@ mod fingerprint_tests {
         let mut app = App::new(Args::parse(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        app.chats = core::model::demo_chats();
-        app.selected_chat = u64::MAX;
+        app.chatlist.chats = core::model::demo_chats();
+        app.chatlist.selected_chat = u64::MAX;
         let chat_idx = 0;
         let msg_id = 999_001u64;
-        app.chats[chat_idx].messages.push(core::model::Message::theirs(
+        app.chatlist.chats[chat_idx].messages.push(core::model::Message::theirs(
             msg_id,
             "Ana",
             "zebra crossing at dawn",
             "10:00",
         ));
-        app.search = "zebra".to_owned();
+        app.chatlist.search = "zebra".to_owned();
         app.refresh_global_search();
         assert!(
-            app.global_search.hits.iter().any(|h| h.msg_id == msg_id),
+            app.panels.global_search.hits.iter().any(|h| h.msg_id == msg_id),
             "control: the new message is found"
         );
-        let chat = &mut app.chats[chat_idx];
+        let chat = &mut app.chatlist.chats[chat_idx];
         for m in chat.messages.iter_mut() {
             if m.id == msg_id {
                 m.deleted = true;
@@ -3119,7 +3132,7 @@ mod fingerprint_tests {
         }
         app.refresh_global_search();
         assert!(
-            app.global_search.hits.iter().all(|h| h.msg_id != msg_id),
+            app.panels.global_search.hits.iter().all(|h| h.msg_id != msg_id),
             "a message deleted under an unchanged query leaves the hit list"
         );
     }

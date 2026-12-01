@@ -127,12 +127,15 @@ impl App {
     pub(crate) fn draw_header_menu(&mut self, ctx: &egui::Context) {
         // Visibility runs through the popup phase machine: the
         // menu keeps drawing while its exit runs, then stops.
-        let Some(menu_p) =
-            crate::anim::popup_phase(ctx, "header_menu", self.header_menu_open, self.motion)
-        else {
+        let Some(menu_p) = crate::anim::popup_phase(
+            ctx,
+            "header_menu",
+            self.chatlist.header_menu_open,
+            self.motion,
+        ) else {
             return;
         };
-        let exiting = !self.header_menu_open;
+        let exiting = !self.chatlist.header_menu_open;
         let t = self.tokens();
         let chat = self.selected().clone();
         // A channel's header menu swaps the chat-only rows
@@ -377,7 +380,7 @@ impl App {
                 if is_channel {
                     self.open_channel_info(chat.id);
                 } else {
-                    self.profile_open = true;
+                    self.panels.profile_open = true;
                 }
                 close = true;
             }
@@ -407,12 +410,12 @@ impl App {
                 close = true;
             }
             Some("search") => {
-                self.chat_search.open = true;
-                self.chat_search.focus_armed = true;
+                self.conversation.chat_search.open = true;
+                self.conversation.chat_search.focus_armed = true;
                 close = true;
             }
             Some("disappearing") => {
-                self.profile_open = true;
+                self.panels.profile_open = true;
                 self.disappearing_open = true;
                 close = true;
             }
@@ -468,7 +471,7 @@ impl App {
             _ => {}
         }
         if close {
-            self.header_menu_open = false;
+            self.chatlist.header_menu_open = false;
         }
     }
 
@@ -476,27 +479,28 @@ impl App {
     /// previous (`dir` -1) match, wrapping at both ends, and
     /// lands the stream on it (section 25).
     pub(crate) fn chat_search_step(&mut self, dir: i32) {
-        let count = self.chat_search.matches.len();
+        let count = self.conversation.chat_search.matches.len();
         if count == 0 {
             return;
         }
         let idx = self
+            .conversation
             .chat_search
             .current
-            .and_then(|c| self.chat_search.matches.iter().position(|m| *m == c))
+            .and_then(|c| self.conversation.chat_search.matches.iter().position(|m| *m == c))
             .unwrap_or(0);
         let next = (idx as i32 + dir).rem_euclid(count as i32) as usize;
-        self.chat_search.current = Some(self.chat_search.matches[next]);
-        self.scroll_to_message = self.chat_search.current;
+        self.conversation.chat_search.current = Some(self.conversation.chat_search.matches[next]);
+        self.conversation.scroll_to_message = self.conversation.chat_search.current;
     }
 
     /// Closes the in-chat search session whole: strip, date
     /// popup, current-match wash.
     pub(crate) fn close_chat_search(&mut self) {
-        self.chat_search.open = false;
-        self.chat_search.current = None;
-        self.chat_search.date_open = false;
-        self.chat_search.date_error = false;
+        self.conversation.chat_search.open = false;
+        self.conversation.chat_search.current = None;
+        self.conversation.chat_search.date_open = false;
+        self.conversation.chat_search.date_error = false;
     }
 
     /// The in-chat search strip (section 25): query field,
@@ -509,14 +513,14 @@ impl App {
     pub(crate) fn draw_chat_search_strip(&mut self, ui: &mut egui::Ui, t: Tokens) {
         // A search belongs to one chat: a different open chat
         // starts a fresh session.
-        if self.chat_search.chat_id != self.selected_chat {
-            self.chat_search.chat_id = self.selected_chat;
-            self.chat_search.query.clear();
-            self.chat_search.current = None;
-            self.chat_search.matches.clear();
-            self.chat_search.cache_key = (String::new(), 0, 0, 0, 0);
-            self.chat_search.date_open = false;
-            self.chat_search.date_error = false;
+        if self.conversation.chat_search.chat_id != self.chatlist.selected_chat {
+            self.conversation.chat_search.chat_id = self.chatlist.selected_chat;
+            self.conversation.chat_search.query.clear();
+            self.conversation.chat_search.current = None;
+            self.conversation.chat_search.matches.clear();
+            self.conversation.chat_search.cache_key = (String::new(), 0, 0, 0, 0);
+            self.conversation.chat_search.date_open = false;
+            self.conversation.chat_search.date_error = false;
         }
         // In-chat search and jump-to-date answer over the
         // chat's whole history: page the archive in before the
@@ -525,35 +529,45 @@ impl App {
         // After the first page-in the latch makes
         // this a no-op check.
         if self.session.live_mode {
-            self.page_chat_fully(self.selected_chat);
+            self.page_chat_fully(self.chatlist.selected_chat);
         }
         // Recompute the matches when the query or the
         // conversation moved since the last computation.
         let key = (
-            self.chat_search.query.clone(),
-            self.conversation.len(),
-            self.conversation.first().map_or(0, |m| m.id),
-            self.conversation.last().map_or(0, |m| m.id),
-            chat_search_fold(&self.conversation),
+            self.conversation.chat_search.query.clone(),
+            self.conversation.conversation.len(),
+            self.conversation.conversation.first().map_or(0, |m| m.id),
+            self.conversation.conversation.last().map_or(0, |m| m.id),
+            chat_search_fold(&self.conversation.conversation),
         );
-        if key != self.chat_search.cache_key {
-            let query_changed = key.0 != self.chat_search.cache_key.0;
-            self.chat_search.cache_key = key;
-            self.chat_search.matches = self
+        if key != self.conversation.chat_search.cache_key {
+            let query_changed = key.0 != self.conversation.chat_search.cache_key.0;
+            self.conversation.chat_search.cache_key = key;
+            self.conversation.chat_search.matches = self
+                .conversation
                 .conversation
                 .iter()
-                .filter(|m| core::filter::message_text_matches(m, &self.chat_search.query))
+                .filter(|m| {
+                    core::filter::message_text_matches(m, &self.conversation.chat_search.query)
+                })
                 .map(|m| m.id)
                 .collect();
-            if self.chat_search.query.trim().is_empty() {
-                self.chat_search.current = None;
-            } else if query_changed || self.chat_search.current.is_none() {
-                self.chat_search.current = self.chat_search.matches.last().copied();
+            if self.conversation.chat_search.query.trim().is_empty() {
+                self.conversation.chat_search.current = None;
+            } else if query_changed || self.conversation.chat_search.current.is_none() {
+                self.conversation.chat_search.current =
+                    self.conversation.chat_search.matches.last().copied();
                 if query_changed {
-                    self.scroll_to_message = self.chat_search.current;
+                    self.conversation.scroll_to_message = self.conversation.chat_search.current;
                 }
-            } else if !self.chat_search.matches.contains(&self.chat_search.current.unwrap_or(0)) {
-                self.chat_search.current = self.chat_search.matches.last().copied();
+            } else if !self
+                .conversation
+                .chat_search
+                .matches
+                .contains(&self.conversation.chat_search.current.unwrap_or(0))
+            {
+                self.conversation.chat_search.current =
+                    self.conversation.chat_search.matches.last().copied();
             }
         }
         let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
@@ -568,13 +582,13 @@ impl App {
                     let resp = crate::widgets::text_field(
                         ui,
                         t,
-                        &mut self.chat_search.query,
+                        &mut self.conversation.chat_search.query,
                         &crate::i18n::t("search.in_chat_hint"),
                         200.0,
                     );
-                    if self.chat_search.focus_armed {
+                    if self.conversation.chat_search.focus_armed {
                         resp.request_focus();
-                        self.chat_search.focus_armed = false;
+                        self.conversation.chat_search.focus_armed = false;
                     }
                     if resp.has_focus() {
                         let (enter, shift) =
@@ -584,15 +598,16 @@ impl App {
                         }
                     }
                     ui.add_space(SP_2);
-                    if !self.chat_search.query.trim().is_empty() {
-                        if self.chat_search.matches.is_empty() {
+                    if !self.conversation.chat_search.query.trim().is_empty() {
+                        if self.conversation.chat_search.matches.is_empty() {
                             ui.label(
                                 RichText::new(crate::i18n::t("search.no_results"))
                                     .size(12.0)
                                     .color(rgb(t.text_secondary)),
                             );
-                        } else if let Some(current) = self.chat_search.current {
+                        } else if let Some(current) = self.conversation.chat_search.current {
                             let pos = self
+                                .conversation
                                 .chat_search
                                 .matches
                                 .iter()
@@ -602,7 +617,7 @@ impl App {
                                 crate::i18n::tf("search.position", "current", &pos.to_string())
                                     .replace(
                                         "{total}",
-                                        &self.chat_search.matches.len().to_string(),
+                                        &self.conversation.chat_search.matches.len().to_string(),
                                     );
                             ui.label(RichText::new(label).size(12.0).color(rgb(t.text_secondary)));
                         }
@@ -668,15 +683,15 @@ impl App {
             self.chat_search_step(step);
         }
         if toggle_date {
-            self.chat_search.date_open = !self.chat_search.date_open;
-            self.chat_search.date_error = false;
+            self.conversation.chat_search.date_open = !self.conversation.chat_search.date_open;
+            self.conversation.chat_search.date_error = false;
         }
-        if self.chat_search.date_open {
+        if self.conversation.chat_search.date_open {
             self.draw_chat_search_date_popup(ui, t, frame.response.rect);
         }
         if escape {
-            if self.chat_search.date_open {
-                self.chat_search.date_open = false;
+            if self.conversation.chat_search.date_open {
+                self.conversation.chat_search.date_open = false;
             } else {
                 close = true;
             }
@@ -714,7 +729,7 @@ impl App {
                         let resp = crate::widgets::text_field(
                             ui,
                             t,
-                            &mut self.chat_search.date_text,
+                            &mut self.conversation.chat_search.date_text,
                             "YYYY-MM-DD",
                             130.0,
                         );
@@ -732,7 +747,7 @@ impl App {
                             go = true;
                         }
                     });
-                    if self.chat_search.date_error {
+                    if self.conversation.chat_search.date_error {
                         ui.add_space(SP_1_5);
                         ui.label(
                             RichText::new(crate::i18n::t("search.date_invalid"))
@@ -743,21 +758,24 @@ impl App {
                 });
             });
         if go {
-            match parse_search_date(&self.chat_search.date_text) {
+            match parse_search_date(&self.conversation.chat_search.date_text) {
                 Some((y, m, d)) => {
                     let target = core::filter::civil_day_ordinal(y, m, d);
                     let today = crate::live::local_day(crate::state::now_unix() as i64);
-                    if let Some(idx) =
-                        core::filter::jump_to_date_index(&self.conversation, target, today)
-                    {
-                        self.scroll_to_message = Some(self.conversation[idx].id);
-                        self.chat_search.current = None;
+                    if let Some(idx) = core::filter::jump_to_date_index(
+                        &self.conversation.conversation,
+                        target,
+                        today,
+                    ) {
+                        self.conversation.scroll_to_message =
+                            Some(self.conversation.conversation[idx].id);
+                        self.conversation.chat_search.current = None;
                     }
-                    self.chat_search.date_open = false;
-                    self.chat_search.date_error = false;
+                    self.conversation.chat_search.date_open = false;
+                    self.conversation.chat_search.date_error = false;
                 }
                 None => {
-                    self.chat_search.date_error = true;
+                    self.conversation.chat_search.date_error = true;
                 }
             }
         }
@@ -772,7 +790,7 @@ impl App {
         // actually show it: when the open conversation contains a
         // photo or video message.
         if self.media.photo_texture.is_none()
-            && self.conversation.iter().any(|m| {
+            && self.conversation.conversation.iter().any(|m| {
                 matches!(
                     m.kind,
                     core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
@@ -791,7 +809,7 @@ impl App {
         // cannot desync when the stack changes shape; the
         // measurement is stored where the composer is drawn,
         // further down.
-        let clearance = composer_clearance(self.composer.stack_h);
+        let clearance = composer_clearance(self.conversation.composer.stack_h);
         let mut pending_actions: Vec<BubbleAction> = Vec::new();
         let chat = self.selected().clone();
         // Motion: a short fade covers the switch between chats.
@@ -815,7 +833,7 @@ impl App {
         // beside the chat list, so at the minimum window size
         // the conversation column keeps a usable share instead
         // of being squeezed to a sliver.
-        let dock_target = if self.profile_open {
+        let dock_target = if self.panels.profile_open {
             if self.single_pane {
                 // Single-pane: the dock is the only thing on
                 // screen, so it takes the whole content width
@@ -830,7 +848,7 @@ impl App {
         let dock_secs = (self.motion.duration(crate::motion::dur::SLIDE) / 1000.0) as f32;
         let dock_w = crate::anim::scalar(root, "profile_dock_w", dock_target, dock_secs);
         if dock_w > 0.5 {
-            let dock_exiting = !self.profile_open;
+            let dock_exiting = !self.panels.profile_open;
             let panel = egui::Panel::right("profile_dock")
                 .exact_size(dock_w)
                 .resizable(false)
@@ -879,7 +897,7 @@ impl App {
                             // home: that one leads back to the
                             // home, whose own back reaches the list.
                             if self.single_pane
-                                && self.community_origin.is_none()
+                                && self.panels.community_origin.is_none()
                                 && crate::widgets::icon_button(
                                     ui,
                                     t,
@@ -897,7 +915,7 @@ impl App {
                             // open chat still belongs to that
                             // community (a chat picked from the
                             // list clears the origin instead).
-                            if let Some(origin) = self.community_origin {
+                            if let Some(origin) = self.panels.community_origin {
                                 let belongs =
                                     self.communities().iter().find(|c| c.id == origin).is_some_and(
                                         |c| {
@@ -917,8 +935,8 @@ impl App {
                                     )
                                     .clicked()
                                 {
-                                    self.open_community = Some(origin);
-                                    self.community_origin = None;
+                                    self.panels.open_community = Some(origin);
+                                    self.panels.community_origin = None;
                                 }
                             }
                             let header_photo = self.chat_avatar_photo(ui.ctx(), &chat);
@@ -929,7 +947,7 @@ impl App {
                                 if chat.kind == core::model::ChatKind::Channel {
                                     self.open_channel_info(chat.id);
                                 } else {
-                                    self.profile_open = true;
+                                    self.panels.profile_open = true;
                                 }
                             }
                             ui.vertical(|ui| {
@@ -973,7 +991,7 @@ impl App {
                                         if chat.kind == core::model::ChatKind::Channel {
                                             self.open_channel_info(chat.id);
                                         } else {
-                                            self.profile_open = true;
+                                            self.panels.profile_open = true;
                                         }
                                     }
                                     if chat.verified {
@@ -1058,7 +1076,8 @@ impl App {
                                 )
                                 .clicked()
                                 {
-                                    self.header_menu_open = !self.header_menu_open;
+                                    self.chatlist.header_menu_open =
+                                        !self.chatlist.header_menu_open;
                                 }
                                 // Channels cannot be called:
                                 // the call action is not
@@ -1086,8 +1105,8 @@ impl App {
                                 )
                                 .clicked()
                                 {
-                                    self.chat_search.open = true;
-                                    self.chat_search.focus_armed = true;
+                                    self.conversation.chat_search.open = true;
+                                    self.conversation.chat_search.focus_armed = true;
                                 }
                             });
                         });
@@ -1100,7 +1119,7 @@ impl App {
 
                 // The in-chat search strip (section 25), under
                 // the header while a search session is open.
-                if self.chat_search.open {
+                if self.conversation.chat_search.open {
                     self.draw_chat_search_strip(ui, t);
                 }
 
@@ -1193,7 +1212,7 @@ impl App {
             // The local-read zero persists through the same
             // store write the server read path uses: a memory
             // only zero resurrects from the archive on restart.
-            let chat_id = self.selected_chat;
+            let chat_id = self.chatlist.selected_chat;
             self.apply_chat_read_changed(chat_id, true, 0);
         }
         self.draw_conversation_popups(root.ctx());
@@ -1216,7 +1235,7 @@ impl App {
     pub(crate) fn exportable_conversation(&self) -> Vec<core::model::Message> {
         let empty = std::collections::HashSet::new();
         let view_once_ids = self.session.live.as_ref().map_or(&empty, |s| &s.view_once_ids);
-        exportable_messages(&self.conversation, view_once_ids)
+        exportable_messages(&self.conversation.conversation, view_once_ids)
     }
 
     /// Export Chat feature action: renders the open conversation to

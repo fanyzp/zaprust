@@ -265,7 +265,7 @@ impl crate::state::App {
         };
         // Live mode never shows demo data: start from empty
         // and fill from the archive when its load lands.
-        self.chats = Vec::new();
+        self.chatlist.chats = Vec::new();
         self.session.live = Some(session);
         // The pair-code shown latch is app level, so it is
         // reset here at session birth: every new
@@ -497,7 +497,7 @@ impl crate::state::App {
         // bogus "status" DM row for status@broadcast: it never
         // becomes a chat here (its stored messages stay in the
         // archive, unrendered, for the Updates round).
-        self.chats = chats
+        self.chatlist.chats = chats
             .iter()
             .filter(|c| c.jid != "status@broadcast" && c.kind != backend::LiveChatKind::Broadcast)
             .map(to_chat)
@@ -704,16 +704,16 @@ impl crate::state::App {
         // the composer state of the chat being left parks under
         // its own id, and the first live chat starts from a
         // clean composer, never with demo state inside it.
-        let first_live = self.chats.first().map_or(0, |c| c.id);
-        let previous = self.selected_chat;
+        let first_live = self.chatlist.chats.first().map_or(0, |c| c.id);
+        let previous = self.chatlist.selected_chat;
         self.switch_composer_chat(previous, first_live);
-        self.selected_chat = first_live;
+        self.chatlist.selected_chat = first_live;
         self.sync_conversation();
         // The deferred --community hook resolves now that the
         // chat list it derives from exists.
-        if let Some(id) = self.pending_community.take() {
+        if let Some(id) = self.chatlist.pending_community.take() {
             if self.communities().iter().any(|c| c.id == id) {
-                self.open_community = Some(id);
+                self.panels.open_community = Some(id);
             }
         }
         for cmd in poll_secrets {
@@ -952,7 +952,7 @@ impl crate::state::App {
             session.status = LinkStatus::LoggingOut;
             session.clear_qr();
         }
-        self.my_profile_open = false;
+        self.panels.my_profile_open = false;
         // The logout plays out on the connect screen: its status
         // line names the in-flight state, then the logged-out
         // state once the session is gone.
@@ -978,8 +978,8 @@ impl crate::state::App {
         // with it, or it would disable that group's
         // member-label Save for good, Save being the only
         // dispatch that could ever clear it.
-        self.pending_group_info.clear();
-        self.groups.member_label_pending = None;
+        self.conversation.pending_group_info.clear();
+        self.panels.groups.member_label_pending = None;
         // The self-read adoption ledger is this session's
         // memory: the next session re-seeds its badges from the
         // archive and must be free to adopt the same messages
@@ -990,24 +990,24 @@ impl crate::state::App {
         // too, so they go with it: a stale snapshot would be
         // spent by the next session's first failure instead
         // of that session's own pre-edit state.
-        self.pending_unread.clear();
-        self.pending_event_edits.clear();
-        self.pending_edits.clear();
+        self.conversation.pending_unread.clear();
+        self.conversation.pending_event_edits.clear();
+        self.conversation.pending_edits.clear();
         // The fetched group member state belonged to the
         // ended session, and its fetch-once mark would
         // suppress the next session's refetch, leaving the
         // stale roster and admin flag in place.
-        self.groups.live_members.clear();
-        self.groups.own_admin.clear();
-        self.groups.own_member_labels.clear();
-        self.groups.members_requested.clear();
+        self.panels.groups.live_members.clear();
+        self.panels.groups.own_admin.clear();
+        self.panels.groups.own_member_labels.clear();
+        self.panels.groups.members_requested.clear();
         // A status post in flight belonged to the ended
         // session: its answer can never arrive now, and the
         // posting flag gates the whole composer, so it and
         // its staged media go with the session. The composer
         // open state is the user's own and stays.
-        self.updates.posting = false;
-        self.updates.pending_media = None;
+        self.panels.updates.posting = false;
+        self.panels.updates.pending_media = None;
         // Media fetches in flight belonged to the ended
         // session: their outcome events can never arrive now,
         // and every ensure_*_fetch early-returns on an entry
@@ -1027,7 +1027,7 @@ impl crate::state::App {
         // the same rule: its outcome arms belonged to the
         // ended session, so a stranded hash is never re-asked.
         // The failed latch stays, like the media maps above.
-        self.picker.synced_sticker_fetching.clear();
+        self.conversation.picker.synced_sticker_fetching.clear();
         // Business profile fetches in flight belonged to the
         // ended session too: their fetched and failed arms can
         // never land now, and both ensure fns gate on these
@@ -1035,8 +1035,8 @@ impl crate::state::App {
         // that profile from ever being fetched again. The
         // failure latches (profiles_failed, own_profile_failed)
         // are not touched: items 157/225 govern those.
-        self.business.profile_fetching.clear();
-        self.business.own_profile_fetching = false;
+        self.panels.business.profile_fetching.clear();
+        self.panels.business.own_profile_fetching = false;
         // Catalog page fetches in flight belonged to the
         // ended session: no fetched or failed arm can land
         // now, so the loading flag releases, leaving the
@@ -1047,7 +1047,7 @@ impl crate::state::App {
         // the media rule above: the Loading entries go, so
         // the catalog paint can ask again, and Ready and
         // Failed entries stay.
-        for state in self.business.catalogs.values_mut() {
+        for state in self.panels.business.catalogs.values_mut() {
             state.loading = false;
             // A collections fetch in flight belonged to the
             // ended session too: releasing its flag
@@ -1055,7 +1055,8 @@ impl crate::state::App {
             // reopen plan, since a landed answer is `Some`.
             state.collections_loading = false;
         }
-        self.business
+        self.panels
+            .business
             .product_images
             .retain(|_, state| !matches!(state, crate::state::ProductImageState::Loading));
         // Poll votes and event RSVPs in flight belonged to
@@ -1063,8 +1064,8 @@ impl crate::state::App {
         // settled only by that run's outcome events, so they
         // go with it, or the next run's first failure would
         // roll back to a vote or RSVP it never made.
-        self.pending_poll_votes.clear();
-        self.pending_event_rsvps.clear();
+        self.conversation.pending_poll_votes.clear();
+        self.conversation.pending_event_rsvps.clear();
         // A call-link create or preview in flight belonged
         // to the ended run: its answer can never arrive now,
         // and the busy flag gates every later link action.
@@ -1092,30 +1093,30 @@ impl crate::state::App {
         // timers, revokes, delete-for-me rows, and the
         // business saves and toggles (label definitions,
         // chat and message label toggles, quick replies).
-        self.pending_reactions.clear();
-        self.pending_channel_reactions.clear();
-        self.pending_stars.clear();
-        self.pending_pins.clear();
-        self.pending_keeps.clear();
-        self.pending_chat_actions.clear();
-        self.pending_lock_actions.clear();
-        self.pending_blocks.clear();
-        self.pending_leave.clear();
-        self.pending_timers.clear();
-        self.pending_revokes.clear();
-        self.pending_delete_for_me.clear();
-        self.business.pending_label_saves.clear();
-        self.business.pending_chat_labels.clear();
-        self.business.pending_message_labels.clear();
-        self.business.pending_quick_saves.clear();
+        self.conversation.pending_reactions.clear();
+        self.conversation.pending_channel_reactions.clear();
+        self.conversation.pending_stars.clear();
+        self.conversation.pending_pins.clear();
+        self.conversation.pending_keeps.clear();
+        self.conversation.pending_chat_actions.clear();
+        self.conversation.pending_lock_actions.clear();
+        self.conversation.pending_blocks.clear();
+        self.conversation.pending_leave.clear();
+        self.conversation.pending_timers.clear();
+        self.conversation.pending_revokes.clear();
+        self.conversation.pending_delete_for_me.clear();
+        self.panels.business.pending_label_saves.clear();
+        self.panels.business.pending_chat_labels.clear();
+        self.panels.business.pending_message_labels.clear();
+        self.panels.business.pending_quick_saves.clear();
         // The clear and delete waits are in-flight markers
         // of the same family: their confirming reports
         // belonged to the ended run, and a surviving entry
         // would let the next run's first matching report
         // settle (and clear the busy notice for) a wait it
         // never began.
-        self.pending_clears.clear();
-        self.pending_chat_deletes.clear();
+        self.conversation.pending_clears.clear();
+        self.conversation.pending_chat_deletes.clear();
         // A group create in flight belonged to the ended
         // run: the first group upsert of the next run
         // would otherwise claim the create's outcome and
@@ -1124,12 +1125,12 @@ impl crate::state::App {
         // guards for its own path). The add-participant
         // wait is settled by the ended run's refreshed
         // member list the same way.
-        self.groups.create_pending = false;
-        self.groups.participant_add_awaiting = None;
+        self.panels.groups.create_pending = false;
+        self.panels.groups.participant_add_awaiting = None;
         // An open order dialog belonged to the ended run:
         // its answer can never arrive now, and the dialog's
         // Loading state has no other way out.
-        self.business.order_dialog = None;
+        self.panels.business.order_dialog = None;
         // Media downloads in flight belonged to the ended
         // run: their MediaSaved answers can never arrive
         // now, and a surviving entry spins its message's
@@ -1147,8 +1148,8 @@ impl crate::state::App {
         // standing as the new session's own. The adopted
         // values themselves are left to the next
         // session's privacy state to re-adopt.
-        self.updates.reaction_pending.clear();
-        self.updates.status_privacy_synced = false;
+        self.panels.updates.reaction_pending.clear();
+        self.panels.updates.status_privacy_synced = false;
         // The About fetch-once marks belonged to the
         // ended session, like the group member marks
         // above: a surviving mark suppresses the next
@@ -1160,7 +1161,7 @@ impl crate::state::App {
         // ended run: its outcome events carry the number
         // back, and none can arrive now, so the dialog's
         // checking state would wait forever.
-        self.new_chat.checking = None;
+        self.panels.new_chat.checking = None;
         // A contact save in flight belonged to the ended
         // run the same way: its answer can never arrive
         // now, and the saving flag gates the form's save
@@ -1169,7 +1170,7 @@ impl crate::state::App {
         // retry. The draft itself stays so the user can
         // retry by hand; the write is not replayed, since
         // it may already have landed.
-        self.new_chat.saving = None;
+        self.panels.new_chat.saving = None;
     }
 
     /// Ends the current live session for good after a logout:
@@ -1200,8 +1201,8 @@ impl crate::state::App {
         self.session.archive_load = None;
         self.session.archive_reopen = None;
         self.session.logged_out = true;
-        self.chats = Vec::new();
-        self.conversation = Vec::new();
+        self.chatlist.chats = Vec::new();
+        self.conversation.conversation = Vec::new();
         // The presence feed belonged to the ended session: the
         // watch is dropped without an unsubscribe (the backend
         // is gone; there is nothing left to answer it) and the
@@ -1223,8 +1224,8 @@ impl crate::state::App {
         self.calls.pending_incoming = None;
         self.calls.media = crate::call_ui::CallMediaState::default();
         self.calls.invite_open = false;
-        self.my_profile.forget_account();
-        self.my_profile_open = false;
+        self.panels.my_profile.forget_account();
+        self.panels.my_profile_open = false;
         // The lock code goes with the session: it is the
         // documented recovery for a forgotten code (log out to
         // unlink), and a fresh link starts without one. The
@@ -1241,13 +1242,13 @@ impl crate::state::App {
         // see, and the viewer walking it goes with it.
         // Statuses are receive-driven, so a fresh link's
         // feed is whatever its own sync redelivers.
-        self.updates.feed.clear();
-        self.updates.mine.clear();
-        self.updates.viewed.clear();
-        self.updates.status_muted.clear();
-        self.updates.reaction_actors.clear();
-        self.updates.status_viewers.clear();
-        self.updates.viewer = None;
+        self.panels.updates.feed.clear();
+        self.panels.updates.mine.clear();
+        self.panels.updates.viewed.clear();
+        self.panels.updates.status_muted.clear();
+        self.panels.updates.reaction_actors.clear();
+        self.panels.updates.status_viewers.clear();
+        self.panels.updates.viewer = None;
         // The fetched About texts and the reported
         // privacy values are the ended account's mirrors
         // too: the next session asks and adopts its own
@@ -1264,8 +1265,8 @@ impl crate::state::App {
         // gates on the value being present, so a survivor
         // would stand as the next account's own profile
         // and suppress its fetch for good.
-        self.business.own_profile = None;
-        self.business.own_profile_failed = None;
+        self.panels.business.own_profile = None;
+        self.panels.business.own_profile_failed = None;
         self.session.app_locked_now = false;
         self.session.lock_logout_armed = false;
         self.screen = crate::state::Screen::Connect;
@@ -1289,8 +1290,8 @@ impl crate::state::App {
             if !session.status.is_linked() {
                 return None;
             }
-            let id = self.selected_chat;
-            let chat = self.chats.iter().find(|c| c.id == id)?;
+            let id = self.chatlist.selected_chat;
+            let chat = self.chatlist.chats.iter().find(|c| c.id == id)?;
             if chat.kind != ChatKind::Dm {
                 return None;
             }
@@ -1322,9 +1323,9 @@ impl crate::state::App {
             if !session.status.is_linked() {
                 return None;
             }
-            let id = self.selected_chat;
-            let chat = self.chats.iter().find(|c| c.id == id)?;
-            if chat.kind != ChatKind::Group || self.groups.members_requested.contains(&id) {
+            let id = self.chatlist.selected_chat;
+            let chat = self.chatlist.chats.iter().find(|c| c.id == id)?;
+            if chat.kind != ChatKind::Group || self.panels.groups.members_requested.contains(&id) {
                 return None;
             }
             session.jids.get(&id).cloned()
@@ -1333,7 +1334,7 @@ impl crate::state::App {
             // The fetch-once mark stands only when the fetch
             // actually left.
             if self.send_backend_outcome(BackendCommand::FetchGroupMembers { chat_jid: jid }) {
-                self.groups.members_requested.insert(self.selected_chat);
+                self.panels.groups.members_requested.insert(self.chatlist.selected_chat);
             }
         }
     }
@@ -1357,6 +1358,7 @@ impl crate::state::App {
                 None => String::new(),
             },
             ChatKind::Group => self
+                .panels
                 .groups
                 .live_members
                 .get(&chat.id)
@@ -1393,7 +1395,7 @@ impl crate::state::App {
     /// target from ever being foreign in the first place; this
     /// is the boundary check behind it.)
     pub(crate) fn live_quote_for_reply(&self) -> Option<QuotedRef> {
-        let (id, _, excerpt) = self.composer.reply_to.as_ref()?;
+        let (id, _, excerpt) = self.conversation.composer.reply_to.as_ref()?;
         if !self.in_open_conversation(*id) {
             return None;
         }
@@ -1436,12 +1438,12 @@ impl crate::state::App {
         // order, not stamp order: the drained rows can
         // include the preview memo's source.
         // Retarget the memo to the surviving selection.
-        if let Some(&(_, source_id)) = self.preview_sources.get(&chat_id) {
+        if let Some(&(_, source_id)) = self.chatlist.preview_sources.get(&chat_id) {
             let rows = self.session.live.as_ref().and_then(|s| s.messages.get(&chat_id));
             if rows.is_some_and(|rows| rows.iter().all(|(_, m)| m.id != source_id)) {
                 let rows = rows.cloned();
                 Self::retarget_preview_source(
-                    &mut self.preview_sources,
+                    &mut self.chatlist.preview_sources,
                     chat_id,
                     source_id,
                     rows.as_ref(),
@@ -1454,8 +1456,11 @@ impl crate::state::App {
     /// carrying the reply context when `quoted` is present so the
     /// quote reaches the wire (extendedText contextInfo).
     pub(crate) fn send_live_text(&mut self, body: &str, quoted: Option<QuotedRef>) {
-        let Some(jid) =
-            self.session.live.as_ref().and_then(|s| s.jids.get(&self.selected_chat).cloned())
+        let Some(jid) = self
+            .session
+            .live
+            .as_ref()
+            .and_then(|s| s.jids.get(&self.chatlist.selected_chat).cloned())
         else {
             return;
         };
@@ -1463,8 +1468,12 @@ impl crate::state::App {
         // the wire message carries the expiration, and on the
         // local echo so the expiry pass treats it like the
         // backend's upsert will.
-        let ephemeral_secs =
-            self.chats.iter().find(|c| c.id == self.selected_chat).map_or(0, |c| c.ephemeral_secs);
+        let ephemeral_secs = self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == self.chatlist.selected_chat)
+            .map_or(0, |c| c.ephemeral_secs);
         // The protocol ID is minted HERE, at compose time, in
         // the library's own format: the echo is filed under it,
         // the command carries it to the backend, and the wire
@@ -1484,7 +1493,7 @@ impl crate::state::App {
         });
         // Local echo, marked Sending; the backend's own upsert (when
         // it comes back) replaces it, see `apply_message_upsert`.
-        self.sent_counter += 1;
+        self.conversation.sent_counter += 1;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
@@ -1505,7 +1514,7 @@ impl crate::state::App {
         // push_local_message records the append in the position
         // index and the ephemeral index, the same discipline
         // every other push follows.
-        self.push_local_message(self.selected_chat, now, echo);
+        self.push_local_message(self.chatlist.selected_chat, now, echo);
         if let Some(session) = &mut self.session.live {
             // The pending echo is persisted BEFORE the send can
             // resolve: if the app dies mid-send, the archive
@@ -1593,9 +1602,9 @@ impl crate::state::App {
                     session.reindex_message_id(chat_id, pos, old_id, mid);
                     // The preview memo follows the rename,
                     // or it names a dead ID.
-                    if let Some((ts, id)) = self.preview_sources.get(&chat_id).copied() {
+                    if let Some((ts, id)) = self.chatlist.preview_sources.get(&chat_id).copied() {
                         if id == old_id {
-                            self.preview_sources.insert(chat_id, (ts, mid));
+                            self.chatlist.preview_sources.insert(chat_id, (ts, mid));
                         }
                     }
                 }
@@ -1629,7 +1638,7 @@ impl crate::state::App {
                 let _ =
                     store.set_message_delivery(chat_jid, proto_id, backend::DeliveryState::Sent);
             }
-            if self.selected_chat == chat_id {
+            if self.chatlist.selected_chat == chat_id {
                 self.sync_conversation();
             }
         }
@@ -1744,9 +1753,9 @@ impl crate::state::App {
             }
             if let Some((pos, old_id)) = rebind {
                 session.reindex_message_id(chat_id, pos, old_id, mid);
-                if let Some((ts, id)) = self.preview_sources.get(&chat_id).copied() {
+                if let Some((ts, id)) = self.chatlist.preview_sources.get(&chat_id).copied() {
                     if id == old_id {
-                        self.preview_sources.insert(chat_id, (ts, mid));
+                        self.chatlist.preview_sources.insert(chat_id, (ts, mid));
                     }
                 }
             }
@@ -1765,7 +1774,7 @@ impl crate::state::App {
         }
         if failed.is_some() {
             self.session.protocol_ids.insert(mid, proto_id.to_owned());
-            if self.selected_chat == chat_id {
+            if self.chatlist.selected_chat == chat_id {
                 self.sync_conversation();
             }
         }
@@ -1783,18 +1792,19 @@ impl crate::state::App {
         if body.is_empty() {
             return;
         }
-        if self.selected_chat == chat_id {
-            if self.composer.draft.trim().is_empty() {
-                self.composer.draft = body.to_owned();
+        if self.chatlist.selected_chat == chat_id {
+            if self.conversation.composer.draft.trim().is_empty() {
+                self.conversation.composer.draft = body.to_owned();
                 self.persist_settings();
             }
         } else if self
+            .conversation
             .composer
             .chat_drafts
             .get(&chat_id)
             .is_none_or(|draft| draft.trim().is_empty())
         {
-            self.composer.chat_drafts.insert(chat_id, body.to_owned());
+            self.conversation.composer.chat_drafts.insert(chat_id, body.to_owned());
             self.persist_settings();
         }
     }
@@ -1831,7 +1841,7 @@ impl crate::state::App {
     /// (no failure event ever named it) has nothing to reuse
     /// and is refused rather than resent under a guessed ID.
     pub(crate) fn resend_failed_message(&mut self, msg_id: u64) -> bool {
-        let chat_id = self.selected_chat;
+        let chat_id = self.chatlist.selected_chat;
         let Some(jid) = self.live_jid(chat_id) else {
             return false;
         };
@@ -2598,7 +2608,7 @@ mod logout_tests {
         )))
         .unwrap();
         drain_all(&mut app, &ctx);
-        assert!(!app.chats.is_empty(), "the chat mirror is populated");
+        assert!(!app.chatlist.chats.is_empty(), "the chat mirror is populated");
         app.log_out();
         let _ = sent_commands(&cmd_rx);
         tx.send(BackendEvent::LoggedOut).unwrap();
@@ -2611,7 +2621,7 @@ mod logout_tests {
         assert!(app.session.live.is_none(), "the session is dropped");
         assert!(app.session.logged_out);
         assert_eq!(app.screen, Screen::Connect);
-        assert!(app.chats.is_empty(), "no stale chats presented as live");
+        assert!(app.chatlist.chats.is_empty(), "no stale chats presented as live");
         assert!(
             matches!(app.connect_qr(), ConnectQr::LoggedOut),
             "the connect gate shows the logged-out state, not the demo panel"
@@ -3026,7 +3036,7 @@ mod archive_apply_tests {
         assert!(session.pending_archive.is_some(), "the messages wait in the staging");
         assert!(session.store.is_some(), "the store is installed at stage 0");
         assert!(session.messages.is_empty(), "no chat is seeded yet");
-        assert_eq!(app.chats.len(), 2, "the chat list is usable from stage 0");
+        assert_eq!(app.chatlist.chats.len(), 2, "the chat list is usable from stage 0");
         assert!(app.session.archive_load.is_some(), "the formal load holds events while staging");
     }
 
@@ -3064,8 +3074,12 @@ mod archive_apply_tests {
             Some(MIRROR_RETENTION_BACKGROUND - 1),
             "the last row sits at the window's last position"
         );
-        assert_eq!(app.selected_chat, small_id, "the finish selects the first chat");
-        assert_eq!(app.conversation.len(), SMALL_COUNT, "the open conversation is synced");
+        assert_eq!(app.chatlist.selected_chat, small_id, "the finish selects the first chat");
+        assert_eq!(
+            app.conversation.conversation.len(),
+            SMALL_COUNT,
+            "the open conversation is synced"
+        );
     }
 
     /// M-1: the archive-side expiry pass runs when the
@@ -3353,7 +3367,7 @@ mod archive_apply_tests {
                 break;
             }
             assert!(
-                !app.chats.iter().any(|chat| chat.id == jid_id(EVENT_CHAT_JID)),
+                !app.chatlist.chats.iter().any(|chat| chat.id == jid_id(EVENT_CHAT_JID)),
                 "the queued event applied before the snapshot was fully installed"
             );
         }
@@ -3365,13 +3379,13 @@ mod archive_apply_tests {
         // in order, on a following poll.
         for _ in 0..512 {
             app.poll_backend(&ctx);
-            if app.chats.iter().any(|chat| chat.id == jid_id(EVENT_CHAT_JID)) {
+            if app.chatlist.chats.iter().any(|chat| chat.id == jid_id(EVENT_CHAT_JID)) {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         assert!(
-            app.chats.iter().any(|chat| chat.id == jid_id(EVENT_CHAT_JID)),
+            app.chatlist.chats.iter().any(|chat| chat.id == jid_id(EVENT_CHAT_JID)),
             "the queued event applied once the staging finished"
         );
     }

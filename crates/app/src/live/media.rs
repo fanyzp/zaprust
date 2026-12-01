@@ -82,7 +82,7 @@ impl crate::state::App {
         }
         let (chat_jid, photo_ref) = {
             let Some(session) = &self.session.live else { return };
-            let Some(chat_jid) = session.jids.get(&self.selected_chat).cloned() else {
+            let Some(chat_jid) = session.jids.get(&self.chatlist.selected_chat).cloned() else {
                 return;
             };
             (chat_jid, session.photo_refs.get(&msg_id).cloned())
@@ -196,7 +196,7 @@ impl crate::state::App {
         applied: &mut std::collections::HashSet<u64>,
     ) {
         let Some(session) = &self.session.live else { return };
-        for chat in &mut self.chats {
+        for chat in &mut self.chatlist.chats {
             let Some(jid) = session.jids.get(&chat.id) else { continue };
             // The book's latest assertion for the identity,
             // under whichever JID form it arrived in. No
@@ -392,7 +392,7 @@ impl crate::state::App {
         }
         let (chat_jid, sticker_ref) = {
             let Some(session) = &self.session.live else { return };
-            let Some(chat_jid) = session.jids.get(&self.selected_chat).cloned() else {
+            let Some(chat_jid) = session.jids.get(&self.chatlist.selected_chat).cloned() else {
                 return;
             };
             (chat_jid, session.sticker_refs.get(&msg_id).cloned())
@@ -542,7 +542,7 @@ impl crate::state::App {
         }
         let (chat_jid, voice_ref) = {
             let Some(session) = &self.session.live else { return };
-            let Some(chat_jid) = session.jids.get(&self.selected_chat).cloned() else {
+            let Some(chat_jid) = session.jids.get(&self.chatlist.selected_chat).cloned() else {
                 return;
             };
             (chat_jid, session.voice_refs.get(&msg_id).cloned())
@@ -620,13 +620,17 @@ impl crate::state::App {
     /// receipts. Own notes earn no receipt, and a note without
     /// a protocol ID or a session cannot be addressed.
     fn note_note_played(&mut self, msg_id: u64) {
-        let incoming =
-            self.conversation.iter().find(|m| m.id == msg_id).is_some_and(|m| m.sender.is_some());
+        let incoming = self
+            .conversation
+            .conversation
+            .iter()
+            .find(|m| m.id == msg_id)
+            .is_some_and(|m| m.sender.is_some());
         if !incoming {
             return;
         }
         let Some(session) = &self.session.live else { return };
-        let Some(chat_jid) = session.jids.get(&self.selected_chat).cloned() else {
+        let Some(chat_jid) = session.jids.get(&self.chatlist.selected_chat).cloned() else {
             return;
         };
         let Some(protocol_id) = self.session.protocol_ids.get(&msg_id).cloned() else {
@@ -674,10 +678,10 @@ impl crate::state::App {
             // record: the view is spent only when the video's
             // real content (its thumbnail or a decoded frame)
             // was actually presented during this viewing.
-            let is_video = self
-                .conversation
-                .iter()
-                .any(|m| m.id == id && matches!(m.kind, core::model::MessageKind::Video { .. }));
+            let is_video =
+                self.conversation.conversation.iter().any(|m| {
+                    m.id == id && matches!(m.kind, core::model::MessageKind::Video { .. })
+                });
             if is_video {
                 let spent = self.photo_demo_allowed() || self.media.video_presented == Some(id);
                 if spent {
@@ -894,7 +898,7 @@ impl crate::state::App {
         }
         let (chat_jid, video_ref) = {
             let Some(session) = &self.session.live else { return };
-            let Some(chat_jid) = session.jids.get(&self.selected_chat).cloned() else {
+            let Some(chat_jid) = session.jids.get(&self.chatlist.selected_chat).cloned() else {
                 return;
             };
             (chat_jid, session.video_refs.get(&msg_id).cloned())
@@ -948,7 +952,7 @@ impl crate::state::App {
             if session.video_thumbs.contains_key(&msg_id) {
                 return;
             }
-            let Some(chat_jid) = session.jids.get(&self.selected_chat).cloned() else {
+            let Some(chat_jid) = session.jids.get(&self.chatlist.selected_chat).cloned() else {
                 return;
             };
             (chat_jid, session.poster_refs.get(&msg_id).cloned())

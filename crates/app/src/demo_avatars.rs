@@ -99,6 +99,7 @@ impl App {
         ctx: &egui::Context,
     ) -> std::collections::HashMap<u64, egui::TextureId> {
         let names: Vec<(u64, String)> = self
+            .chatlist
             .chats
             .iter()
             .filter(|c| c.kind == core::model::ChatKind::Dm)
@@ -264,7 +265,7 @@ mod tests {
         }
         // The chat-list map is empty too, even with a colliding
         // demo persona sitting in the list.
-        app.chats = core::model::demo_chats();
+        app.chatlist.chats = core::model::demo_chats();
         assert!(app.demo_photos(&ctx).is_empty());
     }
 
@@ -287,9 +288,10 @@ mod tests {
             assert!(app.demo_avatar(&ctx, name).is_some(), "demo fixture for {name}");
         }
         assert!(app.demo_avatar(&ctx, "Not A Persona").is_none());
-        app.chats = core::model::demo_chats();
+        app.chatlist.chats = core::model::demo_chats();
         let photos = app.demo_photos(&ctx);
-        let mom = app.chats.iter().find(|c| c.title == "Mom").expect("the demo set has Mom");
+        let mom =
+            app.chatlist.chats.iter().find(|c| c.title == "Mom").expect("the demo set has Mom");
         assert!(photos.contains_key(&mom.id), "the demo chat list paints Mom's portrait");
     }
 

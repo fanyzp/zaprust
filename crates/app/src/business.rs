@@ -35,7 +35,7 @@ impl App {
     /// the conversation; the fetch runs through
     /// `live::business`.
     pub(crate) fn draw_order_dialog(&mut self, ctx: &egui::Context) {
-        let Some(dialog) = &self.business.order_dialog else { return };
+        let Some(dialog) = &self.panels.business.order_dialog else { return };
         let t = self.tokens();
         let summary_items = order_items_text(dialog.item_count);
         let summary_total = crate::live::format_money(dialog.total_amount_1000, &dialog.currency);
@@ -191,7 +191,7 @@ impl App {
             }
         }
         if close {
-            self.business.order_dialog = None;
+            self.panels.business.order_dialog = None;
         }
     }
 }

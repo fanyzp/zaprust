@@ -267,7 +267,7 @@ impl App {
             preview: self.notify_preview,
         };
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
-        let looking_at = focused.then_some(self.selected_chat);
+        let looking_at = focused.then_some(self.chatlist.selected_chat);
         let queued: Vec<NotifyRequest> = std::mem::take(&mut self.session.pending_notifications);
         let popups = plan_popups(settings, &queued, looking_at);
         if self.session.app_locked_now {

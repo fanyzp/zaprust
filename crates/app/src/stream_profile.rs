@@ -55,9 +55,9 @@ mod tests {
         for n in [500_usize, 2000, 5000] {
             let ctx = egui::Context::default();
             let mut app = App::new(Args::for_test(), &ctx);
-            let chat = app.chats.first().expect("demo seeds chats").clone();
-            app.selected_chat = chat.id;
-            app.conversation = synthetic_conversation(n);
+            let chat = app.chatlist.chats.first().expect("demo seeds chats").clone();
+            app.chatlist.selected_chat = chat.id;
+            app.conversation.conversation = synthetic_conversation(n);
             let tokens = app.tokens();
             let input = |time: f64| egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(

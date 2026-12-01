@@ -827,7 +827,7 @@ impl App {
             return all;
         }
         let mut names: Vec<&str> = Vec::new();
-        for chat in &self.chats {
+        for chat in &self.chatlist.chats {
             if chat.kind == ChatKind::Group {
                 if let Some(name) = chat.community.as_deref() {
                     if !names.contains(&name) {
@@ -842,6 +842,7 @@ impl App {
             .enumerate()
             .map(|(i, name)| {
                 let mut tagged: Vec<&Chat> = self
+                    .chatlist
                     .chats
                     .iter()
                     .filter(|c| c.kind == ChatKind::Group && c.community.as_deref() == Some(name))
@@ -908,7 +909,7 @@ impl App {
     /// (the shell calls this instead of the conversation while
     /// `open_community` is set) and applies its intents.
     pub(crate) fn draw_community_home(&mut self, root: &mut egui::Ui) {
-        let Some(open_id) = self.open_community else {
+        let Some(open_id) = self.panels.open_community else {
             return;
         };
         let t = self.tokens();
@@ -921,8 +922,8 @@ impl App {
         let Some(community) = communities.iter().find(|c| c.id == open_id).cloned() else {
             // The community vanished (live data changed under the
             // open screen): close it and fall back to the chat.
-            self.open_community = None;
-            self.community_home_from_overview = false;
+            self.panels.open_community = None;
+            self.panels.community_home_from_overview = false;
             self.draw_conversation(root);
             return;
         };
@@ -934,12 +935,14 @@ impl App {
         // resolves by joining the chat list.
         let announcement: Chat = {
             let resolved = self
+                .chatlist
                 .chats
                 .iter()
                 .find(|c| c.id == community.announcement_chat_id)
                 .cloned()
                 .or_else(|| {
-                    self.detached_chat
+                    self.conversation
+                        .detached_chat
                         .as_ref()
                         .filter(|c| c.id == community.announcement_chat_id)
                         .cloned()
@@ -959,8 +962,8 @@ impl App {
             match resolved {
                 Some(c) => c,
                 None => {
-                    self.open_community = None;
-                    self.community_home_from_overview = false;
+                    self.panels.open_community = None;
+                    self.panels.community_home_from_overview = false;
                     self.draw_conversation(root);
                     return;
                 }
@@ -971,13 +974,13 @@ impl App {
         // from the chat store.
         let mut your_ids: Vec<u64> = community.group_chat_ids.clone();
         for id in &community.other_group_ids {
-            if self.joined_community_groups.contains(id) && !your_ids.contains(id) {
+            if self.panels.joined_community_groups.contains(id) && !your_ids.contains(id) {
                 your_ids.push(*id);
             }
         }
         let groups_owned: Vec<Chat> = your_ids
             .iter()
-            .filter_map(|id| self.chats.iter().find(|c| c.id == *id).cloned())
+            .filter_map(|id| self.chatlist.chats.iter().find(|c| c.id == *id).cloned())
             .collect();
         let groups: Vec<&Chat> = groups_owned.iter().collect();
         // Other groups: not joined yet, demo data only.
@@ -988,12 +991,12 @@ impl App {
             community
                 .other_group_ids
                 .iter()
-                .filter(|id| !self.joined_community_groups.contains(id))
+                .filter(|id| !self.panels.joined_community_groups.contains(id))
                 .filter_map(|id| all.iter().find(|c| c.id == *id).cloned())
                 .collect()
         };
         let other_groups: Vec<&Chat> = other_owned.iter().collect();
-        let desc_expanded = self.community_desc_expanded == Some(community.id);
+        let desc_expanded = self.panels.community_desc_expanded == Some(community.id);
         // Live member and management data: the
         // parent group's member list is fetched once per home
         // session, the way the profile dock fetches it per
@@ -1003,25 +1006,28 @@ impl App {
         // and the role exists only once a group's members were
         // fetched.
         let announcement_id = community.announcement_chat_id;
-        if self.session.live_mode && !self.groups.members_requested.contains(&announcement_id) {
+        if self.session.live_mode
+            && !self.panels.groups.members_requested.contains(&announcement_id)
+        {
             if let Some(jid) = self.live_jid(announcement_id) {
                 // The fetch-once mark stands only when the
                 // fetch actually left.
                 if self.send_backend_outcome(backend::BackendCommand::FetchGroupMembers {
                     chat_jid: jid,
                 }) {
-                    self.groups.members_requested.insert(announcement_id);
+                    self.panels.groups.members_requested.insert(announcement_id);
                 }
             }
         }
-        if self.session.live_mode && self.community_link_picker_open {
+        if self.session.live_mode && self.panels.community_link_picker_open {
             let unknown: Vec<u64> = self
+                .chatlist
                 .chats
                 .iter()
                 .filter(|c| {
                     c.kind == ChatKind::Group
                         && c.community.is_none()
-                        && !self.groups.members_requested.contains(&c.id)
+                        && !self.panels.groups.members_requested.contains(&c.id)
                 })
                 .map(|c| c.id)
                 .collect();
@@ -1032,14 +1038,14 @@ impl App {
                     if self.send_backend_outcome(backend::BackendCommand::FetchGroupMembers {
                         chat_jid: jid,
                     }) {
-                        self.groups.members_requested.insert(id);
+                        self.panels.groups.members_requested.insert(id);
                     }
                 }
             }
         }
         let ctx = root.ctx().clone();
         let members_owned: Vec<crate::state::MemberRow> = if self.session.live_mode {
-            self.groups.live_members.get(&announcement_id).cloned().unwrap_or_default()
+            self.panels.groups.live_members.get(&announcement_id).cloned().unwrap_or_default()
         } else {
             Vec::new()
         };
@@ -1047,21 +1053,24 @@ impl App {
             .iter()
             .map(|row| self.member_avatar_photo(&ctx, &row.address, &row.label))
             .collect();
-        let own_admin = self.groups.own_admin.get(&announcement_id).copied().unwrap_or(false);
+        let own_admin =
+            self.panels.groups.own_admin.get(&announcement_id).copied().unwrap_or(false);
         let invite_owned: Option<String> = self
+            .panels
             .groups
             .invite_link
             .as_ref()
             .filter(|(id, _)| *id == announcement_id)
             .map(|(_, link)| link.clone());
         let candidates_owned: Vec<Chat> = if self.session.live_mode {
-            self.chats
+            self.chatlist
+                .chats
                 .iter()
                 .filter(|c| {
                     c.kind == ChatKind::Group
                         && c.community.is_none()
                         && c.id != announcement_id
-                        && self.groups.own_admin.get(&c.id).copied().unwrap_or(false)
+                        && self.panels.groups.own_admin.get(&c.id).copied().unwrap_or(false)
                 })
                 .cloned()
                 .collect()
@@ -1093,7 +1102,7 @@ impl App {
         // else, so resolving them earlier would enqueue
         // avatar fetches for rows nobody can see.
         let visible_candidates: &[Chat] =
-            if self.community_link_picker_open { &candidates_owned } else { &[] };
+            if self.panels.community_link_picker_open { &candidates_owned } else { &[] };
         let row_chats: Vec<&Chat> = groups_owned
             .iter()
             .chain(other_owned.iter())
@@ -1112,7 +1121,7 @@ impl App {
                     &groups,
                     &other_groups,
                     desc_expanded,
-                    self.qa_community_scroll,
+                    self.panels.qa_community_scroll,
                     community_photo,
                     &group_photos,
                     if self.session.live_mode {
@@ -1122,8 +1131,8 @@ impl App {
                             own_admin,
                             invite_link: invite_owned.as_deref(),
                             link_candidates: candidates_owned.iter().collect(),
-                            link_picker_open: self.community_link_picker_open,
-                            subgroup_name: &mut self.community_subgroup_name,
+                            link_picker_open: self.panels.community_link_picker_open,
+                            subgroup_name: &mut self.panels.community_subgroup_name,
                         })
                     } else {
                         None
@@ -1132,21 +1141,22 @@ impl App {
             },
         );
         if intents.back {
-            if self.community_home_from_overview {
+            if self.panels.community_home_from_overview {
                 // Entered from the Communities overview panel:
                 // back returns the content area to the
                 // conversation; the overview panel stays on the
                 // left (the screen is already Communities, the
                 // assignment just makes that explicit).
-                self.community_home_from_overview = false;
-                self.open_community = None;
+                self.panels.community_home_from_overview = false;
+                self.panels.open_community = None;
                 self.screen = crate::state::Screen::Communities;
             } else {
-                self.open_community = None;
+                self.panels.open_community = None;
             }
         }
         if intents.toggle_desc {
-            self.community_desc_expanded = if desc_expanded { None } else { Some(community.id) };
+            self.panels.community_desc_expanded =
+                if desc_expanded { None } else { Some(community.id) };
         }
         if let Some(id) = intents.join_group {
             let joined_title = other_owned.iter().find(|c| c.id == id).map(|c| c.title.clone());
@@ -1176,7 +1186,7 @@ impl App {
             }
         }
         if intents.toggle_link_picker {
-            self.community_link_picker_open = !self.community_link_picker_open;
+            self.panels.community_link_picker_open = !self.panels.community_link_picker_open;
         }
         if let Some(id) = intents.link_group {
             self.link_community_group(announcement_id, id);
@@ -1455,7 +1465,7 @@ impl App {
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         if create_new {
-            self.community_create_open = true;
+            self.panels.community_create_open = true;
         }
         self.draw_create_community_dialog(root.ctx());
         if let Some(id) = open {
@@ -1463,8 +1473,8 @@ impl App {
             // area and its back affordance returns the content
             // area to the conversation (the from-overview branch
             // in draw_community_home).
-            self.community_home_from_overview = true;
-            self.open_community = Some(id);
+            self.panels.community_home_from_overview = true;
+            self.panels.open_community = Some(id);
         }
     }
 
@@ -1479,16 +1489,16 @@ impl App {
     /// leaving and returning. In live mode every community chat
     /// is a real listed group already, so nothing is loaded.
     pub(crate) fn open_community_chat(&mut self, id: u64) {
-        self.community_origin = self.open_community;
-        self.open_community = None;
-        self.community_home_from_overview = false;
-        if !self.chats.iter().any(|c| c.id == id)
-            && self.detached_chat.as_ref().is_none_or(|c| c.id != id)
+        self.panels.community_origin = self.panels.open_community;
+        self.panels.open_community = None;
+        self.panels.community_home_from_overview = false;
+        if !self.chatlist.chats.iter().any(|c| c.id == id)
+            && self.conversation.detached_chat.as_ref().is_none_or(|c| c.id != id)
         {
             if !self.session.live_mode && id == demo_announcement_chat().id {
                 let mut announcement = demo_announcement_chat();
                 announcement.messages = demo_announcement_messages();
-                self.detached_chat = Some(announcement);
+                self.conversation.detached_chat = Some(announcement);
             } else if let Some(chat) =
                 self.session.session_announcements.iter().find(|c| c.id == id).cloned()
             {
@@ -1496,7 +1506,7 @@ impl App {
                 // loads into the detached slot the same way, so it
                 // can be read and posted to without ever joining
                 // the chat list.
-                self.detached_chat = Some(chat);
+                self.conversation.detached_chat = Some(chat);
             }
         }
         self.select_chat_now(id);
@@ -1581,7 +1591,7 @@ impl App {
             community_jid: parent_jid,
             group_jids: vec![group_jid],
         }) {
-            self.community_link_picker_open = false;
+            self.panels.community_link_picker_open = false;
             self.notice = Some(Notice::busy(crate::i18n::t("community.linking")));
         }
     }
@@ -1608,7 +1618,7 @@ impl App {
     /// name draft. An empty name is spoken as a validation
     /// notice, never a silent no-op.
     pub(crate) fn create_community_subgroup(&mut self, parent_id: u64) {
-        let name = self.community_subgroup_name.trim().to_owned();
+        let name = self.panels.community_subgroup_name.trim().to_owned();
         if name.is_empty() {
             self.notice = Some(Notice::info(crate::i18n::t("community.name_required")));
             return;
@@ -1620,7 +1630,7 @@ impl App {
             community_jid: parent_jid,
             name,
         }) {
-            self.community_subgroup_name.clear();
+            self.panels.community_subgroup_name.clear();
             self.notice = Some(Notice::busy(crate::i18n::t("community.creating_subgroup")));
         }
     }
@@ -1672,18 +1682,18 @@ impl App {
             .collect();
         for child in children {
             self.session.chat_parents.remove(&child);
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == child) {
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == child) {
                 chat.community = None;
             }
         }
         self.session.chat_parents.remove(&parent_id);
-        if let Some(parent) = self.chats.iter().find(|c| c.id == parent_id) {
+        if let Some(parent) = self.chatlist.chats.iter().find(|c| c.id == parent_id) {
             let name = parent.title.clone();
             self.session.session_communities.retain(|c| c.name != name);
         }
         self.apply_chat_deleted(parent_id, community_jid);
-        self.open_community = None;
-        self.community_home_from_overview = false;
+        self.panels.open_community = None;
+        self.panels.community_home_from_overview = false;
         self.notice = Some(Notice::info(crate::i18n::t("community.deactivated")));
     }
 
@@ -1693,25 +1703,27 @@ impl App {
     /// community lands when its CommunityCreated event arrives;
     /// demo mode creates the community locally, right away.
     pub(crate) fn do_create_community(&mut self) -> bool {
-        let name = self.community_create_name.trim().to_owned();
+        let name = self.panels.community_create_name.trim().to_owned();
         if name.is_empty() {
-            self.community_create_error = Some(crate::i18n::t("community.name_required").clone());
+            self.panels.community_create_error =
+                Some(crate::i18n::t("community.name_required").clone());
             return false;
         }
-        self.community_create_error = None;
+        self.panels.community_create_error = None;
         if self.session.live.is_some() {
             if !self.send_backend_outcome(backend::BackendCommand::CreateCommunity {
                 name: name.clone(),
             }) {
                 return false;
             }
-            self.community_create_name.clear();
+            self.panels.community_create_name.clear();
             self.notice = Some(Notice::busy(crate::i18n::tf("community.creating", "name", &name)));
             return true;
         }
-        self.community_create_name.clear();
+        self.panels.community_create_name.clear();
         // Demo: a local community at the end of the overview list.
         let announcement_chat_id = self
+            .chatlist
             .chats
             .iter()
             .map(|c| c.id)
@@ -1733,12 +1745,12 @@ impl App {
         let Some(p) = crate::anim::popup_phase(
             ctx,
             "create_community",
-            self.community_create_open,
+            self.panels.community_create_open,
             self.motion,
         ) else {
             return;
         };
-        let exiting = !self.community_create_open;
+        let exiting = !self.panels.community_create_open;
         let t = self.tokens();
         let mut create = false;
         let mut close = false;
@@ -1770,7 +1782,7 @@ impl App {
                         crate::widgets::text_field(
                             ui,
                             t,
-                            &mut self.community_create_name,
+                            &mut self.panels.community_create_name,
                             "",
                             280.0,
                         );
@@ -1781,7 +1793,7 @@ impl App {
                                     .color(rgb(t.text_faint)),
                             );
                         }
-                        if let Some(error) = self.community_create_error.clone() {
+                        if let Some(error) = self.panels.community_create_error.clone() {
                             ui.add_space(SP_1);
                             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
                         }
@@ -1821,8 +1833,8 @@ impl App {
             close = true;
         }
         if close {
-            self.community_create_open = false;
-            self.community_create_error = None;
+            self.panels.community_create_open = false;
+            self.panels.community_create_error = None;
         }
     }
 }
@@ -2069,18 +2081,18 @@ mod avatar_photo_tests {
         app.media.live_avatar_textures.insert(ANN_JID.to_owned(), ann.clone());
         app.media.live_avatar_textures.insert(GROUP_JID.to_owned(), grp.clone());
         app.media.live_avatar_textures.insert(CANDIDATE_JID.to_owned(), cand.clone());
-        app.chats = vec![
+        app.chatlist.chats = vec![
             group_chat(ANN_ID, "Proof Announcements", Some(COMMUNITY_NAME), 7),
             group_chat(GROUP_ID, "Proof Group", Some(COMMUNITY_NAME), 8),
             group_chat(CANDIDATE_ID, "Proof Candidate", None, 9),
             group_chat(NO_PHOTO_ID, "Proof No Photo", Some(COMMUNITY_NAME), 10),
         ];
         app.session.chat_parents.insert(ANN_ID, ANN_ID);
-        app.groups.own_admin.insert(ANN_ID, true);
-        app.groups.own_admin.insert(CANDIDATE_ID, true);
-        app.groups.members_requested.insert(ANN_ID);
-        app.community_link_picker_open = true;
-        app.open_community = Some(1);
+        app.panels.groups.own_admin.insert(ANN_ID, true);
+        app.panels.groups.own_admin.insert(CANDIDATE_ID, true);
+        app.panels.groups.members_requested.insert(ANN_ID);
+        app.panels.community_link_picker_open = true;
+        app.panels.open_community = Some(1);
         Proof { app, ctx, ann_tex: ann.id(), group_tex: grp.id(), candidate_tex: cand.id() }
     }
 
@@ -2123,7 +2135,8 @@ mod avatar_photo_tests {
         // landed.
         let mut proof = proof_app();
         let (group, candidate, no_photo) = {
-            let find = |id: u64| proof.app.chats.iter().find(|c| c.id == id).unwrap().clone();
+            let find =
+                |id: u64| proof.app.chatlist.chats.iter().find(|c| c.id == id).unwrap().clone();
             (find(GROUP_ID), find(CANDIDATE_ID), find(NO_PHOTO_ID))
         };
         assert_eq!(proof.app.chat_avatar_photo(&proof.ctx, &group), Some(proof.group_tex));
@@ -2163,8 +2176,8 @@ mod avatar_photo_tests {
         // the shared chat row: it must wear the resolved
         // photo too.
         let mut proof = proof_app();
-        proof.app.groups.own_admin.insert(ANN_ID, false);
-        proof.app.community_link_picker_open = false;
+        proof.app.panels.groups.own_admin.insert(ANN_ID, false);
+        proof.app.panels.community_link_picker_open = false;
         let mut out = paint_home(&mut proof.app, &proof.ctx, 0.05);
         for frame in 1..3 {
             out = paint_home(&mut proof.app, &proof.ctx, 0.05 * f64::from(frame + 1));

@@ -247,10 +247,10 @@ impl crate::state::App {
             .session
             .live
             .as_ref()
-            .and_then(|s| s.messages.get(&self.selected_chat))
+            .and_then(|s| s.messages.get(&self.chatlist.selected_chat))
             .map(|v| v.iter().map(|(_, m)| m.clone()).collect())
             .unwrap_or_default();
-        self.conversation = msgs;
+        self.conversation.conversation = msgs;
     }
 
     /// Drains backend events and applies them, in budgeted
@@ -314,7 +314,7 @@ impl crate::state::App {
             // order an every-flush sort would have produced.
             self.sort_live_chats_now();
             if let Some(session) = &mut self.session.live {
-                session.rebuild_chat_positions(&self.chats);
+                session.rebuild_chat_positions(&self.chatlist.chats);
             }
         }
         // Top the queue up from the channel. Moving an event is
@@ -455,7 +455,7 @@ impl crate::state::App {
                 }
             }
         }
-        if let Some(id) = self.pending_select_chat {
+        if let Some(id) = self.chatlist.pending_select_chat {
             // The deferred selection resolves only to the exact
             // chat id it was given. There is deliberately no
             // fallback: an earlier version treated a small id as
@@ -463,8 +463,8 @@ impl crate::state::App {
             // opened an unrelated chat when the requested one
             // never arrived. An id that never
             // resolves simply stays pending.
-            if self.chats.iter().any(|c| c.id == id) {
-                self.pending_select_chat = None;
+            if self.chatlist.chats.iter().any(|c| c.id == id) {
+                self.chatlist.pending_select_chat = None;
                 self.select_chat_now(id);
             }
         }
@@ -635,10 +635,13 @@ impl crate::state::App {
                                 // and needs the session mutably.
                                 for row in &mut rows {
                                     let chat_id = jid_id(&row.jid);
-                                    if let Some(pos) = session.chat_position(&self.chats, chat_id) {
-                                        row.title = self.chats[pos].title.clone();
-                                        row.preview = self.chats[pos].preview.clone();
-                                        row.preview_sender = self.chats[pos].preview_sender.clone();
+                                    if let Some(pos) =
+                                        session.chat_position(&self.chatlist.chats, chat_id)
+                                    {
+                                        row.title = self.chatlist.chats[pos].title.clone();
+                                        row.preview = self.chatlist.chats[pos].preview.clone();
+                                        row.preview_sender =
+                                            self.chatlist.chats[pos].preview_sender.clone();
                                         // The flag fields resolve
                                         // from the mirror too: a
                                         // chat action taken while
@@ -647,13 +650,15 @@ impl crate::state::App {
                                         // archive directly, and the
                                         // queued snapshot would
                                         // revert it here.
-                                        row.archived = self.chats[pos].archived;
-                                        row.locked = self.chats[pos].locked;
-                                        row.pinned = self.chats[pos].pinned;
-                                        row.ephemeral_secs = self.chats[pos].ephemeral_secs;
-                                        row.muted = self.chats[pos].muted;
+                                        row.archived = self.chatlist.chats[pos].archived;
+                                        row.locked = self.chatlist.chats[pos].locked;
+                                        row.pinned = self.chatlist.chats[pos].pinned;
+                                        row.ephemeral_secs =
+                                            self.chatlist.chats[pos].ephemeral_secs;
+                                        row.muted = self.chatlist.chats[pos].muted;
                                         row.mute_until =
-                                            i64::try_from(self.chats[pos].mute_until).unwrap_or(0);
+                                            i64::try_from(self.chatlist.chats[pos].mute_until)
+                                                .unwrap_or(0);
                                         // The unread count resolves
                                         // the same way: a read-state
                                         // change in the window wrote
@@ -663,7 +668,7 @@ impl crate::state::App {
                                         // re-stamped row below, so
                                         // the snapshot's frozen count
                                         // would revert it.
-                                        row.unread = self.chats[pos].unread;
+                                        row.unread = self.chatlist.chats[pos].unread;
                                     }
                                     if let Some(stamp) = session.times.get(&chat_id) {
                                         row.timestamp = *stamp;
@@ -701,6 +706,7 @@ impl crate::state::App {
                         // from the mirror like the ChatUpserts
                         // step above.
                         let favorite = self
+                            .chatlist
                             .chats
                             .iter()
                             .find(|c| self.live_jid(c.id).as_deref() == Some(jid.as_str()))
@@ -981,7 +987,8 @@ impl crate::state::App {
                                 // the session mutably.
                                 let mut rows: Vec<LiveChat> = Vec::new();
                                 for chat_id in &dirty {
-                                    let Some(pos) = session.chat_position(&self.chats, *chat_id)
+                                    let Some(pos) =
+                                        session.chat_position(&self.chatlist.chats, *chat_id)
                                     else {
                                         continue;
                                     };
@@ -997,7 +1004,7 @@ impl crate::state::App {
                                     // resolved here
                                     // because the flush holds the
                                     // session mutably.
-                                    let mut row = chat_to_live(&self.chats[pos], jid, ts);
+                                    let mut row = chat_to_live(&self.chatlist.chats[pos], jid, ts);
                                     if let Some(parent_id) =
                                         self.session.chat_parents.get(chat_id).copied()
                                     {
@@ -1359,7 +1366,7 @@ impl crate::state::App {
                             // in the list: rebuild the position map
                             // from the final order.
                             if let Some(session) = &mut self.session.live {
-                                session.rebuild_chat_positions(&self.chats);
+                                session.rebuild_chat_positions(&self.chatlist.chats);
                             }
                         }
                         self.session.event_batch.chats_dirty = false;
@@ -1467,7 +1474,7 @@ impl crate::state::App {
         }
         let id = jid_id(chat_jid);
         let mut renamed = false;
-        if let Some(chat) = self.chats.iter_mut().find(|c| c.id == id) {
+        if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == id) {
             let healable = chat.title.is_empty()
                 || is_unresolved_identifier(&chat.title)
                 || is_formatted_phone(&chat.title);
@@ -1639,7 +1646,7 @@ impl crate::state::App {
         // change: a search over the old label must
         // stop matching, and over the new one start.
         let mut sender_rewritten = false;
-        for chat in self.chats.iter_mut() {
+        for chat in self.chatlist.chats.iter_mut() {
             if chat.preview_sender.as_deref() == Some(raw)
                 || chat.preview_sender.as_deref() == Some(masked.as_str())
             {
@@ -1655,11 +1662,11 @@ impl crate::state::App {
     }
 
     pub(super) fn apply_chat_upsert(&mut self, live: &LiveChat) {
-        if self.groups.create_pending && live.kind == LiveChatKind::Group {
+        if self.panels.groups.create_pending && live.kind == LiveChatKind::Group {
             // The answering upsert for the in-flight CreateGroup
             // (P2-31): the group exists now, so the Busy banner
             // becomes the Info outcome.
-            self.groups.create_pending = false;
+            self.panels.groups.create_pending = false;
             self.notice = Some(Notice::info(crate::i18n::t("notice.group_created")));
         }
         if live.jid == "status@broadcast" {
@@ -1694,7 +1701,7 @@ impl crate::state::App {
         // the merged row is what reaches the archive.
         let mut merged = live.clone();
         if merged.ephemeral_secs == 0 {
-            if let Some(known) = self.chats.iter().find(|c| c.id == id) {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
                 merged.ephemeral_secs = known.ephemeral_secs;
             }
         }
@@ -1705,7 +1712,7 @@ impl crate::state::App {
         // (MuteChanged events); this merge only protects the
         // stored value, exactly as for the timer above.
         if !merged.muted {
-            if let Some(known) = self.chats.iter().find(|c| c.id == id) {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
                 merged.muted = known.muted;
             }
         }
@@ -1719,7 +1726,7 @@ impl crate::state::App {
         // re-mutes arrive through MuteChanged, never through
         // this merge.
         if merged.mute_until == 0 {
-            if let Some(known) = self.chats.iter().find(|c| c.id == id) {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
                 let now = i64::try_from(unix_now_secs()).unwrap_or(0);
                 let known_until = i64::try_from(known.mute_until).unwrap_or(0);
                 if known.muted && known_until > now {
@@ -1738,7 +1745,7 @@ impl crate::state::App {
         // lands, because the protection only ever preserves a
         // known `true` against a reported `false`.
         if !merged.pinned {
-            if let Some(known) = self.chats.iter().find(|c| c.id == id) {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
                 merged.pinned = known.pinned;
             }
         }
@@ -1748,12 +1755,12 @@ impl crate::state::App {
         // authoritative path; the fake's lock echoes carry the
         // full state and still land.
         if !merged.locked {
-            if let Some(known) = self.chats.iter().find(|c| c.id == id) {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
                 merged.locked = known.locked;
             }
         }
         if !merged.archived {
-            if let Some(known) = self.chats.iter().find(|c| c.id == id) {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
                 merged.archived = known.archived;
             }
         }
@@ -1801,7 +1808,7 @@ impl crate::state::App {
                 session.times.get(&id).is_none_or(|known| live.timestamp >= *known)
             });
         let stale_carried = live.from_history && live.unread_reported && !history_authoritative;
-        let known_unread = self.chats.iter().find(|c| c.id == id).map(|c| c.unread);
+        let known_unread = self.chatlist.chats.iter().find(|c| c.id == id).map(|c| c.unread);
         let unreported_carried = !live.unread_reported
             && merged.unread != 0
             && self.session.live.as_ref().is_some_and(|session| {
@@ -1825,7 +1832,7 @@ impl crate::state::App {
                 })
             });
         if (merged.unread == 0 && !history_authoritative) || stale_carried || unreported_carried {
-            if let Some(known) = self.chats.iter().find(|c| c.id == id) {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
                 merged.unread = known.unread;
             }
         }
@@ -1844,7 +1851,7 @@ impl crate::state::App {
             session.times.get(&id).is_some_and(|known| live.timestamp < *known)
         });
         if stale_upsert {
-            if let Some(known) = self.chats.iter().find(|c| c.id == id) {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
                 merged.preview = known.preview.clone();
                 merged.preview_sender = known.preview_sender.clone();
             }
@@ -1861,7 +1868,7 @@ impl crate::state::App {
         // live traffic re-stamped it faster than healing could
         // land (the v1.6.6 live retest defect).
         if is_unresolved_identifier(&merged.title) {
-            if let Some(known) = self.chats.iter().find(|c| c.id == id) {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
                 if !known.title.is_empty() && !is_unresolved_identifier(&known.title) {
                     merged.title = known.title.clone();
                 }
@@ -1932,7 +1939,8 @@ impl crate::state::App {
         // that restates every one of them is not a change, so
         // identical re-deliveries keep the filtered views
         // cached.
-        let roster_changed = if let Some(chat) = self.chats.iter_mut().find(|c| c.id == id) {
+        let roster_changed = if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == id)
+        {
             let fresh = to_chat(&merged);
             // The preview fields name the chat's newest
             // activity: a stale upsert (an older page, a
@@ -1976,8 +1984,8 @@ impl crate::state::App {
         } else {
             // An append moves no other row, so the position map
             // learns the new chat's position directly.
-            let pos = self.chats.len();
-            self.chats.push(to_chat(&merged));
+            let pos = self.chatlist.chats.len();
+            self.chatlist.chats.push(to_chat(&merged));
             if let Some(session) = &mut self.session.live {
                 session.chat_positions.insert(id, pos);
             }
@@ -1993,7 +2001,7 @@ impl crate::state::App {
         // takes its parent's title once the parent is known,
         // and a parent landing now retags its known children.
         if merged.is_parent && !is_unresolved_identifier(&merged.title) {
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == id) {
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == id) {
                 chat.community = Some(merged.title.clone());
             }
             let children: Vec<u64> = self
@@ -2004,7 +2012,7 @@ impl crate::state::App {
                 .map(|(child, _)| *child)
                 .collect();
             for child in children {
-                if let Some(chat) = self.chats.iter_mut().find(|c| c.id == child) {
+                if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == child) {
                     chat.community = Some(merged.title.clone());
                 }
             }
@@ -2012,13 +2020,14 @@ impl crate::state::App {
         if let Some(parent) = &merged.parent_jid {
             let pid = jid_id(parent);
             let tag = self
+                .chatlist
                 .chats
                 .iter()
                 .find(|c| c.id == pid)
                 .map(|c| c.title.clone())
                 .filter(|t| !t.is_empty() && !is_unresolved_identifier(t));
             if let Some(tag) = tag {
-                if let Some(chat) = self.chats.iter_mut().find(|c| c.id == id) {
+                if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == id) {
                     chat.community = Some(tag);
                 }
             }
@@ -2034,10 +2043,10 @@ impl crate::state::App {
         // session start makes from a populated archive, with
         // the same no-read-marking semantics (selection alone
         // never marks anything read; engagement does).
-        if self.selected_chat == 0 {
-            if let Some(first) = self.chats.first().map(|c| c.id) {
+        if self.chatlist.selected_chat == 0 {
+            if let Some(first) = self.chatlist.chats.first().map(|c| c.id) {
                 self.switch_composer_chat(0, first);
-                self.selected_chat = first;
+                self.chatlist.selected_chat = first;
                 self.sync_conversation();
             }
         }

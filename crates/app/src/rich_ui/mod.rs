@@ -62,16 +62,20 @@ fn show_popup<R>(
 impl App {
     /// Toggles my reaction on a message (demo + live).
     pub(crate) fn apply_reaction(&mut self, msg_id: u64, emoji: &str) {
-        let current = self.my_reactions.get(&msg_id).cloned();
+        let current = self.conversation.my_reactions.get(&msg_id).cloned();
         // The message's counts before the optimistic write: a
         // channel update whose server ID is not loaded yet
         // cannot be reacted to, and its rollback restores
         // exactly this.
-        let previous_reactions =
-            self.conversation.iter().find(|m| m.id == msg_id).map(|m| m.reactions.clone());
+        let previous_reactions = self
+            .conversation
+            .conversation
+            .iter()
+            .find(|m| m.id == msg_id)
+            .map(|m| m.reactions.clone());
         let mut new_reactions: Option<Vec<(String, u32)>> = None;
         let mut new_mine: Option<String> = None;
-        if let Some(msg) = self.conversation.iter().find(|m| m.id == msg_id) {
+        if let Some(msg) = self.conversation.conversation.iter().find(|m| m.id == msg_id) {
             let (reactions, mine) =
                 core::rich::apply_my_reaction(&msg.reactions, current.as_deref(), emoji);
             new_reactions = Some(reactions);
@@ -83,8 +87,9 @@ impl App {
         // roll the write back can only answer a command that
         // left.
         if self.session.live_mode {
-            let chat_id = self.selected_chat;
+            let chat_id = self.chatlist.selected_chat;
             let from_me = self
+                .conversation
                 .conversation
                 .iter()
                 .find(|m| m.id == msg_id)
@@ -117,12 +122,16 @@ impl App {
                                 server_id,
                                 emoji: new_mine.clone().unwrap_or_default(),
                             }) {
-                                self.reaction_picker_id = None;
+                                self.conversation.reaction_picker_id = None;
                                 return;
                             }
-                            self.pending_reactions.entry(msg_id).or_insert_with(|| current.clone());
+                            self.conversation
+                                .pending_reactions
+                                .entry(msg_id)
+                                .or_insert_with(|| current.clone());
                             if let (Some(prev), Some(new)) = (&previous_reactions, &new_reactions) {
-                                self.pending_channel_reactions
+                                self.conversation
+                                    .pending_channel_reactions
                                     .entry(msg_id)
                                     .or_insert_with(|| prev.clone());
                                 self.set_message_reactions(chat_id, msg_id, new.clone());
@@ -130,7 +139,8 @@ impl App {
                             // The channel path returns from
                             // here, so the optimistic write
                             // lands inline.
-                            if let Some(msg) = self.conversation.iter_mut().find(|m| m.id == msg_id)
+                            if let Some(msg) =
+                                self.conversation.conversation.iter_mut().find(|m| m.id == msg_id)
                             {
                                 if let Some(r) = &new_reactions {
                                     msg.reactions = r.clone();
@@ -138,10 +148,10 @@ impl App {
                             }
                             match &new_mine {
                                 Some(e) => {
-                                    self.my_reactions.insert(msg_id, e.clone());
+                                    self.conversation.my_reactions.insert(msg_id, e.clone());
                                 }
                                 None => {
-                                    self.my_reactions.remove(&msg_id);
+                                    self.conversation.my_reactions.remove(&msg_id);
                                 }
                             }
                         }
@@ -157,7 +167,7 @@ impl App {
                             ));
                         }
                     }
-                    self.reaction_picker_id = None;
+                    self.conversation.reaction_picker_id = None;
                     return;
                 }
             }
@@ -186,7 +196,7 @@ impl App {
                     from_me,
                     emoji: new_mine.clone().unwrap_or_default(),
                 }) {
-                    self.reaction_picker_id = None;
+                    self.conversation.reaction_picker_id = None;
                     return;
                 }
                 // Remember what my reaction was before this
@@ -194,7 +204,10 @@ impl App {
                 // confirms, a ReactionFailed restores this value.
                 // An unsettled earlier change keeps its older
                 // snapshot.
-                self.pending_reactions.entry(msg_id).or_insert_with(|| current.clone());
+                self.conversation
+                    .pending_reactions
+                    .entry(msg_id)
+                    .or_insert_with(|| current.clone());
                 // The optimistic write goes through the actor
                 // map, the same representation the server's echo
                 // reconciles into, so the two cannot drift apart
@@ -202,22 +215,22 @@ impl App {
                 self.apply_my_reaction_to_actors(chat_id, msg_id, new_mine.as_deref());
             }
         }
-        if let Some(msg) = self.conversation.iter_mut().find(|m| m.id == msg_id) {
+        if let Some(msg) = self.conversation.conversation.iter_mut().find(|m| m.id == msg_id) {
             if let Some(r) = &new_reactions {
                 msg.reactions = r.clone();
             }
         }
         match &new_mine {
             Some(e) => {
-                self.my_reactions.insert(msg_id, e.clone());
+                self.conversation.my_reactions.insert(msg_id, e.clone());
             }
             None => {
-                self.my_reactions.remove(&msg_id);
+                self.conversation.my_reactions.remove(&msg_id);
             }
         }
         if !self.session.live_mode {
-            let chat_id = self.selected_chat;
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            let chat_id = self.chatlist.selected_chat;
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 if let Some(msg) = chat.messages.iter_mut().find(|m| m.id == msg_id) {
                     if let Some(r) = &new_reactions {
                         msg.reactions = r.clone();
@@ -225,7 +238,7 @@ impl App {
                 }
             }
         }
-        self.reaction_picker_id = None;
+        self.conversation.reaction_picker_id = None;
     }
 
     /// Starts editing one of my own text messages. An echo
@@ -240,15 +253,15 @@ impl App {
     /// settled message never returns to these states, so an
     /// edit armed here can never rot underneath the composer.
     pub(crate) fn start_edit(&mut self, msg_id: u64) {
-        if let Some(msg) = self.conversation.iter().find(|m| m.id == msg_id) {
+        if let Some(msg) = self.conversation.conversation.iter().find(|m| m.id == msg_id) {
             if matches!(
                 msg.delivery,
                 Some(core::model::Delivery::Sending | core::model::Delivery::Failed)
             ) {
                 return;
             }
-            self.composer.draft = msg.body.clone();
-            self.composer.editing_id = Some(msg_id);
+            self.conversation.composer.draft = msg.body.clone();
+            self.conversation.composer.editing_id = Some(msg_id);
         }
     }
 
@@ -268,10 +281,14 @@ impl App {
         }
         // The pre-edit state, captured before the local apply:
         // an EditMessageFailed restores it verbatim.
-        let previous =
-            self.conversation.iter().find(|m| m.id == msg_id).map(|m| (m.body.clone(), m.edited));
+        let previous = self
+            .conversation
+            .conversation
+            .iter()
+            .find(|m| m.id == msg_id)
+            .map(|m| (m.body.clone(), m.edited));
         if self.session.live_mode {
-            let chat_id = self.selected_chat;
+            let chat_id = self.chatlist.selected_chat;
             if let (Some(jid), Some(proto)) = (
                 self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
                 self.session.protocol_ids.get(&msg_id).cloned(),
@@ -304,19 +321,19 @@ impl App {
                     return;
                 }
                 if let Some(previous) = previous {
-                    self.pending_edits.entry(msg_id).or_insert(previous);
+                    self.conversation.pending_edits.entry(msg_id).or_insert(previous);
                 }
             }
         }
-        for msg in &mut self.conversation {
+        for msg in &mut self.conversation.conversation {
             if msg.id == msg_id {
                 msg.body = new_body.to_owned();
                 msg.edited = true;
             }
         }
         if !self.session.live_mode {
-            let chat_id = self.selected_chat;
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            let chat_id = self.chatlist.selected_chat;
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 for msg in &mut chat.messages {
                     if msg.id == msg_id {
                         msg.body = new_body.to_owned();
@@ -353,14 +370,14 @@ impl App {
         // only offers the action where the role allows it; the
         // plumbing here just names the author honestly, the
         // same rule star and pin follow.
-        let msg = self.conversation.iter().find(|m| m.id == msg_id).cloned();
+        let msg = self.conversation.conversation.iter().find(|m| m.id == msg_id).cloned();
         // Dispatch first: the tombstone below is
         // durable local state, while the failure event that
         // would roll it back can only answer a command that
         // left. A target with no protocol id keeps the
         // local-only apply.
         if self.session.live_mode {
-            let chat_id = self.selected_chat;
+            let chat_id = self.chatlist.selected_chat;
             if let (Some(jid), Some(proto)) = (
                 self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
                 self.session.protocol_ids.get(&msg_id).cloned(),
@@ -393,19 +410,20 @@ impl App {
                 // The pre-revoke deleted flag (the clone above
                 // predates the local apply): a
                 // RevokeMessageFailed restores it.
-                self.pending_revokes
+                self.conversation
+                    .pending_revokes
                     .entry(msg_id)
                     .or_insert(msg.as_ref().is_some_and(|m| m.deleted));
             }
         }
-        for msg in &mut self.conversation {
+        for msg in &mut self.conversation.conversation {
             if msg.id == msg_id {
                 msg.deleted = true;
             }
         }
         if !self.session.live_mode {
-            let chat_id = self.selected_chat;
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            let chat_id = self.chatlist.selected_chat;
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 for msg in &mut chat.messages {
                     if msg.id == msg_id {
                         msg.deleted = true;
@@ -422,16 +440,18 @@ impl App {
     /// takes; the command follows. In demo mode the removal is
     /// local only, like the demo's other message actions.
     pub(crate) fn delete_for_me(&mut self, msg_id: u64) {
-        let chat_id = self.selected_chat;
-        let msg = self.conversation.iter().find(|m| m.id == msg_id).cloned();
+        let chat_id = self.chatlist.selected_chat;
+        let msg = self.conversation.conversation.iter().find(|m| m.id == msg_id).cloned();
         if !self.session.live_mode {
             // Demo mode: the removal is local only, out of the
             // rendered conversation and the stored copy alike.
-            self.conversation.retain(|m| m.id != msg_id);
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            self.conversation.conversation.retain(|m| m.id != msg_id);
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 chat.messages.retain(|m| m.id != msg_id);
             }
-            if let Some(detached) = self.detached_chat.as_mut().filter(|c| c.id == chat_id) {
+            if let Some(detached) =
+                self.conversation.detached_chat.as_mut().filter(|c| c.id == chat_id)
+            {
                 detached.messages.retain(|m| m.id != msg_id);
             }
             return;
@@ -482,7 +502,10 @@ impl App {
                 return;
             }
             if let Some((row, flags)) = archived {
-                self.pending_delete_for_me.entry(msg_id).or_insert((chat_id, row, flags));
+                self.conversation
+                    .pending_delete_for_me
+                    .entry(msg_id)
+                    .or_insert((chat_id, row, flags));
             }
             self.apply_message_deleted_for_me(chat_id, &jid, msg_id, &proto);
         }
@@ -494,19 +517,20 @@ impl App {
     /// KeepFailed restores, and the flag write-through that
     /// persists the state. Demo mode mirrors locally.
     pub(crate) fn toggle_keep_message(&mut self, msg_id: u64) {
-        let Some(pos) = self.conversation.iter().position(|m| m.id == msg_id) else {
+        let Some(pos) = self.conversation.conversation.iter().position(|m| m.id == msg_id) else {
             return;
         };
-        let msg = self.conversation[pos].clone();
+        let msg = self.conversation.conversation[pos].clone();
         let on = !msg.kept;
         // Dispatch first, the star toggle's
         // discipline: the flips, the ephemeral index move
         // and the flag write-through apply only once the
         // command has left.
         if self.session.live.is_some() {
-            if let (Some(jid), Some(pid)) =
-                (self.live_jid(self.selected_chat), self.session.protocol_ids.get(&msg_id).cloned())
-            {
+            if let (Some(jid), Some(pid)) = (
+                self.live_jid(self.chatlist.selected_chat),
+                self.session.protocol_ids.get(&msg_id).cloned(),
+            ) {
                 let from_me = msg.sender.is_none();
                 let sender_jid = if !from_me && jid.ends_with("@g.us") {
                     self.session.sender_jids.get(&msg_id).cloned()
@@ -522,20 +546,23 @@ impl App {
                 }) {
                     return;
                 }
-                self.pending_keeps.entry(msg_id).or_insert(msg.kept);
+                self.conversation.pending_keeps.entry(msg_id).or_insert(msg.kept);
             }
         }
-        self.conversation[pos].kept = on;
+        self.conversation.conversation[pos].kept = on;
         if !self.session.live_mode {
-            let chat_id = self.selected_chat;
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            let chat_id = self.chatlist.selected_chat;
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 if let Some(m) = chat.messages.iter_mut().find(|m| m.id == msg_id) {
                     m.kept = on;
                 }
             }
         }
-        if let Some(msgs) =
-            self.session.live.as_mut().and_then(|s| s.messages.get_mut(&self.selected_chat))
+        if let Some(msgs) = self
+            .session
+            .live
+            .as_mut()
+            .and_then(|s| s.messages.get_mut(&self.chatlist.selected_chat))
         {
             for (_, m) in msgs.iter_mut() {
                 if m.id == msg_id {
@@ -547,13 +574,13 @@ impl App {
         // same discipline as the server-reported keep change.
         if let Some(session) = &mut self.session.live {
             if on {
-                session.drop_ephemeral_entry(self.selected_chat, msg_id, msg.expires_at);
+                session.drop_ephemeral_entry(self.chatlist.selected_chat, msg_id, msg.expires_at);
             } else {
-                session.seed_ephemeral(self.selected_chat, msg_id, msg.expires_at);
+                session.seed_ephemeral(self.chatlist.selected_chat, msg_id, msg.expires_at);
             }
         }
         if self.session.live.is_some() {
-            self.set_live_flag(self.selected_chat, msg_id, store::FLAG_KEPT, on);
+            self.set_live_flag(self.chatlist.selected_chat, msg_id, store::FLAG_KEPT, on);
         }
     }
 
@@ -728,7 +755,7 @@ impl App {
     /// The attach-menu location form: place name plus editable
     /// coordinates, centered like the poll builder it sits next to.
     fn draw_location_dialog(&mut self, ctx: &egui::Context) {
-        let open = self.composer.location_draft.is_some();
+        let open = self.conversation.composer.location_draft.is_some();
         let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open, self.motion) else {
             return;
         };
@@ -742,7 +769,9 @@ impl App {
                 }
                 show_popup(self.popup_frame(), t, ui, |ui| {
                     ui.set_width(280.0);
-                    let Some(draft) = self.composer.location_draft.as_mut() else { return };
+                    let Some(draft) = self.conversation.composer.location_draft.as_mut() else {
+                        return;
+                    };
                     ui.label(
                         RichText::new(crate::i18n::t("attach.location"))
                             .font(crate::theme::semibold(15.0)),
@@ -787,7 +816,7 @@ impl App {
                         )
                         .clicked()
                         {
-                            self.composer.location_draft = None;
+                            self.conversation.composer.location_draft = None;
                         }
                         if crate::widgets::button(
                             ui,
@@ -813,17 +842,21 @@ impl App {
     /// to put on a card and is not listed, and an empty roster
     /// says so instead of showing a dead list.
     fn draw_contact_picker(&mut self, ctx: &egui::Context) {
-        let Some(p) =
-            crate::anim::popup_phase(ctx, "contact_picker", self.contact_picker_open, self.motion)
-        else {
+        let Some(p) = crate::anim::popup_phase(
+            ctx,
+            "contact_picker",
+            self.panels.contact_picker_open,
+            self.motion,
+        ) else {
             return;
         };
-        let exiting = !self.contact_picker_open;
+        let exiting = !self.panels.contact_picker_open;
         let t = self.tokens;
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.contact_picker_open = false;
+            self.panels.contact_picker_open = false;
         }
         let contacts: Vec<(String, String)> = self
+            .chatlist
             .chats
             .iter()
             .filter(|c| c.kind == core::model::ChatKind::Dm)
@@ -884,14 +917,14 @@ impl App {
                         )
                         .clicked()
                         {
-                            self.contact_picker_open = false;
+                            self.panels.contact_picker_open = false;
                         }
                     });
                 });
             });
         if let Some((name, phone)) = picked {
-            self.contact_picker_open = false;
-            let chat_id = self.selected_chat;
+            self.panels.contact_picker_open = false;
+            let chat_id = self.chatlist.selected_chat;
             self.send_contact_card(chat_id, &name, &phone);
         }
     }
@@ -1137,9 +1170,9 @@ impl App {
             }
             Some(UiConfirm::LeaveGroup { chat_id, .. }) => {
                 self.leave_group(chat_id);
-                self.profile_open = false;
-                self.profile_form_for = None;
-                self.groups.members_requested.remove(&chat_id);
+                self.panels.profile_open = false;
+                self.panels.profile_form_for = None;
+                self.panels.groups.members_requested.remove(&chat_id);
             }
             Some(UiConfirm::ReplaceExceptionList { category, .. }) => {
                 self.cycle_privacy(&category);
@@ -1256,8 +1289,9 @@ impl App {
     /// through the backend (session-scoped); demo mode copies the
     /// message locally with the forwarded flag set.
     pub(crate) fn do_forward(&mut self, msg_id: u64, target_chat: u64) {
-        let source_chat = self.selected_chat;
-        let Some(msg) = self.conversation.iter().find(|m| m.id == msg_id).cloned() else {
+        let source_chat = self.chatlist.selected_chat;
+        let Some(msg) = self.conversation.conversation.iter().find(|m| m.id == msg_id).cloned()
+        else {
             return;
         };
         // View-once media is never relayed, in either mode: the
@@ -1304,10 +1338,11 @@ impl App {
         }
         // Demo: append a copy to the target chat's stored messages.
         let new_id = self
+            .chatlist
             .chats
             .iter()
             .flat_map(|c| c.messages.iter().map(|m| m.id))
-            .chain(self.conversation.iter().map(|m| m.id))
+            .chain(self.conversation.conversation.iter().map(|m| m.id))
             .max()
             .unwrap_or(0)
             + 1;
@@ -1323,8 +1358,8 @@ impl App {
         copy.delivery = Some(core::model::Delivery::Read);
         copy.reactions = Vec::new();
         if target_chat == source_chat {
-            self.conversation.push(copy);
-        } else if let Some(chat) = self.chats.iter_mut().find(|c| c.id == target_chat) {
+            self.conversation.conversation.push(copy);
+        } else if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == target_chat) {
             chat.messages.push(copy);
             chat.preview = msg.preview_text();
         }
@@ -1334,10 +1369,10 @@ impl App {
     /// Stars/unstars one message: local state + archive flag +
     /// backend command in live mode.
     pub(crate) fn toggle_star_message(&mut self, msg_id: u64) {
-        let Some(pos) = self.conversation.iter().position(|m| m.id == msg_id) else {
+        let Some(pos) = self.conversation.conversation.iter().position(|m| m.id == msg_id) else {
             return;
         };
-        let msg = self.conversation[pos].clone();
+        let msg = self.conversation.conversation[pos].clone();
         let on = !msg.starred;
         // Dispatch first: the flips below and the
         // flag write-through are durable, while the failure
@@ -1345,9 +1380,10 @@ impl App {
         // command that left. A target with no protocol id
         // keeps the local-only apply.
         if self.session.live.is_some() {
-            if let (Some(jid), Some(pid)) =
-                (self.live_jid(self.selected_chat), self.session.protocol_ids.get(&msg_id).cloned())
-            {
+            if let (Some(jid), Some(pid)) = (
+                self.live_jid(self.chatlist.selected_chat),
+                self.session.protocol_ids.get(&msg_id).cloned(),
+            ) {
                 // A group star must name the message's author:
                 // the library builds the target key's participant
                 // from it and refuses a group target authored by
@@ -1377,10 +1413,10 @@ impl App {
                 // backend settles it: a server report confirms,
                 // a StarFailed restores this value. An unsettled
                 // earlier change keeps its older snapshot.
-                self.pending_stars.entry(msg_id).or_insert(msg.starred);
+                self.conversation.pending_stars.entry(msg_id).or_insert(msg.starred);
             }
         }
-        self.conversation[pos].starred = on;
+        self.conversation.conversation[pos].starred = on;
         // Demo mode: mirror into the store copy too, or switching
         // chats through a path that calls select_chat_now directly
         // (community home, info dock) reloads the conversation
@@ -1388,16 +1424,18 @@ impl App {
         // listed chat wins when it has the message; otherwise the
         // detached announcement chat is the store copy.
         if !self.session.live_mode {
-            let chat_id = self.selected_chat;
+            let chat_id = self.chatlist.selected_chat;
             let mut mirrored = false;
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 if let Some(m) = chat.messages.iter_mut().find(|m| m.id == msg_id) {
                     m.starred = on;
                     mirrored = true;
                 }
             }
             if !mirrored {
-                if let Some(detached) = self.detached_chat.as_mut().filter(|c| c.id == chat_id) {
+                if let Some(detached) =
+                    self.conversation.detached_chat.as_mut().filter(|c| c.id == chat_id)
+                {
                     if let Some(m) = detached.messages.iter_mut().find(|m| m.id == msg_id) {
                         m.starred = on;
                     }
@@ -1407,8 +1445,11 @@ impl App {
         // Mirror into the live session copy too, or the next
         // sync_conversation rebuild un-flips the star (logic
         // review F15).
-        if let Some(msgs) =
-            self.session.live.as_mut().and_then(|s| s.messages.get_mut(&self.selected_chat))
+        if let Some(msgs) = self
+            .session
+            .live
+            .as_mut()
+            .and_then(|s| s.messages.get_mut(&self.chatlist.selected_chat))
         {
             for (_, m) in msgs.iter_mut() {
                 if m.id == msg_id {
@@ -1417,24 +1458,25 @@ impl App {
             }
         }
         if self.session.live.is_some() {
-            self.set_live_flag(self.selected_chat, msg_id, store::FLAG_STARRED, on);
+            self.set_live_flag(self.chatlist.selected_chat, msg_id, store::FLAG_STARRED, on);
         }
     }
 
     /// Pins/unpins one message: same wiring as star.
     pub(crate) fn toggle_pin_message(&mut self, msg_id: u64, duration: backend::PinDuration) {
-        let Some(pos) = self.conversation.iter().position(|m| m.id == msg_id) else {
+        let Some(pos) = self.conversation.conversation.iter().position(|m| m.id == msg_id) else {
             return;
         };
-        let msg = self.conversation[pos].clone();
+        let msg = self.conversation.conversation[pos].clone();
         let on = !msg.pinned;
         // Dispatch first, the star toggle's
         // discipline: the flips and the flag write-through
         // apply only once the command has left.
         if self.session.live.is_some() {
-            if let (Some(jid), Some(pid)) =
-                (self.live_jid(self.selected_chat), self.session.protocol_ids.get(&msg_id).cloned())
-            {
+            if let (Some(jid), Some(pid)) = (
+                self.live_jid(self.chatlist.selected_chat),
+                self.session.protocol_ids.get(&msg_id).cloned(),
+            ) {
                 // The author-naming rule is the same as for
                 // stars (and reactions): a group pin target
                 // authored by someone else is refused without
@@ -1459,24 +1501,26 @@ impl App {
                 // The pre-change snapshot a PinFailed restores;
                 // an unsettled earlier change keeps its older
                 // snapshot.
-                self.pending_pins.entry(msg_id).or_insert(msg.pinned);
+                self.conversation.pending_pins.entry(msg_id).or_insert(msg.pinned);
             }
         }
-        self.conversation[pos].pinned = on;
+        self.conversation.conversation[pos].pinned = on;
         // Demo mode: mirror into the store copy too, the same
         // rule as toggle_star_message, or a direct select_chat_now
         // switch silently reverts the pin.
         if !self.session.live_mode {
-            let chat_id = self.selected_chat;
+            let chat_id = self.chatlist.selected_chat;
             let mut mirrored = false;
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 if let Some(m) = chat.messages.iter_mut().find(|m| m.id == msg_id) {
                     m.pinned = on;
                     mirrored = true;
                 }
             }
             if !mirrored {
-                if let Some(detached) = self.detached_chat.as_mut().filter(|c| c.id == chat_id) {
+                if let Some(detached) =
+                    self.conversation.detached_chat.as_mut().filter(|c| c.id == chat_id)
+                {
                     if let Some(m) = detached.messages.iter_mut().find(|m| m.id == msg_id) {
                         m.pinned = on;
                     }
@@ -1484,8 +1528,11 @@ impl App {
             }
         }
         // Mirror into the live session copy too (logic review F15).
-        if let Some(msgs) =
-            self.session.live.as_mut().and_then(|s| s.messages.get_mut(&self.selected_chat))
+        if let Some(msgs) = self
+            .session
+            .live
+            .as_mut()
+            .and_then(|s| s.messages.get_mut(&self.chatlist.selected_chat))
         {
             for (_, m) in msgs.iter_mut() {
                 if m.id == msg_id {
@@ -1494,7 +1541,7 @@ impl App {
             }
         }
         if self.session.live.is_some() {
-            self.set_live_flag(self.selected_chat, msg_id, store::FLAG_PINNED_MESSAGE, on);
+            self.set_live_flag(self.chatlist.selected_chat, msg_id, store::FLAG_PINNED_MESSAGE, on);
         }
     }
 
@@ -1503,7 +1550,13 @@ impl App {
     /// View-once media is refused here, before any command is
     /// sent: it is viewed inside the app only, never saved.
     pub(crate) fn download_media(&mut self, msg_id: u64) {
-        if self.conversation.iter().find(|m| m.id == msg_id).is_some_and(|m| m.is_view_once()) {
+        if self
+            .conversation
+            .conversation
+            .iter()
+            .find(|m| m.id == msg_id)
+            .is_some_and(|m| m.is_view_once())
+        {
             self.notice = Some(Notice::info("View-once media cannot be saved.".to_owned()));
             return;
         }
@@ -1513,9 +1566,10 @@ impl App {
             // command would only double the work.
             return;
         }
-        if let (Some(jid), Some(pid)) =
-            (self.live_jid(self.selected_chat), self.session.protocol_ids.get(&msg_id).cloned())
-        {
+        if let (Some(jid), Some(pid)) = (
+            self.live_jid(self.chatlist.selected_chat),
+            self.session.protocol_ids.get(&msg_id).cloned(),
+        ) {
             // The in-flight mark and the Busy notice arm
             // only when the command actually left (item
             // 143): both clear only in the download's event
@@ -1544,13 +1598,14 @@ impl App {
     /// validation fails; the dialog then stays open with the error
     /// shown inline instead of closing on a transient notice.
     pub(crate) fn do_create_group(&mut self) -> bool {
-        let name = self.groups.create_name.trim().to_owned();
+        let name = self.panels.groups.create_name.trim().to_owned();
         if name.is_empty() {
-            self.groups.create_error = Some(crate::i18n::t("groups.name_required").clone());
+            self.panels.groups.create_error = Some(crate::i18n::t("groups.name_required").clone());
             return false;
         }
-        self.groups.create_error = None;
+        self.panels.groups.create_error = None;
         let participants: Vec<String> = self
+            .panels
             .groups
             .create_members
             .split(',')
@@ -1572,26 +1627,26 @@ impl App {
                 // validation failure does.
                 return false;
             }
-            self.groups.create_name.clear();
-            self.groups.create_members.clear();
+            self.panels.groups.create_name.clear();
+            self.panels.groups.create_members.clear();
             // Busy while the command is in flight; the
             // answering group upsert replaces it with the Info
             // outcome, so the banner never reads "Creating…"
             // after the group exists.
-            self.groups.create_pending = true;
+            self.panels.groups.create_pending = true;
             self.notice = Some(Notice::busy(format!("Creating group \"{name}\"…")));
             return true;
         }
-        self.groups.create_name.clear();
-        self.groups.create_members.clear();
+        self.panels.groups.create_name.clear();
+        self.panels.groups.create_members.clear();
         // Demo: a local group entry at the top of the list.
-        let new_id = self.chats.iter().map(|c| c.id).max().unwrap_or(0) + 1;
+        let new_id = self.chatlist.chats.iter().map(|c| c.id).max().unwrap_or(0) + 1;
         let subtitle = if participants.is_empty() {
             "Group created in demo mode".to_owned()
         } else {
             participants.join(", ")
         };
-        self.chats.insert(
+        self.chatlist.chats.insert(
             0,
             core::model::Chat {
                 id: new_id,

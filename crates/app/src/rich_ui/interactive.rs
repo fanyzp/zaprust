@@ -25,7 +25,7 @@ impl App {
         if !self.session.live_mode {
             return;
         }
-        let chat_id = self.selected_chat;
+        let chat_id = self.chatlist.selected_chat;
         let (Some(jid), Some(proto)) = (
             self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
             self.session.protocol_ids.get(&msg_id).cloned(),
@@ -45,7 +45,7 @@ impl App {
             choice_id,
             choice_text: choice_text.clone(),
         });
-        self.sent_counter += 1;
+        self.conversation.sent_counter += 1;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));

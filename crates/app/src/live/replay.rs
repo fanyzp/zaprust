@@ -505,7 +505,7 @@ fn archive_load_replay() {
             if frame_ms > worst_slice_ms {
                 worst_slice_ms = frame_ms;
             }
-        } else if !app.chats.is_empty() && stage0_ms == 0.0 {
+        } else if !app.chatlist.chats.is_empty() && stage0_ms == 0.0 {
             stage0_ms = frame_ms;
         }
         let staging =
@@ -526,7 +526,7 @@ fn archive_load_replay() {
         "staged apply: {slices} slices, wall {apply_ms:.0} ms, worst slice {worst_slice_ms:.2} ms"
     );
     println!("total (snapshot + apply): wall {:.0} ms", snapshot_ms + apply_ms);
-    assert_eq!(app.chats.len(), 1_000, "every archived chat is listed");
+    assert_eq!(app.chatlist.chats.len(), 1_000, "every archived chat is listed");
     assert_eq!(total_messages, 20_000, "every archived message was seeded");
     assert_eq!(
         session.msg_index_complete.len(),

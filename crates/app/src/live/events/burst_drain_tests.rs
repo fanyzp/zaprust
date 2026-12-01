@@ -164,7 +164,7 @@ fn status_view_sends_no_receipt_when_read_receipts_are_off() {
     let status = viewed_status("st-off", CHAT_JID);
     app.mark_status_viewed(&status);
     assert!(
-        app.updates.viewed.contains("st-off"),
+        app.panels.updates.viewed.contains("st-off"),
         "the local viewed mark lands regardless of the toggle"
     );
     assert!(
@@ -212,7 +212,7 @@ fn a_status_view_whose_receipt_dispatch_fails_is_not_marked_viewed() {
     drop(cmd_rx);
     app.mark_status_viewed(&viewed_status("st-dead", CHAT_JID));
     assert!(
-        !app.updates.viewed.contains("st-dead"),
+        !app.panels.updates.viewed.contains("st-dead"),
         "a view whose receipt never left must not spend the once-guard"
     );
     let notice = app.notice.as_ref().expect("a notice stands");
@@ -244,7 +244,7 @@ fn a_status_read_self_receipt_marks_the_feed_status_viewed() {
     .unwrap();
     drain_all(&mut app, &ctx);
     assert!(
-        app.updates.viewed.contains("st-phone"),
+        app.panels.updates.viewed.contains("st-phone"),
         "a status viewed on the phone counts as viewed here"
     );
     let sent_back: Vec<BackendCommand> = std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
@@ -274,7 +274,7 @@ fn a_status_read_receipt_records_the_viewer_of_my_status() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let viewers = app.updates.status_viewers.get("st-mine").expect("the viewer is recorded");
+    let viewers = app.panels.updates.status_viewers.get("st-mine").expect("the viewer is recorded");
     assert_eq!(viewers, &vec![(CHAT_JID.to_owned(), BASE_TS + 120)]);
     let sent_back: Vec<BackendCommand> = std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
     assert!(
@@ -310,14 +310,14 @@ fn a_repeat_status_view_refreshes_instead_of_double_counting() {
         .unwrap();
     }
     drain_all(&mut app, &ctx);
-    let viewers = app.updates.status_viewers.get("st-mine").expect("the viewer is recorded");
+    let viewers = app.panels.updates.status_viewers.get("st-mine").expect("the viewer is recorded");
     assert_eq!(
         viewers,
         &vec![(CHAT_JID.to_owned(), BASE_TS + 300)],
         "one entry per viewer, at their latest view"
     );
     assert!(
-        !app.updates.status_viewers.contains_key("st-other"),
+        !app.panels.updates.status_viewers.contains_key("st-other"),
         "no viewer record for a status that is not mine or not held"
     );
 }
@@ -339,10 +339,10 @@ fn a_revoked_status_takes_its_viewers_with_it() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    assert!(app.updates.status_viewers.contains_key("st-mine"));
+    assert!(app.panels.updates.status_viewers.contains_key("st-mine"));
     app.apply_status_revoked("st-mine");
     assert!(
-        !app.updates.status_viewers.contains_key("st-mine"),
+        !app.panels.updates.status_viewers.contains_key("st-mine"),
         "the viewers leave with the revoked status"
     );
 }
@@ -359,14 +359,14 @@ fn a_status_mute_from_another_device_is_adopted() {
         .unwrap();
     drain_all(&mut app, &ctx);
     assert!(
-        app.updates.status_muted.contains(CHAT_JID),
+        app.panels.updates.status_muted.contains(CHAT_JID),
         "a phone-side mute files the author under Muted here"
     );
     tx.send(BackendEvent::StatusMuteChanged { author_jid: CHAT_JID.to_owned(), muted: false })
         .unwrap();
     drain_all(&mut app, &ctx);
     assert!(
-        !app.updates.status_muted.contains(CHAT_JID),
+        !app.panels.updates.status_muted.contains(CHAT_JID),
         "a phone-side unmute files the author back"
     );
     let sent_back: Vec<BackendCommand> = std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
@@ -487,17 +487,17 @@ fn status_audience_posts_only_to_saved_contacts() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    app.updates.status_privacy_mode = "contacts".to_owned();
-    app.updates.draft = "hello contacts".to_owned();
+    app.panels.updates.status_privacy_mode = "contacts".to_owned();
+    app.panels.updates.draft = "hello contacts".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
         vec![vec![SAVED_JID.to_owned()]],
         "contacts mode posts to the saved contact only, not to every DM partner"
     );
-    app.updates.status_privacy_mode = "except".to_owned();
-    app.updates.status_privacy_list = vec![STRANGER_DM_JID.to_owned()];
-    app.updates.draft = "hello except".to_owned();
+    app.panels.updates.status_privacy_mode = "except".to_owned();
+    app.panels.updates.status_privacy_list = vec![STRANGER_DM_JID.to_owned()];
+    app.panels.updates.draft = "hello except".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -516,16 +516,16 @@ fn status_audience_posts_only_to_saved_contacts() {
 #[test]
 fn a_status_post_in_flight_at_session_end_does_not_disable_the_next_sessions_composer() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
-    app.updates.draft = "hello".to_owned();
-    app.updates.status_privacy_mode = "share_with".to_owned();
-    app.updates.status_privacy_list = vec![CHAT_JID.to_owned()];
+    app.panels.updates.draft = "hello".to_owned();
+    app.panels.updates.status_privacy_mode = "share_with".to_owned();
+    app.panels.updates.status_privacy_list = vec![CHAT_JID.to_owned()];
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
         vec![vec![CHAT_JID.to_owned()]],
         "control: a PostTextStatus command left for the DM recipient"
     );
-    assert!(app.updates.posting, "control: the post is in flight");
+    assert!(app.panels.updates.posting, "control: the post is in flight");
     // The session ends with the post unsettled: its
     // event channel drops with the session, so no
     // outcome for it can ever land.
@@ -534,7 +534,7 @@ fn a_status_post_in_flight_at_session_end_does_not_disable_the_next_sessions_com
     // Discriminating assert: the posting flag is
     // released at the boundary.
     assert!(
-        !app.updates.posting,
+        !app.panels.updates.posting,
         "the ended session's in-flight post does not disable the next session's composer"
     );
 }
@@ -549,16 +549,16 @@ fn a_status_post_in_flight_at_session_end_does_not_disable_the_next_sessions_com
 #[test]
 fn a_status_post_in_flight_at_a_crash_does_not_disable_the_restarted_runs_composer() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
-    app.updates.draft = "hello".to_owned();
-    app.updates.status_privacy_mode = "share_with".to_owned();
-    app.updates.status_privacy_list = vec![CHAT_JID.to_owned()];
+    app.panels.updates.draft = "hello".to_owned();
+    app.panels.updates.status_privacy_mode = "share_with".to_owned();
+    app.panels.updates.status_privacy_list = vec![CHAT_JID.to_owned()];
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
         vec![vec![CHAT_JID.to_owned()]],
         "control: a PostTextStatus command left for the DM recipient"
     );
-    assert!(app.updates.posting, "control: the post is in flight");
+    assert!(app.panels.updates.posting, "control: the post is in flight");
     // The backend crashes and restarts on the same
     // session object: the dead run's outcome for the
     // post can never land.
@@ -568,7 +568,7 @@ fn a_status_post_in_flight_at_a_crash_does_not_disable_the_restarted_runs_compos
     // Discriminating assert: the posting flag is
     // released at the crash boundary.
     assert!(
-        !app.updates.posting,
+        !app.panels.updates.posting,
         "the crashed run's in-flight post does not disable the restarted run's composer"
     );
 }
@@ -592,17 +592,17 @@ fn status_except_mode_canonicalizes_the_exception_list() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    app.updates.status_privacy_mode = "except".to_owned();
-    app.updates.status_privacy_list = vec![PERSON_A_LID.to_owned()];
-    app.updates.draft = "hello except lid".to_owned();
+    app.panels.updates.status_privacy_mode = "except".to_owned();
+    app.panels.updates.status_privacy_list = vec![PERSON_A_LID.to_owned()];
+    app.panels.updates.draft = "hello except lid".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
         vec![vec![PERSON_B_JID.to_owned()]],
         "the exception under the LID form excepts person A, leaving only person B"
     );
-    app.updates.status_privacy_list = vec![SAVED_JID.to_owned()];
-    app.updates.draft = "hello except pn".to_owned();
+    app.panels.updates.status_privacy_list = vec![SAVED_JID.to_owned()];
+    app.panels.updates.draft = "hello except pn".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -633,8 +633,8 @@ fn status_except_mode_excludes_once_a_late_report_teaches_the_form() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    app.updates.status_privacy_mode = "except".to_owned();
-    app.updates.status_privacy_list = vec![PERSON_A_LID.to_owned()];
+    app.panels.updates.status_privacy_mode = "except".to_owned();
+    app.panels.updates.status_privacy_list = vec![PERSON_A_LID.to_owned()];
     assert_eq!(
         app.session.live.as_ref().unwrap().saved_contact_forms.get(PERSON_A_LID),
         None,
@@ -659,7 +659,7 @@ fn status_except_mode_excludes_once_a_late_report_teaches_the_form() {
         Some(SAVED_JID),
         "the re-report teaches the form map A's LID edge"
     );
-    app.updates.draft = "hello except late form".to_owned();
+    app.panels.updates.draft = "hello except late form".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -703,17 +703,17 @@ fn status_except_mode_excludes_a_both_forms_contact_under_either_form() {
         ],
         "one picker row per person: A's two forms are one row under the canonical JID"
     );
-    app.updates.status_privacy_mode = "except".to_owned();
-    app.updates.status_privacy_list = vec![PERSON_A_LID.to_owned()];
-    app.updates.draft = "hello except lid form".to_owned();
+    app.panels.updates.status_privacy_mode = "except".to_owned();
+    app.panels.updates.status_privacy_list = vec![PERSON_A_LID.to_owned()];
+    app.panels.updates.draft = "hello except lid form".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
         vec![vec![PERSON_B_JID.to_owned()]],
         "the exception under the LID form leaves person A with nothing"
     );
-    app.updates.status_privacy_list = vec![SAVED_JID.to_owned()];
-    app.updates.draft = "hello except pn form".to_owned();
+    app.panels.updates.status_privacy_list = vec![SAVED_JID.to_owned()];
+    app.panels.updates.draft = "hello except pn form".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -747,8 +747,8 @@ fn status_except_mode_follows_a_contact_to_their_new_number() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    app.updates.status_privacy_mode = "except".to_owned();
-    app.updates.status_privacy_list = vec![PERSON_A_LID.to_owned()];
+    app.panels.updates.status_privacy_mode = "except".to_owned();
+    app.panels.updates.status_privacy_list = vec![PERSON_A_LID.to_owned()];
     // The re-point lands: one entry under the new number,
     // the LID as its alternate, no entry under the old.
     tx.send(BackendEvent::SavedContacts {
@@ -775,15 +775,15 @@ fn status_except_mode_follows_a_contact_to_their_new_number() {
         None,
         "the old number has no form edge any more"
     );
-    app.updates.draft = "hello except repoint".to_owned();
+    app.panels.updates.draft = "hello except repoint".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
         vec![vec![PERSON_B_JID.to_owned()]],
         "the LID-form exception excepts person A at the new number too: neither number receives the post"
     );
-    app.updates.status_privacy_list = vec![PERSON_A_NEW.to_owned()];
-    app.updates.draft = "hello except new row".to_owned();
+    app.panels.updates.status_privacy_list = vec![PERSON_A_NEW.to_owned()];
+    app.panels.updates.draft = "hello except new row".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -824,7 +824,7 @@ fn status_except_mode_follows_an_exception_recorded_under_the_old_number() {
     );
     app.set_status_privacy("except", vec![PERSON_A_OLD.to_owned()]);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         vec![PERSON_A_OLD.to_owned()],
         "the editor stores the exception under the person's number"
     );
@@ -844,7 +844,7 @@ fn status_except_mode_follows_an_exception_recorded_under_the_old_number() {
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         vec![PERSON_A_NEW.to_owned()],
         "the stored exception followed the person to the new number"
     );
@@ -853,7 +853,7 @@ fn status_except_mode_follows_an_exception_recorded_under_the_old_number() {
         vec![("except".to_owned(), vec![PERSON_A_NEW.to_owned()])],
         "the healed list is re-sent so the account record heals too"
     );
-    app.updates.draft = "hello except old placement".to_owned();
+    app.panels.updates.draft = "hello except old placement".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -898,7 +898,7 @@ fn status_share_with_mode_follows_a_choice_recorded_under_the_old_number() {
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         vec![PERSON_A_NEW.to_owned()],
         "the stored choice followed the person to the new number"
     );
@@ -907,7 +907,7 @@ fn status_share_with_mode_follows_a_choice_recorded_under_the_old_number() {
         vec![("share_with".to_owned(), vec![PERSON_A_NEW.to_owned()])],
         "the healed list is re-sent so the account record heals too"
     );
-    app.updates.draft = "hello share with old placement".to_owned();
+    app.panels.updates.draft = "hello share with old placement".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -923,7 +923,7 @@ fn status_share_with_mode_follows_a_choice_recorded_under_the_old_number() {
     tx.send(BackendEvent::PrivacyState(state)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         vec![PERSON_A_NEW.to_owned()],
         "the read-back shows the healed list"
     );
@@ -970,7 +970,7 @@ fn status_list_adopted_after_a_repoint_follows_the_person() {
     tx.send(BackendEvent::PrivacyState(state)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         vec![PERSON_A_NEW.to_owned()],
         "the adopted entry followed the person across both number changes"
     );
@@ -979,7 +979,7 @@ fn status_list_adopted_after_a_repoint_follows_the_person() {
         vec![("except".to_owned(), vec![PERSON_A_NEW.to_owned()])],
         "the heal is re-sent so the account record follows too"
     );
-    app.updates.draft = "hello adopted exception".to_owned();
+    app.panels.updates.draft = "hello adopted exception".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -1025,12 +1025,12 @@ fn saved_contacts_report_without_a_repoint_leaves_the_status_list_alone() {
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         vec![PERSON_A_OLD.to_owned()],
         "no re-point: the stored list is byte-identical"
     );
     assert!(status_privacy_writes(&cmd_rx).is_empty(), "no re-point: nothing is dispatched");
-    app.updates.draft = "hello no repoint".to_owned();
+    app.panels.updates.draft = "hello no repoint".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -1087,7 +1087,7 @@ fn status_except_mode_follows_an_exception_when_the_number_is_resaved_in_the_sam
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         vec![PERSON_A_NEW.to_owned()],
         "the stored exception followed person A to the new number"
     );
@@ -1096,7 +1096,7 @@ fn status_except_mode_follows_an_exception_when_the_number_is_resaved_in_the_sam
         vec![("except".to_owned(), vec![PERSON_A_NEW.to_owned()])],
         "the healed list is re-sent so the account record heals too"
     );
-    app.updates.draft = "hello atomic except".to_owned();
+    app.panels.updates.draft = "hello atomic except".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -1142,7 +1142,7 @@ fn status_share_with_mode_follows_a_choice_when_the_number_is_resaved_in_the_sam
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         vec![PERSON_A_NEW.to_owned()],
         "the stored choice followed person A to the new number"
     );
@@ -1151,7 +1151,7 @@ fn status_share_with_mode_follows_a_choice_when_the_number_is_resaved_in_the_sam
         vec![("share_with".to_owned(), vec![PERSON_A_NEW.to_owned()])],
         "the healed list is re-sent so the account record heals too"
     );
-    app.updates.draft = "hello atomic share with".to_owned();
+    app.panels.updates.draft = "hello atomic share with".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -1200,7 +1200,7 @@ fn status_share_with_entry_drops_when_its_person_leaves_and_the_number_is_resave
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         Vec::<String>::new(),
         "the entry naming the vanished person's number drops out of the list"
     );
@@ -1209,13 +1209,13 @@ fn status_share_with_entry_drops_when_its_person_leaves_and_the_number_is_resave
         vec![("share_with".to_owned(), Vec::<String>::new())],
         "the healed list is re-sent so the account record drops it too"
     );
-    app.updates.draft = "hello vanished share with".to_owned();
+    app.panels.updates.draft = "hello vanished share with".to_owned();
     app.post_my_status();
     assert!(
         posted_recipients(&cmd_rx).is_empty(),
         "the post delivers to nobody, in particular not to B at the recycled number"
     );
-    assert!(app.updates.error.is_some(), "the post refuses with the no-recipients error");
+    assert!(app.panels.updates.error.is_some(), "the post refuses with the no-recipients error");
 }
 
 /// The
@@ -1252,7 +1252,7 @@ fn status_except_entry_drops_when_its_person_leaves_and_the_number_is_resaved() 
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         Vec::<String>::new(),
         "the vanished person's exception drops out of the list"
     );
@@ -1261,7 +1261,7 @@ fn status_except_entry_drops_when_its_person_leaves_and_the_number_is_resaved() 
         vec![("except".to_owned(), Vec::<String>::new())],
         "the healed list is re-sent so the account record drops it too"
     );
-    app.updates.draft = "hello vanished except".to_owned();
+    app.panels.updates.draft = "hello vanished except".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -1371,7 +1371,7 @@ fn status_except_mode_follows_the_first_move_of_a_same_step_number_handoff() {
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         vec![SHARED_NUMBER.to_owned()],
         "the stored exception followed person A to the number they took, not one move further"
     );
@@ -1380,7 +1380,7 @@ fn status_except_mode_follows_the_first_move_of_a_same_step_number_handoff() {
         vec![("except".to_owned(), vec![SHARED_NUMBER.to_owned()])],
         "the healed list re-sent to the account record names person A's new number"
     );
-    app.updates.draft = "hello handoff chain".to_owned();
+    app.panels.updates.draft = "hello handoff chain".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -1430,7 +1430,7 @@ fn status_share_with_mode_follows_each_person_across_a_same_step_number_swap() {
     .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         vec![PERSON_B_NUMBER.to_owned()],
         "the stored choice followed person A to the number they took in the swap"
     );
@@ -1439,7 +1439,7 @@ fn status_share_with_mode_follows_each_person_across_a_same_step_number_swap() {
         vec![("share_with".to_owned(), vec![PERSON_B_NUMBER.to_owned()])],
         "the healed list is re-sent so the account record heals too"
     );
-    app.updates.draft = "hello swap".to_owned();
+    app.panels.updates.draft = "hello swap".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -1487,7 +1487,7 @@ fn status_list_adopted_after_two_repoints_still_walks_the_whole_chain() {
     tx.send(BackendEvent::PrivacyState(state)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         vec![PERSON_A_THIRD.to_owned()],
         "the adopted entry walked both retired edges and landed on the current number"
     );
@@ -1496,7 +1496,7 @@ fn status_list_adopted_after_two_repoints_still_walks_the_whole_chain() {
         vec![("except".to_owned(), vec![PERSON_A_THIRD.to_owned()])],
         "the heal is re-sent so the account record follows too"
     );
-    app.updates.draft = "hello adopted chain".to_owned();
+    app.panels.updates.draft = "hello adopted chain".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -1568,7 +1568,7 @@ fn status_except_mode_follows_a_record_adopted_after_the_intermediate_number_was
     tx.send(BackendEvent::PrivacyState(state)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         vec![PERSON_P_THIRD.to_owned()],
         "the adopted entry followed both of P's moves and landed on pn3, not on pn2's new holder"
     );
@@ -1577,7 +1577,7 @@ fn status_except_mode_follows_a_record_adopted_after_the_intermediate_number_was
         vec![("except".to_owned(), vec![PERSON_P_THIRD.to_owned()])],
         "the heal re-sent to the account record names pn3, not R"
     );
-    app.updates.draft = "hello late adoption".to_owned();
+    app.panels.updates.draft = "hello late adoption".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -1638,7 +1638,7 @@ fn status_share_with_mode_follows_a_record_adopted_after_the_intermediate_number
     tx.send(BackendEvent::PrivacyState(state)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.updates.status_privacy_list,
+        app.panels.updates.status_privacy_list,
         vec![PERSON_P_THIRD.to_owned()],
         "the adopted choice followed both of P's moves and landed on pn3, not on pn2's new holder"
     );
@@ -1647,7 +1647,7 @@ fn status_share_with_mode_follows_a_record_adopted_after_the_intermediate_number
         vec![("share_with".to_owned(), vec![PERSON_P_THIRD.to_owned()])],
         "the heal re-sent to the account record names pn3, not R"
     );
-    app.updates.draft = "hello late adoption".to_owned();
+    app.panels.updates.draft = "hello late adoption".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -1672,8 +1672,8 @@ fn status_audience_shrinks_when_a_contact_is_removed() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    app.updates.status_privacy_mode = "contacts".to_owned();
-    app.updates.draft = "hello both".to_owned();
+    app.panels.updates.status_privacy_mode = "contacts".to_owned();
+    app.panels.updates.draft = "hello both".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -1685,7 +1685,7 @@ fn status_audience_shrinks_when_a_contact_is_removed() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    app.updates.draft = "hello after removal".to_owned();
+    app.panels.updates.draft = "hello after removal".to_owned();
     app.post_my_status();
     assert_eq!(
         posted_recipients(&cmd_rx),
@@ -1978,7 +1978,7 @@ pub(super) fn resend_redispatches_a_failed_text_echo_only() {
     tx.send(dm_upsert(CHAT_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHAT_JID);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     {
         let session = app.session.live.as_mut().unwrap();
         let failed = Message {
@@ -2178,7 +2178,7 @@ pub(super) fn send_failure_restores_the_text_into_an_empty_draft_only() {
     fail(&tx, "3EB0FA11URE0000000002");
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.composer.chat_drafts.get(&other_id).map(String::as_str),
+        app.conversation.composer.chat_drafts.get(&other_id).map(String::as_str),
         Some("restore me"),
         "the failed text returns to its chat's draft"
     );
@@ -2192,11 +2192,11 @@ pub(super) fn send_failure_restores_the_text_into_an_empty_draft_only() {
         };
         session.messages.entry(other_id).or_default().push((BASE_TS + 60, echo));
     }
-    app.composer.chat_drafts.insert(other_id, "typed since".to_owned());
+    app.conversation.composer.chat_drafts.insert(other_id, "typed since".to_owned());
     fail(&tx, "3EB0FA11URE0000000003");
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.composer.chat_drafts.get(&other_id).map(String::as_str),
+        app.conversation.composer.chat_drafts.get(&other_id).map(String::as_str),
         Some("typed since"),
         "a non-empty draft is never clobbered"
     );
@@ -2303,12 +2303,12 @@ pub(super) fn first_chat_landing_adopts_the_selection() {
         })
     };
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = 0;
-    app.chats.clear();
-    app.conversation.clear();
+    app.chatlist.selected_chat = 0;
+    app.chatlist.chats.clear();
+    app.conversation.conversation.clear();
     tx.send(upsert(CHAT_JID, "First Chat")).unwrap();
     drain_all(&mut app, &ctx);
-    assert_eq!(app.selected_chat, jid_id(CHAT_JID), "the first chat is adopted");
+    assert_eq!(app.chatlist.selected_chat, jid_id(CHAT_JID), "the first chat is adopted");
     // A message for the adopted chat reaches the open
     // conversation with no click anywhere.
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
@@ -2321,12 +2321,12 @@ pub(super) fn first_chat_landing_adopts_the_selection() {
     )))
     .unwrap();
     drain_all(&mut app, &ctx);
-    assert_eq!(app.conversation.len(), 1, "the adopted chat's stream loads");
+    assert_eq!(app.conversation.conversation.len(), 1, "the adopted chat's stream loads");
     // A second chat landing later never steals it.
     const OTHER: &str = "6289999999999@s.whatsapp.net";
     tx.send(upsert(OTHER, "Second Chat")).unwrap();
     drain_all(&mut app, &ctx);
-    assert_eq!(app.selected_chat, jid_id(CHAT_JID), "the selection stays adopted");
+    assert_eq!(app.chatlist.selected_chat, jid_id(CHAT_JID), "the selection stays adopted");
 }
 
 /// v1.6.12: the identity discipline on titles. A direct
@@ -2797,6 +2797,7 @@ pub(super) fn missed_call_event_names_the_caller_in_a_notice() {
     tx.send(incoming("m-1", BASE_TS)).unwrap();
     drain_all(&mut app, &ctx);
     let title = app
+        .chatlist
         .chats
         .iter()
         .find(|c| c.id == jid_id(CHAT_JID))
@@ -3107,7 +3108,7 @@ pub(super) fn view_once_caption_stays_out_of_preview_popups_and_archive() {
         .unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHAT_JID);
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(chat.preview, core::model::VIEW_ONCE_PREVIEW, "the preview is the placeholder");
     assert!(!chat.preview.contains("secret"), "the caption must not be the preview");
 
@@ -3251,7 +3252,7 @@ pub(super) fn photo_fetch_sends_the_command_with_the_archived_reference() {
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(photo_message("ph-1", BASE_TS, false))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "ph-1");
 
     assert_eq!(app.photo_tile(mid), crate::media::PhotoTile::Idle);
@@ -3284,7 +3285,7 @@ pub(super) fn photo_bytes_install_the_real_texture() {
     assert_eq!(app.photo_tile(mid), crate::media::PhotoTile::Demo, "test mode fixture");
 
     make_real(&mut app);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     app.ensure_photo_fetch(mid);
     tx.send(BackendEvent::PhotoBytes {
         chat_jid: CHAT_JID.to_owned(),
@@ -3308,7 +3309,7 @@ pub(super) fn photo_fetch_failure_marks_the_tile_failed() {
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(photo_message("ph-1", BASE_TS, false))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "ph-1");
 
     app.ensure_photo_fetch(mid);
@@ -3347,7 +3348,7 @@ pub(super) fn voice_play_fetches_with_the_archived_reference() {
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(voice_message("vn-1", BASE_TS))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "vn-1");
 
     app.toggle_voice(mid);
@@ -3377,7 +3378,7 @@ pub(super) fn voice_bytes_start_the_playback_engine() {
     app.media.voice_sink = crate::player::VoiceSink::Null;
     tx.send(BackendEvent::MessageUpsert(voice_message("vn-1", BASE_TS))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "vn-1");
 
     app.toggle_voice(mid);
@@ -3408,7 +3409,7 @@ pub(super) fn voice_failures_mark_the_note_failed() {
     app.media.voice_sink = crate::player::VoiceSink::Null;
     tx.send(BackendEvent::MessageUpsert(voice_message("vn-1", BASE_TS))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "vn-1");
 
     app.toggle_voice(mid);
@@ -3495,7 +3496,7 @@ pub(super) fn view_once_close_after_shown_pixels_spends_the_view() {
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(photo_message("vo-ph", BASE_TS, true))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "vo-ph");
 
     app.ensure_photo_fetch(mid);
@@ -3614,7 +3615,7 @@ pub(super) fn video_fetch_sends_the_command_with_the_archived_reference() {
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(video_message("vid-1", BASE_TS, false, true))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "vid-1");
 
     assert_eq!(app.video_play_route(mid), crate::media::VideoPlayRoute::Idle);
@@ -3657,7 +3658,7 @@ pub(super) fn video_fetch_failure_marks_the_route_failed() {
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(video_message("vid-1", BASE_TS, false, false))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "vid-1");
 
     app.ensure_video_fetch(mid, false);
@@ -3693,7 +3694,7 @@ pub(super) fn poster_fetch_lands_as_the_videos_thumbnail() {
     live.video_height = Some(720);
     tx.send(BackendEvent::MessageUpsert(live)).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "vid-p");
     {
         let session = app.session.live.as_ref().unwrap();
@@ -3749,7 +3750,7 @@ pub(super) fn poster_fetch_failure_stays_neutral() {
     });
     tx.send(BackendEvent::MessageUpsert(live)).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "vid-p");
     app.ensure_poster_fetch(mid);
     // Whatever the harness raised before is not this test's
@@ -3869,7 +3870,7 @@ pub(super) fn failed_sticker_retries_on_demand() {
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(sticker_message("stk-1", false))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "stk-1");
     app.ensure_sticker_fetch(mid);
     // Other commands may already be queued; scan for the
@@ -3915,7 +3916,7 @@ pub(super) fn view_once_sticker_spends_when_its_bytes_land() {
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(sticker_message("stk-vo", true))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "stk-vo");
     tx.send(BackendEvent::StickerBytes {
         chat_jid: CHAT_JID.to_owned(),
@@ -3943,7 +3944,7 @@ pub(super) fn verified_badge_requires_the_top_tier() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
     make_real(&mut app);
     let chat_id = jid_id(CHAT_JID);
-    app.chats.push(to_chat(&backend::LiveChat {
+    app.chatlist.chats.push(to_chat(&backend::LiveChat {
         jid: CHAT_JID.to_owned(),
         kind: backend::LiveChatKind::Dm,
         title: "Sender".to_owned(),
@@ -3979,7 +3980,7 @@ pub(super) fn verified_badge_requires_the_top_tier() {
     .unwrap();
     drain_all(&mut app, &ctx);
     app.apply_verified_badges();
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert!(
         !chat.verified,
         "a proven certified name alone does not badge: every business account holds one"
@@ -4003,7 +4004,7 @@ pub(super) fn verified_badge_requires_the_top_tier() {
         assert_eq!(session.verified_names.get(CHAT_JID).map(String::as_str), Some("Toko Berkah"));
     }
     app.apply_verified_badges();
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert!(!chat.verified, "the name in the book is not the badge");
     // A lower asserted tier does not badge either.
     let mut low = LiveMessage::text(
@@ -4019,7 +4020,7 @@ pub(super) fn verified_badge_requires_the_top_tier() {
     tx.send(BackendEvent::MessageUpsert(low)).unwrap();
     drain_all(&mut app, &ctx);
     app.apply_verified_badges();
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert!(!chat.verified, "a low asserted tier is not the badge");
     // The top tier badges.
     let mut high = LiveMessage::text(
@@ -4035,7 +4036,7 @@ pub(super) fn verified_badge_requires_the_top_tier() {
     tx.send(BackendEvent::MessageUpsert(high)).unwrap();
     drain_all(&mut app, &ctx);
     app.apply_verified_badges();
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert!(chat.verified, "the top asserted tier badges the chat");
     // A later assertion below the top tier retracts the
     // badge within the same session: the
@@ -4053,7 +4054,7 @@ pub(super) fn verified_badge_requires_the_top_tier() {
     tx.send(BackendEvent::MessageUpsert(downgraded)).unwrap();
     drain_all(&mut app, &ctx);
     app.apply_verified_badges();
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert!(!chat.verified, "a later low assertion retracts the badge");
 }
 
@@ -4069,7 +4070,7 @@ pub(super) fn verified_badge_resolves_the_assertion_across_jid_forms() {
     let (mut app, _tx, _ctx, _cmd_rx) = live_app();
     make_real(&mut app);
     let chat_id = jid_id(CHAT_JID);
-    app.chats.push(to_chat(&backend::LiveChat {
+    app.chatlist.chats.push(to_chat(&backend::LiveChat {
         jid: CHAT_JID.to_owned(),
         kind: backend::LiveChatKind::Dm,
         title: "Sender".to_owned(),
@@ -4098,7 +4099,7 @@ pub(super) fn verified_badge_resolves_the_assertion_across_jid_forms() {
         session.verified_levels.insert(LID_JID.to_owned(), "high".to_owned());
     }
     app.apply_verified_badges();
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert!(chat.verified, "the LID-form top-tier assertion badges the PN-keyed chat");
     // A downgrade under the chat's own form retracts it:
     // the exact form is read first.
@@ -4109,7 +4110,7 @@ pub(super) fn verified_badge_resolves_the_assertion_across_jid_forms() {
         .verified_levels
         .insert(CHAT_JID.to_owned(), "low".to_owned());
     app.apply_verified_badges();
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert!(!chat.verified, "the exact-form downgrade retracts the badge");
 }
 
@@ -4126,7 +4127,7 @@ pub(super) fn verified_badge_withholds_on_a_counterpart_downgrade() {
     let (mut app, _tx, _ctx, _cmd_rx) = live_app();
     make_real(&mut app);
     let chat_id = jid_id(CHAT_JID);
-    app.chats.push(to_chat(&backend::LiveChat {
+    app.chatlist.chats.push(to_chat(&backend::LiveChat {
         jid: CHAT_JID.to_owned(),
         kind: backend::LiveChatKind::Dm,
         title: "Sender".to_owned(),
@@ -4155,7 +4156,7 @@ pub(super) fn verified_badge_withholds_on_a_counterpart_downgrade() {
         session.verified_levels.insert(LID_JID.to_owned(), "low".to_owned());
     }
     app.apply_verified_badges();
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert!(!chat.verified, "a counterpart downgrade withholds the badge");
     // Once the counterpart form asserts the top tier
     // too, the assertion is unambiguous and badges.
@@ -4166,7 +4167,7 @@ pub(super) fn verified_badge_withholds_on_a_counterpart_downgrade() {
         .verified_levels
         .insert(LID_JID.to_owned(), "high".to_owned());
     app.apply_verified_badges();
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert!(chat.verified, "agreement at the top tier badges the chat");
 }
 
@@ -4179,7 +4180,7 @@ pub(super) fn verified_badge_withholds_on_a_counterpart_downgrade() {
 #[test]
 pub(super) fn self_chat_dock_title_carries_the_you_suffix() {
     let (mut app, _tx, _ctx, _cmd_rx) = live_app();
-    app.my_profile.name = "Rifan".to_owned();
+    app.panels.my_profile.name = "Rifan".to_owned();
     let own_jid = backend::fake::FAKE_OWN_JID;
     let live_chat = |jid: &str, title: &str| backend::LiveChat {
         jid: jid.to_owned(),
@@ -4220,7 +4221,7 @@ pub(super) fn view_once_video_bytes_start_a_real_player() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
     tx.send(BackendEvent::MessageUpsert(video_message("vid-vo", BASE_TS, true, true))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "vid-vo");
 
     app.ensure_video_fetch(mid, true);
@@ -4276,7 +4277,7 @@ pub(super) fn view_once_video_fetch_is_refused_in_a_real_session() {
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(video_message("vid-vo", BASE_TS, true, true))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "vid-vo");
 
     app.ensure_video_fetch(mid, true);
@@ -4301,7 +4302,7 @@ pub(super) fn view_once_video_close_without_presentation_keeps_the_view() {
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(video_message("vid-vo", BASE_TS, true, true))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     app.sync_conversation();
     let mid = message_id(CHAT_JID, "vid-vo");
     app.media.viewing_photo = Some(mid);
@@ -4330,7 +4331,7 @@ pub(super) fn view_once_video_close_after_presentation_spends_the_view() {
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(video_message("vid-vo", BASE_TS, true, true))).unwrap();
     drain_all(&mut app, &ctx);
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     app.sync_conversation();
     let mid = message_id(CHAT_JID, "vid-vo");
     app.media.video_bytes.insert(mid, vec![1, 2, 3]);
@@ -4417,7 +4418,7 @@ pub(super) fn preview_falls_back_to_the_view_once_placeholder() {
     tx.send(incoming("m2", BASE_TS + 10)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(
-        app.chats.iter().find(|c| c.id == chat_id).unwrap().preview,
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview,
         "message m2",
         "the newer text message previews as itself"
     );
@@ -4427,7 +4428,7 @@ pub(super) fn preview_falls_back_to_the_view_once_placeholder() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(chat.preview, core::model::VIEW_ONCE_PREVIEW, "the fallback is the placeholder");
     let session = app.session.live.as_ref().unwrap();
     let stored = session.store.as_ref().unwrap().chats().unwrap();
@@ -4449,7 +4450,7 @@ pub(super) fn preview_falls_back_to_the_view_once_placeholder() {
 pub(super) fn burst_drains_over_multiple_frames_in_order() {
     const TOTAL: i64 = 600;
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     for i in 0..TOTAL {
         tx.send(incoming(&format!("m{i}"), BASE_TS + i)).unwrap();
     }
@@ -4478,10 +4479,10 @@ pub(super) fn burst_drains_over_multiple_frames_in_order() {
         "the window starts at the oldest retained message"
     );
     assert_eq!(stored.last().unwrap().1.body, format!("message m{}", TOTAL - 1));
-    let chat = app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).unwrap();
     assert_eq!(chat.unread, u32::try_from(TOTAL).unwrap(), "every upsert counted once");
     assert_eq!(
-        app.conversation.len(),
+        app.conversation.conversation.len(),
         MIRROR_RETENTION_BACKGROUND,
         "the open conversation is rebuilt from the window"
     );
@@ -4729,7 +4730,7 @@ pub(super) fn starred_panel_rebuilds_when_a_background_star_is_revoked() {
     // The chat is never the open one in this test: its
     // panel rows come from the archive, the surface the
     // memo caches.
-    app.selected_chat = 0;
+    app.chatlist.selected_chat = 0;
     let mid = message_id(CHAT_JID, "s1");
     let mut msg = LiveMessage::text(
         "s1",
@@ -4833,7 +4834,7 @@ pub(super) fn seed_unmirrored_star(
 #[test]
 pub(super) fn starred_panel_rebuilds_when_an_unmirrored_star_is_unstarred() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = 0;
+    app.chatlist.selected_chat = 0;
     let mid = seed_unmirrored_star(&mut app, &tx, &ctx);
     let key_before = app.starred_key();
     {
@@ -4870,7 +4871,7 @@ pub(super) fn starred_panel_rebuilds_when_an_unmirrored_star_is_unstarred() {
 #[test]
 pub(super) fn starred_panel_rebuilds_when_an_unmirrored_star_is_deleted_for_me() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = 0;
+    app.chatlist.selected_chat = 0;
     let mid = seed_unmirrored_star(&mut app, &tx, &ctx);
     let key_before = app.starred_key();
     {
@@ -4909,7 +4910,7 @@ pub(super) fn starred_panel_rebuilds_when_an_unmirrored_star_is_deleted_for_me()
 #[test]
 pub(super) fn stranded_expired_star_is_deleted_by_the_archive_pass() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = 0;
+    app.chatlist.selected_chat = 0;
     let mid = message_id(CHAT_JID, "s1");
     let mut msg = LiveMessage::text(
         "s1",
@@ -4938,8 +4939,8 @@ pub(super) fn stranded_expired_star_is_deleted_by_the_archive_pass() {
             msgs.retain(|(_, m)| m.id != mid);
         }
     }
-    app.selected_chat = 0;
-    app.conversation.clear();
+    app.chatlist.selected_chat = 0;
+    app.conversation.conversation.clear();
     assert_eq!(archived_flags(&app, "s1"), store::FLAG_STARRED);
     {
         let memo = app.starred_view();
@@ -4989,7 +4990,7 @@ fn global_search_pages_past_locked_hits() {
     let mut open_chat = core::model::demo_announcement_chat();
     open_chat.id = open_id;
     open_chat.title = "Open".to_owned();
-    app.chats = vec![locked_chat, open_chat];
+    app.chatlist.chats = vec![locked_chat, open_chat];
     {
         let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
         let mut batch: Vec<(LiveMessage, i64)> = Vec::new();
@@ -5021,15 +5022,18 @@ fn global_search_pages_past_locked_hits() {
         }
         store.upsert_messages(&batch).unwrap();
     }
-    app.search = "zebra".to_owned();
+    app.chatlist.search = "zebra".to_owned();
     app.refresh_global_search();
     assert_eq!(
-        app.global_search.hits.len(),
+        app.panels.global_search.hits.len(),
         3,
         "the open chat's hits survive a locked chat owning the newest matches"
     );
-    assert!(app.global_search.hits.iter().all(|h| h.chat_id == open_id), "no locked hit is shown");
-    assert!(!app.global_search.capped, "the store was exhausted, not capped");
+    assert!(
+        app.panels.global_search.hits.iter().all(|h| h.chat_id == open_id),
+        "no locked hit is shown"
+    );
+    assert!(!app.panels.global_search.capped, "the store was exhausted, not capped");
 }
 
 /// A kept disappearing message the backend
@@ -5072,7 +5076,7 @@ fn a_receipt_advances_the_chat_rows_preview_ticks() {
     tx.send(BackendEvent::MessageUpsert(mine)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHAT_JID);
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(chat.preview_delivery, Some(core::model::Delivery::Sent), "control");
     tx.send(BackendEvent::Receipt {
         chat_jid: CHAT_JID.to_owned(),
@@ -5083,7 +5087,7 @@ fn a_receipt_advances_the_chat_rows_preview_ticks() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(
         chat.preview_delivery,
         Some(core::model::Delivery::Read),
@@ -5139,7 +5143,7 @@ fn a_receipt_after_an_archive_refresh_and_a_paging_refill_advances_the_preview_t
     .unwrap();
     drain_all(&mut app, &ctx);
     {
-        let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+        let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
         assert_eq!(chat.preview, "hello", "control: the refresh rebuilt the preview");
         assert!(chat.preview_mine, "control: the preview is the own row");
         assert_eq!(
@@ -5149,7 +5153,7 @@ fn a_receipt_after_an_archive_refresh_and_a_paging_refill_advances_the_preview_t
         );
     }
     assert!(
-        !app.preview_sources.contains_key(&chat_id),
+        !app.chatlist.preview_sources.contains_key(&chat_id),
         "control: the archive refresh removed the memo"
     );
     // Page the archive back into the mirror; the refill
@@ -5163,7 +5167,10 @@ fn a_receipt_after_an_archive_refresh_and_a_paging_refill_advances_the_preview_t
             "the refill landed the proto-tick row"
         );
     }
-    assert!(!app.preview_sources.contains_key(&chat_id), "the refill does not restore the memo");
+    assert!(
+        !app.chatlist.preview_sources.contains_key(&chat_id),
+        "the refill does not restore the memo"
+    );
     tx.send(BackendEvent::Receipt {
         chat_jid: TICK_JID.to_owned(),
         message_ids: vec!["proto-tick".to_owned()],
@@ -5185,7 +5192,7 @@ fn a_receipt_after_an_archive_refresh_and_a_paging_refill_advances_the_preview_t
             "control: the receipt applied to the mirror row"
         );
     }
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(
         chat.preview_delivery,
         Some(core::model::Delivery::Read),
@@ -5221,14 +5228,14 @@ fn a_removal_refresh_flattens_a_multiline_survivors_preview() {
     .unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHAT_JID);
-    assert_eq!(app.chats.iter().find(|c| c.id == chat_id).unwrap().preview, "newest");
+    assert_eq!(app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().preview, "newest");
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "newest".to_owned(),
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
     assert_eq!(chat.preview, "line one line two", "the row's preview is flattened");
     let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
     let archived = store.chats().unwrap();
@@ -5305,7 +5312,7 @@ fn seed_media_files(chat_jid: &str, message_id: &str) -> (std::path::PathBuf, st
 #[test]
 pub(super) fn archive_pass_removes_the_expired_rows_media_files() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = 0;
+    app.chatlist.selected_chat = 0;
     for (pid, expires) in [("dl1", BASE_TS + 100), ("dl2", BASE_TS + 100), ("dl3", 4_000_000_000)] {
         let mut msg = LiveMessage::text(
             pid,
@@ -5341,8 +5348,8 @@ pub(super) fn archive_pass_removes_the_expired_rows_media_files() {
             msgs.retain(|(_, m)| !mids.contains(&m.id));
         }
     }
-    app.selected_chat = 0;
-    app.conversation.clear();
+    app.chatlist.selected_chat = 0;
+    app.conversation.conversation.clear();
     let (dl1_download, dl1_cache) = seed_media_files(CHAT_JID, "dl1");
     let (dl2_download, dl2_cache) = seed_media_files(CHAT_JID, "dl2");
     let (dl3_download, dl3_cache) = seed_media_files(CHAT_JID, "dl3");
@@ -5373,7 +5380,7 @@ pub(super) fn archive_pass_removes_the_expired_rows_media_files() {
 #[test]
 pub(super) fn settled_revoke_removes_the_messages_media_files() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = 0;
+    app.chatlist.selected_chat = 0;
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "rv1",
         CHAT_JID,
@@ -5410,7 +5417,7 @@ pub(super) fn settled_revoke_removes_the_messages_media_files() {
 #[test]
 pub(super) fn settled_revoke_removes_an_unmirrored_messages_media_files() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = 0;
+    app.chatlist.selected_chat = 0;
     let mid = message_id(CHAT_JID, "rv2");
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "rv2",
@@ -5435,8 +5442,8 @@ pub(super) fn settled_revoke_removes_an_unmirrored_messages_media_files() {
             msgs.retain(|(_, m)| m.id != mid);
         }
     }
-    app.selected_chat = 0;
-    app.conversation.clear();
+    app.chatlist.selected_chat = 0;
+    app.conversation.conversation.clear();
     let (download, cache) = seed_media_files(CHAT_JID, "rv2");
 
     tx.send(BackendEvent::MessageRevoked {
@@ -5476,9 +5483,9 @@ pub(super) fn own_revoke_settle_removes_files_and_failed_revoke_keeps_them() {
     }
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHAT_JID);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.sync_conversation();
-    assert_eq!(app.conversation.len(), 2, "the chat is open with both messages");
+    assert_eq!(app.conversation.conversation.len(), 2, "the chat is open with both messages");
     let mid3 = message_id(CHAT_JID, "rv3");
     let mid4 = message_id(CHAT_JID, "rv4");
     let (rv3_download, rv3_cache) = seed_media_files(CHAT_JID, "rv3");
@@ -5486,7 +5493,7 @@ pub(super) fn own_revoke_settle_removes_files_and_failed_revoke_keeps_them() {
 
     app.delete_for_everyone(mid3);
     assert!(
-        app.conversation.iter().find(|m| m.id == mid3).unwrap().deleted,
+        app.conversation.conversation.iter().find(|m| m.id == mid3).unwrap().deleted,
         "the optimistic apply marks the message deleted"
     );
     tx.send(BackendEvent::MessageRevoked {
@@ -5495,7 +5502,7 @@ pub(super) fn own_revoke_settle_removes_files_and_failed_revoke_keeps_them() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    assert!(!app.pending_revokes.contains_key(&mid3), "the wait is settled");
+    assert!(!app.conversation.pending_revokes.contains_key(&mid3), "the wait is settled");
     assert!(!rv3_download.exists(), "the settled revoke's saved download is removed");
     assert!(!rv3_cache.exists(), "the settled revoke's cached playback file is removed");
 
@@ -5508,7 +5515,7 @@ pub(super) fn own_revoke_settle_removes_files_and_failed_revoke_keeps_them() {
     .unwrap();
     drain_all(&mut app, &ctx);
     assert!(
-        !app.conversation.iter().find(|m| m.id == mid4).unwrap().deleted,
+        !app.conversation.conversation.iter().find(|m| m.id == mid4).unwrap().deleted,
         "the failed revoke restores the message"
     );
     assert!(rv4_download.exists(), "the failed revoke keeps the saved download");
@@ -5691,7 +5698,7 @@ pub(super) fn server_pin_after_restart_persists_to_the_archive() {
 #[test]
 pub(super) fn arrival_upsert_keeps_an_entry_less_star() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = 0;
+    app.chatlist.selected_chat = 0;
     seed_unmirrored_star(&mut app, &tx, &ctx);
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "s1",
@@ -5718,7 +5725,7 @@ pub(super) fn arrival_upsert_keeps_an_entry_less_star() {
 #[test]
 pub(super) fn an_edit_in_the_same_batch_reaches_the_archive() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     tx.send(incoming("edit-1", BASE_TS)).unwrap();
     tx.send(BackendEvent::MessageEdited {
         chat_jid: CHAT_JID.to_owned(),
@@ -5744,7 +5751,7 @@ pub(super) fn an_edit_in_the_same_batch_reaches_the_archive() {
 #[test]
 pub(super) fn an_edit_in_a_later_batch_reaches_the_archive() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     tx.send(incoming("edit-2", BASE_TS)).unwrap();
     drain_all(&mut app, &ctx);
     tx.send(BackendEvent::MessageEdited {
@@ -5767,7 +5774,7 @@ pub(super) fn an_edit_in_a_later_batch_reaches_the_archive() {
 #[test]
 pub(super) fn receipt_and_edit_in_the_same_burst_still_apply() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "mine-1",
         CHAT_JID,
@@ -5812,7 +5819,7 @@ pub(super) fn receipt_and_edit_in_the_same_burst_still_apply() {
 #[test]
 pub(super) fn receipt_then_reupsert_keeps_read_ticks() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     let upsert = || {
         BackendEvent::MessageUpsert(LiveMessage::text(
             "mine-1",
@@ -6233,7 +6240,7 @@ pub(super) fn visible_chats_follow_filter_only_upserts() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     tx.send(dm_upsert(CHAT_JID)).unwrap();
     drain_all(&mut app, &ctx);
-    app.search = "hello".to_owned();
+    app.chatlist.search = "hello".to_owned();
     assert_eq!(app.visible_chats().len(), 1, "the preview matches the search");
     let mut preview_only = dm_upsert(CHAT_JID);
     if let BackendEvent::ChatUpsert(chat) = &mut preview_only {
@@ -6242,8 +6249,8 @@ pub(super) fn visible_chats_follow_filter_only_upserts() {
     tx.send(preview_only).unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.visible_chats().is_empty(), "a preview-only upsert leaves the search");
-    app.search = String::new();
-    app.filter = core::filter::ChatFilter::Unread;
+    app.chatlist.search = String::new();
+    app.chatlist.filter = core::filter::ChatFilter::Unread;
     assert!(app.visible_chats().is_empty(), "no unread chats yet");
     let mut unread_only = dm_upsert(CHAT_JID);
     if let BackendEvent::ChatUpsert(chat) = &mut unread_only {
@@ -6271,17 +6278,22 @@ pub(super) fn visible_chats_follow_a_same_count_label_swap() {
     let other_id = jid_id(OTHER_JID);
     let visible_ids = |app: &App| -> Vec<u64> {
         let indices: Vec<usize> = app.visible_chats().iter().copied().collect();
-        indices.iter().map(|&index| app.chats[index].id).collect()
+        indices.iter().map(|&index| app.chatlist.chats[index].id).collect()
     };
-    app.business.label_filter = Some("l1".to_owned());
-    app.business.chat_labels.entry(CHAT_JID.to_owned()).or_default().insert("l1".to_owned());
+    app.panels.business.label_filter = Some("l1".to_owned());
+    app.panels.business.chat_labels.entry(CHAT_JID.to_owned()).or_default().insert("l1".to_owned());
     assert_eq!(visible_ids(&app), vec![first_id], "only the tagged chat shows");
     // Untag the first chat and tag the second: the count
     // carrying the label is still one.
-    if let Some(set) = app.business.chat_labels.get_mut(CHAT_JID) {
+    if let Some(set) = app.panels.business.chat_labels.get_mut(CHAT_JID) {
         set.remove("l1");
     }
-    app.business.chat_labels.entry(OTHER_JID.to_owned()).or_default().insert("l1".to_owned());
+    app.panels
+        .business
+        .chat_labels
+        .entry(OTHER_JID.to_owned())
+        .or_default()
+        .insert("l1".to_owned());
     assert_eq!(visible_ids(&app), vec![other_id], "the swap moves the visible set");
 }
 
@@ -6621,7 +6633,7 @@ pub(super) fn community_unlink_and_deactivation_apply() {
     .unwrap();
     drain_all(&mut app, &ctx);
     assert!(
-        app.chats.iter().find(|c| c.id == group_id).is_some_and(|c| c.community.is_none()),
+        app.chatlist.chats.iter().find(|c| c.id == group_id).is_some_and(|c| c.community.is_none()),
         "the unlinked group's tag clears"
     );
     assert_eq!(
@@ -6643,9 +6655,9 @@ pub(super) fn community_unlink_and_deactivation_apply() {
     .unwrap();
     drain_all(&mut app, &ctx);
     let parent_id = jid_id(backend::fake::FAKE_COMMUNITY_JID);
-    assert!(!app.chats.iter().any(|c| c.id == parent_id), "the parent chat is removed");
+    assert!(!app.chatlist.chats.iter().any(|c| c.id == parent_id), "the parent chat is removed");
     assert!(
-        app.chats.iter().find(|c| c.id == group_id).is_some_and(|c| c.community.is_none()),
+        app.chatlist.chats.iter().find(|c| c.id == group_id).is_some_and(|c| c.community.is_none()),
         "the subgroup survives, unlinked"
     );
     assert_eq!(app.communities().len(), 0, "no community remains");
@@ -6660,7 +6672,7 @@ pub(super) fn community_unlink_and_deactivation_apply() {
 #[test]
 pub(super) fn receipt_events_populate_the_message_info_log() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     for (id, body, ts) in [("mine-1", "first", BASE_TS), ("mine-2", "second", BASE_TS + 1)] {
         tx.send(BackendEvent::MessageUpsert(LiveMessage::text(id, CHAT_JID, None, body, ts, true)))
             .unwrap();
@@ -6717,7 +6729,7 @@ pub(super) fn receipt_events_populate_the_message_info_log() {
 #[test]
 pub(super) fn receipt_log_keeps_only_the_newest_entries() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "mine-1", CHAT_JID, None, "tracked", BASE_TS, true,
     )))
@@ -6909,7 +6921,7 @@ pub(super) fn contact_resolved_opens_one_chat_per_person() {
         is_parent: false,
         from_history: false,
     };
-    app.new_chat.open = true;
+    app.panels.new_chat.open = true;
     tx.send(BackendEvent::ContactResolved {
         chat: dm_chat("10000000007@s.whatsapp.net", "Emma Wilson"),
         alt_jid: None,
@@ -6917,22 +6929,22 @@ pub(super) fn contact_resolved_opens_one_chat_per_person() {
     .unwrap();
     drain_all(&mut app, &ctx);
     let emma_id = jid_id("10000000007@s.whatsapp.net");
-    assert_eq!(app.selected_chat, emma_id, "the resolved chat opens");
-    assert!(!app.new_chat.open, "the dialog closes on resolution");
+    assert_eq!(app.chatlist.selected_chat, emma_id, "the resolved chat opens");
+    assert!(!app.panels.new_chat.open, "the dialog closes on resolution");
     assert_eq!(chat_of(&app, emma_id).title, "Emma Wilson");
     // The roster person, resolved under their other
     // address form: the existing chat is selected, no
     // second chat appears, its known title stands.
-    app.new_chat.open = true;
+    app.panels.new_chat.open = true;
     tx.send(BackendEvent::ContactResolved {
         chat: dm_chat("10000000001@s.whatsapp.net", "+10000000001"),
         alt_jid: Some(CHAT_JID.to_owned()),
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    assert_eq!(app.selected_chat, jid_id(CHAT_JID), "the roster chat opens");
+    assert_eq!(app.chatlist.selected_chat, jid_id(CHAT_JID), "the roster chat opens");
     assert!(
-        app.chats.iter().all(|c| c.id != jid_id("10000000001@s.whatsapp.net")),
+        app.chatlist.chats.iter().all(|c| c.id != jid_id("10000000001@s.whatsapp.net")),
         "no duplicate chat for the same person"
     );
     assert_eq!(chat_of(&app, jid_id(CHAT_JID)).title, "Sender", "the known title stands");
@@ -6945,16 +6957,16 @@ pub(super) fn contact_resolved_opens_one_chat_per_person() {
 #[test]
 pub(super) fn lookup_outcomes_move_only_the_dialog_that_asked() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.new_chat.open = true;
-    app.new_chat.phone = "999999999".to_owned();
+    app.panels.new_chat.open = true;
+    app.panels.new_chat.phone = "999999999".to_owned();
     app.start_new_chat_lookup();
-    assert_eq!(app.new_chat.checking.as_deref(), Some("999999999"));
+    assert_eq!(app.panels.new_chat.checking.as_deref(), Some("999999999"));
     tx.send(BackendEvent::ContactNotFound { phone: "999999999".to_owned() }).unwrap();
     drain_all(&mut app, &ctx);
-    assert_eq!(app.new_chat.not_found.as_deref(), Some("999999999"));
-    assert!(app.new_chat.checking.is_none());
-    assert!(app.new_chat.error.is_none(), "not found is not an error");
-    app.new_chat.phone = "10000000007".to_owned();
+    assert_eq!(app.panels.new_chat.not_found.as_deref(), Some("999999999"));
+    assert!(app.panels.new_chat.checking.is_none());
+    assert!(app.panels.new_chat.error.is_none(), "not found is not an error");
+    app.panels.new_chat.phone = "10000000007".to_owned();
     app.start_new_chat_lookup();
     tx.send(BackendEvent::ContactLookupFailed {
         phone: "999999999".to_owned(),
@@ -6962,8 +6974,8 @@ pub(super) fn lookup_outcomes_move_only_the_dialog_that_asked() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    assert!(app.new_chat.error.is_none(), "a stale outcome changes nothing");
-    assert_eq!(app.new_chat.checking.as_deref(), Some("10000000007"));
+    assert!(app.panels.new_chat.error.is_none(), "a stale outcome changes nothing");
+    assert_eq!(app.panels.new_chat.checking.as_deref(), Some("10000000007"));
 }
 
 /// The dialpad's confirm path in live mode: a number
@@ -6975,15 +6987,15 @@ pub(super) fn lookup_outcomes_move_only_the_dialog_that_asked() {
 #[test]
 pub(super) fn dialpad_typed_number_dispatches_the_lookup_in_live_mode() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
-    app.new_chat.open = true;
-    app.new_chat.step = crate::state::NewChatStep::Dialpad;
+    app.panels.new_chat.open = true;
+    app.panels.new_chat.step = crate::state::NewChatStep::Dialpad;
     for key in ["+", "6", "2", "8", "1", "2", "3", "4", "5"] {
-        crate::live::dialpad_press(&mut app.new_chat.phone, key);
+        crate::live::dialpad_press(&mut app.panels.new_chat.phone, key);
     }
-    assert_eq!(app.new_chat.phone, "+62812345");
-    assert!(crate::live::dialpad_can_submit(&app.new_chat.phone), "nine digits pass");
+    assert_eq!(app.panels.new_chat.phone, "+62812345");
+    assert!(crate::live::dialpad_can_submit(&app.panels.new_chat.phone), "nine digits pass");
     app.do_new_contact_message();
-    assert_eq!(app.new_chat.checking.as_deref(), Some("+62812345"));
+    assert_eq!(app.panels.new_chat.checking.as_deref(), Some("+62812345"));
     match cmd_rx.try_recv() {
         Ok(BackendCommand::LookupContact { phone }) => {
             assert_eq!(phone, "+62812345");
@@ -7001,12 +7013,12 @@ pub(super) fn dialpad_typed_number_dispatches_the_lookup_in_live_mode() {
 #[test]
 pub(super) fn new_contact_save_dispatches_then_saved_opens_the_chat() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
-    app.new_chat.open = true;
-    app.new_chat.step = crate::state::NewChatStep::ContactForm;
-    app.new_chat.phone = "+1 (000) 000-0099".to_owned();
-    app.new_chat.first_name = "Nadia".to_owned();
-    app.new_chat.surname = "Rahman".to_owned();
-    app.new_chat.also_save = true;
+    app.panels.new_chat.open = true;
+    app.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
+    app.panels.new_chat.phone = "+1 (000) 000-0099".to_owned();
+    app.panels.new_chat.first_name = "Nadia".to_owned();
+    app.panels.new_chat.surname = "Rahman".to_owned();
+    app.panels.new_chat.also_save = true;
     app.do_new_contact_save();
     match cmd_rx.try_recv() {
         Ok(BackendCommand::SaveContact {
@@ -7024,19 +7036,19 @@ pub(super) fn new_contact_save_dispatches_then_saved_opens_the_chat() {
         }
         other => panic!("expected a SaveContact, got {other:?}"),
     }
-    assert_eq!(app.new_chat.saving, Some(("+1 (000) 000-0099".to_owned(), 1)));
+    assert_eq!(app.panels.new_chat.saving, Some(("+1 (000) 000-0099".to_owned(), 1)));
     assert!(cmd_rx.try_recv().is_err(), "nothing else leaves before the save answers");
     tx.send(BackendEvent::ContactSaved { phone: "+1 (000) 000-0099".to_owned(), request_id: 1 })
         .unwrap();
     drain_all(&mut app, &ctx);
-    assert!(app.new_chat.saving.is_none(), "the save flag clears");
+    assert!(app.panels.new_chat.saving.is_none(), "the save flag clears");
     match cmd_rx.try_recv() {
         Ok(BackendCommand::LookupContact { phone }) => {
             assert_eq!(phone, "+1 (000) 000-0099");
         }
         other => panic!("expected the follow-up LookupContact, got {other:?}"),
     }
-    assert_eq!(app.new_chat.checking.as_deref(), Some("+1 (000) 000-0099"));
+    assert_eq!(app.panels.new_chat.checking.as_deref(), Some("+1 (000) 000-0099"));
 }
 
 /// A backend crash between the save dispatch and its
@@ -7047,15 +7059,15 @@ pub(super) fn new_contact_save_dispatches_then_saved_opens_the_chat() {
 #[test]
 pub(super) fn a_contact_save_on_a_dead_run_releases_its_flag_at_the_boundary() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
-    app.new_chat.open = true;
-    app.new_chat.step = crate::state::NewChatStep::ContactForm;
-    app.new_chat.phone = "+1 (000) 000-0099".to_owned();
-    app.new_chat.first_name = "Nadia".to_owned();
-    app.new_chat.surname = "Rahman".to_owned();
-    app.new_chat.also_save = true;
+    app.panels.new_chat.open = true;
+    app.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
+    app.panels.new_chat.phone = "+1 (000) 000-0099".to_owned();
+    app.panels.new_chat.first_name = "Nadia".to_owned();
+    app.panels.new_chat.surname = "Rahman".to_owned();
+    app.panels.new_chat.also_save = true;
     app.do_new_contact_save();
     assert_eq!(
-        app.new_chat.saving,
+        app.panels.new_chat.saving,
         Some(("+1 (000) 000-0099".to_owned(), 1)),
         "control: the save is in flight"
     );
@@ -7065,8 +7077,8 @@ pub(super) fn a_contact_save_on_a_dead_run_releases_its_flag_at_the_boundary() {
     );
     tx.send(BackendEvent::Crashed { summary: "worker died".to_owned(), restarted: true }).unwrap();
     drain_all(&mut app, &ctx);
-    assert!(app.new_chat.saving.is_none(), "the saving flag releases with the dead run");
-    assert_eq!(app.new_chat.first_name, "Nadia", "the draft stays for a manual retry");
+    assert!(app.panels.new_chat.saving.is_none(), "the saving flag releases with the dead run");
+    assert_eq!(app.panels.new_chat.first_name, "Nadia", "the draft stays for a manual retry");
     while let Ok(cmd) = cmd_rx.try_recv() {
         assert!(
             !matches!(cmd, BackendCommand::SaveContact { .. }),
@@ -7081,10 +7093,10 @@ pub(super) fn a_contact_save_on_a_dead_run_releases_its_flag_at_the_boundary() {
 #[test]
 pub(super) fn new_contact_message_looks_up_without_saving() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
-    app.new_chat.open = true;
-    app.new_chat.step = crate::state::NewChatStep::ContactForm;
-    app.new_chat.phone = "10000000099".to_owned();
-    app.new_chat.first_name = "Nadia".to_owned();
+    app.panels.new_chat.open = true;
+    app.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
+    app.panels.new_chat.phone = "10000000099".to_owned();
+    app.panels.new_chat.first_name = "Nadia".to_owned();
     app.do_new_contact_message();
     match cmd_rx.try_recv() {
         Ok(BackendCommand::LookupContact { phone }) => {
@@ -7093,7 +7105,7 @@ pub(super) fn new_contact_message_looks_up_without_saving() {
         other => panic!("expected a LookupContact, got {other:?}"),
     }
     assert!(cmd_rx.try_recv().is_err(), "no save follows a Message");
-    assert!(app.new_chat.saving.is_none());
+    assert!(app.panels.new_chat.saving.is_none());
 }
 
 /// A failed save stays in the form with its reason, and
@@ -7103,17 +7115,17 @@ pub(super) fn new_contact_message_looks_up_without_saving() {
 #[test]
 pub(super) fn new_contact_save_failure_stays_in_the_form() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
-    app.new_chat.open = true;
-    app.new_chat.step = crate::state::NewChatStep::ContactForm;
-    app.new_chat.phone = "10000000099".to_owned();
+    app.panels.new_chat.open = true;
+    app.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
+    app.panels.new_chat.phone = "10000000099".to_owned();
     // No first name yet: the save refuses locally.
     app.do_new_contact_save();
     assert!(cmd_rx.try_recv().is_err(), "a nameless save never leaves");
-    assert!(app.new_chat.save_error.is_some(), "the refusal says why");
-    app.new_chat.first_name = "Nadia".to_owned();
+    assert!(app.panels.new_chat.save_error.is_some(), "the refusal says why");
+    app.panels.new_chat.first_name = "Nadia".to_owned();
     app.do_new_contact_save();
     assert!(matches!(cmd_rx.try_recv(), Ok(BackendCommand::SaveContact { .. })));
-    assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
+    assert_eq!(app.panels.new_chat.saving, Some(("10000000099".to_owned(), 1)));
     // A failure for another number is not this form's.
     tx.send(BackendEvent::ContactSaveFailed {
         phone: "10000000007".to_owned(),
@@ -7122,8 +7134,8 @@ pub(super) fn new_contact_save_failure_stays_in_the_form() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
-    assert!(app.new_chat.save_error.is_none(), "a stale failure changes nothing");
+    assert_eq!(app.panels.new_chat.saving, Some(("10000000099".to_owned(), 1)));
+    assert!(app.panels.new_chat.save_error.is_none(), "a stale failure changes nothing");
     // Neither is a failure for the same number under a
     // different request id (a late answer to an earlier,
     // abandoned save of the same number).
@@ -7134,8 +7146,8 @@ pub(super) fn new_contact_save_failure_stays_in_the_form() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    assert_eq!(app.new_chat.saving, Some(("10000000099".to_owned(), 1)));
-    assert!(app.new_chat.save_error.is_none(), "a stale failure changes nothing");
+    assert_eq!(app.panels.new_chat.saving, Some(("10000000099".to_owned(), 1)));
+    assert!(app.panels.new_chat.save_error.is_none(), "a stale failure changes nothing");
     tx.send(BackendEvent::ContactSaveFailed {
         phone: "10000000099".to_owned(),
         message: "the server refused".to_owned(),
@@ -7143,11 +7155,11 @@ pub(super) fn new_contact_save_failure_stays_in_the_form() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    assert!(app.new_chat.saving.is_none());
-    assert_eq!(app.new_chat.save_error.as_deref(), Some("the server refused"));
-    assert!(app.new_chat.open, "the form stays open on a failed save");
-    assert_eq!(app.new_chat.step, crate::state::NewChatStep::ContactForm);
-    assert!(app.new_chat.checking.is_none(), "no lookup follows a failed save");
+    assert!(app.panels.new_chat.saving.is_none());
+    assert_eq!(app.panels.new_chat.save_error.as_deref(), Some("the server refused"));
+    assert!(app.panels.new_chat.open, "the form stays open on a failed save");
+    assert_eq!(app.panels.new_chat.step, crate::state::NewChatStep::ContactForm);
+    assert!(app.panels.new_chat.checking.is_none(), "no lookup follows a failed save");
 }
 
 /// v1.6.8: our own group picture write reconciles through
@@ -7214,7 +7226,7 @@ pub(super) fn dm_upsert(jid: &str) -> BackendEvent {
 }
 
 pub(super) fn chat_of(app: &App, id: u64) -> Chat {
-    app.chats.iter().find(|c| c.id == id).expect("the chat exists").clone()
+    app.chatlist.chats.iter().find(|c| c.id == id).expect("the chat exists").clone()
 }
 
 /// The live conversion must not invent a header
@@ -7256,7 +7268,7 @@ pub(super) fn presence_watch_subscribes_and_reports_drive_the_header_line() {
     tx.send(dm_upsert(CHAT_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHAT_JID);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.poll_backend(&ctx);
     assert_eq!(
         cmd_rx.try_recv(),
@@ -7320,7 +7332,7 @@ pub(super) fn presence_watch_follows_the_open_chat_and_drops_stale_state() {
     drain_all(&mut app, &ctx);
     let first = jid_id(CHAT_JID);
     let second = jid_id(OTHER_JID);
-    app.selected_chat = first;
+    app.chatlist.selected_chat = first;
     app.poll_backend(&ctx);
     assert_eq!(
         cmd_rx.try_recv(),
@@ -7339,7 +7351,7 @@ pub(super) fn presence_watch_follows_the_open_chat_and_drops_stale_state() {
     let first_chat = chat_of(&app, first);
     assert_eq!(app.header_subtitle(&first_chat), "online");
 
-    app.selected_chat = second;
+    app.chatlist.selected_chat = second;
     app.poll_backend(&ctx);
     assert_eq!(
         cmd_rx.try_recv(),
@@ -7381,7 +7393,7 @@ pub(super) fn connection_loss_drops_reported_presence() {
     tx.send(dm_upsert(CHAT_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHAT_JID);
-    app.selected_chat = chat_id;
+    app.chatlist.selected_chat = chat_id;
     app.poll_backend(&ctx);
     tx.send(BackendEvent::PresenceReceived {
         chat_jid: CHAT_JID.to_owned(),
@@ -7428,7 +7440,7 @@ pub(super) fn group_header_line_counts_the_fetched_members() {
     .unwrap();
     drain_all(&mut app, &ctx);
     let group_id = jid_id(GROUP_JID);
-    app.selected_chat = group_id;
+    app.chatlist.selected_chat = group_id;
     app.poll_backend(&ctx);
     assert_eq!(
         cmd_rx.try_recv(),
@@ -7486,7 +7498,7 @@ pub(super) fn history_catch_up_queues_no_notification_but_live_does() {
     // scripted clock exempts it from the history gate; this
     // test exercises the real-backend path.
     app.session.live.as_mut().unwrap().fake = false;
-    app.selected_chat = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = jid_id(CHAT_JID);
     tx.send(BackendEvent::Connected { account: "Test account".to_owned() }).unwrap();
     drain_all(&mut app, &ctx);
     assert!(
@@ -7500,7 +7512,7 @@ pub(super) fn history_catch_up_queues_no_notification_but_live_does() {
     drain_all(&mut app, &ctx);
 
     assert_eq!(stored_messages(&app).len(), 2, "history still lands in the chat");
-    let chat = app.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).unwrap();
+    let chat = app.chatlist.chats.iter().find(|c| c.id == jid_id(CHAT_JID)).unwrap();
     assert_eq!(chat.unread, 2, "the badge counts history too");
     assert_eq!(app.session.pending_notifications.len(), 1, "only the live message queues a popup");
     assert_eq!(app.session.pending_notifications[0].body, "message fresh-1");
@@ -7523,7 +7535,7 @@ pub(super) fn archived_chat_plans_no_popup_but_a_mention_does() {
     let chat_id = jid_id(CHAT_JID);
     assert_eq!(app.session.pending_notifications.len(), 1, "the unarchived arrival queues");
     app.session.pending_notifications.clear();
-    app.chats.iter_mut().find(|c| c.id == chat_id).unwrap().archived = true;
+    app.chatlist.chats.iter_mut().find(|c| c.id == chat_id).unwrap().archived = true;
     tx.send(incoming("a-2", BASE_TS + 60)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(app.session.pending_notifications.len(), 1, "the archived arrival still queues");
@@ -7549,7 +7561,7 @@ pub(super) fn archived_chat_plans_no_popup_but_a_mention_does() {
     drain_all(&mut app, &ctx);
     let group_id = jid_id(GROUP_JID);
     app.session.pending_notifications.clear();
-    app.chats.iter_mut().find(|c| c.id == group_id).unwrap().archived = true;
+    app.chatlist.chats.iter_mut().find(|c| c.id == group_id).unwrap().archived = true;
     tx.send(BackendEvent::MessageUpsert(group_msg("g-2", "any news?", BASE_TS + 60))).unwrap();
     let mut mention = group_msg("g-3", "ping", BASE_TS + 120);
     mention.mentions = vec![backend::fake::FAKE_OWN_JID.to_owned()];
@@ -7630,7 +7642,8 @@ pub(super) fn member_rows_lead_with_names_and_mask_the_unknown() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let rows = app.groups.live_members.get(&jid_id(GROUP_JID)).expect("the member rows are stored");
+    let rows =
+        app.panels.groups.live_members.get(&jid_id(GROUP_JID)).expect("the member rows are stored");
     assert_eq!(rows.len(), 5);
     // Resolved from the 1:1 chat title; the number is only
     // the secondary line under a real name.
@@ -7678,7 +7691,7 @@ pub(super) fn join_request_rows_use_the_same_label_rule() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let (_, rows) = app.groups.join_requests.as_ref().expect("the requests are stored");
+    let (_, rows) = app.panels.groups.join_requests.as_ref().expect("the requests are stored");
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].1, "Bob Carter", "a requester who has spoken resolves to his name");
     assert_eq!(rows[1].1, "+6284444444444", "an unknown requester shows the full number");

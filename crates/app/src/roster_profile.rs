@@ -54,12 +54,12 @@ mod tests {
         // session: demo mode, synthetic roster.
         app.session.live = None;
         app.session.live_mode = false;
-        app.chats = synthetic_roster(1_200);
+        app.chatlist.chats = synthetic_roster(1_200);
 
         // Warmup: the memos fill and the allocator settles.
         for _ in 0..5 {
             let _ = app.visible_chats().len();
-            let _ = crate::chat_list::roster_counts(&app.chats);
+            let _ = crate::chat_list::roster_counts(&app.chatlist.chats);
         }
 
         let frames = 60;
@@ -74,7 +74,7 @@ mod tests {
             std::hint::black_box(visible_len);
 
             let t1 = std::time::Instant::now();
-            let counts = crate::chat_list::roster_counts(&app.chats);
+            let counts = crate::chat_list::roster_counts(&app.chatlist.chats);
             counts_t += t1.elapsed();
             std::hint::black_box(counts);
 

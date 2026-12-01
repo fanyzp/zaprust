@@ -1079,12 +1079,12 @@ impl App {
                                 // one is loaded (the same state
                                 // the profile editor edits),
                                 // the generic avatar otherwise.
-                                if self.my_profile.photo_texture.is_some() {
+                                if self.panels.my_profile.photo_texture.is_some() {
                                     crate::profile::paint_my_avatar_disc(
                                         ui.painter(),
                                         ui.cursor().min + Vec2::new(17.0, 17.0),
                                         17.0,
-                                        &self.my_profile,
+                                        &self.panels.my_profile,
                                         t,
                                     );
                                 } else {
@@ -1107,6 +1107,7 @@ impl App {
                                         // the pre-read-back
                                         // placeholder.
                                         let profile_name = self
+                                            .panels
                                             .my_profile
                                             .account
                                             .as_ref()

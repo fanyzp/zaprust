@@ -418,6 +418,7 @@ impl App {
             .filter(|e| {
                 query.is_empty()
                     || self
+                        .chatlist
                         .chats
                         .iter()
                         .find(|c| c.id == e.chat_id)
@@ -466,6 +467,7 @@ impl App {
             // A group chat's call is a group call: the call
             // belongs to the group, not to one member.
             let group = self
+                .chatlist
                 .chats
                 .iter()
                 .find(|c| c.id == chat_id)
@@ -505,7 +507,7 @@ impl App {
             if !seen.insert(*id) {
                 continue;
             }
-            if let Some(chat) = self.chats.iter().find(|c| c.id == *id) {
+            if let Some(chat) = self.chatlist.chats.iter().find(|c| c.id == *id) {
                 identities.push((chat.id, chat.kind, chat.title.clone()));
             }
         }
@@ -727,8 +729,11 @@ impl App {
                                 |ui| {
                                     for row in &rows {
                                         let entry = row.entry;
-                                        let chat: Option<&Chat> =
-                                            self.chats.iter().find(|c| c.id == entry.chat_id);
+                                        let chat: Option<&Chat> = self
+                                            .chatlist
+                                            .chats
+                                            .iter()
+                                            .find(|c| c.id == entry.chat_id);
                                         if draw_call_row(
                                             ui,
                                             t,
@@ -879,7 +884,7 @@ impl App {
                             for row in &rows {
                                 let entry = row.entry;
                                 let chat: Option<&Chat> =
-                                    self.chats.iter().find(|c| c.id == entry.chat_id);
+                                    self.chatlist.chats.iter().find(|c| c.id == entry.chat_id);
                                 if draw_call_row(
                                     ui,
                                     t,
@@ -928,6 +933,7 @@ impl App {
         // The chats themselves, not just titles: the rows
         // paint the same avatars the call list paints.
         let targets: Vec<Chat> = self
+            .chatlist
             .chats
             .iter()
             .filter(|c| c.kind == ChatKind::Dm)
@@ -1136,7 +1142,7 @@ impl App {
     /// copy written back before the switch). The Calls panel
     /// itself stays.
     fn open_call_target(&mut self, id: u64) {
-        if id == self.selected_chat {
+        if id == self.chatlist.selected_chat {
             // Already selected is not already presented: in
             // single-pane the conversation pane appears only when
             // a selection path opens it.
@@ -1144,12 +1150,12 @@ impl App {
             return;
         }
         if !self.session.live_mode {
-            let previous = self.selected_chat;
+            let previous = self.chatlist.selected_chat;
             self.write_back_conversation(previous);
         }
-        self.open_community = None;
-        self.community_home_from_overview = false;
-        self.community_origin = None;
+        self.panels.open_community = None;
+        self.panels.community_home_from_overview = false;
+        self.panels.community_origin = None;
         self.select_chat_now(id);
     }
 }
@@ -1400,6 +1406,7 @@ impl App {
                         .color(rgb(t.text_primary)),
                     );
                     let creator = self
+                        .chatlist
                         .chats
                         .iter()
                         .find(|c| {
@@ -1730,7 +1737,7 @@ mod tests {
             event_ballots: std::collections::HashMap::new(),
         });
         app.session.live_mode = true;
-        app.chats = core::model::demo_chats();
+        app.chatlist.chats = core::model::demo_chats();
         (app, cmd_rx)
     }
 
@@ -1757,7 +1764,7 @@ mod tests {
             }
         };
         app.call_chat(4, CallKind::Video);
-        assert_eq!(app.selected_chat, 4, "the call-back opens the entry's chat");
+        assert_eq!(app.chatlist.selected_chat, 4, "the call-back opens the entry's chat");
         let (chat_jid, video) = next_start_call();
         assert_eq!(chat_jid, "6281234567890@s.whatsapp.net");
         assert!(video, "a video entry calls back as a video call");
@@ -1777,11 +1784,11 @@ mod tests {
         let mut app = App::new(Args::parse(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        app.chats = core::model::demo_chats();
-        app.selected_chat = 2;
+        app.chatlist.chats = core::model::demo_chats();
+        app.chatlist.selected_chat = 2;
         app.notice = None;
         app.call_chat(4, CallKind::Voice);
-        assert_eq!(app.selected_chat, 4);
+        assert_eq!(app.chatlist.selected_chat, 4);
         assert!(app.calls.active.is_none(), "no call is simulated in demo mode");
         assert!(app.notice.is_none(), "no notice claims a call happened");
     }
@@ -1868,7 +1875,7 @@ mod tests {
             .unwrap()
             .put_avatar_bytes("6281234567890@s.whatsapp.net".to_owned(), staged_png());
         app.calls.live_entries = vec![entry(11, 4, CallDirection::Incoming, false, 300)];
-        let chat = app.chats.iter().find(|c| c.id == 4).unwrap().clone();
+        let chat = app.chatlist.chats.iter().find(|c| c.id == 4).unwrap().clone();
         let photo = app
             .chat_avatar_photo(&ctx, &chat)
             .expect("the funnel resolves the caller's staged picture");
@@ -1890,7 +1897,7 @@ mod tests {
         app.session.live = None;
         app.session.live_mode = false;
         app.portrait = false;
-        app.chats = core::model::demo_chats();
+        app.chatlist.chats = core::model::demo_chats();
         app.calls.entries = super::demo_call_log(1_700_000_000);
         let photo =
             app.demo_avatar(&ctx, "Mike Johnson").expect("the demo fixture resolves in demo mode");
@@ -1940,7 +1947,7 @@ mod tests {
         let mut app = App::new(Args::parse(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        app.chats = core::model::demo_chats();
+        app.chatlist.chats = core::model::demo_chats();
         let ids: Vec<u64> = super::demo_call_log(1_700_000_000).iter().map(|e| e.chat_id).collect();
         let via_funnel = app.call_photos(&ctx, &ids);
         let via_demo = app.demo_photos(&ctx);

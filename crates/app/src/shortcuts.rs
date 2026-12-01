@@ -454,10 +454,10 @@ impl App {
         let Some(action) = fired else { return };
         match action {
             ShortcutAction::NewChat => {
-                self.new_chat.open = true;
+                self.panels.new_chat.open = true;
             }
             ShortcutAction::NewGroup => {
-                self.groups.create_open = true;
+                self.panels.groups.create_open = true;
             }
             ShortcutAction::NextChat => self.step_chat(1),
             ShortcutAction::PrevChat => self.step_chat(-1),
@@ -467,47 +467,52 @@ impl App {
                 // those surfaces answer Escape themselves.
                 if self.conversation_open
                     && self.calls.active.is_none()
-                    && !self.picker.open
-                    && !self.composer.rich_menu_open
-                    && !self.chat_search.open
-                    && !self.profile_open
-                    && !self.my_profile_open
-                    && !self.new_chat.open
-                    && !self.groups.create_open
+                    && !self.conversation.picker.open
+                    && !self.conversation.composer.rich_menu_open
+                    && !self.conversation.chat_search.open
+                    && !self.panels.profile_open
+                    && !self.panels.my_profile_open
+                    && !self.panels.new_chat.open
+                    && !self.panels.groups.create_open
                     && self.media.viewing_photo.is_none()
-                    && self.business.label_picker.is_none()
+                    && self.panels.business.label_picker.is_none()
                 {
                     self.conversation_open = false;
                 }
             }
             ShortcutAction::ToggleArchive => {
-                let id = self.selected_chat;
-                if let Some(c) = self.chats.iter().find(|c| c.id == id) {
+                let id = self.chatlist.selected_chat;
+                if let Some(c) = self.chatlist.chats.iter().find(|c| c.id == id) {
                     let (archived, pinned, muted) = (!c.archived, c.pinned, c.muted);
                     self.apply_chat_action(id, archived, pinned, muted);
                 }
             }
             ShortcutAction::TogglePin => {
-                let id = self.selected_chat;
-                if let Some(c) = self.chats.iter().find(|c| c.id == id) {
+                let id = self.chatlist.selected_chat;
+                if let Some(c) = self.chatlist.chats.iter().find(|c| c.id == id) {
                     let (archived, pinned, muted) = (c.archived, !c.pinned, c.muted);
                     self.apply_chat_action(id, archived, pinned, muted);
                 }
             }
             ShortcutAction::ToggleMute => {
-                let id = self.selected_chat;
-                if let Some(c) = self.chats.iter().find(|c| c.id == id) {
+                let id = self.chatlist.selected_chat;
+                if let Some(c) = self.chatlist.chats.iter().find(|c| c.id == id) {
                     let (archived, pinned, muted) = (c.archived, c.pinned, !c.muted);
                     self.apply_chat_action(id, archived, pinned, muted);
                 }
             }
             ShortcutAction::MarkUnread => {
-                let id = self.selected_chat;
+                let id = self.chatlist.selected_chat;
                 self.mark_chat_unread(id);
             }
             ShortcutAction::BlockChat => {
-                let id = self.selected_chat;
-                if self.chats.iter().any(|c| c.id == id && c.kind == core::model::ChatKind::Dm) {
+                let id = self.chatlist.selected_chat;
+                if self
+                    .chatlist
+                    .chats
+                    .iter()
+                    .any(|c| c.id == id && c.kind == core::model::ChatKind::Dm)
+                {
                     self.toggle_block_contact(id);
                 }
             }
@@ -532,8 +537,8 @@ impl App {
             }
             ShortcutAction::SearchChat => {
                 if self.conversation_open {
-                    self.chat_search.open = true;
-                    self.chat_search.focus_armed = true;
+                    self.conversation.chat_search.open = true;
+                    self.conversation.chat_search.focus_armed = true;
                 }
             }
             ShortcutAction::OpenSettings => {
@@ -544,16 +549,16 @@ impl App {
             }
             ShortcutAction::ChatInfo => {
                 if self.conversation_open {
-                    self.profile_open = true;
+                    self.panels.profile_open = true;
                 }
             }
             ShortcutAction::AttachOptions => {
                 if self.conversation_open {
-                    if self.composer.rich_menu_open {
-                        self.composer.rich_menu_open = false;
+                    if self.conversation.composer.rich_menu_open {
+                        self.conversation.composer.rich_menu_open = false;
                     } else {
                         self.close_composer_surfaces();
-                        self.composer.rich_menu_open = true;
+                        self.conversation.composer.rich_menu_open = true;
                     }
                 }
             }
@@ -587,6 +592,7 @@ impl App {
                 if self.conversation_open {
                     let last_own = self
                         .conversation
+                        .conversation
                         .iter()
                         .rev()
                         .find(|m| {
@@ -612,13 +618,13 @@ impl App {
     /// Opens the media picker on one tab, closing the other
     /// composer surfaces first, the composer's own discipline.
     fn open_picker_tab(&mut self, tab: &str) {
-        if self.picker.open && self.picker.tab == tab {
-            self.picker.open = false;
+        if self.conversation.picker.open && self.conversation.picker.tab == tab {
+            self.conversation.picker.open = false;
             return;
         }
         self.close_composer_surfaces();
-        self.picker.tab = tab.to_owned();
-        self.picker.open = true;
+        self.conversation.picker.tab = tab.to_owned();
+        self.conversation.picker.open = true;
     }
 
     /// Moves the selection one step through the current
@@ -629,12 +635,12 @@ impl App {
     fn step_chat(&mut self, delta: i32) {
         let ids: Vec<u64> = {
             let visible = self.visible_chats();
-            visible.iter().map(|&i| self.chats[i].id).collect()
+            visible.iter().map(|&i| self.chatlist.chats[i].id).collect()
         };
         if ids.is_empty() {
             return;
         }
-        let next = match ids.iter().position(|id| *id == self.selected_chat) {
+        let next = match ids.iter().position(|id| *id == self.chatlist.selected_chat) {
             Some(idx) => {
                 let len = i32::try_from(ids.len()).unwrap_or(0);
                 let idx = i32::try_from(idx).unwrap_or(0);

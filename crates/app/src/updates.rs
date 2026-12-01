@@ -213,14 +213,14 @@ impl App {
             },
         );
         if text_status {
-            self.updates.composer_open = true;
-            self.updates.error = None;
+            self.panels.updates.composer_open = true;
+            self.panels.updates.error = None;
         }
         if media_status {
             self.pick_status_media();
-            if self.updates.staged.is_some() {
-                self.updates.composer_open = true;
-                self.updates.error = None;
+            if self.panels.updates.staged.is_some() {
+                self.panels.updates.composer_open = true;
+                self.panels.updates.error = None;
             }
         }
     }
@@ -297,8 +297,8 @@ impl App {
             });
         });
         if header_composer {
-            self.updates.composer_open = true;
-            self.updates.error = None;
+            self.panels.updates.composer_open = true;
+            self.panels.updates.error = None;
         }
         if header_privacy {
             // Status privacy lives on the Settings privacy
@@ -329,13 +329,13 @@ impl App {
                 painter,
                 avatar_center,
                 crate::widgets::AVATAR_R,
-                &self.my_profile,
+                &self.panels.my_profile,
                 t,
             );
             // The ring: my newest status is unexpired, so the
             // avatar wears the status ring like the reference
             // client's.
-            if !self.updates.mine.is_empty() {
+            if !self.panels.updates.mine.is_empty() {
                 painter.circle_stroke(
                     avatar_center,
                     crate::widgets::AVATAR_R + 2.5,
@@ -384,7 +384,7 @@ impl App {
                     // the rest of the row opens the viewer, or
                     // the composer when there is nothing of mine
                     // to view yet.
-                    if pos.x < rect.left() + 64.0 || self.updates.mine.is_empty() {
+                    if pos.x < rect.left() + 64.0 || self.panels.updates.mine.is_empty() {
                         open_composer = true;
                     } else {
                         open_mine = true;
@@ -393,8 +393,8 @@ impl App {
             }
         }
         if open_composer {
-            self.updates.composer_open = true;
-            self.updates.error = None;
+            self.panels.updates.composer_open = true;
+            self.panels.updates.error = None;
         }
         if open_mine {
             self.open_status_viewer(None, true, 0);
@@ -458,7 +458,7 @@ impl App {
                         .color(rgb(t.text_secondary)),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let action = crate::i18n::t(if self.updates.muted_expanded {
+                    let action = crate::i18n::t(if self.panels.updates.muted_expanded {
                         "updates.hide"
                     } else {
                         "updates.show"
@@ -480,9 +480,9 @@ impl App {
                 });
             });
             if toggle_muted {
-                self.updates.muted_expanded = !self.updates.muted_expanded;
+                self.panels.updates.muted_expanded = !self.panels.updates.muted_expanded;
             }
-            if self.updates.muted_expanded {
+            if self.panels.updates.muted_expanded {
                 for row in muted_rows {
                     match self.feed_row(ui, row, now) {
                         FeedRowAction::Open => {
@@ -497,7 +497,7 @@ impl App {
             }
         }
         if let Some(author) = mute_toggle {
-            let muted = !self.updates.status_muted.contains(&author);
+            let muted = !self.panels.updates.status_muted.contains(&author);
             self.set_status_muted(&author, muted);
         }
         if let Some((author, index)) = open {
@@ -523,9 +523,9 @@ impl App {
             return;
         }
         if muted {
-            self.updates.status_muted.insert(author_jid.to_owned());
+            self.panels.updates.status_muted.insert(author_jid.to_owned());
         } else {
-            self.updates.status_muted.remove(author_jid);
+            self.panels.updates.status_muted.remove(author_jid);
         }
     }
 
@@ -538,9 +538,9 @@ impl App {
     /// from.
     pub(crate) fn apply_status_mute_changed(&mut self, author_jid: &str, muted: bool) {
         if muted {
-            self.updates.status_muted.insert(author_jid.to_owned());
+            self.panels.updates.status_muted.insert(author_jid.to_owned());
         } else {
-            self.updates.status_muted.remove(author_jid);
+            self.panels.updates.status_muted.remove(author_jid);
         }
     }
 
@@ -645,10 +645,10 @@ impl App {
         // next prune, and it must not hold the dot lit for a
         // status the panel itself would no longer show.
         let horizon = self.status_now() - STATUS_LIFETIME_SECS;
-        self.updates.feed.iter().any(|entry| {
+        self.panels.updates.feed.iter().any(|entry| {
             entry.status.timestamp > horizon
-                && !self.updates.viewed.contains(&entry.status.id)
-                && !self.updates.status_muted.contains(&entry.status.author_jid)
+                && !self.panels.updates.viewed.contains(&entry.status.id)
+                && !self.panels.updates.status_muted.contains(&entry.status.author_jid)
         })
     }
 
@@ -656,7 +656,7 @@ impl App {
     /// authors ordered by their newest status, newest first.
     fn feed_rows(&self) -> Vec<FeedRow> {
         let mut authors: Vec<FeedRow> = Vec::new();
-        for entry in &self.updates.feed {
+        for entry in &self.panels.updates.feed {
             let status = &entry.status;
             let pos = authors.iter().position(|r| r.author_jid == status.author_jid);
             let idx = match pos {
@@ -676,14 +676,14 @@ impl App {
                         count: 0,
                         unviewed: 0,
                         open_index: 0,
-                        muted: self.updates.status_muted.contains(&status.author_jid),
+                        muted: self.panels.updates.status_muted.contains(&status.author_jid),
                     });
                     authors.len() - 1
                 }
             };
             let row = &mut authors[idx];
             row.count += 1;
-            if !self.updates.viewed.contains(&status.id) {
+            if !self.panels.updates.viewed.contains(&status.id) {
                 row.unviewed += 1;
             }
             if status.timestamp >= row.latest {
@@ -695,6 +695,7 @@ impl App {
         // oldest first: the first unviewed position.
         for row in &mut authors {
             let run: Vec<&StatusEntry> = self
+                .panels
                 .updates
                 .feed
                 .iter()
@@ -704,7 +705,7 @@ impl App {
             sorted.sort_by_key(|e| e.status.timestamp);
             row.open_index = sorted
                 .iter()
-                .position(|e| !self.updates.viewed.contains(&e.status.id))
+                .position(|e| !self.panels.updates.viewed.contains(&e.status.id))
                 .unwrap_or(0);
         }
         authors.sort_by_key(|r| std::cmp::Reverse(r.latest));
@@ -716,7 +717,7 @@ impl App {
     /// newest post afterwards (its text, or its caption, or
     /// the media kind's word).
     pub(crate) fn my_status_subtitle(&self) -> String {
-        match self.updates.mine.last() {
+        match self.panels.updates.mine.last() {
             Some(entry) => {
                 let status = &entry.status;
                 if !status.body.trim().is_empty() {
@@ -737,21 +738,22 @@ impl App {
     /// scripted timeline ages in its own era.
     pub(crate) fn status_now(&mut self) -> i64 {
         let newest = self
+            .panels
             .updates
             .feed
             .iter()
-            .chain(self.updates.mine.iter())
+            .chain(self.panels.updates.mine.iter())
             .map(|e| e.status.timestamp)
             .max()
             .unwrap_or(0);
         let instant = std::time::Instant::now();
-        match self.updates.clock_anchor {
+        match self.panels.updates.clock_anchor {
             Some((anchor_ts, anchor_instant)) if newest <= anchor_ts => {
                 anchor_ts + anchor_instant.elapsed().as_secs() as i64
             }
             _ => {
                 if newest > 0 {
-                    self.updates.clock_anchor = Some((newest, instant));
+                    self.panels.updates.clock_anchor = Some((newest, instant));
                 }
                 newest
             }
@@ -765,37 +767,43 @@ impl App {
         if horizon <= 0 {
             return;
         }
-        self.updates.feed.retain(|e| e.status.timestamp > horizon);
-        self.updates.mine.retain(|e| e.status.timestamp > horizon);
+        self.panels.updates.feed.retain(|e| e.status.timestamp > horizon);
+        self.panels.updates.mine.retain(|e| e.status.timestamp > horizon);
         // The maps keyed by status protocol ID must not
         // outlive the statuses they describe: a pruned status
         // takes its viewed mark and its reaction actors with
         // it, or both maps grow by every status ever received.
         let live: std::collections::HashSet<&str> = self
+            .panels
             .updates
             .feed
             .iter()
-            .chain(self.updates.mine.iter())
+            .chain(self.panels.updates.mine.iter())
             .map(|e| e.status.id.as_str())
             .collect();
-        self.updates.viewed.retain(|id| live.contains(id.as_str()));
-        self.updates.reaction_actors.retain(|id, _| live.contains(id.as_str()));
+        self.panels.updates.viewed.retain(|id| live.contains(id.as_str()));
+        self.panels.updates.reaction_actors.retain(|id, _| live.contains(id.as_str()));
         // The viewer lists belong to own statuses alone: a
         // pruned own status takes its list with it.
         let surviving: std::collections::HashSet<&str> =
-            self.updates.mine.iter().map(|e| e.status.id.as_str()).collect();
-        self.updates.status_viewers.retain(|id, _| surviving.contains(id.as_str()));
+            self.panels.updates.mine.iter().map(|e| e.status.id.as_str()).collect();
+        self.panels.updates.status_viewers.retain(|id, _| surviving.contains(id.as_str()));
     }
 
     /// Opens the viewer on one author's run. `author` is the
     /// feed author's JID; `mine` opens my own run instead.
     pub(crate) fn open_status_viewer(&mut self, author: Option<String>, mine: bool, index: usize) {
         let author_jid = if mine {
-            self.updates.mine.first().map(|e| e.status.author_jid.clone()).unwrap_or_default()
+            self.panels
+                .updates
+                .mine
+                .first()
+                .map(|e| e.status.author_jid.clone())
+                .unwrap_or_default()
         } else {
             author.unwrap_or_default()
         };
-        self.updates.viewer = Some(StatusViewer {
+        self.panels.updates.viewer = Some(StatusViewer {
             author_jid,
             mine,
             index,
@@ -810,7 +818,7 @@ impl App {
     /// The author's run the viewer walks, oldest first.
     pub(crate) fn status_run(&self, viewer: &StatusViewer) -> Vec<StatusEntry> {
         let source: &Vec<StatusEntry> =
-            if viewer.mine { &self.updates.mine } else { &self.updates.feed };
+            if viewer.mine { &self.panels.updates.mine } else { &self.panels.updates.feed };
         let mut run: Vec<StatusEntry> = source
             .iter()
             .filter(|e| viewer.mine || e.status.author_jid == viewer.author_jid)
@@ -909,7 +917,7 @@ impl App {
     /// The viewed set is the once-guard: a status already
     /// marked sends nothing again.
     pub(crate) fn mark_status_viewed(&mut self, status: &backend::LiveStatus) {
-        if self.updates.viewed.contains(&status.id) {
+        if self.panels.updates.viewed.contains(&status.id) {
             return;
         }
         if self.session.live.is_some() && self.read_receipts {
@@ -925,7 +933,7 @@ impl App {
                 return;
             }
         }
-        self.updates.viewed.insert(status.id.clone());
+        self.panels.updates.viewed.insert(status.id.clone());
     }
 
     /// A receipt addressed to the status broadcast landed.
@@ -954,16 +962,16 @@ impl App {
         match kind {
             backend::ReceiptKind::ReadSelf => {
                 for id in message_ids {
-                    self.updates.viewed.insert(id.clone());
+                    self.panels.updates.viewed.insert(id.clone());
                 }
             }
             backend::ReceiptKind::Read => {
                 let Some(actor) = actor else { return };
                 for id in message_ids {
-                    if !self.updates.mine.iter().any(|e| &e.status.id == id) {
+                    if !self.panels.updates.mine.iter().any(|e| &e.status.id == id) {
                         continue;
                     }
-                    let viewers = self.updates.status_viewers.entry(id.clone()).or_default();
+                    let viewers = self.panels.updates.status_viewers.entry(id.clone()).or_default();
                     if let Some(slot) = viewers.iter_mut().find(|(jid, _)| jid == actor) {
                         // A replayed receipt (history sync
                         // redelivery) can carry an older view
@@ -988,9 +996,9 @@ impl App {
     pub(crate) fn apply_status_received(&mut self, status: backend::LiveStatus) {
         let entry = StatusEntry { status, local_bytes: None };
         if entry.status.from_me {
-            upsert_status(&mut self.updates.mine, entry);
+            upsert_status(&mut self.panels.updates.mine, entry);
         } else {
-            upsert_status(&mut self.updates.feed, entry);
+            upsert_status(&mut self.panels.updates.feed, entry);
         }
         self.prune_statuses();
     }
@@ -1021,12 +1029,12 @@ impl App {
             video_width: None,
             video_height: None,
         };
-        upsert_status(&mut self.updates.mine, StatusEntry { status, local_bytes: None });
-        self.updates.posting = false;
-        self.updates.composer_open = false;
-        self.updates.draft.clear();
-        self.updates.staged = None;
-        self.updates.error = None;
+        upsert_status(&mut self.panels.updates.mine, StatusEntry { status, local_bytes: None });
+        self.panels.updates.posting = false;
+        self.panels.updates.composer_open = false;
+        self.panels.updates.draft.clear();
+        self.panels.updates.staged = None;
+        self.panels.updates.error = None;
         self.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
     }
 
@@ -1037,13 +1045,13 @@ impl App {
     /// with references), and the composer settles like a text
     /// post's.
     pub(crate) fn apply_status_media_posted(&mut self, status: backend::LiveStatus) {
-        let local_bytes = self.updates.pending_media.take().map(|staged| staged.data);
-        upsert_status(&mut self.updates.mine, StatusEntry { status, local_bytes });
-        self.updates.posting = false;
-        self.updates.composer_open = false;
-        self.updates.draft.clear();
-        self.updates.staged = None;
-        self.updates.error = None;
+        let local_bytes = self.panels.updates.pending_media.take().map(|staged| staged.data);
+        upsert_status(&mut self.panels.updates.mine, StatusEntry { status, local_bytes });
+        self.panels.updates.posting = false;
+        self.panels.updates.composer_open = false;
+        self.panels.updates.draft.clear();
+        self.panels.updates.staged = None;
+        self.panels.updates.error = None;
         self.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
     }
 
@@ -1058,22 +1066,22 @@ impl App {
     pub(crate) fn apply_status_post_failed(&mut self, message: String) {
         let message = core::crash::scrub_for_display(&message);
         tracing::warn!("status post failed: {message}");
-        self.updates.posting = false;
-        if let Some(staged) = self.updates.pending_media.take() {
-            if self.updates.staged.is_none() {
-                self.updates.staged = Some(staged);
+        self.panels.updates.posting = false;
+        if let Some(staged) = self.panels.updates.pending_media.take() {
+            if self.panels.updates.staged.is_none() {
+                self.panels.updates.staged = Some(staged);
             }
         }
-        self.updates.error = Some(crate::live::human_error(&message));
+        self.panels.updates.error = Some(crate::live::human_error(&message));
     }
 
     /// A delete of one of my statuses landed (the backend's
     /// `StatusDeleted`): the post leaves My Status, the
     /// viewer's run follows, and the notice confirms it.
     pub(crate) fn apply_status_deleted(&mut self, message_id: &str) {
-        self.updates.mine.retain(|e| e.status.id != message_id);
-        self.updates.status_viewers.remove(message_id);
-        if let Some(viewer) = &mut self.updates.viewer {
+        self.panels.updates.mine.retain(|e| e.status.id != message_id);
+        self.panels.updates.status_viewers.remove(message_id);
+        if let Some(viewer) = &mut self.panels.updates.viewer {
             viewer.deleting = false;
             viewer.error = None;
         }
@@ -1086,7 +1094,7 @@ impl App {
     pub(crate) fn apply_status_delete_failed(&mut self, message_id: &str, message: String) {
         let message = core::crash::scrub_for_display(&message);
         tracing::warn!("status delete failed for {message_id}: {message}");
-        if let Some(viewer) = &mut self.updates.viewer {
+        if let Some(viewer) = &mut self.panels.updates.viewer {
             viewer.deleting = false;
             viewer.error = Some(crate::live::human_error(&message));
         } else {
@@ -1099,10 +1107,10 @@ impl App {
     /// landing from another device. The status leaves
     /// whichever list held it.
     pub(crate) fn apply_status_revoked(&mut self, message_id: &str) {
-        self.updates.feed.retain(|e| e.status.id != message_id);
-        self.updates.mine.retain(|e| e.status.id != message_id);
-        self.updates.viewed.remove(message_id);
-        self.updates.status_viewers.remove(message_id);
+        self.panels.updates.feed.retain(|e| e.status.id != message_id);
+        self.panels.updates.mine.retain(|e| e.status.id != message_id);
+        self.panels.updates.viewed.remove(message_id);
+        self.panels.updates.status_viewers.remove(message_id);
     }
 
     /// A reaction update addressed to the broadcast: it
@@ -1112,14 +1120,14 @@ impl App {
     /// the same accounting the chat path keeps.
     pub(crate) fn apply_status_reaction(&mut self, message_id: &str, actor: &str, emoji: &str) {
         if actor == "Me" {
-            self.updates.reaction_pending.remove(message_id);
+            self.panels.updates.reaction_pending.remove(message_id);
             if let Some(entry) = self.find_status_mut(message_id) {
                 entry.status.my_reaction =
                     if emoji.is_empty() { None } else { Some(emoji.to_owned()) };
             }
             return;
         }
-        let actors = self.updates.reaction_actors.entry(message_id.to_owned()).or_default();
+        let actors = self.panels.updates.reaction_actors.entry(message_id.to_owned()).or_default();
         if emoji.is_empty() {
             actors.remove(actor);
         } else {
@@ -1127,7 +1135,7 @@ impl App {
         }
         let counts = count_status_reactions(actors);
         if counts.is_empty() {
-            self.updates.reaction_actors.remove(message_id);
+            self.panels.updates.reaction_actors.remove(message_id);
         }
         if let Some(entry) = self.find_status_mut(message_id) {
             entry.status.reactions = counts;
@@ -1141,12 +1149,12 @@ impl App {
     pub(crate) fn apply_status_reaction_failed(&mut self, message_id: &str, message: &str) {
         let message = core::crash::scrub_for_display(message);
         tracing::warn!("status reaction failed: {message}");
-        if let Some(previous) = self.updates.reaction_pending.remove(message_id) {
+        if let Some(previous) = self.panels.updates.reaction_pending.remove(message_id) {
             if let Some(entry) = self.find_status_mut(message_id) {
                 entry.status.my_reaction = previous;
             }
         }
-        if let Some(viewer) = &mut self.updates.viewer {
+        if let Some(viewer) = &mut self.panels.updates.viewer {
             viewer.error = Some(crate::live::human_error(&message));
         }
     }
@@ -1154,10 +1162,11 @@ impl App {
     /// Finds a status entry by protocol ID, in the feed first,
     /// then in My Status.
     fn find_status_mut(&mut self, message_id: &str) -> Option<&mut StatusEntry> {
-        if let Some(entry) = self.updates.feed.iter_mut().find(|e| e.status.id == message_id) {
+        if let Some(entry) = self.panels.updates.feed.iter_mut().find(|e| e.status.id == message_id)
+        {
             return Some(entry);
         }
-        self.updates.mine.iter_mut().find(|e| e.status.id == message_id)
+        self.panels.updates.mine.iter_mut().find(|e| e.status.id == message_id)
     }
 
     /// The status composer's Post action. A staged media file
@@ -1173,24 +1182,24 @@ impl App {
     /// Validation failures refuse in the modal and send
     /// nothing.
     pub(crate) fn post_my_status(&mut self) {
-        if self.updates.staged.is_some() {
+        if self.panels.updates.staged.is_some() {
             self.post_my_media_status();
             return;
         }
-        let text = self.updates.draft.trim().to_owned();
+        let text = self.panels.updates.draft.trim().to_owned();
         if text.is_empty() {
-            self.updates.error = Some(crate::i18n::t("updates.empty_error"));
+            self.panels.updates.error = Some(crate::i18n::t("updates.empty_error"));
             return;
         }
-        self.updates.error = None;
+        self.panels.updates.error = None;
         if self.session.live.is_some() {
             let recipients = self.status_recipients();
             if recipients.is_empty() {
-                self.updates.error = Some(crate::i18n::t("updates.no_recipients"));
+                self.panels.updates.error = Some(crate::i18n::t("updates.no_recipients"));
                 return;
             }
-            self.updates.last_audience = recipients.clone();
-            self.updates.posting = true;
+            self.panels.updates.last_audience = recipients.clone();
+            self.panels.updates.posting = true;
             // The posting flag clears only in the backend's
             // answer handlers, so a dispatch failure must
             // clear it here: no answer can ever arrive for
@@ -1202,12 +1211,12 @@ impl App {
                 privacy: self.status_post_privacy(),
             });
             if !dispatched {
-                self.updates.posting = false;
+                self.panels.updates.posting = false;
             }
             return;
         }
-        self.updates.local_seq += 1;
-        let id = format!("local-status-{}", self.updates.local_seq);
+        self.panels.updates.local_seq += 1;
+        let id = format!("local-status-{}", self.panels.updates.local_seq);
         self.apply_status_posted(text, id);
     }
 
@@ -1215,20 +1224,20 @@ impl App {
     /// staged file goes out as a photo or video status with
     /// the draft as its caption.
     fn post_my_media_status(&mut self) {
-        let Some(staged) = self.updates.staged.take() else {
+        let Some(staged) = self.panels.updates.staged.take() else {
             return;
         };
-        let caption = self.updates.draft.trim().to_owned();
-        self.updates.error = None;
+        let caption = self.panels.updates.draft.trim().to_owned();
+        self.panels.updates.error = None;
         if self.session.live.is_some() {
             let recipients = self.status_recipients();
             if recipients.is_empty() {
-                self.updates.error = Some(crate::i18n::t("updates.no_recipients"));
-                self.updates.staged = Some(staged);
+                self.panels.updates.error = Some(crate::i18n::t("updates.no_recipients"));
+                self.panels.updates.staged = Some(staged);
                 return;
             }
-            self.updates.last_audience = recipients.clone();
-            self.updates.posting = true;
+            self.panels.updates.last_audience = recipients.clone();
+            self.panels.updates.posting = true;
             let command = backend::BackendCommand::PostMediaStatus {
                 kind: staged.kind,
                 data: staged.data.clone(),
@@ -1239,17 +1248,17 @@ impl App {
                 recipients,
                 privacy: self.status_post_privacy(),
             };
-            self.updates.pending_media = Some(staged);
+            self.panels.updates.pending_media = Some(staged);
             let dispatched = self.send_backend_outcome(command);
             if !dispatched {
                 // The media leg: same stranded
                 // posting flag, and the staged file goes
                 // back to the composer exactly as the
                 // backend failure handler restores it.
-                self.updates.posting = false;
-                if let Some(staged) = self.updates.pending_media.take() {
-                    if self.updates.staged.is_none() {
-                        self.updates.staged = Some(staged);
+                self.panels.updates.posting = false;
+                if let Some(staged) = self.panels.updates.pending_media.take() {
+                    if self.panels.updates.staged.is_none() {
+                        self.panels.updates.staged = Some(staged);
                     }
                 }
             }
@@ -1257,9 +1266,9 @@ impl App {
         }
         // Demo mode: the post is local state, carrying its
         // bytes for the session view.
-        self.updates.local_seq += 1;
+        self.panels.updates.local_seq += 1;
         let status = backend::LiveStatus {
-            id: format!("local-status-{}", self.updates.local_seq),
+            id: format!("local-status-{}", self.panels.updates.local_seq),
             author_jid: String::new(),
             author_name: None,
             body: caption.clone(),
@@ -1291,14 +1300,14 @@ impl App {
             video_height: None,
         };
         let local_bytes = staged.data;
-        self.updates.pending_media = None;
+        self.panels.updates.pending_media = None;
         upsert_status(
-            &mut self.updates.mine,
+            &mut self.panels.updates.mine,
             StatusEntry { status, local_bytes: Some(local_bytes) },
         );
-        self.updates.posting = false;
-        self.updates.composer_open = false;
-        self.updates.draft.clear();
+        self.panels.updates.posting = false;
+        self.panels.updates.composer_open = false;
+        self.panels.updates.draft.clear();
         self.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
     }
 
@@ -1356,16 +1365,17 @@ impl App {
     fn status_recipients(&self) -> Vec<String> {
         let canonical_list: Vec<String> = match &self.session.live {
             Some(session) => self
+                .panels
                 .updates
                 .status_privacy_list
                 .iter()
                 .map(|jid| session.resolve_stored_jid(jid))
                 .collect(),
-            None => self.updates.status_privacy_list.clone(),
+            None => self.panels.updates.status_privacy_list.clone(),
         };
         status_audience(
             &self.status_contact_jids(),
-            &self.updates.status_privacy_mode,
+            &self.panels.updates.status_privacy_mode,
             &canonical_list,
         )
     }
@@ -1374,7 +1384,7 @@ impl App {
     /// status privacy mode (the library's `status_setting`
     /// spellings).
     fn status_post_privacy(&self) -> String {
-        match self.updates.status_privacy_mode.as_str() {
+        match self.panels.updates.status_privacy_mode.as_str() {
             "except" => "denylist".to_owned(),
             "share_with" => "allowlist".to_owned(),
             _ => "contacts".to_owned(),
@@ -1392,10 +1402,10 @@ impl App {
             self.apply_status_deleted(message_id);
             return;
         }
-        let recipients = if self.updates.last_audience.is_empty() {
+        let recipients = if self.panels.updates.last_audience.is_empty() {
             self.status_recipients()
         } else {
-            self.updates.last_audience.clone()
+            self.panels.updates.last_audience.clone()
         };
         if recipients.is_empty() {
             self.apply_status_delete_failed(message_id, crate::i18n::t("updates.no_recipients"));
@@ -1406,7 +1416,7 @@ impl App {
             recipients,
         });
         if dispatched {
-            if let Some(viewer) = &mut self.updates.viewer {
+            if let Some(viewer) = &mut self.panels.updates.viewer {
                 viewer.deleting = true;
                 viewer.error = None;
             }
@@ -1420,7 +1430,7 @@ impl App {
     /// the author's conversation like a composer's send, so
     /// the reply is visible there afterwards.
     pub(crate) fn send_status_reply(&mut self) {
-        let Some(viewer) = &self.updates.viewer else {
+        let Some(viewer) = &self.panels.updates.viewer else {
             return;
         };
         let run = self.status_run(viewer);
@@ -1452,7 +1462,7 @@ impl App {
         // quit before the confirmation lands cannot lose it.
         let chat_id = crate::live::jid_id(&status.author_jid);
         let now = crate::live::unix_now_secs() as i64;
-        self.sent_counter += 1;
+        self.conversation.sent_counter += 1;
         let echo_id = crate::live::message_id(&status.author_jid, &proto_id);
         let mut echo = core::model::Message::mine(echo_id, text.clone(), "\u{2026}");
         echo.delivery = Some(if dispatched {
@@ -1484,10 +1494,10 @@ impl App {
                 let _ = store.upsert_message(&archived, 0);
             }
         }
-        if self.selected_chat == chat_id {
+        if self.chatlist.selected_chat == chat_id {
             self.sync_conversation();
         }
-        if let Some(viewer) = &mut self.updates.viewer {
+        if let Some(viewer) = &mut self.panels.updates.viewer {
             viewer.reply.clear();
             viewer.error = None;
         }
@@ -1522,7 +1532,7 @@ impl App {
         }) {
             return;
         }
-        self.updates.reaction_pending.insert(status.id.clone(), previous);
+        self.panels.updates.reaction_pending.insert(status.id.clone(), previous);
         if let Some(entry) = self.find_status_mut(status.id.as_str()) {
             entry.status.my_reaction = if next.is_empty() { None } else { Some(next.to_owned()) };
         }
@@ -1654,13 +1664,13 @@ impl App {
             None
         };
         let Some(kind) = kind else {
-            self.updates.error = Some(crate::i18n::t("updates.media_kind_error"));
+            self.panels.updates.error = Some(crate::i18n::t("updates.media_kind_error"));
             return;
         };
         let data = match std::fs::read(&path) {
             Ok(data) if !data.is_empty() => data,
             _ => {
-                self.updates.error = Some(crate::i18n::t("updates.media_read_error"));
+                self.panels.updates.error = Some(crate::i18n::t("updates.media_read_error"));
                 return;
             }
         };
@@ -1679,8 +1689,8 @@ impl App {
                 (crate::media::video_poster_jpeg(&data).unwrap_or_default(), seconds)
             }
         };
-        self.updates.error = None;
-        self.updates.staged =
+        self.panels.updates.error = None;
+        self.panels.updates.staged =
             Some(StagedStatusMedia { kind, name, data, mime, thumbnail, seconds });
     }
 
@@ -1693,12 +1703,12 @@ impl App {
         let Some(p) = crate::anim::popup_phase(
             ctx,
             "status_composer",
-            self.updates.composer_open,
+            self.panels.updates.composer_open,
             self.motion,
         ) else {
             return;
         };
-        let exiting = !self.updates.composer_open;
+        let exiting = !self.panels.updates.composer_open;
         let t = self.tokens();
         let mut post = false;
         let mut close = false;
@@ -1716,14 +1726,14 @@ impl App {
                     .inner_margin(Margin::symmetric(12, 10));
                 let _inner = frame.show(ui, |ui| {
                     ui.set_width(300.0);
-                    ui.add_enabled_ui(!exiting && !self.updates.posting, |ui| {
+                    ui.add_enabled_ui(!exiting && !self.panels.updates.posting, |ui| {
                         ui.label(
                             RichText::new(crate::i18n::t("updates.composer_title"))
                                 .size(15.0)
                                 .strong(),
                         );
                         ui.add_space(SP_1_5);
-                        if let Some(staged) = &self.updates.staged {
+                        if let Some(staged) = &self.panels.updates.staged {
                             // The staged file's chip: kind icon,
                             // name, size, and the remove action.
                             ui.horizontal(|ui| {
@@ -1775,15 +1785,15 @@ impl App {
                         crate::widgets::text_field(
                             ui,
                             t,
-                            &mut self.updates.draft,
-                            &crate::i18n::t(if self.updates.staged.is_some() {
+                            &mut self.panels.updates.draft,
+                            &crate::i18n::t(if self.panels.updates.staged.is_some() {
                                 "updates.caption_hint"
                             } else {
                                 "updates.composer_hint"
                             }),
                             280.0,
                         );
-                        if self.updates.staged.is_none() {
+                        if self.panels.updates.staged.is_none() {
                             ui.add_space(SP_1_5);
                             if crate::widgets::button(
                                 ui,
@@ -1803,12 +1813,12 @@ impl App {
                                     .color(rgb(t.text_faint)),
                             );
                         }
-                        if let Some(error) = &self.updates.error {
+                        if let Some(error) = &self.panels.updates.error {
                             ui.add_space(SP_1);
                             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
                         }
                         ui.add_space(SP_2);
-                        if self.updates.posting {
+                        if self.panels.updates.posting {
                             crate::widgets::loading_row(
                                 ui,
                                 &crate::i18n::t("updates.posting"),
@@ -1852,15 +1862,15 @@ impl App {
             self.pick_status_media();
         }
         if unstage {
-            self.updates.staged = None;
+            self.panels.updates.staged = None;
         }
         if post {
             self.post_my_status();
         }
         if close {
-            self.updates.composer_open = false;
-            self.updates.error = None;
-            self.updates.staged = None;
+            self.panels.updates.composer_open = false;
+            self.panels.updates.error = None;
+            self.panels.updates.staged = None;
         }
     }
 }
@@ -1877,7 +1887,7 @@ impl App {
     pub(crate) fn draw_status_viewer(&mut self, ctx: &egui::Context) {
         // Snapshot the viewer state while open, like the other
         // popups: the exit animation outlives the state.
-        if let Some(viewer) = &self.updates.viewer {
+        if let Some(viewer) = &self.panels.updates.viewer {
             ctx.data_mut(|d| {
                 d.insert_temp(egui::Id::unique("status_viewer_snap"), viewer.clone());
             });
@@ -1885,12 +1895,12 @@ impl App {
         let Some(p) = crate::anim::popup_phase(
             ctx,
             "status_viewer",
-            self.updates.viewer.is_some(),
+            self.panels.updates.viewer.is_some(),
             self.motion,
         ) else {
             return;
         };
-        let exiting = self.updates.viewer.is_none();
+        let exiting = self.panels.updates.viewer.is_none();
         let Some(viewer) =
             ctx.data(|d| d.get_temp::<StatusViewer>(egui::Id::unique("status_viewer_snap")))
         else {
@@ -1899,7 +1909,7 @@ impl App {
         let run = self.status_run(&viewer);
         if run.is_empty() {
             if !exiting {
-                self.updates.viewer = None;
+                self.panels.updates.viewer = None;
             }
             return;
         }
@@ -1911,7 +1921,8 @@ impl App {
         // masked identifier otherwise (a feed row's discipline:
         // never the raw number).
         let status_viewers: Vec<(String, i64)> = if viewer.mine {
-            self.updates
+            self.panels
+                .updates
                 .status_viewers
                 .get(&status.id)
                 .map(|viewers| {
@@ -1967,7 +1978,7 @@ impl App {
                             }
                             self.ensure_status_photo_fetch(&status);
                         }
-                        if let Some(live_viewer) = &mut self.updates.viewer {
+                        if let Some(live_viewer) = &mut self.panels.updates.viewer {
                             live_viewer.dispatched = Some(status.id.clone());
                         }
                     }
@@ -2049,7 +2060,7 @@ impl App {
                         &painter,
                         avatar_center,
                         18.0,
-                        &self.my_profile,
+                        &self.panels.my_profile,
                         self.tokens(),
                     );
                 } else {
@@ -2371,7 +2382,7 @@ impl App {
                             ui.horizontal(|ui| {
                                 let field_w = (stage_w - 24.0 - 52.0).max(80.0);
                                 let t = self.tokens();
-                                if let Some(live_viewer) = &mut self.updates.viewer {
+                                if let Some(live_viewer) = &mut self.panels.updates.viewer {
                                     crate::widgets::text_field(
                                         ui,
                                         t,
@@ -2401,7 +2412,7 @@ impl App {
         // Settle the frame's actions against the live state.
         if retry_photo {
             self.media.photo_fetch.remove(&vid);
-            if let Some(live_viewer) = &mut self.updates.viewer {
+            if let Some(live_viewer) = &mut self.panels.updates.viewer {
                 live_viewer.dispatched = None;
             }
         }
@@ -2416,12 +2427,12 @@ impl App {
                 Some(crate::state::UiConfirm::DeleteStatus { message_id: status.id.clone() });
         }
         if toggle_viewers {
-            if let Some(live_viewer) = &mut self.updates.viewer {
+            if let Some(live_viewer) = &mut self.panels.updates.viewer {
                 live_viewer.show_viewers = !live_viewer.show_viewers;
             }
         }
         if step != 0 {
-            if let Some(live_viewer) = &mut self.updates.viewer {
+            if let Some(live_viewer) = &mut self.panels.updates.viewer {
                 let next = (index as i32 + step).clamp(0, run.len() as i32 - 1) as usize;
                 live_viewer.index = next;
                 live_viewer.dispatched = None;
@@ -2435,7 +2446,7 @@ impl App {
             if self.media.video_player.as_ref().is_some_and(|pl| pl.key == vid) {
                 self.media.video_player = None;
             }
-            self.updates.viewer = None;
+            self.panels.updates.viewer = None;
         }
     }
 
@@ -2614,10 +2625,10 @@ mod tests {
         // Fresh statuses from either author light the dot.
         assert!(app.updates_has_unviewed());
         // Viewing one author's run leaves the other's dot.
-        app.updates.viewed.insert("s1".to_owned());
+        app.panels.updates.viewed.insert("s1".to_owned());
         assert!(app.updates_has_unviewed());
         // Viewing everything clears it.
-        app.updates.viewed.insert("e1".to_owned());
+        app.panels.updates.viewed.insert("e1".to_owned());
         assert!(!app.updates_has_unviewed());
         // A muted author's unviewed status never lights it.
         app.apply_status_received(status("s2", SARAH, "Sarah", "later", 3_000, false));
@@ -2639,7 +2650,7 @@ mod tests {
         // nothing itself, and the expired first status must
         // not hold the dot lit either.
         app.apply_status_received(status("e1", EMMA, "Emma", "next day", 91_000, false));
-        app.updates.viewed.insert("e1".to_owned());
+        app.panels.updates.viewed.insert("e1".to_owned());
         assert!(!app.updates_has_unviewed());
     }
 
@@ -2676,13 +2687,13 @@ mod tests {
         let mut app = updates_app(&ctx);
         app.apply_status_received(status("s1", SARAH, "Sarah", "one", 1_000, false));
         app.apply_status_received(status("s2", SARAH, "Sarah", "two", 2_000, false));
-        app.updates.viewed.insert("s1".to_owned());
+        app.panels.updates.viewed.insert("s1".to_owned());
         let rows = app.feed_rows();
         assert_eq!(rows[0].unviewed, 1);
         // The run is oldest first: s1 viewed, so the viewer
         // opens at s2 (index 1).
         assert_eq!(rows[0].open_index, 1);
-        app.updates.viewed.insert("s2".to_owned());
+        app.panels.updates.viewed.insert("s2".to_owned());
         let rows = app.feed_rows();
         assert_eq!(rows[0].unviewed, 0);
         assert_eq!(rows[0].open_index, 0);
@@ -2693,11 +2704,11 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = updates_app(&ctx);
         app.apply_status_posted("Shipping day".to_owned(), "m1".to_owned());
-        assert_eq!(app.updates.mine.len(), 1);
+        assert_eq!(app.panels.updates.mine.len(), 1);
         // The same post redelivered by the broadcast replaces
         // the local entry instead of doubling it.
         app.apply_status_received(status("m1", "", "", "Shipping day", 5_000, true));
-        assert_eq!(app.updates.mine.len(), 1);
+        assert_eq!(app.panels.updates.mine.len(), 1);
         assert_eq!(app.my_status_subtitle(), "Shipping day");
     }
 
@@ -2707,12 +2718,12 @@ mod tests {
         let mut app = updates_app(&ctx);
         app.apply_status_received(status("s1", SARAH, "Sarah", "gone soon", 1_000, false));
         app.apply_status_received(status("m1", "", "", "mine", 2_000, true));
-        app.updates.viewed.insert("s1".to_owned());
+        app.panels.updates.viewed.insert("s1".to_owned());
         app.apply_status_revoked("s1");
-        assert!(app.updates.feed.is_empty());
-        assert!(!app.updates.viewed.contains("s1"));
+        assert!(app.panels.updates.feed.is_empty());
+        assert!(!app.panels.updates.viewed.contains("s1"));
         app.apply_status_revoked("m1");
-        assert!(app.updates.mine.is_empty());
+        assert!(app.panels.updates.mine.is_empty());
     }
 
     #[test]
@@ -2721,16 +2732,16 @@ mod tests {
         let mut app = updates_app(&ctx);
         app.apply_status_received(status("old", SARAH, "Sarah", "expired", 1_000, false));
         app.apply_status_received(status("new", SARAH, "Sarah", "fresh", 91_000, false));
-        app.updates.viewed.insert("old".to_owned());
-        app.updates.viewed.insert("new".to_owned());
-        app.updates.reaction_actors.insert(
+        app.panels.updates.viewed.insert("old".to_owned());
+        app.panels.updates.viewed.insert("new".to_owned());
+        app.panels.updates.reaction_actors.insert(
             "old".to_owned(),
             std::collections::HashMap::from([(
                 "628333@s.whatsapp.net".to_owned(),
                 "❤️".to_owned(),
             )]),
         );
-        app.updates.reaction_actors.insert(
+        app.panels.updates.reaction_actors.insert(
             "new".to_owned(),
             std::collections::HashMap::from([(
                 "628333@s.whatsapp.net".to_owned(),
@@ -2738,17 +2749,17 @@ mod tests {
             )]),
         );
         app.prune_statuses();
-        assert_eq!(app.updates.feed.len(), 1);
+        assert_eq!(app.panels.updates.feed.len(), 1);
         assert!(
-            !app.updates.viewed.contains("old"),
+            !app.panels.updates.viewed.contains("old"),
             "a pruned status takes its viewed mark with it"
         );
         assert!(
-            !app.updates.reaction_actors.contains_key("old"),
+            !app.panels.updates.reaction_actors.contains_key("old"),
             "a pruned status takes its reaction actors with it"
         );
-        assert!(app.updates.viewed.contains("new"));
-        assert!(app.updates.reaction_actors.contains_key("new"));
+        assert!(app.panels.updates.viewed.contains("new"));
+        assert!(app.panels.updates.reaction_actors.contains_key("new"));
     }
 
     #[test]
@@ -2759,19 +2770,19 @@ mod tests {
         app.apply_status_reaction("s1", "628333@s.whatsapp.net", "❤️");
         app.apply_status_reaction("s1", "628444@s.whatsapp.net", "❤️");
         app.apply_status_reaction("s1", "628555@s.whatsapp.net", "👍");
-        let entry = &app.updates.feed[0];
+        let entry = &app.panels.updates.feed[0];
         let mut counts = entry.status.reactions.clone();
         counts.sort();
         assert_eq!(counts, vec![("❤️".to_owned(), 2), ("👍".to_owned(), 1)]);
         // An actor changing their reaction moves the count.
         app.apply_status_reaction("s1", "628555@s.whatsapp.net", "❤️");
-        let entry = &app.updates.feed[0];
+        let entry = &app.panels.updates.feed[0];
         assert_eq!(entry.status.reactions, vec![("❤️".to_owned(), 3)]);
         // My own reaction settles from the server's word.
         app.apply_status_reaction("s1", "Me", "😂");
-        assert_eq!(app.updates.feed[0].status.my_reaction.as_deref(), Some("😂"));
+        assert_eq!(app.panels.updates.feed[0].status.my_reaction.as_deref(), Some("😂"));
         app.apply_status_reaction("s1", "Me", "");
-        assert_eq!(app.updates.feed[0].status.my_reaction, None);
+        assert_eq!(app.panels.updates.feed[0].status.my_reaction, None);
     }
 
     #[test]
@@ -2779,12 +2790,12 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = updates_app(&ctx);
         app.apply_status_received(status("s1", SARAH, "Sarah", "look", 1_000, false));
-        app.updates.feed[0].status.my_reaction = Some("❤️".to_owned());
-        app.updates.reaction_pending.insert("s1".to_owned(), Some("❤️".to_owned()));
-        app.updates.feed[0].status.my_reaction = Some("👍".to_owned());
+        app.panels.updates.feed[0].status.my_reaction = Some("❤️".to_owned());
+        app.panels.updates.reaction_pending.insert("s1".to_owned(), Some("❤️".to_owned()));
+        app.panels.updates.feed[0].status.my_reaction = Some("👍".to_owned());
         app.apply_status_reaction_failed("s1", "boom");
-        assert_eq!(app.updates.feed[0].status.my_reaction.as_deref(), Some("❤️"));
-        assert!(!app.updates.reaction_pending.contains_key("s1"));
+        assert_eq!(app.panels.updates.feed[0].status.my_reaction.as_deref(), Some("❤️"));
+        assert!(!app.panels.updates.reaction_pending.contains_key("s1"));
     }
 
     #[test]
@@ -2793,10 +2804,10 @@ mod tests {
         let mut app = updates_app(&ctx);
         app.apply_status_received(status("m1", "", "", "mine", 1_000, true));
         app.open_status_viewer(None, true, 0);
-        app.updates.viewer.as_mut().unwrap().deleting = true;
+        app.panels.updates.viewer.as_mut().unwrap().deleting = true;
         app.apply_status_deleted("m1");
-        assert!(app.updates.mine.is_empty());
-        assert!(!app.updates.viewer.as_ref().unwrap().deleting);
+        assert!(app.panels.updates.mine.is_empty());
+        assert!(!app.panels.updates.viewer.as_ref().unwrap().deleting);
     }
 
     #[test]
@@ -2808,28 +2819,28 @@ mod tests {
         // while both are far from the wall clock.
         app.apply_status_received(status("old", SARAH, "Sarah", "old", 1_000, false));
         app.apply_status_received(status("new", SARAH, "Sarah", "new", 1_000 + 25 * 3600, false));
-        assert_eq!(app.updates.feed.len(), 1);
-        assert_eq!(app.updates.feed[0].status.id, "new");
+        assert_eq!(app.panels.updates.feed.len(), 1);
+        assert_eq!(app.panels.updates.feed[0].status.id, "new");
     }
 
     #[test]
     fn demo_text_post_is_local_and_closes_the_composer() {
         let ctx = egui::Context::default();
         let mut app = updates_app(&ctx);
-        app.updates.composer_open = true;
-        app.updates.draft = "  Shipping day  ".to_owned();
+        app.panels.updates.composer_open = true;
+        app.panels.updates.draft = "  Shipping day  ".to_owned();
         app.post_my_status();
-        assert_eq!(app.updates.mine.len(), 1);
-        assert_eq!(app.updates.mine[0].status.id, "local-status-1");
-        assert_eq!(app.updates.mine[0].status.body, "Shipping day");
-        assert!(!app.updates.composer_open);
+        assert_eq!(app.panels.updates.mine.len(), 1);
+        assert_eq!(app.panels.updates.mine[0].status.id, "local-status-1");
+        assert_eq!(app.panels.updates.mine[0].status.body, "Shipping day");
+        assert!(!app.panels.updates.composer_open);
         // An empty draft refuses inside the composer.
-        app.updates.composer_open = true;
-        app.updates.draft = "   ".to_owned();
+        app.panels.updates.composer_open = true;
+        app.panels.updates.draft = "   ".to_owned();
         app.post_my_status();
-        assert_eq!(app.updates.mine.len(), 1);
-        assert!(app.updates.error.is_some());
-        assert!(app.updates.composer_open);
+        assert_eq!(app.panels.updates.mine.len(), 1);
+        assert!(app.panels.updates.error.is_some());
+        assert!(app.panels.updates.composer_open);
     }
 
     #[test]
@@ -2892,10 +2903,10 @@ mod tests {
         app.open_status_viewer(Some(SARAH.to_owned()), false, 0);
         drive(&mut app, &mut time);
         drive(&mut app, &mut time);
-        assert!(app.updates.viewed.contains("s1"), "viewing marks the status viewed");
-        app.updates.viewer = None;
-        app.updates.composer_open = true;
-        app.updates.draft = "draft".to_owned();
+        assert!(app.panels.updates.viewed.contains("s1"), "viewing marks the status viewed");
+        app.panels.updates.viewer = None;
+        app.panels.updates.composer_open = true;
+        app.panels.updates.draft = "draft".to_owned();
         drive(&mut app, &mut time);
     }
 }

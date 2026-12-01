@@ -62,7 +62,7 @@ impl App {
     /// info fetch fills the rest (admin count, follower
     /// sample) when it lands.
     pub(crate) fn open_channel_info(&mut self, chat_id: u64) {
-        self.channel_info_for = Some(chat_id);
+        self.panels.channel_info_for = Some(chat_id);
         if let Some(jid) = self.live_jid(chat_id) {
             self.send_backend(BackendCommand::FetchChannelInfo { jid });
         }
@@ -112,8 +112,8 @@ impl App {
                             "channels_header_plus",
                             &crate::i18n::t("channels.create"),
                         ) {
-                            self.channel_create_open = !self.channel_create_open;
-                            self.channel_find_open = false;
+                            self.panels.channel_create_open = !self.panels.channel_create_open;
+                            self.panels.channel_find_open = false;
                         }
                         if crate::widgets::icon_button(
                             ui,
@@ -125,25 +125,25 @@ impl App {
                         )
                         .clicked()
                         {
-                            self.channel_find_open = !self.channel_find_open;
-                            self.channel_create_open = false;
+                            self.panels.channel_find_open = !self.panels.channel_find_open;
+                            self.panels.channel_create_open = false;
                         }
                     });
                 });
-                if self.channel_find_open {
+                if self.panels.channel_find_open {
                     ui.add_space(SP_2);
                     self.draw_channel_find_form(ui, t);
                 }
-                if self.channel_create_open {
+                if self.panels.channel_create_open {
                     ui.add_space(SP_2);
                     self.draw_channel_create_form(ui, t);
                 }
-                if let Some(notice) = self.channel_panel_notice.clone() {
+                if let Some(notice) = self.panels.channel_panel_notice.clone() {
                     ui.add_space(SP_2);
                     ui.label(RichText::new(notice).size(12.0).color(rgb(t.danger)));
                 }
                 if live {
-                    if let Some(found) = self.channel_found.clone() {
+                    if let Some(found) = self.panels.channel_found.clone() {
                         ui.add_space(SP_2);
                         self.draw_channel_found_card(ui, t, &found);
                     }
@@ -156,7 +156,7 @@ impl App {
                     t,
                     egui::Id::unique("channels_search"),
                     &crate::i18n::t("channels.search_hint"),
-                    &mut self.channel_search,
+                    &mut self.panels.channel_search,
                 );
                 ui.add_space(SP_2);
                 crate::widgets::soft_separator(ui, t);
@@ -164,8 +164,9 @@ impl App {
                 // first like the chat list. The row is the
                 // shared chat row; its context menu carries
                 // the channel actions.
-                let query = self.channel_search.trim().to_lowercase();
+                let query = self.panels.channel_search.trim().to_lowercase();
                 let rows: Vec<Chat> = self
+                    .chatlist
                     .chats
                     .iter()
                     .filter(|c| c.kind == ChatKind::Channel && !c.archived)
@@ -190,7 +191,7 @@ impl App {
                                 ui,
                                 chat,
                                 &chat.title,
-                                chat.id == self.selected_chat,
+                                chat.id == self.chatlist.selected_chat,
                                 t,
                                 state,
                                 None,
@@ -290,6 +291,7 @@ impl App {
                     }
                     Some((id, ChannelPick::Unfollow)) => {
                         let name = self
+                            .chatlist
                             .chats
                             .iter()
                             .find(|c| c.id == id)
@@ -318,7 +320,7 @@ impl App {
             let resp = crate::widgets::text_field(
                 ui,
                 t,
-                &mut self.channel_find_text,
+                &mut self.panels.channel_find_text,
                 &crate::i18n::t("channels.find_hint"),
                 w,
             );
@@ -337,9 +339,9 @@ impl App {
             }
         });
         if find {
-            let code = self.channel_find_text.trim().to_owned();
+            let code = self.panels.channel_find_text.trim().to_owned();
             if !code.is_empty() {
-                self.channel_panel_notice = None;
+                self.panels.channel_panel_notice = None;
                 self.send_backend(BackendCommand::LookupChannel { code });
             }
         }
@@ -361,7 +363,7 @@ impl App {
         crate::widgets::text_field(
             ui,
             t,
-            &mut self.channel_create_name,
+            &mut self.panels.channel_create_name,
             &crate::i18n::t("channels.name_placeholder"),
             w,
         );
@@ -370,14 +372,14 @@ impl App {
         crate::widgets::text_field(
             ui,
             t,
-            &mut self.channel_create_desc,
+            &mut self.panels.channel_create_desc,
             &crate::i18n::t("channels.desc_placeholder"),
             w,
         );
-        if let Some(error) = self.channel_create_error.clone() {
+        if let Some(error) = self.panels.channel_create_error.clone() {
             ui.add_space(SP_1);
             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-            if self.channel_create_error_reportable {
+            if self.panels.channel_create_error_reportable {
                 self.draw_error_actions(ui, &error, None, "channels: create channel");
             }
         }
@@ -392,8 +394,8 @@ impl App {
             )
             .clicked()
             {
-                self.channel_create_open = false;
-                self.channel_create_error = None;
+                self.panels.channel_create_open = false;
+                self.panels.channel_create_error = None;
             }
             if crate::widgets::button(
                 ui,
@@ -407,16 +409,16 @@ impl App {
             }
         });
         if create {
-            let name = self.channel_create_name.trim().to_owned();
+            let name = self.panels.channel_create_name.trim().to_owned();
             if name.is_empty() {
-                self.channel_create_error = Some(crate::i18n::t("channels.name_required"));
-                self.channel_create_error_reportable = false;
+                self.panels.channel_create_error = Some(crate::i18n::t("channels.name_required"));
+                self.panels.channel_create_error_reportable = false;
             } else {
-                self.channel_create_error = None;
-                self.channel_create_error_reportable = false;
+                self.panels.channel_create_error = None;
+                self.panels.channel_create_error_reportable = false;
                 self.send_backend(BackendCommand::CreateChannel {
                     name,
-                    description: self.channel_create_desc.trim().to_owned(),
+                    description: self.panels.channel_create_desc.trim().to_owned(),
                 });
             }
         }
@@ -519,9 +521,9 @@ impl App {
         }
         if open {
             let chat_id = crate::live::jid_id(&found.jid);
-            if self.chats.iter().any(|c| c.id == chat_id) {
-                self.channel_found = None;
-                self.channel_find_open = false;
+            if self.chatlist.chats.iter().any(|c| c.id == chat_id) {
+                self.panels.channel_found = None;
+                self.panels.channel_find_open = false;
                 self.select_chat_now(chat_id);
             }
         }
@@ -661,11 +663,11 @@ impl crate::state::App {
     /// link when the metadata carries one, and the role the
     /// user holds.
     pub(crate) fn draw_channel_info_dialog(&mut self, ctx: &egui::Context) {
-        let Some(chat_id) = self.channel_info_for else {
+        let Some(chat_id) = self.panels.channel_info_for else {
             return;
         };
         let t = self.tokens();
-        let chat = self.chats.iter().find(|c| c.id == chat_id).cloned();
+        let chat = self.chatlist.chats.iter().find(|c| c.id == chat_id).cloned();
         let meta = self.channel_meta_for(chat_id);
         let info = self.session.live.as_ref().and_then(|s| {
             let jid = s.jids.get(&chat_id)?;
@@ -819,7 +821,7 @@ impl crate::state::App {
                 });
             });
         if close {
-            self.channel_info_for = None;
+            self.panels.channel_info_for = None;
         }
     }
 
@@ -829,7 +831,7 @@ impl crate::state::App {
     /// in the stream from the backend's history, and its
     /// failure is a banner.
     pub(crate) fn draw_channel_poll_composer(&mut self, ctx: &egui::Context) {
-        let Some(chat_id) = self.channel_poll_for else {
+        let Some(chat_id) = self.panels.channel_poll_for else {
             return;
         };
         let t = self.tokens();
@@ -846,7 +848,7 @@ impl crate::state::App {
                 crate::widgets::text_field(
                     ui,
                     t,
-                    &mut self.channel_poll_question,
+                    &mut self.panels.channel_poll_question,
                     &crate::i18n::t("channels.poll_question"),
                     field_w,
                 );
@@ -862,7 +864,7 @@ impl crate::state::App {
                 // row (280 px at the 480 minimum height).
                 let options_max = (ui.ctx().content_rect().height() - 200.0).max(120.0);
                 egui::ScrollArea::vertical().max_height(options_max).show(ui, |ui| {
-                    for (i, opt) in self.channel_poll_options.iter_mut().enumerate() {
+                    for (i, opt) in self.panels.channel_poll_options.iter_mut().enumerate() {
                         ui.horizontal(|ui| {
                             ui.label(format!("{}.", i + 1));
                             crate::widgets::text_field(
@@ -876,7 +878,7 @@ impl crate::state::App {
                     }
                 });
                 let mut add_option = false;
-                if self.channel_poll_options.len() < 12
+                if self.panels.channel_poll_options.len() < 12
                     && crate::widgets::button(
                         ui,
                         t,
@@ -888,10 +890,10 @@ impl crate::state::App {
                     add_option = true;
                 }
                 if add_option {
-                    self.channel_poll_options.push(String::new());
+                    self.panels.channel_poll_options.push(String::new());
                 }
                 ui.checkbox(
-                    &mut self.channel_poll_multiple,
+                    &mut self.panels.channel_poll_multiple,
                     crate::i18n::t("channels.poll_multiple"),
                 );
                 ui.add_space(SP_3);
@@ -919,32 +921,33 @@ impl crate::state::App {
                 });
             });
         if cancel {
-            self.channel_poll_for = None;
+            self.panels.channel_poll_for = None;
         }
         if send {
             let options: Vec<String> = self
+                .panels
                 .channel_poll_options
                 .iter()
                 .map(|o| o.trim().to_owned())
                 .filter(|o| !o.is_empty())
                 .collect();
-            if self.channel_poll_question.trim().is_empty() || options.len() < 2 {
+            if self.panels.channel_poll_question.trim().is_empty() || options.len() < 2 {
                 self.notice = Some(Notice::info(crate::i18n::t("channels.poll_needs")));
             } else if let Some(jid) = self.live_jid(chat_id) {
                 let dispatched = self.send_backend_outcome(BackendCommand::CreateChannelPoll {
                     jid,
-                    question: self.channel_poll_question.trim().to_owned(),
+                    question: self.panels.channel_poll_question.trim().to_owned(),
                     options,
-                    multiple: self.channel_poll_multiple,
+                    multiple: self.panels.channel_poll_multiple,
                 });
                 if dispatched {
                     // The form is consumed only once the
                     // command has left; on a dispatch
                     // failure the draft stays for a retry.
-                    self.channel_poll_for = None;
-                    self.channel_poll_question.clear();
-                    self.channel_poll_options = vec![String::new(), String::new()];
-                    self.channel_poll_multiple = false;
+                    self.panels.channel_poll_for = None;
+                    self.panels.channel_poll_question.clear();
+                    self.panels.channel_poll_options = vec![String::new(), String::new()];
+                    self.panels.channel_poll_multiple = false;
                 }
             }
         }

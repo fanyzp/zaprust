@@ -43,7 +43,7 @@ impl App {
                 15.0,
                 t.text_secondary,
             );
-            let about = self.my_profile.about.trim().to_owned();
+            let about = self.panels.my_profile.about.trim().to_owned();
             if !about.is_empty() {
                 divider(ui, t);
                 row_hl_wrapped_text(

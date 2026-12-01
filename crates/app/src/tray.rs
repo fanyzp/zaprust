@@ -397,7 +397,7 @@ impl App {
             );
             let state = TrayState {
                 ctx: ctx.clone(),
-                unread: total_unread(&self.chats),
+                unread: total_unread(&self.chatlist.chats),
                 quit: self.services.quit_requested.clone(),
                 live: live.clone(),
                 hidden: hidden.clone(),
@@ -409,7 +409,7 @@ impl App {
             // tray's watcher_online callback) and a host is
             // registered with the watcher, the tray is not
             // genuinely hosted and closes behave normally.
-            self.services.tray_last_unread = total_unread(&self.chats);
+            self.services.tray_last_unread = total_unread(&self.chatlist.chats);
             self.services.tray = Some(TrayRuntime {
                 handle,
                 live,
@@ -429,7 +429,7 @@ impl App {
         let Some(runtime) = &self.services.tray else {
             return;
         };
-        let unread = total_unread(&self.chats);
+        let unread = total_unread(&self.chatlist.chats);
         if unread != self.services.tray_last_unread {
             self.services.tray_last_unread = unread;
             runtime.handle.update(|tray| tray.unread = unread);

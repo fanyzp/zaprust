@@ -383,6 +383,7 @@
 "profile.disappearing" = "Disappearing messages"
 "profile.disappearing_heading" = "Make messages in this chat disappear"
 "profile.disappearing_body" = "For more privacy and storage, new messages will disappear from this chat after the duration you choose, unless they are kept. You can change this setting at any time."
+"profile.disappearing_learn_more" = "Learn more"
 "profile.disappearing_footer_before" = "Update your "
 "profile.disappearing_footer_link" = "default message timer"
 "profile.disappearing_footer_after" = " in Settings"

@@ -163,9 +163,29 @@ impl App {
                             (crate::icons::Icon::PhotoCamera, "updates.photo_video"),
                         ] {
                             ui.vertical(|ui| {
-                                let (rect, resp) =
-                                    ui.allocate_exact_size(Vec2::splat(56.0), Sense::click());
-                                ui.painter().circle_filled(rect.center(), 28.0, rgb(t.bg_search));
+                                // The reference action buttons are
+                                // wide ovals, about 75 by 63 px
+                                // (critique pass 3 zoom measure),
+                                // not circles: an ellipse at the
+                                // same aspect and height.
+                                let (rect, resp) = ui.allocate_exact_size(
+                                    Vec2::new(67.0, 56.0),
+                                    Sense::click(),
+                                );
+                                let ellipse: Vec<Pos2> = (0..24)
+                                    .map(|i| {
+                                        let a = std::f32::consts::TAU * (i as f32 / 24.0);
+                                        Pos2::new(
+                                            rect.center().x + 33.5 * a.cos(),
+                                            rect.center().y + 28.0 * a.sin(),
+                                        )
+                                    })
+                                    .collect();
+                                ui.painter().add(egui::Shape::convex_polygon(
+                                    ellipse,
+                                    rgb(t.bg_search),
+                                    egui::Stroke::NONE,
+                                ));
                                 crate::icons::draw(
                                     ui.painter(),
                                     icon,
@@ -428,7 +448,17 @@ impl App {
             ui.add_space(SP_3);
             let mut toggle_muted = false;
             ui.horizontal(|ui| {
-                section_label(ui, t, "updates.hidden");
+                // The Hidden row's own label stays sentence
+                // case at row size: in the reference only the
+                // Recent and Viewed section labels are
+                // uppercase; Hidden reads as a plain row label
+                // beside its green Show action (critique pass
+                // 3, measured on the native zoom crop).
+                ui.label(
+                    RichText::new(crate::i18n::t("updates.hidden"))
+                        .size(14.0)
+                        .color(rgb(t.text_secondary)),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let action = crate::i18n::t(if self.updates.muted_expanded {
                         "updates.hide"

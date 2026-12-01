@@ -356,7 +356,7 @@ impl App {
                             ui,
                             t,
                             "status_media",
-                            crate::icons::Icon::Image,
+                            crate::icons::Icon::PhotoCamera,
                             &crate::i18n::t("empty.status_media"),
                             cx + 64.0,
                             y,

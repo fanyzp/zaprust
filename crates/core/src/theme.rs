@@ -732,7 +732,13 @@ impl Tokens {
                 badge_text: on_color(badge_bg),
                 border: surf(widen_dark(0.088)),
                 system_chip: surf(widen_dark(0.144)),
-                doodle: surf(widen_dark(0.054)),
+                // The doodle sits about 0.07 of lightness
+                // above the chat floor: present enough to
+                // read as a pattern at a glance, the level
+                // the reference wallpaper holds (its line
+                // color against its chat background), and
+                // still far under any content color.
+                doodle: surf(widen_dark(0.076)),
                 danger: hsl_to_rgb(DANGER_HUE, 0.65, 0.60),
                 tick_read: hsl_to_rgb(READ_HUE, 0.80, 0.62),
                 system_text: ink(0.92),

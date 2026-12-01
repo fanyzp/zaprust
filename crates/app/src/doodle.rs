@@ -7,17 +7,25 @@
 //! column survives and the field has neither clumps nor
 //! voids. Every glyph is normalized to a shared footprint
 //! and then scaled by a per-glyph weight that equalizes
-//! how much ink it lays down, over a wide scale band,
-//! and rotated freely: most glyphs land within about
-//! sixty degrees of upright and a tail lands anywhere.
-//! Tiny circles, dots, plus and cross marks fill the
-//! gaps. The kinds are dealt from a shuffled bag, so no
-//! kind repeats on a fixed rhythm. Drawn in the theme's
-//! doodle token so the whole field sits only a few
-//! percent away from the chat background. Painted by the
-//! message stream under the bubbles when the Appearance
-//! setting is on. The glyphs are our own simple line
-//! drawings of everyday subjects.
+//! how much ink it lays down, over a narrow scale band,
+//! and tilted gently: the tilts follow a triangular
+//! draw that keeps most glyphs near upright and none
+//! past about thirty degrees, the way the reference
+//! wallpaper holds its glyphs. The relaxation is
+//! radius-aware: each pair's separation target is the
+//! two drawn radii plus a clear gap, so glyphs keep
+//! daylight between their edges instead of merely
+//! keeping their centers apart, and no two glyphs
+//! collide. Tiny circles, dots, plus and cross marks
+//! fill the gaps, each placed only where it clears
+//! every glyph edge and every other filler. The kinds
+//! are dealt from a shuffled bag, so no kind repeats on
+//! a fixed rhythm. Drawn in the theme's doodle token,
+//! a clear step above the chat background and far
+//! under any content color. Painted by the message stream
+//! under the bubbles when the Appearance setting is
+//! on. The glyphs are our own simple line drawings of
+//! everyday subjects.
 
 use egui::{Color32, Painter, Pos2, Rect, Stroke};
 
@@ -31,10 +39,21 @@ const STROKE_W: f32 = 1.3;
 const GRID: usize = 12;
 const CELL: f32 = TILE / GRID as f32;
 
-/// The closest two glyph centers may settle, in pixels.
-/// The relaxation pushes any pair nearer than this
-/// apart, so the scattered field keeps an even density.
-const MIN_SEP: f32 = 40.0;
+/// The clear space two drawn glyph edges keep between
+/// them, in pixels. The relaxation pushes any pair
+/// whose edges would sit closer than this apart (each
+/// pair's target is its two drawn radii plus GAP), so
+/// the scattered field keeps an even density and no
+/// two glyphs touch.
+const GAP: f32 = 7.0;
+
+/// A filler keeps at least this much clear space
+/// beyond a glyph's drawn radius, and at least
+/// FILLER_SEP from every other filler, so the micro
+/// marks sit in the gaps instead of landing on glyph
+/// strokes or piling onto each other.
+const FILLER_CLEAR: f32 = 6.5;
+const FILLER_SEP: f32 = 13.0;
 
 /// Glyph centers stay at least this far inside the tile
 /// edge. It exceeds the largest drawn glyph radius, so
@@ -422,23 +441,32 @@ const fn clamp_pos(v: f32) -> f32 {
 }
 
 /// One relaxation sweep over the glyph centers: every
-/// pair closer than MIN_SEP (measured toroidally, so
-/// the seam counts like any other gap) pushes apart
-/// along the line between them, and centers re-clamp
-/// into the margin band after each move. The push
-/// factor uses the squared-distance ratio, which tracks
-/// the exact factor near the target distance, and is
-/// capped so a near-coincident pair cannot fling its
-/// glyphs across the tile in a single pass. Returns
-/// the largest push factor applied, so the caller can
-/// stop once every violation is within a hair of the
-/// target instead of sweeping forever.
-const fn relax(xs: &mut [f32; GRID * GRID], ys: &mut [f32; GRID * GRID]) -> f32 {
+/// pair whose drawn edges would sit closer than GAP
+/// (measured toroidally, so the seam counts like any
+/// other gap) pushes apart along the line between
+/// them, and centers re-clamp into the margin band
+/// after each move. Each pair's target distance is
+/// its own: the two glyphs' drawn radii plus GAP, so
+/// a large glyph claims more room than a small one
+/// and edges, not centers, keep the separation. The
+/// push factor uses the squared-distance ratio, which
+/// tracks the exact factor near the target distance,
+/// and is capped so a near-coincident pair cannot
+/// fling its glyphs across the tile in a single pass.
+/// Returns the largest push factor applied, so the
+/// caller can stop once every violation is within a
+/// hair of its target instead of sweeping forever.
+const fn relax(
+    xs: &mut [f32; GRID * GRID],
+    ys: &mut [f32; GRID * GRID],
+    rs: &[f32; GRID * GRID],
+) -> f32 {
     let mut max_k = 0.0f32;
     let mut i = 0;
     while i < GRID * GRID {
         let mut j = i + 1;
         while j < GRID * GRID {
+            let target = rs[i] + rs[j] + GAP;
             let mut dx = xs[j] - xs[i];
             if dx > TILE / 2.0 {
                 dx -= TILE;
@@ -458,16 +486,16 @@ const fn relax(xs: &mut [f32; GRID * GRID], ys: &mut [f32; GRID * GRID]) -> f32 
                 // Near-coincident: separate along a fixed
                 // axis chosen by the pair's parity.
                 if (i + j) % 2 == 0 {
-                    dx = MIN_SEP * 0.5;
+                    dx = target * 0.5;
                     dy = 0.0;
                 } else {
                     dx = 0.0;
-                    dy = MIN_SEP * 0.5;
+                    dy = target * 0.5;
                 }
-                d2 = MIN_SEP * MIN_SEP * 0.25;
+                d2 = target * target * 0.25;
             }
-            if d2 < MIN_SEP * MIN_SEP {
-                let mut k = 0.22 * (MIN_SEP * MIN_SEP / d2 - 1.0);
+            if d2 < target * target {
+                let mut k = 0.22 * (target * target / d2 - 1.0);
                 if k > 0.6 {
                     k = 0.6;
                 }
@@ -486,6 +514,59 @@ const fn relax(xs: &mut [f32; GRID * GRID], ys: &mut [f32; GRID * GRID]) -> f32 
     max_k
 }
 
+/// Sweeps the relaxation until every pair's push
+/// factor drops under `tol` or the pass budget runs
+/// out, whichever comes first.
+const fn settle(
+    xs: &mut [f32; GRID * GRID],
+    ys: &mut [f32; GRID * GRID],
+    rs: &[f32; GRID * GRID],
+    max_passes: usize,
+    tol: f32,
+) {
+    let mut pass = 0;
+    while pass < max_passes {
+        if relax(xs, ys, rs) < tol {
+            break;
+        }
+        pass += 1;
+    }
+}
+
+/// Whether a filler centered at (`x`, `y`) keeps its
+/// clearance: at least FILLER_CLEAR beyond every
+/// glyph's drawn radius, and at least FILLER_SEP from
+/// every filler already placed. All distances are
+/// toroidal, so a filler near one edge also clears
+/// the glyphs and fillers across the seam.
+const fn filler_fits(
+    x: f32,
+    y: f32,
+    xs: &[f32; GRID * GRID],
+    ys: &[f32; GRID * GRID],
+    rs: &[f32; GRID * GRID],
+    fxs: &[f32; GRID * GRID * 2],
+    fys: &[f32; GRID * GRID * 2],
+    placed: usize,
+) -> bool {
+    let mut g = 0;
+    while g < GRID * GRID {
+        let need = rs[g] + FILLER_CLEAR;
+        if dist2(x, y, xs[g], ys[g]) < need * need {
+            return false;
+        }
+        g += 1;
+    }
+    let mut f = 0;
+    while f < placed {
+        if dist2(x, y, fxs[f], fys[f]) < FILLER_SEP * FILLER_SEP {
+            return false;
+        }
+        f += 1;
+    }
+    true
+}
+
 /// Builds the field. Glyph kinds are dealt from a bag
 /// holding two full sets of the 52 kinds plus 40 more,
 /// shuffled whole, then repaired so no kind sits within
@@ -494,13 +575,18 @@ const fn relax(xs: &mut [f32; GRID * GRID], ys: &mut [f32; GRID * GRID]) -> f32 
 /// the field. Glyph centers start one per cell, take a
 /// uniform jitter of up to half a cell on both axes so
 /// no row or column survives, then settle through the
-/// relaxation until no two sit closer than MIN_SEP.
-/// Rotations are drawn wide and scales range over a
-/// wide band. One micro-filler lands at a random spot
-/// in each cell and about half the cells get a second,
-/// smaller one at another random spot, so the gaps fill
-/// the way the reference wallpaper fills them instead
-/// of forming a second lattice.
+/// relaxation. Scales and tilts are drawn before the
+/// relaxation, because each pair's separation target is
+/// built from the two drawn radii: scales range over a
+/// narrow band and tilts follow a triangular draw that
+/// keeps glyphs near upright. The relaxation then
+/// settles the scatter until every pair of glyph edges
+/// keeps the GAP between them. Micro-fillers follow,
+/// each accepted only at a spot that clears every
+/// glyph edge and every filler already placed, so the
+/// gaps fill the way the reference wallpaper fills them
+/// instead of forming a second lattice or landing on
+/// top of the glyphs.
 const fn build_stamps() -> [Stamp; STAMP_COUNT] {
     let mut rng = Rng(0x5EED_1234_ABCD_0001);
     // The bag: two full sets of kinds in order, with the
@@ -550,19 +636,44 @@ const fn build_stamps() -> [Stamp; STAMP_COUNT] {
         }
         row += 1;
     }
-    let mut pass = 0;
-    while pass < 64 {
-        if relax(&mut xs, &mut ys) < 0.008 {
-            break;
-        }
-        pass += 1;
+    // Scales and tilts are drawn before the relaxation:
+    // each pair's separation target is the two drawn
+    // radii plus GAP, so the relaxation needs every
+    // glyph's radius up front. Scales range over a
+    // narrow band (the ink weights already equalize how
+    // large glyphs read; a wide random band on top of
+    // them is what let a few glyphs swell to three
+    // times the smallest). Tilts are the sum of two
+    // signed draws, a triangular distribution inside
+    // about thirty degrees: most glyphs sit near
+    // upright, a few lean, none turn over.
+    let mut scales = [0.0f32; GRID * GRID];
+    let mut rots = [0.0f32; GRID * GRID];
+    let mut rs = [0.0f32; GRID * GRID];
+    let mut idx = 0;
+    while idx < GRID * GRID {
+        let kind = bag[idx];
+        // The narrow scale range would let the lightest
+        // glyphs fall under the footprint band; lift
+        // their scale floor so the band holds for
+        // every glyph, not just the lucky draws.
+        let scale = (0.88 + rng.frac() * 0.24).max(MIN_FOOTPRINT / (FOOTPRINT * weight(kind)));
+        scales[idx] = scale;
+        rs[idx] = FOOTPRINT * weight(kind) * scale / 2.0 + STROKE_W;
+        rots[idx] = (rng.signed() + rng.signed()) * 0.275;
+        idx += 1;
     }
+    settle(&mut xs, &mut ys, &rs, 160, 0.008);
     // Repair: a kind that landed within two cells of
-    // itself swaps with another slot whose kind fits
-    // here and which this kind fits in turn, both
+    // itself trades places with another slot whose kind
+    // fits here and which this kind fits in turn, both
     // checked against every other stamp, so a swap
-    // never creates a new repeat. Any slot can be the
-    // partner, including earlier ones and the slots
+    // never creates a new repeat. The two stamps trade
+    // positions, not kinds: each stamp keeps the kind,
+    // scale, and tilt it was drawn with, so the radii
+    // the relaxation just settled stay attached to the
+    // glyphs they were computed for. Any slot can be
+    // the partner, including earlier ones and the slots
     // across the tile seam.
     let mut pass = 0;
     while pass < 16 {
@@ -577,7 +688,8 @@ const fn build_stamps() -> [Stamp; STAMP_COUNT] {
                         && !conflicts(&bag, &xs, &ys, bag[k], i, i, k)
                         && !conflicts(&bag, &xs, &ys, bag[i], k, i, k)
                     {
-                        bag.swap(i, k);
+                        xs.swap(i, k);
+                        ys.swap(i, k);
                         changed = true;
                         break;
                     }
@@ -591,69 +703,86 @@ const fn build_stamps() -> [Stamp; STAMP_COUNT] {
         }
         pass += 1;
     }
+    // The repair permuted positions among stamps of
+    // different radii, which can leave a pair of large
+    // glyphs nearer than their settled distance. A
+    // short final settle at a tighter tolerance, with
+    // each stamp's radius still attached to its glyph,
+    // restores the edge clearance everywhere; the moves
+    // are small, so the same-kind separations the
+    // repair just established (118 px against a 105 px
+    // floor) keep their headroom.
+    settle(&mut xs, &mut ys, &rs, 120, 0.003);
     let blank = Stamp { x: 0.0, y: 0.0, scale: 0.0, rot: 0.0, kind: Glyph::TinyDot };
     let mut out = [blank; STAMP_COUNT];
     let mut idx = 0;
     while idx < GRID * GRID {
-        // Rotations spread wide: three quarters of
-        // glyphs land anywhere within about sixty five
-        // degrees of upright, and the remaining quarter
-        // lands anywhere at all, some near upside down,
-        // the way the reference scatters them.
-        let rot = if rng.frac() < 0.75 {
-            rng.signed() * 1.15
-        } else {
-            rng.signed() * std::f32::consts::PI
-        };
-        let kind = bag[idx];
-        // The wide scale range would let the lightest
-        // glyphs fall under the footprint band; lift
-        // their scale floor so the band holds for
-        // every glyph, not just the lucky draws.
-        let scale = (0.80 + rng.frac() * 0.50).max(MIN_FOOTPRINT / (FOOTPRINT * weight(kind)));
-        out[idx] = Stamp { x: xs[idx], y: ys[idx], scale, rot, kind };
+        out[idx] =
+            Stamp { x: xs[idx], y: ys[idx], scale: scales[idx], rot: rots[idx], kind: bag[idx] };
         idx += 1;
     }
+    // Micro-fillers, placed by rejection sampling over
+    // the whole tile: a candidate spot is accepted only
+    // when it clears every glyph's drawn edge by
+    // FILLER_CLEAR and every placed filler by
+    // FILLER_SEP, so the marks settle into the gaps the
+    // way the reference's do, never on a glyph's stroke
+    // and never piled together. A filler that finds no
+    // clear spot in its tries is skipped; the field is
+    // sparse enough that this is rare.
     const FILLERS: [Glyph; 4] =
         [Glyph::TinyCircle, Glyph::TinyDot, Glyph::TinyPlus, Glyph::TinyCross];
-    let mut fy = 0;
-    while fy < GRID {
-        let mut fx = 0;
-        while fx < GRID {
-            out[idx] = Stamp {
-                x: fx as f32 * CELL + rng.frac() * CELL,
-                y: fy as f32 * CELL + rng.frac() * CELL,
-                scale: 0.40 + rng.frac() * 0.38,
-                rot: rng.signed() * 1.2,
-                kind: FILLERS[(rng.next() % 4) as usize],
-            };
-            idx += 1;
-            fx += 1;
+    let mut fxs = [0.0f32; GRID * GRID * 2];
+    let mut fys = [0.0f32; GRID * GRID * 2];
+    let mut placed = 0usize;
+    let mut want = 0;
+    while want < GRID * GRID {
+        let kind = FILLERS[(rng.next() % 4) as usize];
+        let scale = 0.40 + rng.frac() * 0.38;
+        let rot = rng.signed() * 1.2;
+        let mut tries = 0;
+        while tries < 28 {
+            let x = rng.frac() * TILE;
+            let y = rng.frac() * TILE;
+            if filler_fits(x, y, &xs, &ys, &rs, &fxs, &fys, placed) {
+                fxs[placed] = x;
+                fys[placed] = y;
+                placed += 1;
+                out[idx] = Stamp { x, y, scale, rot, kind };
+                idx += 1;
+                break;
+            }
+            tries += 1;
         }
-        fy += 1;
+        want += 1;
     }
-    // A second, smaller filler at another random spot
-    // in about three fifths of the cells, weighted
-    // toward the smallest marks.
+    // A second, smaller filler in about three fifths
+    // of the cells, weighted toward the smallest marks,
+    // under the same clearance rule.
     const SPOT_FILLERS: [Glyph; 4] =
         [Glyph::TinyDot, Glyph::TinyCircle, Glyph::TinyDot, Glyph::TinyPlus];
-    let mut cy = 0;
-    while cy < GRID {
-        let mut cx = 0;
-        while cx < GRID {
-            if rng.frac() < 0.6 {
-                out[idx] = Stamp {
-                    x: cx as f32 * CELL + rng.frac() * CELL,
-                    y: cy as f32 * CELL + rng.frac() * CELL,
-                    scale: 0.35 + rng.frac() * 0.30,
-                    rot: rng.signed() * 1.2,
-                    kind: SPOT_FILLERS[(rng.next() % 4) as usize],
-                };
-                idx += 1;
+    let mut want = 0;
+    while want < GRID * GRID {
+        if rng.frac() < 0.6 {
+            let kind = SPOT_FILLERS[(rng.next() % 4) as usize];
+            let scale = 0.35 + rng.frac() * 0.30;
+            let rot = rng.signed() * 1.2;
+            let mut tries = 0;
+            while tries < 28 {
+                let x = rng.frac() * TILE;
+                let y = rng.frac() * TILE;
+                if filler_fits(x, y, &xs, &ys, &rs, &fxs, &fys, placed) {
+                    fxs[placed] = x;
+                    fys[placed] = y;
+                    placed += 1;
+                    out[idx] = Stamp { x, y, scale, rot, kind };
+                    idx += 1;
+                    break;
+                }
+                tries += 1;
             }
-            cx += 1;
         }
-        cy += 1;
+        want += 1;
     }
     out
 }
@@ -2055,15 +2184,16 @@ mod tests {
 
     /// After footprint normalization and ink weighting,
     /// every glyph's drawn footprint stays in one band.
-    /// The band is wider than a uniform field would use,
-    /// because scales now range widely; Plus still sits
-    /// at the bottom by design (see `weight`) and the
-    /// heaviest glyphs stay under the top.
+    /// Scales now range narrowly, so the band is set by
+    /// the ink weights: Plus still sits at the bottom by
+    /// design (see `weight`) and the heaviest glyphs
+    /// stay under the top instead of swelling to three
+    /// times the smallest.
     #[test]
     fn glyph_footprints_stay_in_one_band() {
         for s in live().into_iter().filter(|s| !is_filler(s.kind)) {
             let fp = FOOTPRINT * weight(s.kind) * s.scale;
-            assert!((18.0..=56.0).contains(&fp), "footprint {fp} out of band");
+            assert!((18.0..=48.0).contains(&fp), "footprint {fp} out of band");
         }
     }
 
@@ -2121,39 +2251,48 @@ mod tests {
         assert!(band_y as f32 / n < 0.40, "y coordinates still hug the center lines");
     }
 
-    /// Rotations spread the way the reference spreads
-    /// them: most glyphs visibly tilted, a real tail
-    /// past sixty degrees, and at least one glyph near
-    /// upside down.
+    /// Tilts stay gentle, the way the reference holds
+    /// its glyphs: nothing leans past about thirty
+    /// degrees and nothing turns over, but the field is
+    /// not ramrod straight either: most glyphs carry a
+    /// visible tilt and the average tilt is a handful of
+    /// degrees, so the scatter still reads hand-placed
+    /// rather than stamped on a grid.
     #[test]
-    fn glyph_rotations_spread_wide() {
+    fn glyph_tilts_stay_gentle() {
         let glyphs: Vec<&Stamp> = live().into_iter().filter(|s| !is_filler(s.kind)).collect();
         let n = glyphs.len() as f32;
-        let tilted = glyphs.iter().filter(|s| s.rot.abs() > 0.25).count() as f32 / n;
-        let steep = glyphs.iter().filter(|s| s.rot.abs() > 1.15).count() as f32 / n;
+        let tilted = glyphs.iter().filter(|s| s.rot.abs() > 0.12).count() as f32 / n;
+        let mean = glyphs.iter().map(|s| s.rot.abs()).sum::<f32>() / n;
         let max = glyphs.iter().fold(0.0f32, |m, s| m.max(s.rot.abs()));
-        assert!(tilted > 0.65, "only {tilted} of glyphs visibly tilted");
-        assert!(steep > 0.10, "only {steep} of glyphs past sixty five degrees");
-        assert!(max > 2.0, "steepest glyph only {max} rad");
+        assert!(max <= 0.56, "steepest glyph leans {max} rad");
+        assert!(tilted > 0.45, "only {tilted} of glyphs visibly tilted");
+        assert!((0.08..=0.30).contains(&mean), "mean tilt {mean} rad");
     }
 
-    /// The relaxation's promise: no two glyph centers
-    /// settle closer than the separation target (a hair
-    /// of slack for the stopping tolerance), measured
-    /// toroidally so the seam counts like any other gap.
+    /// The relaxation's promise, stated in drawn edges
+    /// rather than centers: no two glyphs' bounding
+    /// circles meet, and every pair keeps clear space
+    /// between the edges (the target is GAP and the
+    /// shipped field measures 6.9 px at its closest;
+    /// the floor below leaves slack for the relaxation's
+    /// stopping tolerance), measured toroidally so the
+    /// seam counts like any other gap.
     #[test]
-    fn glyph_centers_keep_their_separation() {
+    fn glyph_edges_keep_their_clearance() {
         let glyphs: Vec<&Stamp> = live().into_iter().filter(|s| !is_filler(s.kind)).collect();
-        let mut min = f32::MAX;
+        let radius = |s: &Stamp| FOOTPRINT * weight(s.kind) * s.scale / 2.0 + STROKE_W;
+        let mut worst = f32::MAX;
         for a in 0..glyphs.len() {
             for b in a + 1..glyphs.len() {
                 let d = dist2(glyphs[a].x, glyphs[a].y, glyphs[b].x, glyphs[b].y).sqrt();
-                if d < min {
-                    min = d;
+                let clearance = d - radius(glyphs[a]) - radius(glyphs[b]);
+                if clearance < worst {
+                    worst = clearance;
                 }
             }
         }
-        assert!(min >= 38.0, "closest glyph centers {min} px apart");
+        assert!(worst >= 5.0, "closest glyph edges only {worst} px apart");
     }
 
     /// Even density: a 4 by 4 cut of the tile holds

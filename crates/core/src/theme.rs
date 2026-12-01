@@ -349,6 +349,16 @@ pub struct Tokens {
     /// family app-sheet tone, UNVERIFIED against the Windows
     /// app (no native light reference exists yet).
     pub bg_search: Rgb,
+    /// The empty-state tile rung: the large Calls tiles rest
+    /// here, between the card rung and the search rung.
+    /// Measured on the native dark scheme (#262828, sampled
+    /// from the owner's Calls screenshot); the light value is
+    /// the family app-sheet tone, UNVERIFIED against the
+    /// Windows app the same way as `bg_search`. Theme
+    /// documents written before this token existed fall back
+    /// to the measured dark value (see `default_bg_tile`).
+    #[serde(default = "default_bg_tile")]
+    pub bg_tile: Rgb,
     /// The selected filter chip's resting fill. Measured on
     /// the native dark scheme (#103529); the light value is
     /// the family pale green, UNVERIFIED the same way.
@@ -408,6 +418,13 @@ fn default_glow() -> bool {
     true
 }
 
+/// The serde default for [`Tokens::bg_tile`] in theme
+/// documents written before the token existed: the measured
+/// native dark tile rung.
+fn default_bg_tile() -> Rgb {
+    Rgb(0x26, 0x28, 0x28)
+}
+
 impl Tokens {
     /// Blends this token set toward `other` by `p` (0 = self,
     /// 1 = other), field by field: the theme crossfade's
@@ -421,6 +438,7 @@ impl Tokens {
             bg_panel: m(self.bg_panel, other.bg_panel),
             bg_panel_alt: m(self.bg_panel_alt, other.bg_panel_alt),
             bg_search: m(self.bg_search, other.bg_search),
+            bg_tile: m(self.bg_tile, other.bg_tile),
             chip_active: m(self.chip_active, other.chip_active),
             bg_chat: m(self.bg_chat, other.bg_chat),
             text_primary: m(self.text_primary, other.text_primary),
@@ -486,6 +504,7 @@ impl Tokens {
             bg_panel: Rgb(0x16, 0x17, 0x17),
             bg_panel_alt: Rgb(0x24, 0x26, 0x26),
             bg_search: Rgb(0x2E, 0x2F, 0x2F),
+            bg_tile: Rgb(0x26, 0x28, 0x28),
             chip_active: Rgb(0x10, 0x35, 0x29),
             bg_chat: Rgb(0x16, 0x17, 0x17),
             text_primary: Rgb(0xED, 0xED, 0xED),
@@ -533,6 +552,7 @@ impl Tokens {
             bg_panel: Rgb(0xFF, 0xFF, 0xFF),
             bg_panel_alt: Rgb(0xF0, 0xF2, 0xF5),
             bg_search: Rgb(0xF0, 0xF2, 0xF5),
+            bg_tile: Rgb(0xF0, 0xF2, 0xF5),
             chip_active: Rgb(0xD9, 0xFD, 0xD3),
             bg_chat: Rgb(0xEF, 0xEA, 0xE2),
             text_primary: Rgb(0x11, 0x1B, 0x21),
@@ -712,6 +732,7 @@ impl Tokens {
                 bg_panel,
                 bg_panel_alt,
                 bg_search: mix(bg_panel_alt, Rgb(0xFF, 0xFF, 0xFF), 0.10),
+                bg_tile: mix(bg_panel_alt, Rgb(0xFF, 0xFF, 0xFF), 0.04),
                 chip_active: mix(accent, bg_panel, 0.78),
                 bg_chat: surf(DARK_FLOOR),
                 // Soft off-whites, not pure white: full-brightness
@@ -770,6 +791,7 @@ impl Tokens {
                 bg_panel,
                 bg_panel_alt,
                 bg_search: bg_panel_alt,
+                bg_tile: bg_panel_alt,
                 chip_active: hsl_to_rgb(h, seed_s.clamp(0.30, 0.55), 0.87),
                 bg_chat: surf(widen_light(0.943)),
                 text_primary: ink(0.10),
@@ -826,6 +848,7 @@ impl Tokens {
             bg_panel: map(self.bg_panel),
             bg_panel_alt: map(self.bg_panel_alt),
             bg_search: map(self.bg_search),
+            bg_tile: map(self.bg_tile),
             chip_active: map(self.chip_active),
             bg_chat: map(self.bg_chat),
             text_primary: map(self.text_primary),
@@ -1273,6 +1296,10 @@ mod tests {
         // buttons rest at #2E2F2F; the active filter chip rests
         // at the fixed #103529, never a formula mix.
         assert_eq!(t.bg_search, Rgb(0x2E, 0x2F, 0x2F));
+        // The Calls tile rung, measured from the same Calls
+        // screenshot: the tiles rest at #262828, one step above
+        // the app ground and below the card rung.
+        assert_eq!(t.bg_tile, Rgb(0x26, 0x28, 0x28));
         assert_eq!(t.chip_active, Rgb(0x10, 0x35, 0x29));
         let (panel, app, alt) = (
             relative_luminance(t.bg_panel),

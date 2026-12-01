@@ -2180,6 +2180,11 @@ pub(super) async fn run_async(
                         events.emit(BackendEvent::StatusPostFailed {
                             message: "There is nobody to post that status to.".to_owned(),
                         });
+                    } else if super::business::own_account_is_business(&client).await {
+                        events.emit(BackendEvent::StatusPostFailed {
+                            message: "Adding status is not supported on linked devices for a WhatsApp Business account."
+                                .to_owned(),
+                        });
                     } else {
                         match post_text_status(
                             &client,
@@ -2227,6 +2232,11 @@ pub(super) async fn run_async(
                     } else if audience.is_empty() {
                         events.emit(BackendEvent::StatusPostFailed {
                             message: "There is nobody to post that status to.".to_owned(),
+                        });
+                    } else if super::business::own_account_is_business(&client).await {
+                        events.emit(BackendEvent::StatusPostFailed {
+                            message: "Adding status is not supported on linked devices for a WhatsApp Business account."
+                                .to_owned(),
                         });
                     } else {
                         let data_len = data.len() as u64;
@@ -2296,6 +2306,12 @@ pub(super) async fn run_async(
                         events.emit(BackendEvent::StatusDeleteFailed {
                             message_id,
                             message: "There is nobody to send that delete to.".to_owned(),
+                        });
+                    } else if super::business::own_account_is_business(&client).await {
+                        events.emit(BackendEvent::StatusDeleteFailed {
+                            message_id,
+                            message: "Deleting status is not supported on linked devices for a WhatsApp Business account."
+                                .to_owned(),
                         });
                     } else {
                         match delete_status(&client, &message_id, &audience).await {

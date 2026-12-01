@@ -477,9 +477,9 @@ impl App {
                             ui.painter().circle_filled(rect.center(), 20.0, fill);
                             crate::icons::draw(
                                 ui.painter(),
-                                crate::icons::Icon::Edit,
+                                crate::icons::Icon::ChatPlus,
                                 rect.center(),
-                                20.0,
+                                22.0,
                                 rgb(t.on_accent()),
                                 fill,
                             );

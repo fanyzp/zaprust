@@ -4948,10 +4948,7 @@ mod tests {
         // And the document the app writes now carries no
         // split key at all.
         let doc = fresh.settings_json();
-        assert!(
-            doc.get("list_panel_width").is_none(),
-            "the saved document drops the retired key"
-        );
+        assert!(doc.get("list_panel_width").is_none(), "the saved document drops the retired key");
     }
 
     /// A settings document written while presets existed

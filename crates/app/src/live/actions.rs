@@ -1290,6 +1290,35 @@ impl crate::state::App {
     }
 }
 
+/// One dialpad key press applied to the number being typed:
+/// a digit appends, `+` starts the international form (it is
+/// only meaningful at the head, so a press anywhere else, or
+/// a second one, changes nothing), and `<` is the backspace
+/// key (it removes the last character, a no-op when empty).
+/// Pure over the string so the keypad's behavior is testable
+/// without a frame.
+pub(crate) fn dialpad_press(phone: &mut String, key: &str) {
+    match key {
+        "<" => {
+            phone.pop();
+        }
+        "+" => {
+            if phone.is_empty() {
+                phone.push('+');
+            }
+        }
+        digit => phone.push_str(digit),
+    }
+}
+
+/// Whether the dialpad's typed number may start a chat: at
+/// least seven digits (any `+` or formatting does not count),
+/// the same threshold the panel's Enter confirm and the
+/// picker's number-to-form handoff both use.
+pub(crate) fn dialpad_can_submit(phone: &str) -> bool {
+    phone.chars().filter(char::is_ascii_digit).count() >= 7
+}
+
 /// Filters the new-chat popup's contact list by the search
 /// text: a case-insensitive name substring, or a digit
 /// substring of the number when the query carries digits
@@ -2016,5 +2045,55 @@ mod new_chat_tests {
         let mut sorted = names.clone();
         sorted.sort();
         assert_eq!(names, sorted, "the list is sorted by name");
+    }
+
+    /// Dialpad digit entry: keys append in press order, the
+    /// same string the panel's input shows and Enter submits.
+    #[test]
+    fn dialpad_digits_append_in_order() {
+        let mut phone = String::new();
+        for key in ["6", "2", "8", "1", "2", "3", "4"] {
+            dialpad_press(&mut phone, key);
+        }
+        assert_eq!(phone, "6281234");
+    }
+
+    /// Dialpad backspace removes the last character and is a
+    /// no-op on an empty number.
+    #[test]
+    fn dialpad_backspace_pops_and_stops_at_empty() {
+        let mut phone = "62".to_owned();
+        dialpad_press(&mut phone, "<");
+        assert_eq!(phone, "6");
+        dialpad_press(&mut phone, "<");
+        assert_eq!(phone, "");
+        dialpad_press(&mut phone, "<");
+        assert_eq!(phone, "", "backspace on empty changes nothing");
+    }
+
+    /// Dialpad plus handling: a leading plus is kept, a plus
+    /// after any character (or a second plus) is ignored, so
+    /// the typed number carries at most the one head plus.
+    #[test]
+    fn dialpad_plus_only_leads() {
+        let mut phone = String::new();
+        dialpad_press(&mut phone, "+");
+        assert_eq!(phone, "+");
+        dialpad_press(&mut phone, "+");
+        assert_eq!(phone, "+", "a second plus changes nothing");
+        dialpad_press(&mut phone, "6");
+        dialpad_press(&mut phone, "+");
+        assert_eq!(phone, "+6", "a plus after digits changes nothing");
+    }
+
+    /// The submit threshold: seven digits submit, six do not,
+    /// and the leading plus or formatting never counts.
+    #[test]
+    fn dialpad_submit_needs_seven_digits() {
+        assert!(!dialpad_can_submit(""));
+        assert!(!dialpad_can_submit("123456"));
+        assert!(!dialpad_can_submit("+12345"));
+        assert!(dialpad_can_submit("1234567"));
+        assert!(dialpad_can_submit("+62 812-3456"), "formatting does not count, digits do");
     }
 }

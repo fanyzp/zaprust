@@ -12304,6 +12304,33 @@ mod burst_drain_tests {
         assert_eq!(app.new_chat.checking.as_deref(), Some("10000000007"));
     }
 
+    /// The dialpad's confirm path in live mode: a number
+    /// typed on the keypad (through the same press rule the
+    /// panel applies) that passes the seven-digit threshold
+    /// dispatches exactly one LookupContact with the number
+    /// as typed when the panel's start action runs, and the
+    /// lookup state lands on the dialog.
+    #[test]
+    pub(super) fn dialpad_typed_number_dispatches_the_lookup_in_live_mode() {
+        let (mut app, _tx, _ctx, cmd_rx) = live_app();
+        app.new_chat.open = true;
+        app.new_chat.step = crate::state::NewChatStep::Dialpad;
+        for key in ["+", "6", "2", "8", "1", "2", "3", "4", "5"] {
+            crate::live::dialpad_press(&mut app.new_chat.phone, key);
+        }
+        assert_eq!(app.new_chat.phone, "+62812345");
+        assert!(crate::live::dialpad_can_submit(&app.new_chat.phone), "nine digits pass");
+        app.do_new_contact_message();
+        assert_eq!(app.new_chat.checking.as_deref(), Some("+62812345"));
+        match cmd_rx.try_recv() {
+            Ok(BackendCommand::LookupContact { phone }) => {
+                assert_eq!(phone, "+62812345");
+            }
+            other => panic!("the dialpad confirm dispatches one lookup, got {other:?}"),
+        }
+        assert!(cmd_rx.try_recv().is_err(), "exactly one command leaves");
+    }
+
     /// The new-contact form's Save action dispatches exactly
     /// one SaveContact with the names as collected, and the
     /// landed save continues into the lookup that opens the

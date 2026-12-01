@@ -1372,9 +1372,7 @@ impl App {
     /// opens the new-contact form as the panel's second step;
     /// New community routes to the Communities screen's
     /// existing create flow. The header's grid button opens
-    /// the phone-number dialpad step. Lookups and saves need
-    /// a session, so in demo mode the form shows the honest
-    /// note instead of its action buttons.
+    /// the phone-number dialpad step.
     pub(crate) fn draw_new_chat_panel(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let mut back = false;
@@ -1413,7 +1411,7 @@ impl App {
                     if crate::widgets::icon_button(
                         ui,
                         t,
-                        crate::icons::Icon::ChevronLeft,
+                        crate::icons::Icon::ArrowBack,
                         28.0,
                         &crate::i18n::t("common.back"),
                         None,
@@ -1787,7 +1785,7 @@ impl App {
             .stroke(egui::Stroke::new(1.5, rgb(t.accent)))
             .corner_radius(egui::CornerRadius::same(10))
             .inner_margin(egui::Margin::symmetric(12, 10));
-        let shown = frame.show(ui, |ui| {
+        frame.show(ui, |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.new_chat.phone)
                     .id(egui::Id::unique("new_chat_dialpad_input"))
@@ -1797,9 +1795,13 @@ impl App {
                     .desired_width(width - 24.0),
             )
         });
-        if shown.inner.lost_focus()
-            && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter))
-            && self.new_chat.phone.chars().filter(char::is_ascii_digit).count() >= 7
+        // Enter confirms, on its own: the dialpad step has no
+        // other Enter consumer, so the key press submits a
+        // valid number directly. (The old rule also demanded
+        // the input lose focus on that same frame, which made
+        // the one confirm path depend on a focus race.)
+        if ui.ctx().input(|i| i.key_pressed(egui::Key::Enter))
+            && crate::live::dialpad_can_submit(&self.new_chat.phone)
         {
             *start = true;
         }
@@ -1831,14 +1833,6 @@ impl App {
         if let Some(error) = &self.new_chat.error {
             ui.add_space(SP_1);
             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-        }
-        if !self.live_mode {
-            ui.add_space(SP_1);
-            ui.label(
-                RichText::new(crate::i18n::t("chats.new_chat_live_only"))
-                    .size(10.0)
-                    .color(rgb(t.text_faint)),
-            );
         }
         ui.add_space(SP_2);
         // The keypad: three columns, digits carrying their
@@ -1936,11 +1930,7 @@ impl App {
             });
         }
         if let Some(key) = pressed {
-            if key == "<" {
-                self.new_chat.phone.pop();
-            } else {
-                self.new_chat.phone.push_str(key);
-            }
+            crate::live::dialpad_press(&mut self.new_chat.phone, key);
         }
     }
     /// The new-chat popup's new-contact form step: the phone
@@ -2007,13 +1997,6 @@ impl App {
                 self.new_chat.also_save = !self.new_chat.also_save;
             }
         });
-        if !self.live_mode {
-            ui.label(
-                RichText::new(crate::i18n::t("chats.new_chat_live_only"))
-                    .size(10.0)
-                    .color(rgb(t.text_faint)),
-            );
-        }
         if self.new_chat.saving.is_some() {
             ui.add_space(SP_1);
             crate::widgets::loading_row(
@@ -2844,5 +2827,40 @@ mod tests {
         assert!(!frame_has_text(&painted, "DM"), "no initials disc for Dexter");
         assert!(!frame_has_text(&painted, "DK"), "no initials disc for David Kim");
         assert!(!frame_has_text(&painted, "AN"), "the photo-less row paints no initials");
+    }
+
+    /// The self entry always renders in the picker: in demo
+    /// mode the demo account's seed gives it the native
+    /// "@username (You)" title over the message-yourself
+    /// line, where the row used to vanish whenever no own
+    /// identity had loaded.
+    #[test]
+    fn picker_always_paints_the_self_entry() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        app.new_chat.open = true;
+        let _ = run_new_chat(&mut app, &ctx, 0.0);
+        let _ = run_new_chat(&mut app, &ctx, 0.05);
+        let painted = run_new_chat(&mut app, &ctx, 0.10);
+        assert!(frame_has_text(&painted, "@t3z4 (You)"), "the self row shows the @username form");
+        assert!(frame_has_text(&painted, "Message yourself"), "the self row's subtitle paints");
+    }
+
+    /// The dialpad step paints the native content only: the
+    /// homegrown linked-session line is gone from the frame.
+    #[test]
+    fn dialpad_paints_no_linked_session_line() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        app.new_chat.open = true;
+        app.new_chat.step = crate::state::NewChatStep::Dialpad;
+        let _ = run_new_chat(&mut app, &ctx, 0.0);
+        let _ = run_new_chat(&mut app, &ctx, 0.05);
+        let painted = run_new_chat(&mut app, &ctx, 0.10);
+        assert!(frame_has_text(&painted, "Enter a phone number to start a chat"));
+        assert!(
+            !frame_has_text(&painted, "Starting a chat by number needs a linked session."),
+            "no homegrown line on the dialpad"
+        );
     }
 }

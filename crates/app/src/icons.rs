@@ -11,15 +11,17 @@
 //! the hovered or selected glyph with [`draw_filled`], the
 //! reference client's two-style language.
 //!
-//! Five glyphs are not Material at all: Status, Channel,
-//! Communities, ChatPlus and ChatLines are WhatsApp's own WDS
-//! icons, compiled into the `whatshaven-wds` and
+//! Four glyphs are not Material at all: Status, Channel,
+//! Communities and ChatPlus are WhatsApp's own WDS icons,
+//! compiled into the `whatshaven-wds` and
 //! `whatshaven-wds-filled` fonts (registered in theme.rs) from
 //! the verbatim WDS SVG files in `packaging/wds/` by
 //! `packaging/wds-icons.py`. Their codepoints are private use
 //! values local to those two fonts; [`wds_glyph`] carries the
-//! table. No icon in the app is hand drawn: every glyph comes
-//! from the Material subset above or from the WDS fonts.
+//! table. (The fifth WDS slot, ChatLines, has no sourced SVG
+//! yet and keeps its Material glyph; see [`wds_glyph`].)
+//! No icon in the app is hand drawn: every glyph comes from
+//! the Material subset above or from the WDS fonts.
 //!
 //! The codepoints are private use area values taken from the source
 //! font's own codepoints file; only this font can render them, and
@@ -236,7 +238,12 @@ pub(crate) fn wds_glyph(icon: Icon) -> Option<char> {
         Icon::Channel => Some('\u{e002}'),     // wds-ic-channels
         Icon::Communities => Some('\u{e003}'), // wds-ic-communities
         Icon::ChatPlus => Some('\u{e004}'),    // wds-ic-new-chat
-        Icon::ChatLines => Some('\u{e005}'),   // wds-ic-chats
+        // ChatLines (wds-ic-chats, U+E005 in the converter's
+        // table) is not routed yet: no WDS source for it exists
+        // in WhatsApp Web's publicly served bundles, so the slot
+        // keeps its Material glyph until one is sourced. The
+        // converter builds U+E005 automatically once the SVG
+        // lands in packaging/wds/.
         _ => None,
     }
 }

@@ -69,11 +69,12 @@ fn day_hours_text(day: &backend::LiveBusinessDayHours) -> String {
     }
 }
 
-/// The business section of a contact profile: description,
-/// contact lines, categories, address, hours, and the row
-/// that opens the catalog. Drawn only when the fetch
-/// answered with a profile; a contact with no business
-/// profile gets no section at all.
+/// The business section of a contact profile: the business
+/// badge, description, contact lines, address, the open
+/// status and hours, and the row that opens the catalog.
+/// (The categories paint in the dock header, not here.)
+/// Drawn only when the fetch answered with a profile; a
+/// contact with no business profile gets no section at all.
 pub(super) fn business_section(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -89,6 +90,29 @@ pub(super) fn business_section(
     };
     let profile: LiveBusinessProfile = profile;
     dock_card_section(ui, t, &crate::i18n::t("business.title"), None, |ui| {
+        // The badge row: the section exists only for a
+        // business account, and it says so, the way the
+        // reference panel does.
+        dock_prose(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                crate::icons::draw(
+                    ui.painter(),
+                    Icon::Info,
+                    rect.center(),
+                    14.0,
+                    rgb(t.accent),
+                    rgb(t.bg_panel),
+                );
+                ui.label(
+                    RichText::new(crate::i18n::t("business.this_is_business"))
+                        .size(12.0)
+                        .color(rgb(t.text_secondary)),
+                );
+            });
+        });
+        ui.add_space(SP_1);
         if !profile.description.is_empty() {
             dock_prose(ui, |ui| {
                 ui.label(RichText::new(&profile.description).size(15.0).color(rgb(t.text_primary)));
@@ -101,15 +125,38 @@ pub(super) fn business_section(
         for site in &profile.websites {
             info_line(ui, t, site);
         }
-        if !profile.categories.is_empty() {
-            let names: Vec<&str> = profile.categories.iter().map(|c| c.name.as_str()).collect();
-            info_line(ui, t, &names.join(", "));
-        }
         if let Some(address) = &profile.address {
             info_line(ui, t, address);
         }
         if !profile.hours.is_empty() {
             ui.add_space(SP_2);
+            // The open state right now, computed from the
+            // schedule in the business's own timezone, above
+            // the week's list it summarises.
+            if let Some((state, today)) =
+                crate::live::business_open_status(&profile, crate::state::now_unix() as i64)
+            {
+                let word = match state {
+                    crate::live::BusinessOpenState::Open => crate::i18n::t("business.open_now"),
+                    crate::live::BusinessOpenState::Closed => crate::i18n::t("business.closed"),
+                    crate::live::BusinessOpenState::AppointmentOnly => {
+                        crate::i18n::t("business.appointment_only")
+                    }
+                };
+                let line = match (&today, state) {
+                    (Some(day), crate::live::BusinessOpenState::Open)
+                    | (Some(day), crate::live::BusinessOpenState::Closed) => {
+                        format!("{word} · {}", day_hours_text(day))
+                    }
+                    _ => word,
+                };
+                let color =
+                    if state == crate::live::BusinessOpenState::Open { t.accent } else { t.text_secondary };
+                dock_prose(ui, |ui| {
+                    ui.label(RichText::new(line).size(12.0).color(rgb(color)));
+                });
+                ui.add_space(SP_1);
+            }
             for day in &profile.hours {
                 ui.horizontal(|ui| {
                     ui.add_space(super::dock::DOCK_LABEL_X);

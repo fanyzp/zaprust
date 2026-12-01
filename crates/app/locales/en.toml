@@ -877,6 +877,8 @@
 "business.day_specific" = "Specific hours"
 "business.profile_saved" = "Business profile saved"
 "business.open_24h" = "Open 24 hours"
+"business.open_now" = "Open now"
+"business.this_is_business" = "This is a business account"
 "business.appointment_only" = "Appointment only"
 "business.closed" = "Closed"
 "business.day_mon" = "Monday"

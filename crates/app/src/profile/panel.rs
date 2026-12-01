@@ -425,6 +425,27 @@ impl App {
                     header_photo,
                     self.is_own_chat(&chat),
                 );
+                // A business contact's categories sit in the
+                // header under the name, the reference panel's
+                // place for them, once the profile fetch has
+                // landed.
+                if kind == ProfileKind::User {
+                    if let Some(jid) = &user_id_line {
+                        if let Some(Some(biz)) = self.business.profiles.get(jid) {
+                            if !biz.categories.is_empty() {
+                                let names: Vec<&str> =
+                                    biz.categories.iter().map(|c| c.name.as_str()).collect();
+                                ui.vertical_centered(|ui| {
+                                    ui.label(
+                                        RichText::new(names.join(" • "))
+                                            .size(12.0)
+                                            .color(rgb(t.text_secondary)),
+                                    );
+                                });
+                            }
+                        }
+                    }
+                }
                 // Mute as a body row, in the same place for every
                 // variant: the bell icon shows the action, the label
                 // names it, and the click routes through the same

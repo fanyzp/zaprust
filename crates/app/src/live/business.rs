@@ -1187,6 +1187,85 @@ pub(crate) fn format_money(amount_1000: i64, currency: &str) -> String {
 /// The seven form days, Monday first, by wire spelling.
 const FORM_DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
+/// Whether a business is open at an instant, from its
+/// synced hours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BusinessOpenState {
+    Open,
+    Closed,
+    AppointmentOnly,
+}
+
+/// Computes a business's open state at `now` (unix seconds)
+/// from its synced hours, read in the profile's own
+/// timezone: the state and today's hours entry (the day's
+/// summary source; `None` when today has no entry, which is
+/// a closed day). `None` when there is nothing to compute
+/// from: no hours, no timezone, or a timezone name the tz
+/// database does not know.
+///
+/// An overnight specific-hours window (close at or before
+/// open) opens in the evening and runs past midnight, so
+/// its early hours belong to yesterday's entry: today's
+/// entry governs from its open time on, and yesterday's
+/// window can still hold the start of today. A specific
+/// entry without both minutes reads as open, mirroring the
+/// hours list's own display fallback.
+pub(crate) fn business_open_status(
+    profile: &backend::LiveBusinessProfile,
+    now: i64,
+) -> Option<(BusinessOpenState, Option<backend::LiveBusinessDayHours>)> {
+    if profile.hours.is_empty() {
+        return None;
+    }
+    let zone = tzdb::tz_by_name(profile.hours_timezone.as_deref()?)?;
+    let today = local_day_in_zone(now, Some(zone));
+    let minutes = u32::try_from((now + utc_offset_in_zone(now, Some(zone))).rem_euclid(86_400) / 60)
+        .ok()?;
+    let entry_for = |day: i64| {
+        let wire = FORM_DAYS[usize::try_from((day + 3).rem_euclid(7)).ok()?];
+        profile.hours.iter().find(|h| h.day == wire)
+    };
+    let today_entry = entry_for(today).cloned();
+    let window = |entry: &backend::LiveBusinessDayHours| -> Option<(u32, u32)> {
+        match (entry.open_minutes, entry.close_minutes) {
+            (Some(open), Some(close)) => Some((open, close)),
+            _ => None,
+        }
+    };
+    let state = match &today_entry {
+        Some(entry) if entry.mode == "open_24h" => BusinessOpenState::Open,
+        Some(entry) if entry.mode == "appointment_only" => BusinessOpenState::AppointmentOnly,
+        Some(entry) if entry.mode == "specific_hours" => match window(entry) {
+            // Same-day window, or the evening part of an
+            // overnight one.
+            Some((open, close)) if minutes >= open && (close <= open || minutes < close) => {
+                BusinessOpenState::Open
+            }
+            None => BusinessOpenState::Open,
+            _ => match entry_for(today - 1) {
+                Some(yesterday)
+                    if yesterday.mode == "specific_hours"
+                        && matches!(window(yesterday), Some((open, close)) if close <= open && minutes < close) =>
+                {
+                    BusinessOpenState::Open
+                }
+                _ => BusinessOpenState::Closed,
+            },
+        },
+        _ => match entry_for(today - 1) {
+            Some(yesterday)
+                if yesterday.mode == "specific_hours"
+                    && matches!(window(yesterday), Some((open, close)) if close <= open && minutes < close) =>
+            {
+                BusinessOpenState::Open
+            }
+            _ => BusinessOpenState::Closed,
+        },
+    };
+    Some((state, today_entry))
+}
+
 /// Formats minutes past midnight as `HH:MM` for the form.
 fn minutes_text(minutes: u32) -> String {
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
@@ -1950,6 +2029,102 @@ mod tests {
         assert!(own_business_name_update(&form, None).is_none());
         form.name = String::new();
         assert!(own_business_name_update(&form, Some("Bumi Roast")).is_none());
+    }
+
+    /// A business profile with the fake fixture's hours
+    /// shape (Makassar, UTC+8 year-round): weekdays
+    /// 08:00-17:00, Saturday 09:00-14:00, Sunday open 24h.
+    fn hours_profile() -> backend::LiveBusinessProfile {
+        let day = |day: &str, mode: &str, open: Option<u32>, close: Option<u32>| {
+            backend::LiveBusinessDayHours {
+                day: day.into(),
+                mode: mode.into(),
+                open_minutes: open,
+                close_minutes: close,
+            }
+        };
+        backend::LiveBusinessProfile {
+            description: String::new(),
+            email: None,
+            websites: Vec::new(),
+            categories: Vec::new(),
+            address: None,
+            hours_timezone: Some("Asia/Makassar".into()),
+            hours: vec![
+                day("mon", "specific_hours", Some(480), Some(1020)),
+                day("tue", "specific_hours", Some(480), Some(1020)),
+                day("wed", "specific_hours", Some(480), Some(1020)),
+                day("thu", "specific_hours", Some(480), Some(1020)),
+                day("fri", "specific_hours", Some(480), Some(1020)),
+                day("sat", "specific_hours", Some(540), Some(840)),
+                day("sun", "open_24h", None, None),
+            ],
+        }
+    }
+
+    #[test]
+    fn business_open_status_reads_the_day_in_the_profile_zone() {
+        let profile = hours_profile();
+        // Tuesday 2026-12-01 10:00 in Makassar (02:00 UTC):
+        // inside the 08:00-17:00 window.
+        let (state, today) = business_open_status(&profile, 1_796_090_400).expect("a status");
+        assert_eq!(state, BusinessOpenState::Open);
+        assert_eq!(today.expect("today's entry").day, "tue");
+        // Tuesday 18:00 in Makassar (10:00 UTC): past close.
+        let (state, _) = business_open_status(&profile, 1_796_119_200).expect("a status");
+        assert_eq!(state, BusinessOpenState::Closed);
+        // Saturday 10:00 in Makassar is inside 09:00-14:00;
+        // 15:00 is past it.
+        let (state, _) = business_open_status(&profile, 1_796_436_000).expect("a status");
+        assert_eq!(state, BusinessOpenState::Open);
+        let (state, _) = business_open_status(&profile, 1_796_454_000).expect("a status");
+        assert_eq!(state, BusinessOpenState::Closed);
+        // Sunday noon in Makassar: the open-24h day.
+        let (state, _) = business_open_status(&profile, 1_796_529_600).expect("a status");
+        assert_eq!(state, BusinessOpenState::Open);
+    }
+
+    #[test]
+    fn business_open_status_follows_overnight_windows_across_midnight() {
+        let mut profile = hours_profile();
+        profile.hours = vec![backend::LiveBusinessDayHours {
+            day: "mon".into(),
+            mode: "specific_hours".into(),
+            open_minutes: Some(1320),
+            close_minutes: Some(120),
+        }];
+        // Monday 23:00 in Makassar: the evening part.
+        let (state, _) = business_open_status(&profile, 1_796_050_800).expect("a status");
+        assert_eq!(state, BusinessOpenState::Open);
+        // Tuesday 01:00 in Makassar: yesterday's window is
+        // still running, and today has no entry of its own.
+        let (state, today) = business_open_status(&profile, 1_796_058_000).expect("a status");
+        assert_eq!(state, BusinessOpenState::Open);
+        assert!(today.is_none());
+        // Tuesday 03:00 in Makassar: the window has ended.
+        let (state, _) = business_open_status(&profile, 1_796_065_200).expect("a status");
+        assert_eq!(state, BusinessOpenState::Closed);
+    }
+
+    #[test]
+    fn business_open_status_appointment_and_missing_inputs() {
+        let mut profile = hours_profile();
+        profile.hours = vec![backend::LiveBusinessDayHours {
+            day: "tue".into(),
+            mode: "appointment_only".into(),
+            open_minutes: None,
+            close_minutes: None,
+        }];
+        // Tuesday 10:00 in Makassar.
+        let (state, _) = business_open_status(&profile, 1_796_090_400).expect("a status");
+        assert_eq!(state, BusinessOpenState::AppointmentOnly);
+        // No timezone: the hours cannot be placed, so there
+        // is no status. No hours: nothing to compute.
+        profile.hours_timezone = None;
+        assert!(business_open_status(&profile, 1_796_090_400).is_none());
+        let mut profile = hours_profile();
+        profile.hours = Vec::new();
+        assert!(business_open_status(&profile, 1_796_090_400).is_none());
     }
 
     #[test]

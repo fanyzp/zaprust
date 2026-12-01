@@ -408,14 +408,21 @@ fn bottom_tab(
     );
     let icon_center = Pos2::new(slot.center().x, slot.top() + 21.0);
     let pill = egui::Rect::from_center_size(icon_center, Vec2::new(56.0, 30.0));
+    // The background actually behind the glyph, handed to the
+    // icon painter so knocked-out details (the chats bubble's
+    // lines) open onto the surface the user sees: the selected
+    // pill's fill when selected, the bar's own fill at rest,
+    // the hover or pressed wash while those run.
+    let mut glyph_bg = crate::theme::glass_bar_fill(t);
     if selected {
         // The selected pill: the accent pulled most of the way
         // toward the panel, the reference bar's filled dark
         // lozenge, with the bright accent glyph on it.
+        glyph_bg = rgb(core::theme::mix(t.accent, t.bg_panel, 0.70));
         ui.painter().rect_filled(
             pill,
             CornerRadius::same((pill.height() / 2.0).round() as u8),
-            rgb(core::theme::mix(t.accent, t.bg_panel, 0.70)),
+            glyph_bg,
         );
     } else {
         // Unselected hover and pressed washes run through the
@@ -430,6 +437,7 @@ fn bottom_tab(
         if press > 0.001 {
             let pressed = core::theme::pressed_step(t.bg_panel_alt);
             let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
+            glyph_bg = rgb(fill);
             ui.painter().rect_filled(
                 pill,
                 CornerRadius::same((pill.height() / 2.0).round() as u8),
@@ -437,6 +445,7 @@ fn bottom_tab(
             );
         } else if hov > 0.001 {
             let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+            glyph_bg = rgb(fill);
             ui.painter().rect_filled(
                 pill,
                 CornerRadius::same((pill.height() / 2.0).round() as u8),
@@ -451,7 +460,7 @@ fn bottom_tab(
         icon_center,
         crate::icons::SIZE_TAB * pop,
         color,
-        rgb(t.bg_panel),
+        glyph_bg,
     );
     if badge_count > 0 {
         // The count badge at the icon's top right, painted by

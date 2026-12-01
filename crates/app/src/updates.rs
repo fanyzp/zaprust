@@ -403,9 +403,15 @@ impl App {
     /// feed status not yet viewed whose author is not muted,
     /// the same split the feed rows draw (recent versus
     /// viewed, muted apart).
-    pub(crate) fn updates_has_unviewed(&self) -> bool {
+    pub(crate) fn updates_has_unviewed(&mut self) -> bool {
+        // Only statuses inside their 24-hour lifetime count:
+        // an expired entry can still sit in the feed until the
+        // next prune, and it must not hold the dot lit for a
+        // status the panel itself would no longer show.
+        let horizon = self.status_now() - STATUS_LIFETIME_SECS;
         self.updates.feed.iter().any(|entry| {
-            !self.updates.viewed.contains(&entry.status.id)
+            entry.status.timestamp > horizon
+                && !self.updates.viewed.contains(&entry.status.id)
                 && !self.updates.status_muted.contains(&entry.status.author_jid)
         })
     }
@@ -2200,6 +2206,22 @@ mod tests {
         assert!(!app.updates_has_unviewed());
         app.set_status_muted(SARAH, false);
         assert!(app.updates_has_unviewed());
+    }
+
+    #[test]
+    fn unviewed_dot_ignores_expired_statuses() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.apply_status_received(status("s1", SARAH, "Sarah", "morning", 1_000, false));
+        // In its own era the status is fresh and lights the dot.
+        assert!(app.updates_has_unviewed());
+        // A newer status moves the timeline more than a
+        // lifetime past the first one; viewed, it contributes
+        // nothing itself, and the expired first status must
+        // not hold the dot lit either.
+        app.apply_status_received(status("e1", EMMA, "Emma", "next day", 91_000, false));
+        app.updates.viewed.insert("e1".to_owned());
+        assert!(!app.updates_has_unviewed());
     }
 
     #[test]

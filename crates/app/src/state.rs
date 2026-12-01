@@ -111,6 +111,9 @@ pub(crate) struct Args {
     scroll_to: Option<usize>,
     picker: Option<String>,
     profile: bool,
+    /// QA hook (--verify): open the profile dock on the
+    /// verify-security-code panel (screenshots).
+    verify: bool,
     header_menu: bool,
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
@@ -186,6 +189,7 @@ impl Args {
             scroll_to: None,
             picker: None,
             profile: false,
+            verify: false,
             header_menu: false,
             community: None,
             calls_missed: false,
@@ -407,6 +411,10 @@ impl Args {
                     }
                 }
                 "--profile" => {
+                    args.profile = true;
+                }
+                "--verify" => {
+                    args.verify = true;
                     args.profile = true;
                 }
                 "--catalog" => {
@@ -2862,6 +2870,10 @@ pub(crate) struct App {
     pub(crate) group_subject_edit: String,
     /// Profile panel: the group description edit buffer.
     pub(crate) group_desc_edit: String,
+    /// Profile panel: the group description inline editor is
+    /// open (the description row's pencil in the group info
+    /// panel).
+    pub(crate) group_desc_edit_open: bool,
     /// Motion preference (Settings > Appearance).
     pub(crate) motion: crate::motion::MotionSetting,
     /// Runtime animation state: in-flight runs and their edge-detection flags. The motion setting itself stays on App.
@@ -3019,6 +3031,10 @@ pub(crate) struct App {
     pub(crate) reaction_picker_id: Option<u64>,
     /// Profile panel (contact/group info) open for the selected chat.
     pub(crate) profile_open: bool,
+    /// The profile dock is showing the verify-security-code
+    /// panel instead of the info body (opened from the info
+    /// body's Encryption row).
+    pub(crate) profile_verify: bool,
     /// "My profile" editor state: the signed-in user's own name,
     /// about line and photo, seeded from settings.json at startup
     /// (extras.rs) and written back on the panel's save intent.
@@ -3750,6 +3766,7 @@ impl App {
             add_participant_input: String::new(),
             group_subject_edit: String::new(),
             group_desc_edit: String::new(),
+            group_desc_edit_open: false,
             motion: crate::motion::MotionSetting::Full,
             anim: AnimState {
                 picker: None,
@@ -3818,6 +3835,7 @@ impl App {
             message_info_id: None,
             reaction_picker_id: None,
             profile_open: args.profile,
+            profile_verify: args.verify,
             my_profile: crate::profile::MyProfileState::default(),
             my_profile_open: false,
             joined_community_groups: std::collections::HashSet::new(),

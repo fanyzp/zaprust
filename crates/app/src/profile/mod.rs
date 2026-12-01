@@ -90,6 +90,28 @@ pub(crate) struct ProfileIntents {
     /// A disappearing-messages duration was picked (user and
     /// group variants): seconds, `0` for off.
     pub ephemeral_pick: Option<u32>,
+    /// The Encryption row was clicked: swap the dock body to
+    /// the verify-security-code panel.
+    pub open_verify: bool,
+    /// The Starred messages row was clicked: open the starred
+    /// panel.
+    pub open_starred: bool,
+    /// The favorites row was clicked: flip the chat's favorite
+    /// state through the same path the chat-list menu uses.
+    pub toggle_favorite: bool,
+    /// The Chat lock row was clicked: flip the chat's lock
+    /// state through the lock entry point (which runs the
+    /// create-code prompt first when no code exists).
+    pub toggle_lock: bool,
+    /// The Clear chat row was clicked: park the clear
+    /// confirmation for this chat.
+    pub clear_chat: bool,
+    /// The Delete chat row was clicked (contact variant):
+    /// park the delete confirmation for this chat.
+    pub delete_chat: bool,
+    /// The Exit group row was clicked (group variant): park
+    /// the leave confirmation for this chat.
+    pub exit_group: bool,
 }
 
 /// What one member kebab menu asked for. The menu only records

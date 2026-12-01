@@ -23401,7 +23401,8 @@ mod chat_state_routing_tests {
             .iter()
             .find_map(|clipped| match &clipped.shape {
                 egui::Shape::Text(text)
-                    if text.galley.job.text == "Messages are end-to-end encrypted." =>
+                    if text.galley.job.text
+                        == "Messages are end-to-end encrypted. Click to verify." =>
                 {
                     Some(clipped.shape.visual_bounding_rect())
                 }

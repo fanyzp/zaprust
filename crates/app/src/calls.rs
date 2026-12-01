@@ -490,20 +490,29 @@ impl App {
     /// before. This replaces the demo-only map the panel used
     /// to take its photos from, which is empty in a real live
     /// session by construction, so callers with a real picture
-    /// painted as initials discs there.
+    /// painted as initials discs there. Resolution goes through
+    /// the funnel's by-identity entry, once per distinct chat:
+    /// the funnel reads nothing beyond id, kind and title, so
+    /// no chat (or its message history) is ever cloned here.
     pub(crate) fn call_photos(
         &mut self,
         ctx: &egui::Context,
         chat_ids: &[u64],
     ) -> std::collections::HashMap<u64, egui::TextureId> {
-        let chats: Vec<core::model::Chat> = chat_ids
-            .iter()
-            .filter_map(|id| self.chats.iter().find(|c| c.id == *id).cloned())
-            .collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut identities: Vec<(u64, core::model::ChatKind, String)> = Vec::new();
+        for id in chat_ids {
+            if !seen.insert(*id) {
+                continue;
+            }
+            if let Some(chat) = self.chats.iter().find(|c| c.id == *id) {
+                identities.push((chat.id, chat.kind, chat.title.clone()));
+            }
+        }
         let mut out = std::collections::HashMap::new();
-        for chat in &chats {
-            if let Some(tex) = self.chat_avatar_photo(ctx, chat) {
-                out.insert(chat.id, tex);
+        for (id, kind, title) in &identities {
+            if let Some(tex) = self.chat_avatar_photo_for(ctx, *id, *kind, title) {
+                out.insert(*id, tex);
             }
         }
         out

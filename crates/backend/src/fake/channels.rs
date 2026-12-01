@@ -35,6 +35,7 @@ pub fn scripted_channels() -> Vec<LiveChannel> {
             verified: true,
             role: crate::LiveChannelRole::Follower,
             muted: false,
+            follower_muted: false,
             invite_code: Some(FAKE_CHANNEL_INVITE.to_owned()),
             created_at: 1_680_000_000,
         },
@@ -46,6 +47,7 @@ pub fn scripted_channels() -> Vec<LiveChannel> {
             verified: false,
             role: crate::LiveChannelRole::Owner,
             muted: false,
+            follower_muted: false,
             invite_code: Some(FAKE_OWN_INVITE.to_owned()),
             created_at: 1_690_000_000,
         },
@@ -64,6 +66,7 @@ pub fn scripted_discoverable_channel() -> LiveChannel {
         verified: false,
         role: crate::LiveChannelRole::Guest,
         muted: false,
+            follower_muted: false,
         invite_code: Some(FAKE_DISCOVERABLE_INVITE.to_owned()),
         created_at: 1_685_000_000,
     }
@@ -164,6 +167,17 @@ pub(super) fn try_handle_channels(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,
 ) -> Result<ArmFlow, BackendCommand> {
+    // The channel admin and metadata operations live in
+    // their own module (fake/channel_admin.rs); it answers
+    // true when the command was one of its kinds.
+    if super::channel_admin::handle_channel_admin_command(
+        &cmd,
+        &mut ctx.channel_state,
+        &ctx.events,
+        &mut |kind| take_failure(&mut ctx.fail_next, kind),
+    ) {
+        return Ok(ArmFlow::Done);
+    }
     match cmd {
         BackendCommand::FetchChannels => {
             if take_failure(&mut ctx.fail_next, "FetchChannels") {
@@ -293,6 +307,7 @@ pub(super) fn try_handle_channels(
                     verified: false,
                     role: crate::LiveChannelRole::Owner,
                     muted: false,
+            follower_muted: false,
                     invite_code: None,
                     created_at: 1_700_000_400,
                 };

@@ -174,6 +174,19 @@ pub(crate) struct PanelState {
     /// The "New channel" form's inline error: local
     /// validation or a backend failure.
     pub(crate) channel_create_error: Option<String>,
+    /// The channel info dialog's edit form name field,
+    /// seeded from the channel's metadata when the dialog
+    /// opens for a chat (see `channel_edit_seeded_for`).
+    pub(crate) channel_edit_name: String,
+    /// The channel info dialog's edit form description field.
+    pub(crate) channel_edit_desc: String,
+    /// The chat the edit form was last seeded for: a
+    /// different chat re-seeds the form from its metadata.
+    pub(crate) channel_edit_seeded_for: Option<u64>,
+    /// The channel info dialog's admin target field: the
+    /// phone number or address the ownership transfer and
+    /// admin demotion act on.
+    pub(crate) channel_admin_target: String,
     /// Whether the channel create error came from the
     /// backend (true) rather than local validation (false);
     /// only backend failures offer the error report actions.

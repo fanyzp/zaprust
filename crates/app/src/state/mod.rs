@@ -827,6 +827,20 @@ pub(crate) enum UiConfirm {
     /// following again needs the invite link, so it confirms
     /// like the other destructive actions.
     UnfollowChannel { chat_id: u64, name: String },
+    /// Transfer a channel's ownership: the channel leaves
+    /// this account's ownership for good (the account stays
+    /// on as an admin), so it confirms like the other
+    /// destructive actions. Carries the target's address as
+    /// typed; the backend resolves it.
+    TransferChannelOwnership { chat_id: u64, user_jid: String, name: String },
+    /// Demote one of a channel's admins to follower: their
+    /// posting and management rights go at once, so it
+    /// confirms like the other destructive actions.
+    DemoteChannelAdmin { chat_id: u64, user_jid: String, name: String },
+    /// Remove a channel's picture (the group picture
+    /// removal's counterpart): the picture is gone for every
+    /// follower, so it confirms first.
+    RemoveChannelPicture { chat_id: u64, name: String },
     /// Cancel one of my events: every member sees
     /// the event as canceled, and this client cannot un-cancel
     /// it, so it confirms like the other destructive actions.
@@ -2465,6 +2479,10 @@ impl App {
                 channel_create_desc: String::new(),
                 channel_create_error: None,
                 channel_create_error_reportable: false,
+                channel_edit_name: String::new(),
+                channel_edit_desc: String::new(),
+                channel_edit_seeded_for: None,
+                channel_admin_target: String::new(),
                 channel_info_for: None,
                 channel_poll_for: None,
                 channel_poll_question: String::new(),

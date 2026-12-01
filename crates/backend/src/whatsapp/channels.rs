@@ -37,6 +37,7 @@ pub(super) fn channel_from_metadata(meta: &whatsapp_rust::NewsletterMetadata) ->
         verified: matches!(meta.verification, whatsapp_rust::NewsletterVerification::Verified),
         role,
         muted: meta.muted.unwrap_or(false),
+        follower_muted: meta.follower_activity_muted.unwrap_or(false),
         invite_code: meta.invite_code.clone(),
         created_at: meta.creation_time.and_then(|t| i64::try_from(t).ok()).unwrap_or(0),
     }
@@ -448,6 +449,128 @@ pub(super) async fn set_channel_muted(
     }
 }
 
+/// Answers [`BackendCommand::UpdateChannelInfo`].
+pub(super) async fn update_channel_info(
+    client: &whatsapp_rust::Client,
+    events: &EventSink,
+    jid: &str,
+    name: Option<&str>,
+    description: Option<&str>,
+) {
+    let fail = |message: String| {
+        events.emit(BackendEvent::ChannelInfoUpdateFailed { jid: jid.to_owned(), message });
+    };
+    match jid.parse::<Jid>() {
+        Ok(parsed) => match client.newsletter().update(&parsed, name, description).await {
+            Ok(meta) => {
+                events.emit(BackendEvent::ChannelInfoUpdated {
+                    channel: channel_from_metadata(&meta),
+                });
+            }
+            Err(e) => fail(format!("Editing the channel failed: {}", error_words(&e))),
+        },
+        Err(e) => fail(format!("That channel address is not usable: {}", error_words(&e))),
+    }
+}
+
+/// Answers [`BackendCommand::SetChannelPicture`]: `Some`
+/// bytes set the picture, `None` removes it, mirroring the
+/// group picture command's shape.
+pub(super) async fn set_channel_picture(
+    client: &whatsapp_rust::Client,
+    events: &EventSink,
+    jid: &str,
+    image: Option<&[u8]>,
+) {
+    let fail = |message: String| {
+        events.emit(BackendEvent::ChannelPictureFailed { jid: jid.to_owned(), message });
+    };
+    let parsed = match jid.parse::<Jid>() {
+        Ok(parsed) => parsed,
+        Err(e) => {
+            fail(format!("That channel address is not usable: {}", error_words(&e)));
+            return;
+        }
+    };
+    let result = match image {
+        Some(bytes) => client.newsletter().set_picture(&parsed, bytes).await,
+        None => client.newsletter().remove_picture(&parsed).await,
+    };
+    match result {
+        Ok(_) => events.emit(BackendEvent::ChannelPictureChanged { jid: jid.to_owned() }),
+        Err(e) => fail(format!("Changing the channel picture failed: {}", error_words(&e))),
+    }
+}
+
+/// Answers [`BackendCommand::TransferChannelOwnership`].
+pub(super) async fn transfer_channel_ownership(
+    client: &whatsapp_rust::Client,
+    events: &EventSink,
+    jid: &str,
+    user_jid: &str,
+) {
+    let fail = |message: String| {
+        events.emit(BackendEvent::ChannelOwnershipTransferFailed { jid: jid.to_owned(), message });
+    };
+    let (Ok(parsed), Ok(user)) = (jid.parse::<Jid>(), user_jid.parse::<Jid>()) else {
+        fail("That address is not usable.".to_owned());
+        return;
+    };
+    match client.newsletter().change_owner(&parsed, &user).await {
+        Ok(()) => events.emit(BackendEvent::ChannelOwnershipTransferred {
+            jid: jid.to_owned(),
+            user_jid: user_jid.to_owned(),
+        }),
+        Err(e) => fail(format!("Transferring the channel failed: {}", error_words(&e))),
+    }
+}
+
+/// Answers [`BackendCommand::DemoteChannelAdmin`].
+pub(super) async fn demote_channel_admin(
+    client: &whatsapp_rust::Client,
+    events: &EventSink,
+    jid: &str,
+    user_jid: &str,
+) {
+    let fail = |message: String| {
+        events.emit(BackendEvent::ChannelAdminDemoteFailed { jid: jid.to_owned(), message });
+    };
+    let (Ok(parsed), Ok(user)) = (jid.parse::<Jid>(), user_jid.parse::<Jid>()) else {
+        fail("That address is not usable.".to_owned());
+        return;
+    };
+    match client.newsletter().demote_admin(&parsed, &user).await {
+        Ok(()) => events.emit(BackendEvent::ChannelAdminDemoted {
+            jid: jid.to_owned(),
+            user_jid: user_jid.to_owned(),
+        }),
+        Err(e) => fail(format!("Demoting the admin failed: {}", error_words(&e))),
+    }
+}
+
+/// Answers [`BackendCommand::SetChannelFollowerMuted`]:
+/// the follower-activity setting, the notifications only
+/// admins and owners receive.
+pub(super) async fn set_channel_follower_muted(
+    client: &whatsapp_rust::Client,
+    events: &EventSink,
+    jid: &str,
+    muted: bool,
+) {
+    let fail = |message: String| {
+        events.emit(BackendEvent::ChannelFollowerMuteFailed { jid: jid.to_owned(), message });
+    };
+    match jid.parse::<Jid>() {
+        Ok(parsed) => match client.newsletter().set_follower_mute(&parsed, muted).await {
+            Ok(()) => {
+                events.emit(BackendEvent::ChannelFollowerMuteSet { jid: jid.to_owned(), muted });
+            }
+            Err(e) => fail(format!("Changing the mute setting failed: {}", error_words(&e))),
+        },
+        Err(e) => fail(format!("That channel address is not usable: {}", error_words(&e))),
+    }
+}
+
 /// Arms live updates for one channel and keeps the
 /// subscription renewed for the rest of the session: the
 /// server grants a duration (about 90 seconds in practice)
@@ -545,6 +668,31 @@ pub(super) async fn try_handle_channels(
         }
         BackendCommand::SetChannelMuted { jid, muted } => {
             super::channels::set_channel_muted(&ctx.client, &ctx.events, &jid, muted).await;
+        }
+        BackendCommand::UpdateChannelInfo { jid, name, description } => {
+            super::channels::update_channel_info(
+                &ctx.client,
+                &ctx.events,
+                &jid,
+                name.as_deref(),
+                description.as_deref(),
+            )
+            .await;
+        }
+        BackendCommand::SetChannelPicture { jid, image } => {
+            super::channels::set_channel_picture(&ctx.client, &ctx.events, &jid, image.as_deref())
+                .await;
+        }
+        BackendCommand::TransferChannelOwnership { jid, user_jid } => {
+            super::channels::transfer_channel_ownership(&ctx.client, &ctx.events, &jid, &user_jid)
+                .await;
+        }
+        BackendCommand::DemoteChannelAdmin { jid, user_jid } => {
+            super::channels::demote_channel_admin(&ctx.client, &ctx.events, &jid, &user_jid).await;
+        }
+        BackendCommand::SetChannelFollowerMuted { jid, muted } => {
+            super::channels::set_channel_follower_muted(&ctx.client, &ctx.events, &jid, muted)
+                .await;
         }
         _ => return Err(cmd),
     }

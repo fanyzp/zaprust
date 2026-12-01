@@ -29,6 +29,7 @@
 
 mod business;
 mod calls;
+mod channel_admin;
 mod channels;
 mod chats;
 mod community;

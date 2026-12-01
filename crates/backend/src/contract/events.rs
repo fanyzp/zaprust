@@ -516,6 +516,84 @@ pub enum BackendEvent {
         /// Why the change failed, in user words.
         message: String,
     },
+    /// A [`BackendCommand::UpdateChannelInfo`] landed: the
+    /// channel carries its new name and/or description.
+    ChannelInfoUpdated {
+        /// The channel with its refreshed metadata.
+        channel: LiveChannel,
+    },
+    /// A [`BackendCommand::UpdateChannelInfo`] failed; the
+    /// channel's name and description are unchanged.
+    ChannelInfoUpdateFailed {
+        /// Channel JID.
+        jid: String,
+        /// Why the edit failed, in user words.
+        message: String,
+    },
+    /// A [`BackendCommand::SetChannelPicture`] landed. The
+    /// app drops the channel's cached picture and refetches
+    /// through the normal avatar funnel, like a group's.
+    ChannelPictureChanged {
+        /// Channel JID.
+        jid: String,
+    },
+    /// A [`BackendCommand::SetChannelPicture`] failed; the
+    /// channel's picture is unchanged.
+    ChannelPictureFailed {
+        /// Channel JID.
+        jid: String,
+        /// Why the change failed, in user words.
+        message: String,
+    },
+    /// A [`BackendCommand::TransferChannelOwnership`]
+    /// landed: the named account owns the channel now and
+    /// this account stays on as an admin.
+    ChannelOwnershipTransferred {
+        /// Channel JID.
+        jid: String,
+        /// JID of the new owner.
+        user_jid: String,
+    },
+    /// A [`BackendCommand::TransferChannelOwnership`]
+    /// failed; this account still owns the channel.
+    ChannelOwnershipTransferFailed {
+        /// Channel JID.
+        jid: String,
+        /// Why the transfer failed, in user words.
+        message: String,
+    },
+    /// A [`BackendCommand::DemoteChannelAdmin`] landed: the
+    /// named account follows the channel as a plain follower
+    /// again.
+    ChannelAdminDemoted {
+        /// Channel JID.
+        jid: String,
+        /// JID of the demoted admin.
+        user_jid: String,
+    },
+    /// A [`BackendCommand::DemoteChannelAdmin`] failed; the
+    /// named account keeps its admin role.
+    ChannelAdminDemoteFailed {
+        /// Channel JID.
+        jid: String,
+        /// Why the demotion failed, in user words.
+        message: String,
+    },
+    /// A [`BackendCommand::SetChannelFollowerMuted`] landed.
+    ChannelFollowerMuteSet {
+        /// Channel JID.
+        jid: String,
+        /// The mute state now in effect.
+        muted: bool,
+    },
+    /// A [`BackendCommand::SetChannelFollowerMuted`] failed;
+    /// the follower-activity mute state is unchanged.
+    ChannelFollowerMuteFailed {
+        /// Channel JID.
+        jid: String,
+        /// Why the change failed, in user words.
+        message: String,
+    },
     /// A [`BackendCommand::PostTextStatus`] never reached the
     /// server: the text was empty, the audience was empty or
     /// unusable, or the send itself failed. The app keeps its

@@ -298,6 +298,64 @@ pub enum BackendCommand {
         /// True to mute.
         muted: bool,
     },
+    /// Edit a channel's name and/or description (admins and
+    /// owners). A `None` field keeps its current value; an
+    /// empty description clears it. Answered with
+    /// [`BackendEvent::ChannelInfoUpdated`] carrying the
+    /// channel's refreshed metadata, or
+    /// [`BackendEvent::ChannelInfoUpdateFailed`].
+    UpdateChannelInfo {
+        /// Channel JID.
+        jid: String,
+        /// New name, or `None` to keep the current one.
+        name: Option<String>,
+        /// New description, or `None` to keep the current one.
+        description: Option<String>,
+    },
+    /// Set or remove a channel's picture (admins and owners).
+    /// `Some` sets the picture to the given JPEG bytes (the
+    /// caller crops and sizes them, exactly like a group's
+    /// picture); `None` removes it. Answered with
+    /// [`BackendEvent::ChannelPictureChanged`] or
+    /// [`BackendEvent::ChannelPictureFailed`].
+    SetChannelPicture {
+        /// Channel JID.
+        jid: String,
+        /// New picture bytes, or `None` to remove the picture.
+        image: Option<Vec<u8>>,
+    },
+    /// Transfer a channel's ownership to another account
+    /// (owner only). The previous owner stays on as an admin.
+    /// Answered with
+    /// [`BackendEvent::ChannelOwnershipTransferred`] or
+    /// [`BackendEvent::ChannelOwnershipTransferFailed`].
+    TransferChannelOwnership {
+        /// Channel JID.
+        jid: String,
+        /// JID of the account taking over ownership.
+        user_jid: String,
+    },
+    /// Demote one of a channel's admins back to follower
+    /// (owner only). Answered with
+    /// [`BackendEvent::ChannelAdminDemoted`] or
+    /// [`BackendEvent::ChannelAdminDemoteFailed`].
+    DemoteChannelAdmin {
+        /// Channel JID.
+        jid: String,
+        /// JID of the admin being demoted.
+        user_jid: String,
+    },
+    /// Mute or unmute a channel's follower-activity
+    /// notifications (admins and owners; the channel's own
+    /// updates keep the separate [`BackendCommand::SetChannelMuted`]).
+    /// Answered with [`BackendEvent::ChannelFollowerMuteSet`]
+    /// or [`BackendEvent::ChannelFollowerMuteFailed`].
+    SetChannelFollowerMuted {
+        /// Channel JID.
+        jid: String,
+        /// True to mute.
+        muted: bool,
+    },
     /// Start an outgoing 1:1 call to a chat. `video` asks for a
     /// video call; backends without video wiring report that
     /// honestly instead of silently placing a voice call.

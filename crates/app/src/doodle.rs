@@ -539,6 +539,7 @@ const fn settle(
 /// every filler already placed. All distances are
 /// toroidal, so a filler near one edge also clears
 /// the glyphs and fillers across the seam.
+#[allow(clippy::too_many_arguments)]
 const fn filler_fits(
     x: f32,
     y: f32,

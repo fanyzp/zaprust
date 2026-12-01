@@ -38,6 +38,17 @@ use eframe::egui::{self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, S
 /// was posted.
 const STATUS_LIFETIME_SECS: i64 = 24 * 3600;
 
+/// One feed section label: the reference panel's small
+/// uppercase section language ("RECENT UPDATES", "VIEWED
+/// UPDATES", "HIDDEN"), not a sentence-case header.
+fn section_label(ui: &mut egui::Ui, t: core::theme::Tokens, key: &str) {
+    ui.label(
+        RichText::new(crate::i18n::t(key).to_uppercase())
+            .font(crate::theme::semibold(12.0))
+            .color(rgb(t.text_secondary)),
+    );
+}
+
 /// The background a text status post carries, as an ARGB
 /// word: the house green. The backend stamps the same value
 /// on the wire (its own copy lives with the post path); this
@@ -149,7 +160,7 @@ impl App {
                         ui.add_space((ui.available_width() / 2.0 - 76.0).max(0.0));
                         for (icon, key) in [
                             (crate::icons::Icon::Edit, "updates.text_status"),
-                            (crate::icons::Icon::Image, "updates.photo_video"),
+                            (crate::icons::Icon::PhotoCamera, "updates.photo_video"),
                         ] {
                             ui.vertical(|ui| {
                                 let (rect, resp) =
@@ -272,7 +283,12 @@ impl App {
             self.updates.error = None;
         }
         if header_privacy {
+            // Status privacy lives on the Settings privacy
+            // page: land there, not on the Settings root.
             self.screen = crate::state::Screen::Settings;
+            self.settings_tab = "Privacy & Security";
+            self.settings_page_open = true;
+            self.settings_dest_open = true;
             self.conversation_open = false;
         }
         ui.add_space(SP_2);
@@ -370,11 +386,7 @@ impl App {
         // authors with anything unviewed; Viewed the rest.
         let rows = self.feed_rows();
         if rows.is_empty() {
-            ui.label(
-                RichText::new(crate::i18n::t("updates.recent"))
-                    .font(crate::theme::medium(14.0))
-                    .color(rgb(t.text_secondary)),
-            );
+            section_label(ui, t, "updates.recent");
             crate::widgets::empty_state(ui, t, &crate::i18n::t("updates.empty"));
             return;
         }
@@ -383,11 +395,7 @@ impl App {
         let mut mute_toggle: Option<String> = None;
         for row in rows.iter().filter(|r| !r.muted && r.unviewed > 0) {
             if !header_shown {
-                ui.label(
-                    RichText::new(crate::i18n::t("updates.recent"))
-                        .font(crate::theme::medium(14.0))
-                        .color(rgb(t.text_secondary)),
-                );
+                section_label(ui, t, "updates.recent");
                 header_shown = true;
             }
             match self.feed_row(ui, row, now) {
@@ -400,11 +408,7 @@ impl App {
         for row in rows.iter().filter(|r| !r.muted && r.unviewed == 0) {
             if !viewed_header_shown {
                 ui.add_space(SP_3);
-                ui.label(
-                    RichText::new(crate::i18n::t("updates.viewed"))
-                        .font(crate::theme::medium(14.0))
-                        .color(rgb(t.text_secondary)),
-                );
+                section_label(ui, t, "updates.viewed");
                 viewed_header_shown = true;
             }
             match self.feed_row(ui, row, now) {
@@ -424,11 +428,7 @@ impl App {
             ui.add_space(SP_3);
             let mut toggle_muted = false;
             ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(crate::i18n::t("updates.hidden"))
-                        .font(crate::theme::medium(14.0))
-                        .color(rgb(t.text_secondary)),
-                );
+                section_label(ui, t, "updates.hidden");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let action = crate::i18n::t(if self.updates.muted_expanded {
                         "updates.hide"

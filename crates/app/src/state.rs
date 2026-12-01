@@ -741,6 +741,29 @@ pub(crate) enum CodeError {
 
 /// A destructive action parked for the house confirmation
 /// modal. The surface that asked (a dock row, a kebab menu)
+/// A choice the message context menu defers to a small dialog
+/// of its own, the way the official client follows its Delete
+/// and Pin rows with a choice sheet instead of a submenu: the
+/// menu closes, the dialog names the options, and picking one
+/// performs it. Stored in `App::menu_choice`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MenuChoice {
+    /// Both delete forms apply to this message (mine, or a
+    /// group admin on another member's message): the dialog
+    /// offers Delete for everyone and Delete for me. The
+    /// chat is bound at open time: a pick only dispatches
+    /// while that chat is still the selected one, so a
+    /// chat switch behind the dialog (the next/previous
+    /// chat shortcuts stay live) can never aim the delete
+    /// at another chat's JID with this message's id.
+    DeleteForms { msg_id: u64, chat_id: u64 },
+    /// Pin this message: the dialog offers the three durations
+    /// the wire carries (24 hours, 7 days, 30 days). The
+    /// intent is fixed to pinning, and the chat is bound the
+    /// same way as the delete choice.
+    PinDuration { msg_id: u64, chat_id: u64 },
+}
+
 /// stores one of these in `App::ui_confirm`; the modal names
 /// the target and only its confirm button performs the action.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3210,6 +3233,10 @@ pub(crate) struct App {
     pub(crate) staged_send: Option<StagedSendState>,
     /// Message whose context menu is open (secondary click), if any.
     pub(crate) bubble_menu: Option<u64>,
+    /// A follow-up choice the context menu parked: the delete
+    /// form picker or the pin duration picker, drawn as its own
+    /// dialog by `draw_menu_choice` once the menu has closed.
+    pub(crate) menu_choice: Option<MenuChoice>,
     /// The cross-message text selection, and the
     /// chat it was made in (a chat switch clears it).
     pub(crate) text_selection: Option<TextSelection>,
@@ -3856,6 +3883,7 @@ impl App {
             storage_sizes: None,
             staged_send: None,
             bubble_menu: None,
+            menu_choice: None,
             text_selection: None,
             selection_chat: None,
             selection_drag: false,

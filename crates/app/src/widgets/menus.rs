@@ -72,49 +72,6 @@ pub(crate) fn menu_item_danger(
     menu_item_row(ui, t, Some((icon, t.danger)), label, None, true)
 }
 
-/// A popup menu row that opens a submenu: the standard row
-/// anatomy plus a chevron at the right edge naming the
-/// flyout that belongs to it. The flyout
-/// itself is the owning popup's business; this row is only
-/// the affordance, shared by every grouped action family.
-pub(crate) fn menu_item_submenu(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    icon: crate::icons::Icon,
-    label: &str,
-) -> egui::Response {
-    let resp = menu_item_row(ui, t, Some((icon, t.text_secondary)), label, None, false);
-    paint_submenu_chevron(ui, t, resp.rect, false);
-    resp
-}
-
-/// The destructive form of [`menu_item_submenu`]: icon and
-/// label in the danger colour, the chevron likewise.
-pub(crate) fn menu_item_submenu_danger(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    icon: crate::icons::Icon,
-    label: &str,
-) -> egui::Response {
-    let resp = menu_item_row(ui, t, Some((icon, t.danger)), label, None, true);
-    paint_submenu_chevron(ui, t, resp.rect, true);
-    resp
-}
-
-/// Paints the submenu chevron over a row that
-/// [`menu_item_row`] just laid out, at the row's right edge.
-fn paint_submenu_chevron(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, danger: bool) {
-    let color = if danger { t.danger } else { t.text_faint };
-    crate::icons::draw(
-        ui.painter(),
-        crate::icons::Icon::ChevronRight,
-        egui::pos2(rect.right() - 14.0, rect.center().y),
-        crate::icons::SIZE_ROW,
-        rgb(color),
-        rgb(t.bg_panel),
-    );
-}
-
 fn menu_item_row(
     ui: &mut egui::Ui,
     t: Tokens,

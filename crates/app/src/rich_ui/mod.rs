@@ -326,11 +326,12 @@ impl App {
     }
 
     /// Parks a message deletion in the house confirmation
-    /// modal: the context menu's delete
-    /// rows ask here, for the submenu flyout and the
-    /// collapsed single row alike, and only the modal's
-    /// confirm button performs the deletion, so the click
-    /// that asked can never be the click that fires it.
+    /// modal: the context menu's single-form delete rows ask
+    /// here, and only the modal's confirm button performs the
+    /// deletion, so the click that asked can never be the
+    /// click that fires it. (The both-forms case never lands
+    /// here: its choice dialog performs the picked form
+    /// itself, like the official client's delete dialog.)
     pub(crate) fn request_delete_message(&mut self, msg_id: u64, everyone: bool) {
         self.ui_confirm = Some(if everyone {
             UiConfirm::DeleteMessageEveryone { msg_id }
@@ -705,6 +706,7 @@ impl App {
         self.draw_new_chat_dialog(ctx);
         self.draw_ui_confirm(ctx);
         self.draw_context_menu(ctx);
+        self.draw_menu_choice(ctx);
         self.draw_forward_picker(ctx);
         self.draw_reaction_picker(ctx);
         self.draw_message_info(ctx);

@@ -408,6 +408,12 @@ impl App {
                 // captured during the paint for the correction
                 // after the loop.
                 let mut anchor_fix_rect: Option<egui::Rect> = None;
+                // Whether the open context menu's target
+                // painted in this pass; checked after the loop
+                // so a target that scrolled out of the window
+                // (or was removed) closes its menu instead of
+                // leaving it floating on a stale anchor.
+                let mut menu_target_painted = false;
                 // A manual index (not an iterator) so an album run
                 // can consume its whole run of messages in one step.
                 let mut idx = 0;
@@ -534,22 +540,46 @@ impl App {
                                 }
                             }
                         }
-                        let album_actions = ui
-                            .scope(|ui| {
-                                if alpha < 0.999 {
-                                    ui.set_opacity(alpha);
-                                }
-                                crate::bubble::message_album(
-                                    ui,
-                                    run_items,
-                                    t,
-                                    &self.media.textures,
-                                    &self.media.video_textures,
-                                    album_demo,
-                                    album_group_first,
-                                )
+                        let album_scope = ui.scope(|ui| {
+                            if alpha < 0.999 {
+                                ui.set_opacity(alpha);
+                            }
+                            crate::bubble::message_album(
+                                ui,
+                                run_items,
+                                t,
+                                &self.media.textures,
+                                &self.media.video_textures,
+                                album_demo,
+                                album_group_first,
+                            )
+                        });
+                        let album_rect = album_scope.response.rect;
+                        let album_actions = album_scope.inner;
+                        // An album item's menu anchors to the
+                        // grid's rect, the album counterpart of
+                        // the bubble anchor above.
+                        let album_anchor_id = album_actions
+                            .iter()
+                            .find_map(|a| match a {
+                                BubbleAction::ContextMenu(id) => Some(*id),
+                                _ => None,
                             })
-                            .inner;
+                            .or_else(|| {
+                                run_items
+                                    .iter()
+                                    .find(|m| self.bubble_menu == Some(m.id))
+                                    .map(|m| m.id)
+                            });
+                        if let Some(id) = album_anchor_id {
+                            menu_target_painted = true;
+                            ui.ctx().data_mut(|d| {
+                                d.insert_temp(
+                                    egui::Id::unique("bubble_menu_anchor"),
+                                    (id, album_rect),
+                                );
+                            });
+                        }
                         actions.extend(album_actions);
                         // Reaction pills stay per message under the
                         // grid, exactly as they hang under bubbles.
@@ -987,6 +1017,24 @@ impl App {
                     });
                     let action = bubble_scope.inner;
                     let bubble_rect = bubble_scope.response.rect;
+                    // The context menu hangs from its message:
+                    // remember the rect of the bubble that asked
+                    // for the menu, and keep refreshing it while
+                    // that message's menu is open, so the anchor
+                    // follows the stream when it scrolls. The
+                    // menu reads it from temp data beside its
+                    // message snapshot.
+                    if matches!(action, Some(BubbleAction::ContextMenu(_)))
+                        || self.bubble_menu == Some(msg.id)
+                    {
+                        menu_target_painted = true;
+                        ui.ctx().data_mut(|d| {
+                            d.insert_temp(
+                                egui::Id::unique("bubble_menu_anchor"),
+                                (msg.id, bubble_rect),
+                            );
+                        });
+                    }
                     if let Some(action) = action {
                         actions.push(action);
                     }
@@ -1081,6 +1129,16 @@ impl App {
                 }
                 crate::anim::end_message_stream(ui, chat.id);
                 *pending_actions = actions;
+                // The open menu's target did not paint in this
+                // pass (outside the window, or removed): close
+                // the menu rather than leaving it floating
+                // beside another message. Its anchor entry is
+                // left in temp data, harmless: the menu only
+                // reads it while open, keyed by message id, and
+                // the next open overwrites it.
+                if self.bubble_menu.is_some() && !menu_target_painted {
+                    self.bubble_menu = None;
+                }
                 // Anchor fix: the anchor iteration painted at
                 // its new position this frame; scroll so its
                 // captured intra-row offset is restored exactly

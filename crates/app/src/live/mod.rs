@@ -2109,12 +2109,6 @@ fn utc_offset_in_zone(timestamp: i64, zone: Option<tz::TimeZoneRef<'static>>) ->
         .map_or(0, |local| i64::from(local.ut_offset()))
 }
 
-/// Seconds the local zone is ahead of UTC at
-/// `timestamp`; 0 when the zone cannot be determined.
-pub(crate) fn local_utc_offset_seconds(timestamp: i64) -> i64 {
-    utc_offset_in_zone(timestamp, local_zone())
-}
-
 /// The local calendar day containing `timestamp`, as a
 /// count of days since the unix epoch on the local
 /// grid: the day a local reader would name for it.

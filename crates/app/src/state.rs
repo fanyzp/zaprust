@@ -2653,9 +2653,6 @@ pub(crate) struct App {
     /// This run's QA treatment overrides;
     /// all unset outside candidate captures.
     pub(crate) treatment_override: TreatmentOverride,
-    /// Send typing indicators (Settings > Privacy). When OFF the
-    /// app never emits composing/pause chat-states.
-    pub(crate) typing_indicators: bool,
     /// Link previews for links this user sends (Settings >
     /// Privacy & Security). When ON, the backend fetches the
     /// first URL in an outgoing text message and attaches the
@@ -3663,7 +3660,6 @@ impl App {
             contrast: args.contrast,
             theme_preset: args.preset.clone(),
             treatment_override: args.treatment_override,
-            typing_indicators: true,
             link_previews: true,
             link_previews_synced: None,
             privacy_state: std::collections::BTreeMap::new(),

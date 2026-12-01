@@ -19,6 +19,7 @@ struct Style {
     mention: bool,
 }
 
+#[cfg(test)]
 fn parse(text: &str) -> Vec<(String, Style)> {
     parse_mentions(text, &[])
 }
@@ -534,27 +535,9 @@ pub(crate) fn galley_leading_for_mentions(
 }
 
 /// The single-line width of one message's formatted body,
-/// through the same job cache as [`galley_leading_for`]: the
-/// bubble's width pass measures the body before laying it
-/// out, and both calls share one parse.
-pub(crate) fn measure_for(
-    ui: &egui::Ui,
-    msg_id: u64,
-    text: &str,
-    size: f32,
-    color: Color32,
-    code_bg: Color32,
-    mention_color: Color32,
-) -> f32 {
-    galley_leading_for(ui, msg_id, text, size, color, code_bg, mention_color, f32::INFINITY, None)
-        .size()
-        .x
-}
-
-/// Like [`measure_for`], with the message's resolved mention
-/// spans: the measure must parse with the same spans the
-/// paint pass uses, or the two would disagree on the body's
-/// width.
+/// measured with the message's resolved mention spans: the
+/// measure must parse with the same spans the paint pass
+/// uses, or the two would disagree on the body's width.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn measure_for_mentions(
     ui: &egui::Ui,
@@ -636,7 +619,7 @@ mod tests {
         color: eframe::egui::Color32,
     ) -> Option<eframe::egui::Rect> {
         let mut union: Option<eframe::egui::Rect> = None;
-        for tri in mesh.indices.chunks_exact(3) {
+        for tri in mesh.indices.as_chunks::<3>().0 {
             let vs = [
                 mesh.vertices[tri[0] as usize],
                 mesh.vertices[tri[1] as usize],
@@ -1069,7 +1052,7 @@ mod tests {
             let mesh = &row.visuals.mesh;
             let textured_glyphs = row.glyphs.iter().filter(|g| g.chr != ' ').count();
             let mut textured_tris = 0;
-            for tri in mesh.indices.chunks_exact(3) {
+            for tri in mesh.indices.as_chunks::<3>().0 {
                 let vs: Vec<_> = tri.iter().map(|&i| mesh.vertices[i as usize]).collect();
                 if !(vs[0].uv == vs[1].uv && vs[1].uv == vs[2].uv) {
                     textured_tris += 1;

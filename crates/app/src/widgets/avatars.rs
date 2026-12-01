@@ -240,20 +240,7 @@ pub(crate) fn paint_ai_avatar(painter: &egui::Painter, center: Pos2, radius: f32
     );
 }
 
-/// Avatar dispatch for a chat row / header: AI chats get the
-/// sparkles avatar, groups get the stacked group tile, channels
-/// the channel mark, and one-to-one chats the person silhouette
-/// in their tint pair.
-pub(crate) fn paint_chat_avatar(
-    painter: &egui::Painter,
-    center: Pos2,
-    radius: f32,
-    chat: &core::model::Chat,
-) {
-    paint_chat_avatar_photo(painter, center, radius, chat, None);
-}
-
-/// The same dispatch with an optional profile photo: a chat
+/// Avatar dispatch with an optional profile photo: a chat
 /// with a photo wears the photo, clipped to the disc, groups
 /// included (a group's own picture outranks the generic group
 /// tile, as in WhatsApp); every other case falls through to

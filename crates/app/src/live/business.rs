@@ -1121,7 +1121,7 @@ pub(crate) fn format_money(amount_1000: i64, currency: &str) -> String {
     let digits = whole.to_string();
     let mut grouped = String::new();
     for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             grouped.push(sep);
         }
         grouped.push(ch);
@@ -1129,7 +1129,7 @@ pub(crate) fn format_money(amount_1000: i64, currency: &str) -> String {
     let dec_sep = if crate::i18n::locale() == "id" { ',' } else { '.' };
     let amount = if frac == 0 {
         grouped
-    } else if frac % 10 == 0 {
+    } else if frac.is_multiple_of(10) {
         format!("{grouped}{dec_sep}{:02}", frac / 10)
     } else {
         format!("{grouped}{dec_sep}{frac:03}")

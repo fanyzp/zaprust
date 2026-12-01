@@ -2169,6 +2169,13 @@ impl Notice {
         Self { text: text.into(), kind: NoticeKind::Error, source: None, context: None, report_text: None }
     }
 
+    /// The message the banner's error report carries for
+    /// this notice: the report-safe form when one was set,
+    /// the display text otherwise.
+    pub(crate) fn report_message(&self) -> &str {
+        self.report_text.as_deref().unwrap_or(&self.text)
+    }
+
     /// An Error notice with its source detail and context, for
     /// callers that hold an underlying error worth reporting.
     pub(crate) fn error_detailed(
@@ -4462,6 +4469,18 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notice_reports_its_safe_form_when_one_is_set() {
+        // The report message is the display text until a
+        // report-safe form is set; then the report carries
+        // the safe form and never the named display text.
+        let mut notice = Notice::error("Not attached: Alice Smith.pdf (the file is empty).");
+        assert_eq!(notice.report_message(), "Not attached: Alice Smith.pdf (the file is empty).");
+        notice.report_text = Some("Not attached: 1 file(s) refused (the file is empty).".to_owned());
+        assert_eq!(notice.report_message(), "Not attached: 1 file(s) refused (the file is empty).");
+        assert!(!notice.report_message().contains("Alice Smith"));
+    }
 
     #[test]
     fn product_images_evict_the_oldest_past_the_cap() {

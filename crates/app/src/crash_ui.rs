@@ -158,7 +158,7 @@ impl App {
         // the exact text Copy and Report both use.
         let strip_report = strip_notice.as_ref().filter(|n| n.kind == NoticeKind::Error).map(|n| {
             self.error_report_for(
-                n.report_text.as_deref().unwrap_or(&n.text),
+                n.report_message(),
                 n.source.as_deref(),
                 n.context.as_deref().unwrap_or("notice banner"),
             )

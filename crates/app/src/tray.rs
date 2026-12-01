@@ -19,7 +19,19 @@
 //! close path therefore reads the conjunction, and a
 //! window that is already hidden comes back on its own
 //! if the hosting disappears under it, so the hidden
-//! state can never strand the session. The tray itself is
+//! state can never strand the session.
+//!
+//! A hide is a request, not a fact: a compositor can
+//! silently keep a window it was asked to unmap, and the
+//! windowing integration never confirms a hide either
+//! way. The close path therefore verifies its own hide:
+//! it remembers when it hid, and a later close that finds
+//! the window still on screen past a short grace proves
+//! the hide never took. That proof latches for the rest
+//! of the run: closes are real closes from then on, and a
+//! one-time notice says why, so a close request can never
+//! be cancelled forever by a hide that did not happen.
+//! The tray itself is
 //! ksni, a pure-Rust StatusNotifierItem over D-Bus: no
 //! native appindicator library is involved. Menu actions
 //! run on the tray's D-Bus thread and act on the window
@@ -39,7 +51,7 @@ use eframe::egui;
 #[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(target_os = "linux")]
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// The running tray: the ksni handle for title updates and
 /// shutdown, plus the two flags shared with the tray thread
@@ -64,6 +76,19 @@ pub(crate) struct TrayRuntime {
     /// viewport info, so nothing else can be trusted to
     /// know the window is hidden.
     hidden: Arc<AtomicBool>,
+    /// When the current hide was issued, for the hide
+    /// verification: a close that finds the window still
+    /// on screen past the grace from this moment proves
+    /// the platform never hid it. Cleared when the window
+    /// is shown again from the tray (the Open action), so
+    /// a hide that worked and was later undone by the
+    /// user proves nothing.
+    last_hide: Arc<Mutex<Option<std::time::Instant>>>,
+    /// A hide has proven itself a failure on this desktop
+    /// (see `hide_proven_failed`): latched for the rest of
+    /// the run, and while it stands the close path never
+    /// intercepts, so closes are real closes.
+    hide_failed: Arc<AtomicBool>,
     /// Stops the host monitor thread when the tray stops.
     monitor_stop: Arc<AtomicBool>,
     /// Quit was chosen in the tray menu: closes are real.
@@ -92,6 +117,11 @@ struct TrayState {
     /// Shared with the app: the window is currently hidden
     /// into this tray (see TrayRuntime::hidden).
     hidden: Arc<AtomicBool>,
+    /// Shared with the app: when the current hide was
+    /// issued (see TrayRuntime::last_hide). Showing the
+    /// window clears it: the hide it timed is over, one
+    /// way or the other.
+    last_hide: Arc<Mutex<Option<std::time::Instant>>>,
 }
 
 #[cfg(target_os = "linux")]
@@ -100,6 +130,7 @@ impl TrayState {
     /// on the tray icon itself).
     fn open(&self) {
         self.hidden.store(false, Ordering::Relaxed);
+        *self.last_hide.lock().unwrap() = None;
         self.ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         self.ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         self.ctx.request_repaint();
@@ -189,10 +220,19 @@ pub(crate) fn hide_on_close(quit_requested: bool, tray_live: bool) -> bool {
 /// close aimed at a visible window can hide. A close that
 /// arrives while the window is already hidden (a shell's
 /// Quit aimed at the hidden window) is a real close, so a
-/// hidden window always keeps a working exit.
+/// hidden window always keeps a working exit. And once a
+/// hide has proven itself a failure on this desktop, no
+/// close is intercepted at all: the platform kept a
+/// window it was asked to unmap, and intercepting again
+/// would cancel this close the same way, forever.
 #[cfg(target_os = "linux")]
-pub(crate) fn intercept_close(quit_requested: bool, tray_live: bool, window_visible: bool) -> bool {
-    window_visible && hide_on_close(quit_requested, tray_live)
+pub(crate) fn intercept_close(
+    quit_requested: bool,
+    tray_live: bool,
+    window_visible: bool,
+    hide_failed: bool,
+) -> bool {
+    !hide_failed && window_visible && hide_on_close(quit_requested, tray_live)
 }
 
 /// Whether the tray is genuinely there to hide into: the
@@ -216,6 +256,35 @@ pub(crate) fn genuinely_hosted(watcher_live: bool, host_registered: bool) -> boo
 #[cfg(target_os = "linux")]
 pub(crate) fn should_unhide(window_visible: bool, quit_requested: bool, hosted: bool) -> bool {
     !window_visible && !quit_requested && !hosted
+}
+
+/// How long a hide gets to take effect before a close
+/// that still finds the window on screen counts as proof
+/// it never did. A compositor that honors the request
+/// unmaps within a frame or two; a second of grace is far
+/// past that, and far short of a user's patience for a
+/// close button that does nothing.
+#[cfg(target_os = "linux")]
+pub(crate) const HIDE_VERIFY_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Whether a hide the app issued has proven itself a
+/// failure: the hide went out at least the grace ago and
+/// the window is still reported visible for the close
+/// being decided. The platform was asked to unmap the
+/// window and the window is still there. Nothing else
+/// can be trusted to say so: the windowing integration
+/// never reports a programmatic hide back, so a window
+/// that is simply gone reads exactly like one that never
+/// left, and only a close aimed at the still-visible
+/// window separates the two.
+#[cfg(target_os = "linux")]
+pub(crate) fn hide_proven_failed(
+    last_hide: Option<std::time::Instant>,
+    window_visible: bool,
+    now: std::time::Instant,
+) -> bool {
+    window_visible
+        && last_hide.is_some_and(|hid_at| now.duration_since(hid_at) >= HIDE_VERIFY_GRACE)
 }
 
 /// How often the host monitor re-reads the watcher's host
@@ -387,6 +456,8 @@ impl App {
             let live = Arc::new(AtomicBool::new(false));
             let host = Arc::new(AtomicBool::new(false));
             let hidden = Arc::new(AtomicBool::new(false));
+            let last_hide = Arc::new(Mutex::new(None));
+            let hide_failed = Arc::new(AtomicBool::new(false));
             let monitor_stop = Arc::new(AtomicBool::new(false));
             spawn_host_monitor(
                 host.clone(),
@@ -401,6 +472,7 @@ impl App {
                 quit: self.quit_requested.clone(),
                 live: live.clone(),
                 hidden: hidden.clone(),
+                last_hide: last_hide.clone(),
             };
             let service = ksni::TrayService::new(state);
             let handle = service.handle();
@@ -415,6 +487,8 @@ impl App {
                 live,
                 host,
                 hidden,
+                last_hide,
+                hide_failed,
                 monitor_stop,
                 quit: self.quit_requested.clone(),
             });
@@ -443,10 +517,46 @@ impl App {
             runtime.host.load(Ordering::Relaxed),
         );
         if close_requested {
-            if intercept_close(quit, hosted, window_visible) {
+            // A hide issued at least the grace ago that
+            // left the window on screen for this close
+            // never took: the compositor kept a window it
+            // was asked to unmap, and the app's hidden flag
+            // alone would go on cancelling every close
+            // forever. Latch the failure for the rest of
+            // the run, so this close and every later one
+            // are real closes, and say so once: a close
+            // button that silently does nothing is exactly
+            // the trap this replaces.
+            if !runtime.hide_failed.load(Ordering::Relaxed)
+                && hide_proven_failed(
+                    *runtime.last_hide.lock().unwrap(),
+                    window_visible,
+                    std::time::Instant::now(),
+                )
+            {
+                runtime.hide_failed.store(true, Ordering::Relaxed);
+                runtime.hidden.store(false, Ordering::Relaxed);
+                *runtime.last_hide.lock().unwrap() = None;
+                if !self.tray_hide_failed_notice_shown {
+                    self.tray_hide_failed_notice_shown = true;
+                    crate::notify::fire_os_notification(
+                        "WhatsHaven cannot hide to the tray on this desktop".to_owned(),
+                        "The window stayed visible when WhatsHaven tried to move it to the tray, so closing the window now quits WhatsHaven instead."
+                            .to_owned(),
+                        false,
+                    );
+                }
+            }
+            if intercept_close(
+                quit,
+                hosted,
+                window_visible,
+                runtime.hide_failed.load(Ordering::Relaxed),
+            ) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
                 runtime.hidden.store(true, Ordering::Relaxed);
+                *runtime.last_hide.lock().unwrap() = Some(std::time::Instant::now());
                 // The first hide of a run says where the window
                 // went and where Quit lives: a window that simply
                 // vanishes reads as a quit that did not happen,
@@ -507,17 +617,84 @@ mod tests {
     /// when it is aimed at a visible window with a live
     /// tray and no quit in flight. A close aimed at the
     /// already-hidden window (a shell Quit) closes for
-    /// real, so the hidden state always keeps an exit.
+    /// real, so the hidden state always keeps an exit. A
+    /// proven-failed hide ends interception outright.
     #[test]
     fn close_intercepts_only_a_visible_window_with_a_live_tray() {
-        assert!(intercept_close(false, true, true), "a visible window hides into a live tray");
         assert!(
-            !intercept_close(false, true, false),
+            intercept_close(false, true, true, false),
+            "a visible window hides into a live tray"
+        );
+        assert!(
+            !intercept_close(false, true, false, false),
             "a close aimed at the hidden window is a real close"
         );
-        assert!(!intercept_close(true, true, true), "a chosen quit closes for real");
-        assert!(!intercept_close(false, false, true), "no live tray, no hide");
-        assert!(!intercept_close(false, false, false), "no tray and hidden, still a real close");
+        assert!(!intercept_close(true, true, true, false), "a chosen quit closes for real");
+        assert!(!intercept_close(false, false, true, false), "no live tray, no hide");
+        assert!(
+            !intercept_close(false, false, false, false),
+            "no tray and hidden, still a real close"
+        );
+        assert!(
+            !intercept_close(false, true, true, true),
+            "a proven-failed hide ends interception: the close is real"
+        );
+    }
+
+    /// The hide verification's truth table: a hide proves
+    /// failed only when the window is still reported
+    /// visible at least the grace after the hide went out.
+    /// A younger hide may still be landing, a window that
+    /// is not visible is the hide working, and no hide at
+    /// all proves nothing.
+    #[test]
+    fn a_hide_still_visible_past_its_grace_proves_failed() {
+        let hid_at = std::time::Instant::now();
+        let within = hid_at + HIDE_VERIFY_GRACE / 2;
+        let past = hid_at + HIDE_VERIFY_GRACE + std::time::Duration::from_millis(50);
+        assert!(
+            hide_proven_failed(Some(hid_at), true, past),
+            "visible past the grace: the hide never took"
+        );
+        assert!(
+            !hide_proven_failed(Some(hid_at), true, within),
+            "still within the grace: the hide may be landing"
+        );
+        assert!(
+            !hide_proven_failed(Some(hid_at), false, past),
+            "not visible past the grace: the hide worked"
+        );
+        assert!(!hide_proven_failed(None, true, past), "no hide issued: nothing to prove");
+    }
+
+    /// The owner's trap, as a decision sequence: a hosted
+    /// close hides; the platform ignores the hide, so the
+    /// window is still on screen; the next close, past the
+    /// grace, must be a real close, not a second
+    /// cancellation. The stateless decision this replaces
+    /// intercepted the second close too, and every close
+    /// after it, forever.
+    #[test]
+    fn a_close_after_an_ignored_hide_closes_for_real() {
+        // Frame one: a hosted close aimed at the visible
+        // window hides, and the hide's moment is recorded.
+        let t0 = std::time::Instant::now();
+        assert!(intercept_close(false, true, true, false), "the first close hides");
+        let last_hide = Some(t0);
+        let mut hide_failed = false;
+        // Frame two, past the grace: the window never left
+        // the screen, and the user closes again. The proof
+        // check latches the failure...
+        let t1 = t0 + HIDE_VERIFY_GRACE + std::time::Duration::from_millis(50);
+        if hide_proven_failed(last_hide, true, t1) {
+            hide_failed = true;
+        }
+        assert!(hide_failed, "the still-visible window proves the hide failed");
+        // ...and the decision lets this close through.
+        assert!(
+            !intercept_close(false, true, true, hide_failed),
+            "the second close is a real close, not another cancellation"
+        );
     }
 
     /// The liveness flag follows the tray library's watcher
@@ -534,6 +711,7 @@ mod tests {
             quit: Arc::new(AtomicBool::new(false)),
             live: live.clone(),
             hidden: Arc::new(AtomicBool::new(false)),
+            last_hide: Arc::new(Mutex::new(None)),
         };
         ksni::Tray::watcher_online(&state);
         assert!(live.load(Ordering::Relaxed), "registration raises liveness");
@@ -581,6 +759,7 @@ mod tests {
             quit: Arc::new(AtomicBool::new(false)),
             live: Arc::new(AtomicBool::new(false)),
             hidden: Arc::new(AtomicBool::new(false)),
+            last_hide: Arc::new(Mutex::new(None)),
         };
         let labels: Vec<String> = ksni::Tray::menu(&state)
             .into_iter()

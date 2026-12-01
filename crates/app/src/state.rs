@@ -2859,6 +2859,12 @@ pub(crate) struct App {
     /// that, the first one must not be (a window that simply
     /// vanishes reads as a quit that did not happen).
     pub(crate) tray_hide_notice_shown: bool,
+    /// The tray-hide failure notice has been shown for this
+    /// run: the platform did not hide the window when the
+    /// tray asked it to, closes turned into real closes (see
+    /// tray.rs), and the user is told once, the same
+    /// once-only rule as the still-running notice.
+    pub(crate) tray_hide_failed_notice_shown: bool,
     /// The running tray service, while the tray setting is
     /// on: its handle (title updates, shutdown) and the
     /// watcher-liveness flag the close path consults.
@@ -3773,6 +3779,7 @@ impl App {
             tray_residence: true,
             quit_requested: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tray_hide_notice_shown: false,
+            tray_hide_failed_notice_shown: false,
             tray: None,
             tray_last_unread: 0,
             profile_form_for: None,

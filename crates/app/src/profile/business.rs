@@ -150,8 +150,11 @@ pub(super) fn business_section(
                     }
                     _ => word,
                 };
-                let color =
-                    if state == crate::live::BusinessOpenState::Open { t.accent } else { t.text_secondary };
+                let color = if state == crate::live::BusinessOpenState::Open {
+                    t.accent
+                } else {
+                    t.text_secondary
+                };
                 dock_prose(ui, |ui| {
                     ui.label(RichText::new(line).size(12.0).color(rgb(color)));
                 });

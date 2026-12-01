@@ -1045,9 +1045,9 @@ impl crate::state::App {
             return;
         }
         if let Some(update) = update {
-            if !self.send_backend_outcome(backend::BackendCommand::UpdateOwnBusinessProfile {
-                update,
-            }) {
+            if !self
+                .send_backend_outcome(backend::BackendCommand::UpdateOwnBusinessProfile { update })
+            {
                 // The delta never left: nothing is armed,
                 // the form stays exactly as it was, and the
                 // name is not sent either, so a later retry
@@ -1220,8 +1220,8 @@ pub(crate) fn business_open_status(
     }
     let zone = tzdb::tz_by_name(profile.hours_timezone.as_deref()?)?;
     let today = local_day_in_zone(now, Some(zone));
-    let minutes = u32::try_from((now + utc_offset_in_zone(now, Some(zone))).rem_euclid(86_400) / 60)
-        .ok()?;
+    let minutes =
+        u32::try_from((now + utc_offset_in_zone(now, Some(zone))).rem_euclid(86_400) / 60).ok()?;
     let entry_for = |day: i64| {
         let wire = FORM_DAYS[usize::try_from((day + 3).rem_euclid(7)).ok()?];
         profile.hours.iter().find(|h| h.day == wire)

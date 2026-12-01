@@ -308,8 +308,7 @@ impl App {
         if let Some(form) = &mut self.business.own_form {
             settings_card(ui, t, |ui| {
                 field_label(ui, t, "business.name");
-                let _ =
-                    crate::widgets::text_field(ui, t, &mut form.name, "", ui.available_width());
+                let _ = crate::widgets::text_field(ui, t, &mut form.name, "", ui.available_width());
                 ui.add_space(SP_2);
                 field_label(ui, t, "business.description");
                 let _ = crate::widgets::text_field(

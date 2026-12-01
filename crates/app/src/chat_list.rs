@@ -405,10 +405,12 @@ impl App {
                 // the single profile entry and the account menu's
                 // only anchor (owner's ruling: a second one above
                 // the search was redundant).
-                // Portrait mode swaps the whole row for the phone
-                // header (app name + kebab, or the archived
-                // page's back header); see the helper below.
-                if self.portrait {
+                // Single-pane mode swaps the whole row for the
+                // phone header (app name + kebab, or the archived
+                // page's back header); see the helper below. The
+                // kebab is also how Starred and Settings stay
+                // reachable where the rail is gone.
+                if self.single_pane {
                     self.draw_chat_list_header_portrait(ui, t);
                 } else if filtered {
                     // The filtered construction: a back chevron
@@ -750,14 +752,14 @@ impl App {
                         });
                     }
                 }
-                // Portrait: the archived entry row under the
-                // chips (the phone pattern), shown on the
+                // Single-pane: the archived entry row under
+                // the chips (the phone pattern), shown on the
                 // unfiltered, unsearched list while archived
                 // chats exist. The rail and the filter chip
-                // carry the entry in the other modes; here the
+                // carry the entry in two-pane mode; here the
                 // row is the way into the full-screen archived
                 // page, and it carries the archived count.
-                if self.portrait
+                if self.single_pane
                     && self.screen != crate::state::Screen::Archived
                     && self.filter == ChatFilter::All
                     && self.search.trim().is_empty()
@@ -1357,10 +1359,11 @@ impl App {
 }
 
 impl App {
-    /// The portrait chat list header: the app name on the left
-    /// and a kebab menu on the right carrying the destinations
-    /// the rail holds in the other modes (New chat, Starred,
-    /// Settings), the phone pattern of one title and one menu.
+    /// The single-pane chat list header: the app name on the
+    /// left and a kebab menu on the right carrying the
+    /// destinations the rail holds in two-pane mode (New
+    /// chat, Starred, Settings), the phone pattern of one
+    /// title and one menu.
     /// On a filtered page (Channels, Groups, Archived) the
     /// header is instead a back chevron and the destination's
     /// own title: those pages are full-screen here, and the

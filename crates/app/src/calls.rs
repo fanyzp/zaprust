@@ -1389,20 +1389,17 @@ mod tests {
     }
 
     #[test]
-    fn relative_days_follow_the_active_locale() {
-        // Regression: the relative days were decided by
-        // matching the day formatter's English words, so under
-        // Indonesian today's calls fell through to the weekday
-        // branch. Resolve under id, restore en, then assert.
+    fn relative_days_name_today_yesterday_and_weekdays() {
+        // The relative days are decided by the day distance,
+        // not by matching the day formatter's words: today and
+        // yesterday get their labels, older days their weekday.
         let now = crate::state::now_unix() as i64;
-        crate::i18n::set_locale("id");
         let today = relative_day(now);
         let yesterday = relative_day(now - 86_400);
         let epoch = relative_day(0);
-        crate::i18n::set_locale("en");
-        assert_eq!(today, "Hari ini");
-        assert_eq!(yesterday, "Kemarin");
-        assert_eq!(epoch, "Kamis", "weekday names localize too");
+        assert_eq!(today, "Today");
+        assert_eq!(yesterday, "Yesterday");
+        assert_eq!(epoch, "Thursday", "older days fall back to the weekday name");
     }
 
     #[test]

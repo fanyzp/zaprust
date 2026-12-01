@@ -302,17 +302,9 @@ impl App {
         if let Some(m) = v["motion"].as_str() {
             self.motion = crate::motion::MotionSetting::from_str_or_full(m);
         }
-        if let Some(l) = v["language"].as_str() {
-            self.language = l.to_owned();
-            // Under test, App::new runs in many suites that
-            // do not care about the developer's real
-            // settings.json; applying it here flips the
-            // global locale under the i18n tests' feet.
-            // Real launches always apply it.
-            if !cfg!(test) {
-                crate::i18n::set_locale(l);
-            }
-        }
+        // No "language" here: the app ships English only, so a
+        // stored language key from older builds is ignored by
+        // the loader and scrubbed on the next save.
         if let Some(u) = v["update_last_check"].as_u64() {
             self.update.last_check = u;
         }
@@ -455,7 +447,6 @@ impl App {
             // while the user has never dragged, which the
             // loader reads as the automatic width budget.
             "list_panel_width": self.list_panel_pref,
-            "language": self.language,
             "update_last_check": self.update.last_check,
             "update_auto_check": self.update.auto_check,
             // No "features" here: the features

@@ -1117,7 +1117,6 @@ pub(crate) fn format_money(amount_1000: i64, currency: &str) -> String {
     let abs = amount_1000.unsigned_abs();
     let whole = abs / 1000;
     let frac = abs % 1000;
-    let sep = if crate::i18n::locale() == "id" { '.' } else { ',' };
     let digits = whole.to_string();
     let mut grouped = String::new();
     for (i, ch) in digits.chars().enumerate() {
@@ -1126,7 +1125,7 @@ pub(crate) fn format_money(amount_1000: i64, currency: &str) -> String {
         }
         grouped.push(ch);
     }
-    let dec_sep = if crate::i18n::locale() == "id" { ',' } else { '.' };
+    let dec_sep = '.';
     let amount = if frac == 0 {
         grouped
     } else if frac.is_multiple_of(10) {
@@ -1854,7 +1853,6 @@ mod tests {
 
     #[test]
     fn money_formats_grouped_with_optional_fraction() {
-        crate::i18n::set_locale("en");
         assert_eq!(format_money(205_000_000, "IDR"), "IDR 205,000");
         assert_eq!(format_money(1_990, "USD"), "USD 1.99");
         assert_eq!(format_money(1_995, "USD"), "USD 1.995");

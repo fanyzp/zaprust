@@ -37,15 +37,14 @@ pub(crate) struct SettingHighlight {
     pub(crate) scroll: bool,
 }
 
-/// One searchable settings row: its category, the row's title
-/// in both shipped languages, and extra keywords in both. The
-/// registry is the single source of truth for search; entries
-/// exist only for rows the pages actually render.
+/// One searchable settings row: its category, the row's
+/// title, and extra search keywords. The registry is the
+/// single source of truth for search; entries exist only
+/// for rows the pages actually render.
 pub(crate) struct SettingEntry {
     pub(crate) id: &'static str,
     pub(crate) tab: &'static str,
     pub(crate) title_en: &'static str,
-    pub(crate) title_id: &'static str,
     pub(crate) keywords: &'static str,
 }
 
@@ -54,127 +53,103 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         id: "appearance.theme",
         tab: "Appearance",
         title_en: "Theme",
-        title_id: "Tema",
-        keywords: "dark light auto mode gelap terang nord monokai gray whatsapp preset palette",
+        keywords: "dark light auto mode nord monokai gray whatsapp preset palette",
     },
     SettingEntry {
         id: "appearance.font_size",
         tab: "Appearance",
         title_en: "Font size",
-        title_id: "Ukuran font",
-        keywords: "zoom interface size scale text ukuran antarmuka teks skala huruf",
+        keywords: "zoom interface size scale text",
     },
     SettingEntry {
         id: "appearance.motion",
         tab: "Appearance",
         title_en: "Motion",
-        title_id: "Gerakan",
-        keywords: "animations reduced off animasi",
-    },
-    SettingEntry {
-        id: "appearance.language",
-        tab: "Appearance",
-        title_en: "Language",
-        title_id: "Bahasa",
-        keywords: "english indonesian locale inggris",
+        keywords: "animations reduced off",
     },
     SettingEntry {
         id: "appearance.doodle",
         tab: "Appearance",
         title_en: "Chat doodle background",
-        title_id: "Doodle latar chat",
-        keywords: "wallpaper pattern background chat doodle latar corat-coret",
+        keywords: "wallpaper pattern background chat doodle",
     },
     SettingEntry {
         id: "chats.enter_sends",
         tab: "Chats",
         title_en: "Enter sends",
-        title_id: "Enter sends",
-        keywords: "ctrl enter keyboard kirim",
+        keywords: "ctrl enter keyboard",
     },
     SettingEntry {
         id: "chats.keep_archived",
         tab: "Chats",
         title_en: "Keep chats archived",
-        title_id: "Keep chats archived",
-        keywords: "archive stays arsip",
+        keywords: "archive stays",
     },
     SettingEntry {
         id: "notifications.messages",
         tab: "Notifications",
         title_en: "Message notifications",
-        title_id: "Notifikasi pesan",
-        keywords: "desktop alerts pemberitahuan",
+        keywords: "desktop alerts",
     },
     SettingEntry {
         id: "notifications.groups",
         tab: "Notifications",
         title_en: "Group notifications",
-        title_id: "Notifikasi grup",
-        keywords: "mentions replies grup",
+        keywords: "mentions replies",
     },
     SettingEntry {
         id: "notifications.sound",
         tab: "Notifications",
         title_en: "Sound",
-        title_id: "Suara",
-        keywords: "play sound incoming bunyi",
+        keywords: "play sound incoming",
     },
     SettingEntry {
         id: "notifications.preview",
         tab: "Notifications",
         title_en: "Show preview",
-        title_id: "Tampilkan pratinjau",
-        keywords: "message text inside notification privasi",
+        keywords: "message text inside notification",
     },
     SettingEntry {
         id: "privacy.read_receipts",
         tab: "Privacy & Security",
         title_en: "Read receipts",
-        title_id: "Read receipts",
-        keywords: "blue ticks centang biru dibaca",
+        keywords: "blue ticks",
     },
     SettingEntry {
         id: "privacy.link_previews",
         tab: "Privacy & Security",
         title_en: "Link previews",
-        title_id: "Pratinjau tautan",
-        keywords: "link preview url fetch open graph tautan pratinjau ambil",
+        keywords: "link preview url fetch open graph",
     },
     SettingEntry {
         id: "privacy.default_timer",
         tab: "Privacy & Security",
         title_en: "Default message timer",
-        title_id: "Timer pesan bawaan",
-        keywords: "disappearing ephemeral timer pesan sementara hilang",
+        keywords: "disappearing ephemeral timer",
     },
     SettingEntry {
         id: "privacy.call_adds",
         tab: "Privacy & Security",
         title_en: "Call adds",
-        title_id: "Ditambahkan ke panggilan",
-        keywords: "call adds known contacts panggilan telepon",
+        keywords: "call adds known contacts",
     },
     SettingEntry {
         id: "privacy.messages_row",
         tab: "Privacy & Security",
         title_en: "Messages",
-        title_id: "Pesan",
-        keywords: "who can message me anti brigading pesan orang asing",
+        keywords: "who can message me anti brigading",
     },
     SettingEntry {
         id: "privacy.defense_mode",
         tab: "Privacy & Security",
         title_en: "Defense mode",
-        title_id: "Mode pertahanan",
-        keywords: "defense mode protection perlindungan keamanan",
+        keywords: "defense mode protection",
     },
     SettingEntry {
         id: "privacy.status_privacy",
         tab: "Privacy & Security",
         title_en: "Status privacy",
-        title_id: "Privasi status",
-        keywords: "status audience except share with story pengecualian bagikan",
+        keywords: "status audience except share with story",
     },
     // Linux-only: the tray lives on StatusNotifier over D-Bus,
     // which macOS and Windows hosts do not run, so the row (and
@@ -184,220 +159,179 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         id: "notifications.tray",
         tab: "Notifications",
         title_en: "Keep in system tray",
-        title_id: "Tetap di baki sistem",
-        keywords: "tray minimize close hide baki sistem tutup sembunyi",
+        keywords: "tray minimize close hide",
     },
     SettingEntry {
         id: "privacy.blocked",
         tab: "Privacy & Security",
         title_en: "Blocked contacts",
-        title_id: "Kontak diblokir",
-        keywords: "block blocked unblock blokir kontak buka blokir",
+        keywords: "block blocked unblock",
     },
     SettingEntry {
         id: "privacy.lock_code",
         tab: "Privacy & Security",
         title_en: "Lock code",
-        title_id: "Kode kunci",
-        keywords: "lock code pin password kunci folder locked chats",
+        keywords: "lock code pin password folder locked chats",
     },
     SettingEntry {
         id: "privacy.app_lock",
         tab: "Privacy & Security",
         title_en: "App lock",
-        title_id: "Kunci aplikasi",
-        keywords: "lock screen start kunci aplikasi layar",
+        keywords: "lock screen start",
     },
     SettingEntry {
         id: "shortcut_new_chat",
         tab: "Shortcuts",
         title_en: "New chat",
-        title_id: "Chat baru",
-        keywords: "keyboard shortcut ctrl alt n pintasan",
+        keywords: "keyboard shortcut ctrl alt n",
     },
     SettingEntry {
         id: "shortcut_new_chat_plain",
         tab: "Shortcuts",
         title_en: "New chat",
-        title_id: "Chat baru",
-        keywords: "keyboard shortcut ctrl n pintasan",
+        keywords: "keyboard shortcut ctrl n",
     },
     SettingEntry {
         id: "shortcut_next_chat",
         tab: "Shortcuts",
         title_en: "Next chat",
-        title_id: "Chat berikutnya",
-        keywords: "keyboard shortcut ctrl shift bracket pintasan",
+        keywords: "keyboard shortcut ctrl shift bracket",
     },
     SettingEntry {
         id: "shortcut_prev_chat",
         tab: "Shortcuts",
         title_en: "Previous chat",
-        title_id: "Chat sebelumnya",
-        keywords: "keyboard shortcut ctrl shift bracket pintasan",
+        keywords: "keyboard shortcut ctrl shift bracket",
     },
     SettingEntry {
         id: "shortcut_archive",
         tab: "Shortcuts",
         title_en: "Archive or unarchive chat",
-        title_id: "Arsipkan atau batalkan arsip chat",
-        keywords: "keyboard shortcut ctrl e archive arsip pintasan",
+        keywords: "keyboard shortcut ctrl e archive",
     },
     SettingEntry {
         id: "shortcut_mute",
         tab: "Shortcuts",
         title_en: "Mute or unmute chat",
-        title_id: "Bisukan atau bunyikan chat",
-        keywords: "keyboard shortcut ctrl shift m mute bisu pintasan",
+        keywords: "keyboard shortcut ctrl shift m mute",
     },
     SettingEntry {
         id: "shortcut_mark_unread",
         tab: "Shortcuts",
         title_en: "Mark chat as unread",
-        title_id: "Tandai chat belum dibaca",
-        keywords: "keyboard shortcut ctrl shift u unread pintasan",
+        keywords: "keyboard shortcut ctrl shift u unread",
     },
     SettingEntry {
         id: "shortcut_search",
         tab: "Shortcuts",
         title_en: "Search in chat",
-        title_id: "Cari di chat",
-        keywords: "keyboard shortcut ctrl f find cari pintasan",
+        keywords: "keyboard shortcut ctrl f find",
     },
     SettingEntry {
         id: "shortcut_search_chats",
         tab: "Shortcuts",
         title_en: "Search chats",
-        title_id: "Cari chat",
-        keywords: "keyboard shortcut ctrl k search cari pintasan",
+        keywords: "keyboard shortcut ctrl k search",
     },
     SettingEntry {
         id: "shortcut_sidebar",
         tab: "Shortcuts",
         title_en: "Collapse or expand sidebar",
-        title_id: "Ciutkan atau bentangkan sidebar",
-        keywords: "keyboard shortcut ctrl b sidebar pintasan",
+        keywords: "keyboard shortcut ctrl b sidebar",
     },
     SettingEntry {
         id: "shortcut_open_settings",
         tab: "Shortcuts",
         title_en: "Open settings",
-        title_id: "Buka pengaturan",
-        keywords: "keyboard shortcut ctrl comma settings pengaturan pintasan",
+        keywords: "keyboard shortcut ctrl comma settings",
     },
     SettingEntry {
         id: "shortcut_lock_app",
         tab: "Shortcuts",
         title_en: "Lock the app",
-        title_id: "Kunci aplikasi",
-        keywords: "keyboard shortcut ctrl alt l lock kunci pintasan",
+        keywords: "keyboard shortcut ctrl alt l lock",
     },
     SettingEntry {
         id: "storage.archive",
         tab: "Data & Storage",
         title_en: "Archive database & messages",
-        title_id: "Archive database & messages",
-        keywords: "storage size arsip ukuran",
+        keywords: "storage size",
     },
     SettingEntry {
         id: "storage.session",
         tab: "Data & Storage",
         title_en: "Linked account data",
-        title_id: "Linked account data",
-        keywords: "storage session size akun",
+        keywords: "storage session size",
     },
     SettingEntry {
         id: "storage.other",
         tab: "Data & Storage",
         title_en: "Feature data, settings & logs",
-        title_id: "Feature data, settings & logs",
-        keywords: "storage size fitur",
+        keywords: "storage size",
     },
     SettingEntry {
         id: "about.version",
         tab: "About",
         title_en: "Version",
-        title_id: "Version",
-        keywords: "build version versi",
+        keywords: "build version",
     },
-    SettingEntry {
-        id: "about.license",
-        tab: "About",
-        title_en: "License",
-        title_id: "License",
-        keywords: "mit lisensi",
-    },
+    SettingEntry { id: "about.license", tab: "About", title_en: "License", keywords: "mit" },
     SettingEntry {
         id: "about.repository",
         tab: "About",
         title_en: "Repository",
-        title_id: "Repository",
-        keywords: "github source code repositori",
+        keywords: "github source code",
     },
     SettingEntry {
         id: "about.status",
         tab: "About",
         title_en: "Status",
-        title_id: "Status",
-        keywords: "updates check pembaruan",
+        keywords: "updates check",
     },
     SettingEntry {
         id: "about.check_updates",
         tab: "About",
         title_en: "Version check",
-        title_id: "Version check",
-        keywords: "check for updates pembaruan",
+        keywords: "check for updates",
     },
     SettingEntry {
         id: "about.auto_check",
         tab: "About",
         title_en: "Automatic checks",
-        title_id: "Automatic checks",
-        keywords: "automatic daily update check otomatis pembaruan harian",
+        keywords: "automatic daily update check",
     },
     SettingEntry {
         id: "about.created_by",
         tab: "About",
         title_en: "Created by",
-        title_id: "Created by",
-        keywords: "author fanyzp pembuat",
+        keywords: "author fanyzp",
     },
     SettingEntry {
         id: "about.report_bug",
         tab: "About",
         title_en: "Report a bug",
-        title_id: "Report a bug",
-        keywords: "github issue lapor",
+        keywords: "github issue",
     },
 ];
 
-/// Every searchable row as (tab, id, title in the active
-/// language, lowercase haystack): the static registry, in
-/// panel order.
+/// Every searchable row as (tab, id, title, lowercase
+/// haystack): the static registry, in panel order.
 fn search_candidates() -> Vec<(&'static str, &'static str, String, String)> {
-    let id_locale = crate::i18n::locale() == "id";
     let out: Vec<(&'static str, &'static str, String, String)> = SETTINGS_REGISTRY
         .iter()
         .map(|e| {
-            let title = if id_locale { e.title_id } else { e.title_en };
-            let haystack = format!(
-                "{} {} {}",
-                e.title_en.to_lowercase(),
-                e.title_id.to_lowercase(),
-                e.keywords
-            );
-            (e.tab, e.id, title.to_owned(), haystack)
+            let haystack = format!("{} {}", e.title_en.to_lowercase(), e.keywords);
+            (e.tab, e.id, e.title_en.to_owned(), haystack)
         })
         .collect();
     out
 }
 
 /// The settings rows a search query matches, as (tab, id,
-/// title in the active language), in registry order. A row
-/// matches when every whitespace-separated token of the
-/// query appears in its haystack: both languages' titles
-/// plus keywords for registry rows, name plus description
-/// for the feature switchboard rows.
+/// title), in registry order. A row matches when every
+/// whitespace-separated token of the query appears in its
+/// haystack: the title plus keywords for registry rows,
+/// name plus description for the feature switchboard rows.
 fn settings_search_results(query: &str) -> Vec<(&'static str, &'static str, String)> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
@@ -1887,11 +1821,11 @@ mod tests {
     #[test]
     fn search_matches_by_title_and_by_haystack_only_keywords() {
         assert!(result_ids("theme").contains(&("Appearance", "appearance.theme")));
-        // "gelap" is in no title in either language; it only
-        // exists in the Theme row's keyword haystack.
-        assert!(result_ids("gelap").contains(&("Appearance", "appearance.theme")));
+        // "nord" is in no title; it only exists in the Theme
+        // row's keyword haystack.
+        assert!(result_ids("nord").contains(&("Appearance", "appearance.theme")));
         // Matching trims the query and ignores case.
-        assert!(result_ids("  GeLaP ").contains(&("Appearance", "appearance.theme")));
+        assert!(result_ids("  NoRd ").contains(&("Appearance", "appearance.theme")));
     }
 
     #[test]
@@ -1900,9 +1834,7 @@ mod tests {
         assert!(result_ids("defense").contains(&("Privacy & Security", "privacy.defense_mode")));
         assert!(result_ids("status privacy")
             .contains(&("Privacy & Security", "privacy.status_privacy")));
-        assert!(
-            result_ids("pengecualian").contains(&("Privacy & Security", "privacy.status_privacy"))
-        );
+        assert!(result_ids("audience").contains(&("Privacy & Security", "privacy.status_privacy")));
     }
 
     #[test]
@@ -2002,7 +1934,7 @@ mod tests {
         // document, and the window always used the system
         // decorations. The row and this registry entry were
         // removed together; these are the queries that used to
-        // find it, in both languages.
+        // find it.
         for query in ["custom title bar", "titlebar", "bilah judul kustom", "window controls"] {
             assert!(
                 !result_ids(query).iter().any(|(_, id)| *id == "appearance.title_bar"),

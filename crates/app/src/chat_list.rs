@@ -2762,18 +2762,13 @@ mod hit_date_tests {
     use super::hit_date;
 
     #[test]
-    fn hit_dates_follow_the_active_locale() {
-        let _lock = crate::i18n::LOCALE_TEST_LOCK.lock().unwrap();
-        // Regression: hit_date matched the day formatter's
-        // English words, so under Indonesian a hit from today
-        // showed the day word instead of its clock. Resolve
-        // under id, restore en, then assert.
+    fn hit_dates_show_clock_today_and_yesterday_word() {
+        // hit_date decides by the day distance: a hit from
+        // today shows its clock, one from yesterday the word.
         let now = crate::state::now_unix() as i64;
-        crate::i18n::set_locale("id");
         let today = hit_date(now);
         let yesterday = hit_date(now - 86_400);
-        crate::i18n::set_locale("en");
         assert_eq!(today, crate::live::fmt_time(now), "today's hit shows its clock");
-        assert_eq!(yesterday, "Kemarin");
+        assert_eq!(yesterday, "Yesterday");
     }
 }

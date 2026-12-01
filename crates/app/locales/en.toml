@@ -262,8 +262,6 @@
 "appearance.motion_full" = "Full"
 "appearance.motion_reduced" = "Reduced"
 "appearance.motion_off" = "Off"
-"appearance.language" = "Language"
-"appearance.language_caption" = "Interface language. Indonesian is partial: untranslated text falls back to English."
 "appearance.font_size" = "Font size"
 "appearance.font_small" = "Small"
 "appearance.font_default" = "Default"

@@ -758,19 +758,16 @@ mod tests {
     }
 
     #[test]
-    fn compact_dates_follow_the_active_locale() {
+    fn compact_dates_render_the_stored_label() {
         // The stored label stays canonical; the compact form
-        // paints in the reader's language. Resolve under id,
-        // restore en, then assert.
+        // paints it with the short English month.
         let mut msg = Message::theirs(1, "Sarah", "hi", "17:48");
         msg.day = "Yesterday".to_owned();
-        crate::i18n::set_locale("id");
         let yesterday = compact_date(&msg);
         msg.day = "22 August 2026".to_owned();
         let older = compact_date(&msg);
-        crate::i18n::set_locale("en");
-        assert_eq!(yesterday, "Kemarin");
-        assert_eq!(older, "22 Agu 2026", "the short month follows the locale (Agustus)");
+        assert_eq!(yesterday, "Yesterday");
+        assert_eq!(older, "22 Aug 2026", "the short month is the English one (August)");
     }
 
     #[test]

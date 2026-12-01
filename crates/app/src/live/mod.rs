@@ -3304,18 +3304,14 @@ mod day_label_tests {
         assert_eq!(civil_from_days(-1), (1969, 12, 31));
     }
 
-    /// The stored-label contract: whatever the active locale,
-    /// the canonical form keeps the English tokens the sort
-    /// and parse code matches, and the display form paints
-    /// exactly what fmt_day says. Resolve everything under
-    /// Indonesian first and restore English before asserting,
-    /// so the global locale never leaks into other tests.
+    /// The stored-label contract: the canonical form keeps
+    /// the English tokens the sort and parse code matches,
+    /// and the display form paints exactly what fmt_day says
+    /// (the app ships English only, so display is identity).
     #[test]
     fn canonical_labels_ignore_locale_and_display_matches_fmt_day() {
-        let _lock = crate::i18n::LOCALE_TEST_LOCK.lock().unwrap();
         let now = crate::state::now_unix() as i64;
         let older = 20_771 * 86_400 + 3_600; // 14 November 2026, 01:00 UTC
-        crate::i18n::set_locale("id");
         let canon_today = fmt_day_canonical(now);
         let canon_yesterday = fmt_day_canonical(now - 86_400);
         let canon_older = fmt_day_canonical(older);
@@ -3324,16 +3320,15 @@ mod day_label_tests {
         let disp_older = day_label_display("14 November 2026");
         let disp_march = day_label_display("3 March 2026");
         let shown_older = fmt_day(older);
-        crate::i18n::set_locale("en");
-        assert_eq!(canon_today, "Today", "stored labels stay canonical under id");
-        assert_eq!(canon_yesterday, "Yesterday", "stored labels stay canonical under id");
+        assert_eq!(canon_today, "Today", "stored labels stay canonical");
+        assert_eq!(canon_yesterday, "Yesterday", "stored labels stay canonical");
         assert_eq!(canon_older, "14 November 2026");
-        assert_eq!(disp_today, "Hari ini");
-        assert_eq!(disp_yesterday, "Kemarin");
+        assert_eq!(disp_today, "Today");
+        assert_eq!(disp_yesterday, "Yesterday");
         assert_eq!(disp_older, shown_older, "a stored date paints as fmt_day renders it");
-        assert_eq!(disp_older, "14 November 2026", "November is spelled the same in id");
-        assert_eq!(disp_march, "3 Maret 2026", "a stored date paints with the locale's month");
-        assert_eq!(day_label_display("3 March 2026"), "3 March 2026", "en display is identity");
+        assert_eq!(disp_older, "14 November 2026");
+        assert_eq!(disp_march, "3 March 2026");
+        assert_eq!(day_label_display("3 March 2026"), "3 March 2026", "display is identity");
     }
 }
 

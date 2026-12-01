@@ -343,6 +343,16 @@ pub struct Tokens {
     pub bg_panel: Rgb,
     /// Alternate panel surface (cards, composer).
     pub bg_panel_alt: Rgb,
+    /// The top panel-side rung: the search pill, the circular
+    /// action buttons and the selected list row. Measured on
+    /// the native dark scheme (#2E2F2F); the light value is the
+    /// family app-sheet tone, UNVERIFIED against the Windows
+    /// app (no native light reference exists yet).
+    pub bg_search: Rgb,
+    /// The selected filter chip's resting fill. Measured on
+    /// the native dark scheme (#103529); the light value is
+    /// the family pale green, UNVERIFIED the same way.
+    pub chip_active: Rgb,
     /// Chat area background (flat).
     pub bg_chat: Rgb,
     /// Primary text.
@@ -410,6 +420,8 @@ impl Tokens {
             bg_app: m(self.bg_app, other.bg_app),
             bg_panel: m(self.bg_panel, other.bg_panel),
             bg_panel_alt: m(self.bg_panel_alt, other.bg_panel_alt),
+            bg_search: m(self.bg_search, other.bg_search),
+            chip_active: m(self.chip_active, other.chip_active),
             bg_chat: m(self.bg_chat, other.bg_chat),
             text_primary: m(self.text_primary, other.text_primary),
             text_secondary: m(self.text_secondary, other.text_secondary),
@@ -450,8 +462,9 @@ impl Tokens {
     /// the darkest tone (#161717), the rail and the right side
     /// sit one step up (#1D1F1F), the composer pill and cards
     /// one more (#242626), tiles land on the same rung, and the
-    /// search pill and circular action buttons top the ladder
-    /// (#2E2F2F, reached through the panel-alt derivations).
+    /// search pill, the circular action buttons and the
+    /// selected list row top the ladder at #2E2F2F, pinned as
+    /// their own token (`bg_search`) at the measured value.
     /// The accent is the native bright green (#21C063), the
     /// outgoing bubble its deep green (#144D37), and the unread
     /// badge wears the accent with the on-color the shared rule
@@ -462,8 +475,9 @@ impl Tokens {
     /// incoming bubble and the notice chip read as the same
     /// step the composer uses. `system_text` keeps the family's
     /// warm notice tone (#FFD279) and `danger` the family's
-    /// red (#EA5A5A); both are documented family values, not
-    /// pixel measurements.
+    /// red (#EA5A5A); both, and the text ramp, are documented
+    /// family values, not pixel measurements: UNVERIFIED
+    /// against the native app until a reference measures them.
     #[must_use]
     pub fn native_dark() -> Self {
         let accent = Rgb(0x21, 0xC0, 0x63);
@@ -471,6 +485,8 @@ impl Tokens {
             bg_app: Rgb(0x1D, 0x1F, 0x1F),
             bg_panel: Rgb(0x16, 0x17, 0x17),
             bg_panel_alt: Rgb(0x24, 0x26, 0x26),
+            bg_search: Rgb(0x2E, 0x2F, 0x2F),
+            chip_active: Rgb(0x10, 0x35, 0x29),
             bg_chat: Rgb(0x16, 0x17, 0x17),
             text_primary: Rgb(0xED, 0xED, 0xED),
             text_secondary: Rgb(0xA3, 0xA3, 0xA3),
@@ -498,11 +514,12 @@ impl Tokens {
     /// The native light scheme, pinned: the WhatsApp family's
     /// published light palette (white panels over the #F0F2F5
     /// app sheet, the #EFEAE2 chat ground, the #D9FDD3 outgoing
-    /// bubble, the #00A884 accent, the #25D366 badge). Unlike
-    /// the dark table these values are not pixel-measured from
-    /// the Windows app; they are the family's known light values
-    /// and stay marked as such until a light screenshot of the
-    /// native app measures them. Two values are derived one
+    /// bubble, the #00A884 accent, the #25D366 badge). UNVERIFIED
+    /// against the Windows native app: unlike the dark table
+    /// these values are not pixel-measured from it (no native
+    /// light reference exists yet); they are the family's known
+    /// light values and stay marked as such until a light
+    /// screenshot of the native app measures them. Two values are derived one
     /// step off the family tones to clear the same WCAG AA
     /// floors the generated schemes are held to: text_secondary
     /// darkens #667781 to #5F6B72 (the family tone falls under
@@ -515,6 +532,8 @@ impl Tokens {
             bg_app: Rgb(0xF0, 0xF2, 0xF5),
             bg_panel: Rgb(0xFF, 0xFF, 0xFF),
             bg_panel_alt: Rgb(0xF0, 0xF2, 0xF5),
+            bg_search: Rgb(0xF0, 0xF2, 0xF5),
+            chip_active: Rgb(0xD9, 0xFD, 0xD3),
             bg_chat: Rgb(0xEF, 0xEA, 0xE2),
             text_primary: Rgb(0x11, 0x1B, 0x21),
             text_secondary: Rgb(0x5F, 0x6B, 0x72),
@@ -692,6 +711,8 @@ impl Tokens {
                 bg_app: surf(widen_dark(0.053)),
                 bg_panel,
                 bg_panel_alt,
+                bg_search: mix(bg_panel_alt, Rgb(0xFF, 0xFF, 0xFF), 0.10),
+                chip_active: mix(accent, bg_panel, 0.78),
                 bg_chat: surf(DARK_FLOOR),
                 // Soft off-whites, not pure white: full-brightness
                 // text on dark surfaces glares in a dim room.
@@ -742,6 +763,8 @@ impl Tokens {
                 bg_app: surf(widen_light(0.97)),
                 bg_panel,
                 bg_panel_alt,
+                bg_search: bg_panel_alt,
+                chip_active: hsl_to_rgb(h, seed_s.clamp(0.30, 0.55), 0.87),
                 bg_chat: surf(widen_light(0.943)),
                 text_primary: ink(0.10),
                 text_secondary: ink(0.32),
@@ -796,6 +819,8 @@ impl Tokens {
             bg_app: map(self.bg_app),
             bg_panel: map(self.bg_panel),
             bg_panel_alt: map(self.bg_panel_alt),
+            bg_search: map(self.bg_search),
+            chip_active: map(self.chip_active),
             bg_chat: map(self.bg_chat),
             text_primary: map(self.text_primary),
             text_secondary: map(self.text_secondary),
@@ -1236,6 +1261,13 @@ mod tests {
         assert_eq!(t.bubble_out, Rgb(0x14, 0x4D, 0x37));
         assert_eq!(t.bubble_in, t.bg_panel_alt);
         assert_eq!(t.system_chip, t.bg_panel_alt);
+        // The top rung and the selected chip, measured from the
+        // owner's native screenshots (independent critique pass
+        // 1): the search pill, the selected row and the round
+        // buttons rest at #2E2F2F; the active filter chip rests
+        // at the fixed #103529, never a formula mix.
+        assert_eq!(t.bg_search, Rgb(0x2E, 0x2F, 0x2F));
+        assert_eq!(t.chip_active, Rgb(0x10, 0x35, 0x29));
         let (panel, app, alt) = (
             relative_luminance(t.bg_panel),
             relative_luminance(t.bg_app),

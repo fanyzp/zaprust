@@ -408,7 +408,7 @@ pub(crate) fn search_pill(
 ) -> egui::Response {
     let search_width = (ui.available_width() - 46.0).max(80.0);
     let search_frame = egui::Frame::new()
-        .fill(crate::theme::glass_tint(t, t.bg_panel_alt))
+        .fill(crate::theme::glass_tint(t, t.bg_search))
         .corner_radius(CornerRadius::same(20))
         .inner_margin(egui::Margin::symmetric(crate::theme::SP_3 as i8, crate::theme::SP_2_5 as i8))
         .show(ui, |ui| {
@@ -422,7 +422,7 @@ pub(crate) fn search_pill(
                         irect.center(),
                         crate::icons::SIZE_MENU,
                         rgb(t.text_faint),
-                        crate::theme::glass_tint(t, t.bg_panel_alt),
+                        crate::theme::glass_tint(t, t.bg_search),
                     );
                 }
                 let search = egui::TextEdit::singleline(value)

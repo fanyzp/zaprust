@@ -269,12 +269,13 @@ pub(crate) fn rail_button(
     let (rect, response) = ui.allocate_exact_size(Vec2::new(46.0, 46.0), Sense::click());
     let accent = rgb(t.accent);
     if selected {
-        // The selected circle: the measured circle-button rung
-        // of the native ladder (the tone its search pill and
-        // round buttons rest on), expressed from the panel-alt
-        // step so both schemes land on their own rung. The icon
-        // takes the primary text tone, as the reference's does.
-        let fill = core::theme::mix(t.bg_panel_alt, t.text_primary, 0.06);
+        // The selected circle rests on the ladder's top rung
+        // (the `bg_search` token) stepped a touch toward the
+        // ink: on the dark scheme that lands at #343535, within
+        // a step of the native circle sampled from the owner's
+        // screenshots (#343636). The icon takes the primary
+        // text tone, as the reference's does.
+        let fill = core::theme::mix(t.bg_search, t.text_primary, 0.03);
         ui.painter().circle_filled(rect.center(), 23.0, rgb(fill));
     } else {
         // Unselected hover and pressed washes run through the
@@ -338,12 +339,10 @@ pub(crate) fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) ->
     // pill family's Chip size: the label plus the chip padding,
     // at the fixed chip height. The global button padding made
     // the filter row wide enough to wrap a label mid-word.
-    // State fills are solid, in the button component's step
-    // discipline: a selected chip rests on the accent pulled
-    // most of the way toward the panel (WhatsApp's tinted
-    // selected chip: deep green on dark, pale green on light)
-    // with its text the accent pulled toward the primary
-    // text, hover is one step from the resting fill and
+    // State fills are solid: a selected chip rests on the
+    // pinned `chip_active` token (measured on the native dark
+    // scheme at #103529; the light value is the family pale
+    // green), hover is one step from the resting fill and
     // pressed one step the other way; unselected chips step
     // their panel-alt fill the same way.
     let font = FontId::proportional(CHIP_FONT);
@@ -361,7 +360,7 @@ pub(crate) fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) ->
         response.is_pointer_button_down_on(),
     );
     let fill = if selected {
-        let rest = core::theme::mix(t.accent, t.bg_panel, 0.78);
+        let rest = t.chip_active;
         let base = core::theme::mix(rest, core::theme::hover_step(rest), hov);
         rgb(core::theme::mix(base, core::theme::pressed_step(rest), press))
     } else {

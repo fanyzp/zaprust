@@ -210,8 +210,10 @@ pub(crate) fn loading_row(ui: &mut egui::Ui, label: &str, size: f32, color: Rgb)
 /// divider.)
 pub(crate) fn soft_right_edge(ui: &egui::Ui, rect: egui::Rect, t: Tokens) {
     // The column separator: a full-strength 1 px line in the
-    // border tone. The reference client's columns are divided
-    // by deliberate hairlines; at partial alpha the line
+    // border tone. The native columns separate mainly by their
+    // surface steps; the owner additionally requires the seams
+    // to read as deliberate crisp lines ("garisnya jelas"), so
+    // the line paints at full strength: at partial alpha it
     // dissolved into the surfaces and the columns read as one
     // undifferentiated field.
     let c = rgb(t.border);

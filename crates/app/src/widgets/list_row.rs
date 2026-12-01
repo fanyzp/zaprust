@@ -55,13 +55,14 @@ pub(crate) fn paint_list_row_wash_with_press(
     pressed: bool,
 ) {
     if selected {
-        // Selected/active holds the pressed step steady: the
-        // same opaque step a press lands on, never a separate
-        // translucent constant.
+        // The selected row rests on the ladder's top rung, the
+        // pinned `bg_search` token: measured on the native app,
+        // the open conversation's row is the LIGHTEST panel-side
+        // step (#2E2F2F on dark), not a pressed step down.
         ui.painter().rect_filled(
             rect,
             CornerRadius::same(crate::theme::RADIUS_SMALL),
-            rgb(core::theme::pressed_step(t.bg_panel)),
+            rgb(t.bg_search),
         );
         return;
     }

@@ -36,8 +36,8 @@ winresource = "0.1"
 profiling = ["dep:puffin", "dep:puffin_http"]
 
 [dependencies]
-puffin = { version = "0.19", optional = true }
-puffin_http = { version = "0.19", optional = true }
+puffin = { version = "0.17", optional = true }
+puffin_http = { version = "0.17", optional = true }
 core = { path = "../core", features = ["keyring-store"] }
 ui-kit = { path = "../ui-kit" }
 backend = { path = "../backend", features = ["calls"] }

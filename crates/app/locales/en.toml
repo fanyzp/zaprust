@@ -97,6 +97,8 @@
 "chats.saving_contact" = "Saving the contact..."
 "chats.save_name_required" = "Enter a first name to save the contact."
 "chats.search_contacts" = "Search contacts"
+"chats.search_name_number_username" = "Search name, number, or @username"
+"chats.new_contact_row" = "New contact"
 "chats.message_yourself" = "Message yourself"
 "chats.no_contacts" = "No contacts found"
 "chat.loading_older" = "Loading older messages..."

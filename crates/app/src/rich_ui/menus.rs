@@ -1359,121 +1359,101 @@ impl App {
         }
     }
 
-    /// The unified "New chat" popup: one popup for starting a
-    /// chat, creating a group, and adding a contact (the flows
-    /// the chat list used to split across a by-number dialog, a
-    /// separate create-group entry, and nothing at all for
-    /// contacts). The picker step carries the contact search,
-    /// the New group and Add contact action rows, the self-chat
-    /// entry, and the contact list (the saved contacts merged
-    /// with the roster's direct chats; see
-    /// `App::new_chat_contacts`). New group routes into the
-    /// existing create-group dialog; Add contact opens the
-    /// new-contact form as the popup's second step, whose
-    /// Message action starts a chat with the number without
-    /// saving anything and whose Save contact action writes the
-    /// contact through the backend and then opens the chat.
-    /// Lookups and saves need a session, so in demo mode the
-    /// form shows the honest note instead of its action
-    /// buttons, like the by-number dialog did before it.
-    pub(crate) fn draw_new_chat_dialog(&mut self, ctx: &egui::Context) {
-        let Some(grp_p) =
-            crate::anim::popup_phase(ctx, "new_chat", self.new_chat.open, self.motion)
-        else {
-            return;
-        };
-        let exiting = !self.new_chat.open;
-        let t = self.tokens;
-        let mut close = false;
+    /// The "New chat" left panel: the native client's
+    /// replacement for the old unified new-chat popup. It
+    /// occupies the chat list's panel slot (the shell draws it
+    /// instead of the chat list while `new_chat.open` holds)
+    /// and carries the contact search, the New group, New
+    /// contact and New community action rows, the self-chat
+    /// entry, and the contact list in alphabetical sections
+    /// (the saved contacts merged with the roster's direct
+    /// chats; see `App::new_chat_contacts`). New group routes
+    /// into the existing create-group dialog; New contact
+    /// opens the new-contact form as the panel's second step;
+    /// New community routes to the Communities screen's
+    /// existing create flow. The header's grid button opens
+    /// the phone-number dialpad step. Lookups and saves need
+    /// a session, so in demo mode the form shows the honest
+    /// note instead of its action buttons.
+    pub(crate) fn draw_new_chat_panel(&mut self, root: &mut egui::Ui) {
+        let t = self.tokens();
         let mut back = false;
+        let mut close = false;
         let mut open_group = false;
         let mut open_form = false;
+        let mut open_community = false;
         let mut open_self = false;
         let mut picked: Option<crate::state::NewChatContact> = None;
         let mut message = false;
         let mut save = false;
-        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            // Escape leaves one level at a time: the form
+        if root.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+            // Escape leaves one level at a time: a sub-step
             // returns to the picker, the picker closes.
-            if self.new_chat.step == crate::state::NewChatStep::ContactForm {
-                back = true;
-            } else {
+            if self.new_chat.step == crate::state::NewChatStep::Picker {
                 close = true;
+            } else {
+                back = true;
             }
         }
-        egui::Area::new(egui::Id::unique("new_chat"))
-            .pivot(Align2::CENTER_CENTER)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                if grp_p < 0.999 {
-                    ui.set_opacity(grp_p);
-                }
-                show_popup(self.popup_frame(), self.tokens, ui, |ui| {
-                    // 360 at rest, but never wider than the
-                    // window minus the frame margins and a
-                    // breathing gap: at the app's minimum
-                    // window width the close button must stay
-                    // on screen.
-                    let width = (ctx.content_rect().width() - 48.0).clamp(240.0, 360.0);
-                    ui.set_width(width);
-                    ui.add_enabled_ui(!exiting, |ui| {
-                        let title = match self.new_chat.step {
-                            crate::state::NewChatStep::Picker => {
-                                crate::i18n::t("chats.new_chat_title")
-                            }
-                            crate::state::NewChatStep::ContactForm => {
-                                crate::i18n::t("chats.new_contact_title")
-                            }
-                        };
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(title).size(15.0).strong());
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if crate::widgets::icon_button(
-                                        ui,
-                                        t,
-                                        crate::icons::Icon::X,
-                                        28.0,
-                                        &crate::i18n::t("common.close"),
-                                        None,
-                                    )
-                                    .clicked()
-                                    {
-                                        close = true;
-                                    }
-                                },
-                            );
-                        });
-                        ui.add_space(SP_1_5);
-                        match self.new_chat.step {
-                            crate::state::NewChatStep::Picker => self.new_chat_picker_body(
-                                ui,
-                                t,
-                                &mut open_group,
-                                &mut open_form,
-                                &mut open_self,
-                                &mut picked,
-                            ),
-                            crate::state::NewChatStep::ContactForm => self.new_chat_form_body(
-                                ui,
-                                t,
-                                width,
-                                &mut back,
-                                &mut message,
-                                &mut save,
-                            ),
+        let step = self.new_chat.step;
+        let panel = self
+            .list_panel(root)
+            .frame(
+                egui::Frame::new()
+                    .fill(rgb(t.bg_panel))
+                    .inner_margin(egui::Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
+            )
+            .show(root, |ui| {
+                // Header: back arrow, the step's title, and on
+                // the picker step the dialpad grid button at
+                // the top-right, the native construction.
+                ui.horizontal(|ui| {
+                    if crate::widgets::icon_button(
+                        ui,
+                        t,
+                        crate::icons::Icon::ChevronLeft,
+                        28.0,
+                        &crate::i18n::t("common.back"),
+                        None,
+                    )
+                    .clicked()
+                    {
+                        if step == crate::state::NewChatStep::Picker {
+                            close = true;
+                        } else {
+                            back = true;
                         }
-                    });
+                    }
+                    let title = match step {
+                        crate::state::NewChatStep::Picker => crate::i18n::t("chats.new_chat_title"),
+                        crate::state::NewChatStep::ContactForm => {
+                            crate::i18n::t("chats.new_contact_title")
+                        }
+                    };
+                    ui.label(
+                        RichText::new(title)
+                            .font(crate::theme::medium(15.0))
+                            .color(rgb(t.text_primary)),
+                    );
                 });
+                ui.add_space(SP_2);
+                match step {
+                    crate::state::NewChatStep::Picker => self.new_chat_picker_body(
+                        ui,
+                        t,
+                        &mut open_group,
+                        &mut open_form,
+                        &mut open_community,
+                        &mut open_self,
+                        &mut picked,
+                    ),
+                    crate::state::NewChatStep::ContactForm => {
+                        let width = ui.available_width() + 20.0;
+                        self.new_chat_form_body(ui, t, width, &mut back, &mut message, &mut save);
+                    }
+                }
             });
-        crate::anim::popup_transform(
-            ctx,
-            egui::Id::unique("new_chat"),
-            ctx.content_rect().center(),
-            grp_p,
-        );
+        let _ = panel;
         if open_group {
             self.close_new_chat();
             self.groups.create_open = true;
@@ -1482,13 +1462,18 @@ impl App {
             // The form's number starts from the picker search
             // when what was typed there is a number: the user
             // searched a number that is not a contact yet and
-            // chose Add contact for exactly that number.
+            // chose New contact for exactly that number.
             let digits: String =
                 self.new_chat.search.chars().filter(char::is_ascii_digit).collect();
             if digits.len() >= 7 {
                 self.new_chat.phone = self.new_chat.search.trim().to_owned();
             }
             self.new_chat.step = crate::state::NewChatStep::ContactForm;
+        }
+        if open_community {
+            self.close_new_chat();
+            self.screen = crate::state::Screen::Communities;
+            self.community_create_open = true;
         }
         if open_self {
             self.open_new_chat_self();
@@ -1503,10 +1488,10 @@ impl App {
             self.do_new_contact_save();
         }
         if back {
-            // Back abandons what the form started: an
+            // Back abandons what the sub-step started: an
             // in-flight check or save loses its claim, so a
             // late outcome cannot open a chat or move the
-            // picker after the user left the form.
+            // picker after the user left the step.
             self.new_chat.step = crate::state::NewChatStep::Picker;
             self.new_chat.checking = None;
             self.new_chat.saving = None;
@@ -1543,17 +1528,20 @@ impl App {
         self.member_avatar_photo(ctx, &jid, &contact.name)
     }
 
-    /// The new-chat popup's picker step: the contact search,
-    /// the New group and Add contact action rows, the
-    /// self-chat entry, and the merged contact list. Clicks
-    /// are reported through the out flags and applied by the
-    /// caller after the popup has painted.
+    /// The new-chat panel's picker step: the contact search,
+    /// the New group, New contact and New community action
+    /// rows, the self-chat entry, and the merged contact list
+    /// in alphabetical sections. Clicks are reported through
+    /// the out flags and applied by the caller after the
+    /// panel has painted.
+    #[allow(clippy::too_many_arguments)]
     fn new_chat_picker_body(
         &mut self,
         ui: &mut egui::Ui,
         t: core::theme::Tokens,
         open_group: &mut bool,
         open_form: &mut bool,
+        open_community: &mut bool,
         open_self: &mut bool,
         picked: &mut Option<crate::state::NewChatContact>,
     ) {
@@ -1561,7 +1549,7 @@ impl App {
             ui,
             t,
             egui::Id::unique("new_chat_search"),
-            &crate::i18n::t("chats.search_contacts"),
+            &crate::i18n::t("chats.search_name_number_username"),
             &mut self.new_chat.search,
         );
         ui.add_space(SP_1_5);
@@ -1576,13 +1564,21 @@ impl App {
         if new_chat_action_row(
             ui,
             t,
-            crate::icons::Icon::Plus,
-            &crate::i18n::t("chats.add_contact"),
+            crate::icons::Icon::Person,
+            &crate::i18n::t("chats.new_contact_row"),
         ) {
             *open_form = true;
         }
+        if new_chat_action_row(
+            ui,
+            t,
+            crate::icons::Icon::Communities,
+            &crate::i18n::t("community.new"),
+        ) {
+            *open_community = true;
+        }
         // A lookup in flight for a contact whose chat does
-        // not exist yet runs with the popup open; its answer
+        // not exist yet runs with the panel open; its answer
         // (the chat opens, or the number is not on WhatsApp,
         // or the lookup failed) lands here, above the list.
         if self.new_chat.checking.is_some() {
@@ -1608,6 +1604,9 @@ impl App {
         }
         // The self-chat entry: the account's own name with
         // the (You) suffix, over the message-yourself line.
+        // (The native panel shows the account's @username
+        // here; the app model carries no username for the
+        // account, so the name form stands until one exists.)
         let own_name = self.own_display_name();
         let own_jids = self.own_jids();
         if !own_name.is_empty() || !own_jids.is_empty() {
@@ -1659,13 +1658,6 @@ impl App {
             );
             ui.add_space(SP_1);
         } else {
-            ui.add_space(SP_1);
-            // The list takes what the window leaves after the
-            // popup's fixed rows (title, search, the two action
-            // rows, the self row), capped at its resting
-            // height: at the minimum window height the popup
-            // still fits, close button and all.
-            let list_max = (ui.ctx().content_rect().height() - 300.0).clamp(96.0, 290.0);
             // The rows' photos resolve up front, before the
             // scroll area paints: the resolver needs the app
             // mutably (its ensure pass starts fetches and
@@ -1675,16 +1667,28 @@ impl App {
                 .iter()
                 .map(|contact| self.new_chat_contact_photo(ui.ctx(), contact))
                 .collect();
-            egui::ScrollArea::vertical().id_salt("new_chat_contacts").max_height(list_max).show(
-                ui,
-                |ui| {
-                    for (contact, photo) in contacts.iter().zip(photos.iter()) {
-                        if new_chat_contact_row(ui, t, contact, *photo) {
-                            *picked = Some(contact.clone());
-                        }
+            egui::ScrollArea::vertical().id_salt("new_chat_contacts").show(ui, |ui| {
+                // Alphabetical sections: '#' first (names
+                // starting with a digit or symbol, including
+                // a raw-number contact), then one section per
+                // initial letter. The list arrives sorted by
+                // name, so sections emerge in order.
+                let mut section: Option<char> = None;
+                for (contact, photo) in contacts.iter().zip(photos.iter()) {
+                    let key = new_chat_section_key(&contact.name);
+                    if section != Some(key) {
+                        section = Some(key);
+                        ui.add_space(SP_2);
+                        ui.label(
+                            RichText::new(key.to_string()).size(13.0).color(rgb(t.text_secondary)),
+                        );
+                        ui.add_space(SP_1);
                     }
-                },
-            );
+                    if new_chat_contact_row(ui, t, contact, *photo) {
+                        *picked = Some(contact.clone());
+                    }
+                }
+            });
         }
     }
 
@@ -1923,6 +1927,17 @@ fn new_chat_contact_row(
         );
     }
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// The alphabetical section key for one picker contact:
+/// '#' for a name starting with a digit or symbol (a
+/// raw-number contact included), else the uppercased first
+/// letter.
+fn new_chat_section_key(name: &str) -> char {
+    match name.chars().next() {
+        Some(c) if c.is_alphabetic() => c.to_uppercase().next().unwrap_or('#'),
+        _ => '#',
+    }
 }
 
 /// The avatar color seed for a picker row: a stable hash of
@@ -2499,6 +2514,7 @@ mod tests {
         let mom = crate::state::NewChatContact {
             name: "Mom".to_owned(),
             phone: "15550101010".to_owned(),
+            username: String::new(),
             chat_id: None,
         };
         assert_eq!(
@@ -2510,12 +2526,14 @@ mod tests {
         let stranger = crate::state::NewChatContact {
             name: "Aaron Novak".to_owned(),
             phone: "15559999999".to_owned(),
+            username: String::new(),
             chat_id: None,
         };
         assert_eq!(app.new_chat_contact_photo(&ctx, &stranger), None);
         let no_number = crate::state::NewChatContact {
             name: "Mom".to_owned(),
             phone: String::new(),
+            username: String::new(),
             chat_id: None,
         };
         assert_eq!(app.new_chat_contact_photo(&ctx, &no_number), None);
@@ -2530,7 +2548,17 @@ mod tests {
             time: Some(time),
             ..Default::default()
         };
-        let mut out = ctx.run_pass(input, |ctx| app.draw_new_chat_dialog(ctx));
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("new_chat_test_root"),
+                egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(900.0, 700.0),
+                )),
+            );
+            app.draw_new_chat_panel(&mut root);
+        });
         // No renderer will ever apply this frame's texture
         // deltas; clear them so dropping the output is quiet.
         out.textures_delta.clear();

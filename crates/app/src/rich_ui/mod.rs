@@ -703,7 +703,6 @@ impl App {
         self.draw_channel_info_dialog(ctx);
         self.draw_channel_poll_composer(ctx);
         self.draw_join_group_dialog(ctx);
-        self.draw_new_chat_dialog(ctx);
         self.draw_ui_confirm(ctx);
         self.draw_context_menu(ctx);
         self.draw_menu_choice(ctx);

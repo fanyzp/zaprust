@@ -98,6 +98,14 @@ impl App {
                     .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
             .show(root, |ui| {
+                // Header: the shared panel treatment, the
+                // destination title at semibold 22, the outline
+                // plus circle for a new label and the panel
+                // kebab carrying that same door, the pattern
+                // the other list panels use. The back chevron
+                // stays: Labels is a sub-page off the chat list
+                // (in portrait a full-screen page with no
+                // bottom bar), so its return door is real.
                 ui.horizontal(|ui| {
                     if crate::widgets::icon_button(
                         ui,
@@ -111,24 +119,44 @@ impl App {
                     {
                         back = true;
                     }
-                    ui.label(
-                        RichText::new(crate::i18n::t("labels.title"))
-                            .font(crate::theme::medium(15.0))
-                            .color(rgb(t.text_primary)),
-                    );
+                    crate::widgets::panel_title(ui, t, &crate::i18n::t("labels.title"));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::widgets::icon_button(
+                        if crate::widgets::outline_plus_circle(
                             ui,
                             t,
-                            crate::icons::Icon::Plus,
-                            28.0,
+                            "labels_header_plus",
                             &crate::i18n::t("labels.new"),
-                            None,
-                        )
-                        .clicked()
-                        {
+                        ) {
                             new_label = true;
                         }
+                        ui.add_space(SP_1);
+                        let kebab = crate::widgets::panel_kebab(
+                            ui,
+                            t,
+                            &crate::i18n::t("conversation.more_options"),
+                        );
+                        egui::Popup::menu(&kebab)
+                            .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
+                            .width(220.0)
+                            .show(|ui| {
+                                if crate::widgets::menu_item_icon(
+                                    ui,
+                                    t,
+                                    Some(crate::icons::Icon::Plus),
+                                    &crate::i18n::t("labels.new"),
+                                    None,
+                                )
+                                .clicked()
+                                {
+                                    new_label = true;
+                                    ui.close();
+                                }
+                            });
+                        crate::anim::stock_popup_enter(
+                            ui.ctx(),
+                            egui::Popup::default_response_id(&kebab),
+                            kebab.rect.center(),
+                        );
                     });
                 });
                 ui.add_space(SP_2_5);

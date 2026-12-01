@@ -431,7 +431,7 @@ impl App {
     /// before the screens draw, and never while the app is
     /// locked (the shell draws the lock screen instead).
     pub(crate) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.code_prompt.is_some() || self.ui_confirm.is_some() {
+        if self.session.code_prompt.is_some() || self.ui_confirm.is_some() {
             return;
         }
         // The shortcuts dialog is modal: while it stands, the
@@ -512,10 +512,10 @@ impl App {
                 }
             }
             ShortcutAction::LockApp => {
-                if self.lock_code.is_some() {
-                    self.app_locked_now = true;
-                    self.code_entry.clear();
-                    self.code_error = None;
+                if self.session.lock_code.is_some() {
+                    self.session.app_locked_now = true;
+                    self.session.code_entry.clear();
+                    self.session.code_error = None;
                 }
             }
             ShortcutAction::FocusSearch => {

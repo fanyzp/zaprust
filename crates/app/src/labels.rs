@@ -47,7 +47,8 @@ impl App {
     /// JID and protocol id, in label-name order, for the
     /// bubble's strip line.
     pub(crate) fn message_tags(&self, chat_id: u64, msg_id: u64) -> Vec<ChatTag> {
-        let (Some(jid), Some(proto)) = (self.live_jid(chat_id), self.protocol_ids.get(&msg_id))
+        let (Some(jid), Some(proto)) =
+            (self.live_jid(chat_id), self.session.protocol_ids.get(&msg_id))
         else {
             return Vec::new();
         };
@@ -431,7 +432,7 @@ impl App {
                 "labels.on_message",
                 (|| {
                     let jid = self.live_jid(chat_id)?;
-                    let proto = self.protocol_ids.get(&msg_id)?;
+                    let proto = self.session.protocol_ids.get(&msg_id)?;
                     self.business.message_labels.get(&(jid, proto.clone())).cloned()
                 })()
                 .unwrap_or_default(),

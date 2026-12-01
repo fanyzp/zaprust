@@ -216,7 +216,7 @@ impl crate::state::App {
         };
         let (call_id, chat_id, seconds) = (call.call_id.clone(), call.chat_id, call.seconds);
         let Some(chat_jid) =
-            self.live.as_ref().and_then(|session| session.jids.get(&chat_id)).cloned()
+            self.session.live.as_ref().and_then(|session| session.jids.get(&chat_id)).cloned()
         else {
             return;
         };
@@ -230,8 +230,8 @@ impl crate::state::App {
     /// per event. Nothing renders mid-batch, so the deferred
     /// rebuild is indistinguishable from the immediate one.
     pub(crate) fn sync_conversation(&mut self) {
-        if self.event_batch.active {
-            self.event_batch.conversation_dirty = true;
+        if self.session.event_batch.active {
+            self.session.event_batch.conversation_dirty = true;
             return;
         }
         self.sync_conversation_now();
@@ -240,10 +240,11 @@ impl crate::state::App {
     /// The immediate conversation rebuild behind
     /// [`App::sync_conversation`].
     pub(super) fn sync_conversation_now(&mut self) {
-        if !self.live_mode {
+        if !self.session.live_mode {
             return;
         }
         let msgs = self
+            .session
             .live
             .as_ref()
             .and_then(|s| s.messages.get(&self.selected_chat))
@@ -275,7 +276,7 @@ impl crate::state::App {
         // retires, but the session does not count as synced:
         // only a real completion latches that.
         let mut retire_sync_row = false;
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if session.syncing {
                 // Sync honesty: the quiet fallback
                 // may only retire the visual row after a long
@@ -312,7 +313,7 @@ impl crate::state::App {
             // episode over, the list settles into the same final
             // order an every-flush sort would have produced.
             self.sort_live_chats_now();
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.rebuild_chat_positions(&self.chats);
             }
         }
@@ -326,10 +327,10 @@ impl crate::state::App {
         // nothing the backend said is lost by tearing down after
         // the drain.
         let mut backend_gone = false;
-        if let Some(session) = &self.live {
+        if let Some(session) = &self.session.live {
             loop {
                 match session.channels.events.try_recv() {
-                    Ok(event) => self.event_queue.push_back(event),
+                    Ok(event) => self.session.event_queue.push_back(event),
                     Err(std::sync::mpsc::TryRecvError::Empty) => break,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                         backend_gone = true;
@@ -338,8 +339,8 @@ impl crate::state::App {
                 }
             }
         }
-        if self.archive_load.is_none()
-            && (!self.event_queue.is_empty() || self.event_batch.flush_pending)
+        if self.session.archive_load.is_none()
+            && (!self.session.event_queue.is_empty() || self.session.event_batch.flush_pending)
         {
             // An unfinished flush from an earlier frame resumes
             // before any newer event is applied: its
@@ -347,10 +348,10 @@ impl crate::state::App {
             // a newer batch's writes land first would reorder
             // them. While the flush is still pending the queue
             // waits, however much budget is left.
-            if self.event_batch.flush_pending {
+            if self.session.event_batch.flush_pending {
                 self.finish_event_batch();
             }
-            if !self.event_batch.flush_pending && !self.event_queue.is_empty() {
+            if !self.session.event_batch.flush_pending && !self.session.event_queue.is_empty() {
                 // The drain's budget clock starts here, after
                 // the resumed flush: the flush bills its own
                 // budget (see finish_event_batch), and charging
@@ -361,8 +362,8 @@ impl crate::state::App {
                 // the batching exists to amortize.
                 let started = std::time::Instant::now();
                 let mut applied = 0usize;
-                self.event_batch.active = true;
-                while let Some(event) = self.event_queue.pop_front() {
+                self.session.event_batch.active = true;
+                while let Some(event) = self.session.event_queue.pop_front() {
                     self.trace_event(&event);
                     // An interruption ends the finishing phase
                     // with the episode it belonged to, so the
@@ -379,7 +380,7 @@ impl crate::state::App {
                     // so the note belongs here at the drain, the
                     // one point every applied event passes.
                     if !interruption {
-                        if let Some(session) = &mut self.live {
+                        if let Some(session) = &mut self.session.live {
                             session.note_sync_work_applied();
                         }
                     }
@@ -392,7 +393,7 @@ impl crate::state::App {
                 }
                 self.finish_event_batch();
             }
-            if !self.event_queue.is_empty() || self.event_batch.flush_pending {
+            if !self.session.event_queue.is_empty() || self.session.event_batch.flush_pending {
                 ctx.request_repaint();
             }
         }
@@ -404,8 +405,11 @@ impl crate::state::App {
         // session and its failure state on screen. A flush still
         // pending holds unapplied side effects of the session's
         // last events, so the teardown waits for it too.
-        if backend_gone && self.event_queue.is_empty() && !self.event_batch.flush_pending {
-            let ended_by_logout = self.live.as_ref().is_some_and(|session| {
+        if backend_gone
+            && self.session.event_queue.is_empty()
+            && !self.session.event_batch.flush_pending
+        {
+            let ended_by_logout = self.session.live.as_ref().is_some_and(|session| {
                 session.logout_requested || matches!(session.status, LinkStatus::LoggedOut)
             });
             if ended_by_logout {
@@ -425,14 +429,14 @@ impl crate::state::App {
         // Pairing codes die after about three minutes. Clear an
         // expired code and return the panel to the request form so a
         // dead code is never presented as live.
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             let expired = session.pair_code.is_some()
                 && session.pair_code_at.is_some_and(|at| at.elapsed() > PAIR_CODE_TTL);
             if expired {
                 session.pair_code = None;
                 session.pair_code_at = None;
                 if !session.status.is_linked() {
-                    self.pair_code_shown = false;
+                    self.session.pair_code_shown = false;
                     // The sweep is the code's expiry teardown:
                     // the status leaves CodeReady with the
                     // code, back to the pre-code waiting state,
@@ -472,7 +476,7 @@ impl crate::state::App {
     /// the session method holds the rule; this is the patch
     /// arms' one shared call.
     fn note_sync_finishing_patch(&mut self) {
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             session.note_app_state_patch();
         }
     }
@@ -500,7 +504,7 @@ impl crate::state::App {
     /// frames. At least one work unit always runs per call, so a
     /// single expensive unit can never starve the flush.
     pub(super) fn finish_event_batch(&mut self) {
-        if !self.event_batch.active && !self.event_batch.flush_pending {
+        if !self.session.event_batch.active && !self.session.event_batch.flush_pending {
             return;
         }
         let started = std::time::Instant::now();
@@ -518,19 +522,20 @@ impl crate::state::App {
         // drain resumes it before any newer event.
         macro_rules! defer_flush {
             () => {{
-                self.event_batch.flush_pending = true;
+                self.session.event_batch.flush_pending = true;
                 return;
             }};
         }
         loop {
-            match self.event_batch.flush_step {
+            match self.session.event_batch.flush_step {
                 FlushStep::SortMessages => {
-                    while let Some(chat_id) = self.event_batch.unsorted_chats.iter().next().copied()
+                    while let Some(chat_id) =
+                        self.session.event_batch.unsorted_chats.iter().next().copied()
                     {
                         if budget_spent!() {
                             defer_flush!();
                         }
-                        self.event_batch.unsorted_chats.remove(&chat_id);
+                        self.session.event_batch.unsorted_chats.remove(&chat_id);
                         // The trim records the drained rows'
                         // flag words into the batch's snapshot:
                         // their archive writes are still queued
@@ -540,8 +545,9 @@ impl crate::state::App {
                         // trim empties. The map is
                         // taken out for the length of the session
                         // borrow and put back after.
-                        let mut trimmed_flags = std::mem::take(&mut self.event_batch.trimmed_flags);
-                        if let Some(session) = &mut self.live {
+                        let mut trimmed_flags =
+                            std::mem::take(&mut self.session.event_batch.trimmed_flags);
+                        if let Some(session) = &mut self.session.live {
                             if let Some(entry) = session.messages.get_mut(&chat_id) {
                                 entry.sort_by_key(|(ts, _)| *ts);
                             }
@@ -558,18 +564,18 @@ impl crate::state::App {
                             // every message the mirror drops.
                             session.trim_chat_window(chat_id, Some(&mut trimmed_flags));
                         }
-                        self.event_batch.trimmed_flags = trimmed_flags;
+                        self.session.event_batch.trimmed_flags = trimmed_flags;
                         units += 1;
                     }
-                    self.event_batch.flush_step = FlushStep::ChatUpserts;
+                    self.session.event_batch.flush_step = FlushStep::ChatUpserts;
                 }
                 FlushStep::ChatUpserts => {
-                    if !self.event_batch.chat_upserts.is_empty() {
+                    if !self.session.event_batch.chat_upserts.is_empty() {
                         if budget_spent!() {
                             defer_flush!();
                         }
-                        let queued = std::mem::take(&mut self.event_batch.chat_upserts);
-                        if let Some(session) = &mut self.live {
+                        let queued = std::mem::take(&mut self.session.event_batch.chat_upserts);
+                        if let Some(session) = &mut self.session.live {
                             if session.store.is_some() {
                                 // Chat rows first, before the batch's
                                 // message upserts, preserving the
@@ -670,7 +676,7 @@ impl crate::state::App {
                         }
                         units += 1;
                     }
-                    self.event_batch.flush_step = FlushStep::Favorites;
+                    self.session.event_batch.flush_step = FlushStep::Favorites;
                 }
                 FlushStep::Favorites => {
                     // After the chat upserts above: the favorite
@@ -679,7 +685,7 @@ impl crate::state::App {
                     // roster and the favorites in one batch). One
                     // store call per row, so the budget is checked
                     // per row and the rest stays queued.
-                    let writes = std::mem::take(&mut self.event_batch.favorite_writes);
+                    let writes = std::mem::take(&mut self.session.event_batch.favorite_writes);
                     let mut rest = writes.into_iter();
                     let mut stopped = false;
                     while !rest.as_slice().is_empty() {
@@ -699,26 +705,26 @@ impl crate::state::App {
                             .iter()
                             .find(|c| self.live_jid(c.id).as_deref() == Some(jid.as_str()))
                             .map_or(favorite, |c| c.favorite);
-                        if let Some(session) = &self.live {
+                        if let Some(session) = &self.session.live {
                             if let Some(store) = &session.store {
                                 let _ = store.set_chat_favorite(&jid, favorite);
                             }
                         }
                         units += 1;
                     }
-                    self.event_batch.favorite_writes = rest.collect();
+                    self.session.event_batch.favorite_writes = rest.collect();
                     if stopped {
                         defer_flush!();
                     }
-                    self.event_batch.flush_step = FlushStep::StoreWrites;
+                    self.session.event_batch.flush_step = FlushStep::StoreWrites;
                 }
                 FlushStep::StoreWrites => {
-                    if !self.event_batch.store_writes.is_empty() {
+                    if !self.session.event_batch.store_writes.is_empty() {
                         if budget_spent!() {
                             defer_flush!();
                         }
-                        let queued = std::mem::take(&mut self.event_batch.store_writes);
-                        if let Some(session) = &mut self.live {
+                        let queued = std::mem::take(&mut self.session.event_batch.store_writes);
+                        if let Some(session) = &mut self.session.live {
                             if let Some(store) = &session.store {
                                 // Repeated upserts of one message
                                 // inside the batch collapse to the
@@ -760,43 +766,47 @@ impl crate::state::App {
                                     if !latest.contains_key(&mid) {
                                         order.push(mid);
                                     }
-                                    if let Some(d) = self.event_batch.delivery_overlay.get(&mid) {
+                                    if let Some(d) =
+                                        self.session.event_batch.delivery_overlay.get(&mid)
+                                    {
                                         msg.delivery =
                                             backend::DeliveryState::max_opt(msg.delivery, Some(*d));
                                     }
                                     let flags = match resolved_flags.get(&mid) {
                                         Some(word) => *word,
                                         None => {
-                                            let word =
-                                                match self.event_batch.trimmed_flags.remove(&mid) {
-                                                    Some(word) => {
-                                                        // A keep can land
-                                                        // after the drain
-                                                        // the
-                                                        // snapshot predates
-                                                        // it, so a snapshot
-                                                        // word without the
-                                                        // keep bit takes the
-                                                        // bit from the live
-                                                        // word, as the
-                                                        // fold does.
-                                                        if word & store::FLAG_KEPT == 0 {
-                                                            match session.flags.get(&mid) {
-                                                                Some(live) => {
-                                                                    word | (live & store::FLAG_KEPT)
-                                                                }
-                                                                None => word,
+                                            let word = match self
+                                                .session
+                                                .event_batch
+                                                .trimmed_flags
+                                                .remove(&mid)
+                                            {
+                                                Some(word) => {
+                                                    // A keep can land
+                                                    // after the drain
+                                                    // the
+                                                    // snapshot predates
+                                                    // it, so a snapshot
+                                                    // word without the
+                                                    // keep bit takes the
+                                                    // bit from the live
+                                                    // word, as the
+                                                    // fold does.
+                                                    if word & store::FLAG_KEPT == 0 {
+                                                        match session.flags.get(&mid) {
+                                                            Some(live) => {
+                                                                word | (live & store::FLAG_KEPT)
                                                             }
-                                                        } else {
-                                                            word
+                                                            None => word,
                                                         }
+                                                    } else {
+                                                        word
                                                     }
-                                                    None => session
-                                                        .flags
-                                                        .get(&mid)
-                                                        .copied()
-                                                        .unwrap_or(0),
-                                                };
+                                                }
+                                                None => {
+                                                    session.flags.get(&mid).copied().unwrap_or(0)
+                                                }
+                                            };
                                             resolved_flags.insert(mid, word);
                                             word
                                         }
@@ -825,7 +835,7 @@ impl crate::state::App {
                                 // these writes land, can give it
                                 // back.
                                 for jid in recheck_jids {
-                                    self.event_batch.deferred_writes.push(
+                                    self.session.event_batch.deferred_writes.push(
                                         DeferredStoreWrite::PreviewRecheck {
                                             chat_jid: jid.to_owned(),
                                         },
@@ -835,15 +845,15 @@ impl crate::state::App {
                         }
                         units += 1;
                     }
-                    self.event_batch.flush_step = FlushStep::DeliveryWrites;
+                    self.session.event_batch.flush_step = FlushStep::DeliveryWrites;
                 }
                 FlushStep::DeliveryWrites => {
-                    if !self.event_batch.delivery_writes.is_empty() {
+                    if !self.session.event_batch.delivery_writes.is_empty() {
                         if budget_spent!() {
                             defer_flush!();
                         }
-                        let queued = std::mem::take(&mut self.event_batch.delivery_writes);
-                        if let Some(session) = &self.live {
+                        let queued = std::mem::take(&mut self.session.event_batch.delivery_writes);
+                        if let Some(session) = &self.session.live {
                             if let Some(store) = &session.store {
                                 // After the upserts, so a receipt for
                                 // a message this same batch filed
@@ -877,14 +887,14 @@ impl crate::state::App {
                         }
                         units += 1;
                     }
-                    self.event_batch.flush_step = FlushStep::PollTallies;
+                    self.session.event_batch.flush_step = FlushStep::PollTallies;
                 }
                 FlushStep::PollTallies => {
                     // After the upserts, per the batch contract: a
                     // tally for a poll created in this same batch
                     // lands on the row the flush just wrote. One
                     // store call per tally, budgeted per tally.
-                    let writes = std::mem::take(&mut self.event_batch.poll_tally_writes);
+                    let writes = std::mem::take(&mut self.session.event_batch.poll_tally_writes);
                     let mut rest = writes.into_iter();
                     let mut stopped = false;
                     while !rest.as_slice().is_empty() {
@@ -893,7 +903,7 @@ impl crate::state::App {
                             break;
                         }
                         let tally = rest.next().expect("the queue was checked");
-                        if let Some(session) = &self.live {
+                        if let Some(session) = &self.session.live {
                             if let Some(store) = &session.store {
                                 let _ = store.set_poll_tally(
                                     &tally.chat_jid,
@@ -906,16 +916,16 @@ impl crate::state::App {
                         }
                         units += 1;
                     }
-                    self.event_batch.poll_tally_writes = rest.collect();
+                    self.session.event_batch.poll_tally_writes = rest.collect();
                     if stopped {
                         defer_flush!();
                     }
-                    self.event_batch.flush_step = FlushStep::EventTallies;
+                    self.session.event_batch.flush_step = FlushStep::EventTallies;
                 }
                 FlushStep::EventTallies => {
                     // Same contract as the poll tallies above:
                     // after the upserts, last snapshot wins.
-                    let writes = std::mem::take(&mut self.event_batch.event_tally_writes);
+                    let writes = std::mem::take(&mut self.session.event_batch.event_tally_writes);
                     let mut rest = writes.into_iter();
                     let mut stopped = false;
                     while !rest.as_slice().is_empty() {
@@ -924,7 +934,7 @@ impl crate::state::App {
                             break;
                         }
                         let tally = rest.next().expect("the queue was checked");
-                        if let Some(session) = &self.live {
+                        if let Some(session) = &self.session.live {
                             if let Some(store) = &session.store {
                                 let _ = store.set_event_tally(
                                     &tally.chat_jid,
@@ -939,19 +949,19 @@ impl crate::state::App {
                         }
                         units += 1;
                     }
-                    self.event_batch.event_tally_writes = rest.collect();
+                    self.session.event_batch.event_tally_writes = rest.collect();
                     if stopped {
                         defer_flush!();
                     }
-                    self.event_batch.flush_step = FlushStep::ChatRows;
+                    self.session.event_batch.flush_step = FlushStep::ChatRows;
                 }
                 FlushStep::ChatRows => {
-                    if !self.event_batch.chat_rows_dirty.is_empty() {
+                    if !self.session.event_batch.chat_rows_dirty.is_empty() {
                         if budget_spent!() {
                             defer_flush!();
                         }
-                        let dirty = std::mem::take(&mut self.event_batch.chat_rows_dirty);
-                        if let Some(session) = &mut self.live {
+                        let dirty = std::mem::take(&mut self.session.event_batch.chat_rows_dirty);
+                        if let Some(session) = &mut self.session.live {
                             if session.store.is_some() {
                                 // Written from the mirror as it
                                 // stands now, so the stored count is
@@ -988,7 +998,8 @@ impl crate::state::App {
                                     // because the flush holds the
                                     // session mutably.
                                     let mut row = chat_to_live(&self.chats[pos], jid, ts);
-                                    if let Some(parent_id) = self.chat_parents.get(chat_id).copied()
+                                    if let Some(parent_id) =
+                                        self.session.chat_parents.get(chat_id).copied()
                                     {
                                         row.is_parent = parent_id == *chat_id;
                                         row.parent_jid = session.jids.get(&parent_id).cloned();
@@ -1004,7 +1015,7 @@ impl crate::state::App {
                         }
                         units += 1;
                     }
-                    self.event_batch.flush_step = FlushStep::DeferredWrites;
+                    self.session.event_batch.flush_step = FlushStep::DeferredWrites;
                 }
                 FlushStep::DeferredWrites => {
                     // Last, after every upsert above: these UPDATE
@@ -1023,6 +1034,7 @@ impl crate::state::App {
                     // no outcome; repeated renames of one sender
                     // keep their order inside the batch call.
                     if self
+                        .session
                         .event_batch
                         .deferred_writes
                         .iter()
@@ -1033,7 +1045,7 @@ impl crate::state::App {
                         }
                         let mut renames: Vec<(String, String)> = Vec::new();
                         let mut others: Vec<DeferredStoreWrite> = Vec::new();
-                        for write in std::mem::take(&mut self.event_batch.deferred_writes) {
+                        for write in std::mem::take(&mut self.session.event_batch.deferred_writes) {
                             match write {
                                 DeferredStoreWrite::RenameSender { sender_jid, name } => {
                                     renames.push((sender_jid, name));
@@ -1041,15 +1053,15 @@ impl crate::state::App {
                                 other => others.push(other),
                             }
                         }
-                        self.event_batch.deferred_writes = others;
-                        if let Some(session) = &self.live {
+                        self.session.event_batch.deferred_writes = others;
+                        if let Some(session) = &self.session.live {
                             if let Some(store) = &session.store {
                                 let _ = store.rename_senders(&renames);
                             }
                         }
                         units += 1;
                     }
-                    let writes = std::mem::take(&mut self.event_batch.deferred_writes);
+                    let writes = std::mem::take(&mut self.session.event_batch.deferred_writes);
                     let mut rest = writes.into_iter();
                     let mut stopped = false;
                     // Chats whose edited fields or bodies
@@ -1066,7 +1078,7 @@ impl crate::state::App {
                             break;
                         }
                         let write = rest.next().expect("the queue was checked");
-                        if let Some(session) = &self.live {
+                        if let Some(session) = &self.session.live {
                             if let Some(store) = &session.store {
                                 match write {
                                     DeferredStoreWrite::RenameSender { sender_jid, name } => {
@@ -1079,7 +1091,7 @@ impl crate::state::App {
                                         // flush's end-of-pass check
                                         // runs this step again and its
                                         // batch call applies it.
-                                        self.event_batch.deferred_writes.push(
+                                        self.session.event_batch.deferred_writes.push(
                                             DeferredStoreWrite::RenameSender { sender_jid, name },
                                         );
                                     }
@@ -1279,9 +1291,10 @@ impl crate::state::App {
                     // Renames re-queued by the defensive arm above
                     // stay ahead of the unprocessed rest, matching
                     // this step's renames-first order.
-                    let mut remaining = std::mem::take(&mut self.event_batch.deferred_writes);
+                    let mut remaining =
+                        std::mem::take(&mut self.session.event_batch.deferred_writes);
                     remaining.extend(rest);
-                    self.event_batch.deferred_writes = remaining;
+                    self.session.event_batch.deferred_writes = remaining;
                     // The edits this pass landed (an
                     // EventEdited apply or an EventEditFailed
                     // rollback alike: both defer SetEventFields,
@@ -1318,10 +1331,12 @@ impl crate::state::App {
                     if stopped {
                         defer_flush!();
                     }
-                    self.event_batch.flush_step = FlushStep::SortChats;
+                    self.session.event_batch.flush_step = FlushStep::SortChats;
                 }
                 FlushStep::SortChats => {
-                    if self.event_batch.chats_dirty || self.event_batch.force_chat_sort {
+                    if self.session.event_batch.chats_dirty
+                        || self.session.event_batch.force_chat_sort
+                    {
                         if budget_spent!() {
                             defer_flush!();
                         }
@@ -1331,38 +1346,38 @@ impl crate::state::App {
                         // completion in this batch forces it, and
                         // outside an episode every flush sorts as
                         // before.
-                        let syncing = self.live.as_ref().is_some_and(|s| s.syncing);
+                        let syncing = self.session.live.as_ref().is_some_and(|s| s.syncing);
                         let (run, next) = chat_sort_cadence(
                             syncing,
-                            self.event_batch.force_chat_sort,
-                            self.event_batch.flushes_since_sort,
+                            self.session.event_batch.force_chat_sort,
+                            self.session.event_batch.flushes_since_sort,
                         );
-                        self.event_batch.flushes_since_sort = next;
+                        self.session.event_batch.flushes_since_sort = next;
                         if run {
                             self.sort_live_chats_now();
                             // The sort just rewrote every position
                             // in the list: rebuild the position map
                             // from the final order.
-                            if let Some(session) = &mut self.live {
+                            if let Some(session) = &mut self.session.live {
                                 session.rebuild_chat_positions(&self.chats);
                             }
                         }
-                        self.event_batch.chats_dirty = false;
-                        self.event_batch.force_chat_sort = false;
+                        self.session.event_batch.chats_dirty = false;
+                        self.session.event_batch.force_chat_sort = false;
                         units += 1;
                     }
-                    self.event_batch.flush_step = FlushStep::Conversation;
+                    self.session.event_batch.flush_step = FlushStep::Conversation;
                 }
                 FlushStep::Conversation => {
-                    if self.event_batch.conversation_dirty {
+                    if self.session.event_batch.conversation_dirty {
                         if budget_spent!() {
                             defer_flush!();
                         }
                         self.sync_conversation_now();
-                        self.event_batch.conversation_dirty = false;
+                        self.session.event_batch.conversation_dirty = false;
                         units += 1;
                     }
-                    self.event_batch.flush_step = FlushStep::Done;
+                    self.session.event_batch.flush_step = FlushStep::Done;
                 }
                 FlushStep::Done => {
                     // While the flush sat pending between frames
@@ -1374,8 +1389,8 @@ impl crate::state::App {
                     // dropping it with the reset. The budget gate
                     // inside each step bounds the extra pass like
                     // any other.
-                    if self.event_batch.has_queued_work() {
-                        self.event_batch.flush_step = FlushStep::SortMessages;
+                    if self.session.event_batch.has_queued_work() {
+                        self.session.event_batch.flush_step = FlushStep::SortMessages;
                     } else {
                         break;
                     }
@@ -1385,9 +1400,9 @@ impl crate::state::App {
         // The flush ran to completion: reset the batch for the
         // next drain. Only the sort cadence counter carries over;
         // it is bookkeeping across batches, not flush work.
-        let cadence = self.event_batch.flushes_since_sort;
-        self.event_batch = EventBatch::default();
-        self.event_batch.flushes_since_sort = cadence;
+        let cadence = self.session.event_batch.flushes_since_sort;
+        self.session.event_batch = EventBatch::default();
+        self.session.event_batch.flushes_since_sort = cadence;
     }
 
     pub(super) fn apply_event(&mut self, ctx: &egui::Context, event: BackendEvent) {
@@ -1431,7 +1446,7 @@ impl crate::state::App {
         if title.is_empty() || is_unresolved_identifier(title) {
             return;
         }
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if let Some(store) = &session.store {
                 if authoritative {
                     let _ = store.rename_chat_authoritative(chat_jid, title);
@@ -1464,7 +1479,7 @@ impl crate::state::App {
             }
         }
         if renamed {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
@@ -1475,23 +1490,23 @@ impl crate::state::App {
     /// "who wrote this message", the inverse map answers "which
     /// messages did this sender write" without a scan.
     pub(crate) fn note_sender_jid(&mut self, msg_id: u64, jid: &str) {
-        if let Some(old) = self.sender_jids.get(&msg_id) {
+        if let Some(old) = self.session.sender_jids.get(&msg_id) {
             if old != jid {
                 let old = old.clone();
-                if let Some(set) = self.sender_msgs.get_mut(&old) {
+                if let Some(set) = self.session.sender_msgs.get_mut(&old) {
                     set.remove(&msg_id);
                 }
             }
         }
-        self.sender_jids.insert(msg_id, jid.to_owned());
-        self.sender_msgs.entry(jid.to_owned()).or_default().insert(msg_id);
+        self.session.sender_jids.insert(msg_id, jid.to_owned());
+        self.session.sender_msgs.entry(jid.to_owned()).or_default().insert(msg_id);
     }
 
     /// Drops one message from both directions of the sender
     /// index (the message is being forgotten).
     pub(crate) fn drop_sender_jid(&mut self, msg_id: u64) {
-        if let Some(old) = self.sender_jids.remove(&msg_id) {
-            if let Some(set) = self.sender_msgs.get_mut(&old) {
+        if let Some(old) = self.session.sender_jids.remove(&msg_id) {
+            if let Some(set) = self.session.sender_msgs.get_mut(&old) {
                 set.remove(&msg_id);
             }
         }
@@ -1510,6 +1525,7 @@ impl crate::state::App {
         // fetch, which now resolves under the phone form.
         if sender_jid.ends_with("@lid") && is_formatted_phone(name) {
             let has_negative = self
+                .session
                 .live
                 .as_ref()
                 .is_some_and(|session| session.avatar_missing.contains_key(sender_jid));
@@ -1520,7 +1536,7 @@ impl crate::state::App {
         // Every learned name joins the name directory first
         // (mention resolution reads it), whether or not any
         // stored label still needs the rewrite below.
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if !name.is_empty() && !is_unresolved_identifier(name) {
                 session.names.insert(sender_jid.to_owned(), name.to_owned());
             }
@@ -1538,19 +1554,19 @@ impl crate::state::App {
         // defers to the batch flush, after their upserts, where
         // every rename queued in the batch lands as one
         // rename_senders call.
-        self.event_batch.deferred_writes.push(DeferredStoreWrite::RenameSender {
+        self.session.event_batch.deferred_writes.push(DeferredStoreWrite::RenameSender {
             sender_jid: sender_jid.to_owned(),
             name: name.to_owned(),
         });
-        if !self.event_batch.active {
+        if !self.session.event_batch.active {
             // Event application outside a drain (a direct apply
             // in tests) has no flush coming: run the batch flush
             // now, so the rename lands at this same point the old
             // immediate write landed.
-            self.event_batch.active = true;
+            self.session.event_batch.active = true;
             self.finish_event_batch();
         }
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             // Only this sender's messages can carry the label.
             // The inverse sender index names them directly, and
             // the per-chat position index locates each one, so
@@ -1560,9 +1576,10 @@ impl crate::state::App {
             // without the inverse (test fixtures) fall back to
             // the scan, so no label can be missed.
             let mut targets: std::collections::HashSet<u64> =
-                self.sender_msgs.get(sender_jid).cloned().unwrap_or_default();
+                self.session.sender_msgs.get(sender_jid).cloned().unwrap_or_default();
             if targets.is_empty() {
                 targets = self
+                    .session
                     .sender_jids
                     .iter()
                     .filter(|(_, jid)| jid.as_str() == sender_jid)
@@ -1631,7 +1648,7 @@ impl crate::state::App {
             }
         }
         if sender_rewritten {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
@@ -1664,7 +1681,7 @@ impl crate::state::App {
         // messages do not increment the badge a second time
         // when they file.
         if live.from_history {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.seeded_unread.insert(id);
             }
         }
@@ -1780,14 +1797,14 @@ impl crate::state::App {
         // replaces the known count either.
         let history_authoritative = live.from_history
             && live.unread_reported
-            && self.live.as_ref().is_none_or(|session| {
+            && self.session.live.as_ref().is_none_or(|session| {
                 session.times.get(&id).is_none_or(|known| live.timestamp >= *known)
             });
         let stale_carried = live.from_history && live.unread_reported && !history_authoritative;
         let known_unread = self.chats.iter().find(|c| c.id == id).map(|c| c.unread);
         let unreported_carried = !live.unread_reported
             && merged.unread != 0
-            && self.live.as_ref().is_some_and(|session| {
+            && self.session.live.as_ref().is_some_and(|session| {
                 session.times.get(&id).is_some_and(|known| {
                     // An echo from before the known activity
                     // never replaces the known count (item
@@ -1823,7 +1840,7 @@ impl crate::state::App {
         // Restoring the known preview here, before the store
         // write and the batch queue below, keeps every write
         // of this row carrying the preview the mirror shows.
-        let stale_upsert = self.live.as_ref().is_some_and(|session| {
+        let stale_upsert = self.session.live.as_ref().is_some_and(|session| {
             session.times.get(&id).is_some_and(|known| live.timestamp < *known)
         });
         if stale_upsert {
@@ -1860,7 +1877,7 @@ impl crate::state::App {
         // own titles through its identity book, and this is the
         // same rule on the host side for upserts from any source.
         if live.kind == LiveChatKind::Dm {
-            if let Some(session) = &self.live {
+            if let Some(session) = &self.session.live {
                 if let Some(name) = session.names.get(&live.jid) {
                     if !name.is_empty() && !is_unresolved_identifier(name) {
                         merged.title = name.clone();
@@ -1872,24 +1889,24 @@ impl crate::state::App {
         // maps to itself, a linked subgroup to its parent, and
         // the community tag is the parent's title once known.
         if merged.is_parent {
-            self.chat_parents.insert(id, id);
+            self.session.chat_parents.insert(id, id);
         }
         if let Some(parent) = &merged.parent_jid {
-            self.chat_parents.insert(id, jid_id(parent));
+            self.session.chat_parents.insert(id, jid_id(parent));
         }
         // The activity stamp this chat carried before the
         // upsert, read before the session bookkeeping below
         // overwrites it: the list order sorts on the stamp, so
         // a moved stamp is a roster change even when every
         // display field of the merged row matches the old one.
-        let prev_timestamp = self.live.as_ref().and_then(|s| s.times.get(&id).copied());
-        if let Some(session) = &mut self.live {
+        let prev_timestamp = self.session.live.as_ref().and_then(|s| s.times.get(&id).copied());
+        if let Some(session) = &mut self.session.live {
             if session.store.is_some() {
-                if self.event_batch.active {
+                if self.session.event_batch.active {
                     // Queued, not written: the batch flush writes
                     // the merged rows in one transaction instead
                     // of one commit per upsert.
-                    self.event_batch.chat_upserts.push(merged.clone());
+                    self.session.event_batch.chat_upserts.push(merged.clone());
                 } else if let Some(store) = &session.store {
                     let _ = store.upsert_chat(&merged);
                 }
@@ -1961,13 +1978,13 @@ impl crate::state::App {
             // learns the new chat's position directly.
             let pos = self.chats.len();
             self.chats.push(to_chat(&merged));
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.chat_positions.insert(id, pos);
             }
             true
         };
         if roster_changed {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
@@ -1980,6 +1997,7 @@ impl crate::state::App {
                 chat.community = Some(merged.title.clone());
             }
             let children: Vec<u64> = self
+                .session
                 .chat_parents
                 .iter()
                 .filter(|(_, parent)| **parent == id)

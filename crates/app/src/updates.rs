@@ -514,7 +514,7 @@ impl App {
     pub(crate) fn set_status_muted(&mut self, author_jid: &str, muted: bool) {
         // Dispatch first: a dead channel leaves
         // the mirror alone.
-        if self.live.is_some()
+        if self.session.live.is_some()
             && !self.send_backend_outcome(backend::BackendCommand::SetStatusMute {
                 author_jid: author_jid.to_owned(),
                 muted,
@@ -912,7 +912,7 @@ impl App {
         if self.updates.viewed.contains(&status.id) {
             return;
         }
-        if self.live.is_some() && self.read_receipts {
+        if self.session.live.is_some() && self.read_receipts {
             // The viewed mark is spent only once the receipt
             // has left, so a failed dispatch can be retried on
             // a later opening instead of stranding the view.
@@ -1183,7 +1183,7 @@ impl App {
             return;
         }
         self.updates.error = None;
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             let recipients = self.status_recipients();
             if recipients.is_empty() {
                 self.updates.error = Some(crate::i18n::t("updates.no_recipients"));
@@ -1220,7 +1220,7 @@ impl App {
         };
         let caption = self.updates.draft.trim().to_owned();
         self.updates.error = None;
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             let recipients = self.status_recipients();
             if recipients.is_empty() {
                 self.updates.error = Some(crate::i18n::t("updates.no_recipients"));
@@ -1316,7 +1316,7 @@ impl App {
     /// the book yet is missing, so the audience can only be
     /// narrower than the address book, never wider.
     fn status_contact_jids(&self) -> Vec<String> {
-        let Some(session) = &self.live else {
+        let Some(session) = &self.session.live else {
             return Vec::new();
         };
         let mut jids: Vec<String> = session.saved_contacts.keys().cloned().collect();
@@ -1354,7 +1354,7 @@ impl App {
     /// through unchanged. Without a session the list passes
     /// through as stored.
     fn status_recipients(&self) -> Vec<String> {
-        let canonical_list: Vec<String> = match &self.live {
+        let canonical_list: Vec<String> = match &self.session.live {
             Some(session) => self
                 .updates
                 .status_privacy_list
@@ -1388,7 +1388,7 @@ impl App {
     /// In demo mode the post is local state and leaves at
     /// once.
     pub(crate) fn delete_my_status(&mut self, message_id: &str) {
-        if self.live.is_none() {
+        if self.session.live.is_none() {
             self.apply_status_deleted(message_id);
             return;
         }
@@ -1429,7 +1429,7 @@ impl App {
         };
         let status = entry.status.clone();
         let text = viewer.reply.trim().to_owned();
-        if text.is_empty() || status.from_me || self.live.is_none() {
+        if text.is_empty() || status.from_me || self.session.live.is_none() {
             return;
         }
         let quoted = backend::QuotedRef {
@@ -1462,9 +1462,9 @@ impl App {
         });
         echo.quoted_sender = status.author_name.clone();
         echo.quoted_body = Some(status.body.chars().take(200).collect());
-        self.protocol_ids.insert(echo_id, proto_id.clone());
+        self.session.protocol_ids.insert(echo_id, proto_id.clone());
         self.push_local_message(chat_id, now, echo);
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if let Some(store) = &session.store {
                 let mut archived = backend::LiveMessage::text(
                     proto_id,
@@ -1505,7 +1505,7 @@ impl App {
     /// The reaction targets the status under the broadcast,
     /// with the author as its sender.
     pub(crate) fn react_to_status(&mut self, status: &backend::LiveStatus, emoji: &str) {
-        if status.from_me || self.live.is_none() {
+        if status.from_me || self.session.live.is_none() {
             return;
         }
         let previous = status.my_reaction.clone();
@@ -1535,7 +1535,7 @@ impl App {
     /// received message's.
     pub(crate) fn ensure_status_photo_fetch(&mut self, status: &backend::LiveStatus) {
         let id = crate::live::message_id(crate::live::STATUS_BROADCAST_JID, &status.id);
-        if self.media.photo_fetch.contains_key(&id) || self.live.is_none() {
+        if self.media.photo_fetch.contains_key(&id) || self.session.live.is_none() {
             return;
         }
         let sent = self.send_backend_outcome(backend::BackendCommand::FetchPhoto {
@@ -1559,7 +1559,7 @@ impl App {
         if self.media.video_files.contains_key(&id)
             || self.media.video_bytes.contains_key(&id)
             || self.media.video_fetch.contains_key(&id)
-            || self.live.is_none()
+            || self.session.live.is_none()
         {
             return;
         }
@@ -1796,7 +1796,7 @@ impl App {
                                 pick = true;
                             }
                         }
-                        if self.live.is_none() {
+                        if self.session.live.is_none() {
                             ui.label(
                                 RichText::new(crate::i18n::t("updates.demo_note"))
                                     .size(10.0)
@@ -1919,6 +1919,7 @@ impl App {
                         .iter()
                         .map(|(jid, at)| {
                             let name = self
+                                .session
                                 .live
                                 .as_ref()
                                 .and_then(|s| s.names_resolve(jid).map(str::to_owned))
@@ -2530,7 +2531,7 @@ mod tests {
         // this machine's data dir; the test owns the state from
         // here (the calls tests' pattern).
         let mut app = App::new(Args::parse(), ctx);
-        app.live = None;
+        app.session.live = None;
         app.screen = Screen::Updates;
         app
     }

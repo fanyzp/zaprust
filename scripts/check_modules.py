@@ -76,6 +76,7 @@ def load_manifest(text=None):
         "file": {},
         "implapp": set(),
         "appfield": set(),
+        "statefield": set(),
         "bigfn": {},
         "uidep": set(),
     }
@@ -91,6 +92,8 @@ def load_manifest(text=None):
             entries["implapp"].add(parts[1])
         elif parts[0] == "appfield" and len(parts) == 2:
             entries["appfield"].add(parts[1])
+        elif parts[0] == "statefield" and len(parts) == 3:
+            entries["statefield"].add((parts[1], parts[2]))
         elif parts[0] == "bigfn" and len(parts) == 4:
             entries["bigfn"][(parts[1], parts[2])] = int(parts[3])
         elif parts[0] == "uidep" and len(parts) == 3:
@@ -156,26 +159,50 @@ def measure_functions(lines):
     return results
 
 
+def struct_fields_in(path, struct_name):
+    """Field names of `struct <struct_name>` in the given file."""
+    if not path.exists():
+        return None
+    lines = path.read_text(errors="ignore").splitlines()
+    for idx, line in enumerate(lines):
+        if re.search(r"\bstruct\s+" + struct_name + r"\s*\{", line):
+            fields = []
+            depth = 0
+            for j in range(idx, len(lines)):
+                depth += lines[j].count("{") - lines[j].count("}")
+                if j > idx and depth <= 0:
+                    return fields
+                fm = FIELD_RE.match(lines[j])
+                if fm:
+                    fields.append(fm.group(1))
+            return fields
+    return None
+
+
 def app_struct_fields():
     """Field names of the root App struct (state.rs or state/mod.rs)."""
     for cand in ("crates/app/src/state.rs", "crates/app/src/state/mod.rs"):
-        path = ROOT / cand
-        if not path.exists():
-            continue
-        lines = path.read_text(errors="ignore").splitlines()
-        for idx, line in enumerate(lines):
-            if re.search(r"\bstruct\s+App\s*\{", line):
-                fields = []
-                depth = 0
-                for j in range(idx, len(lines)):
-                    depth += lines[j].count("{") - lines[j].count("}")
-                    if j > idx and depth <= 0:
-                        return fields
-                    fm = FIELD_RE.match(lines[j])
-                    if fm:
-                        fields.append(fm.group(1))
-                return fields
+        fields = struct_fields_in(ROOT / cand, "App")
+        if fields is not None:
+            return fields
     return None
+
+
+# Domain state structs of the App partition (step 3) and the file
+# each lives in. The statefield manifest freezes their field sets
+# exactly like the root App freeze: a domain struct may not grow a
+# field the manifest does not list.
+STATE_STRUCT_FILES = {
+    "SessionState": "crates/app/src/state/session.rs",
+    "Services": "crates/app/src/state/services.rs",
+    "ChatListState": "crates/app/src/state/chatlist.rs",
+    "ConversationState": "crates/app/src/state/conversation.rs",
+    "PanelState": "crates/app/src/state/panels.rs",
+    "CallState": "crates/app/src/state/calls.rs",
+    "SettingsState": "crates/app/src/state/settings.rs",
+    "MediaState": "crates/app/src/state/media.rs",
+    "ShellState": "crates/app/src/state/shell.rs",
+}
 
 
 UIKIT_SEED_FILES = {
@@ -339,6 +366,25 @@ def run_checks():
                     "partition instead (MODULES.md rule 1)"
                 )
 
+    for struct_name, rel in STATE_STRUCT_FILES.items():
+        path = ROOT / rel
+        if not path.exists():
+            continue
+        sfields = struct_fields_in(path, struct_name)
+        if sfields is None:
+            problems.append(
+                f"STATE FENCE: struct {struct_name} not found in {rel}"
+            )
+            continue
+        for name in sfields:
+            if (struct_name, name) not in manifest["statefield"]:
+                problems.append(
+                    f"NEW {struct_name} FIELD {name}: the domain "
+                    "state field sets are frozen in the manifest; "
+                    "a new field needs the same review as a new "
+                    "root App field (MODULES.md rule 1)"
+                )
+
     problems += locale_problems()
 
     uikit_manifest = ROOT / "crates" / "ui-kit" / "Cargo.toml"
@@ -424,6 +470,13 @@ def run_ratchet(ref):
             problems.append(f"RATCHET: new implapp entry {rel} versus {ref}")
         for name in cur_m["appfield"] - base_m["appfield"]:
             problems.append(f"RATCHET: new appfield entry {name} versus {ref}")
+        base_structs = {s for s, _ in base_m["statefield"]}
+        for struct_name, name in cur_m["statefield"] - base_m["statefield"]:
+            if struct_name in base_structs:
+                problems.append(
+                    f"RATCHET: new statefield entry {struct_name}::{name} "
+                    f"versus {ref}"
+                )
         for entry in cur_m["uidep"] - base_m["uidep"]:
             problems.append(f"RATCHET: new uidep entry {entry} versus {ref}")
     return problems

@@ -144,12 +144,12 @@ impl App {
                 let content_h = if wide {
                     360.0
                 } else {
-                    match self.pair_mode {
+                    match self.session.pair_mode {
                         PairMode::Qr => 560.0,
                         PairMode::Code => 540.0,
                     }
                 } + if self.crash_report.is_some() { 128.0 } else { 0.0 }
-                    + if self.live_start_error.is_some() { 96.0 } else { 0.0 };
+                    + if self.session.live_start_error.is_some() { 96.0 } else { 0.0 };
                 let top_pad = ((body.height() - content_h) * 0.5).clamp(0.0, 200.0);
                 let col_w = if wide { WIDE_W } else { COL_W.min(area.width()) };
                 let col_rect = egui::Rect::from_min_size(
@@ -194,7 +194,7 @@ impl App {
         }
         // The steps both arrangements show, named by the
         // pairing path the user is on.
-        let steps: &[String] = &match self.pair_mode {
+        let steps: &[String] = &match self.session.pair_mode {
             PairMode::Qr => vec![
                 crate::i18n::t("connect.step_open_whatsapp"),
                 crate::i18n::t("connect.step_linked_devices"),
@@ -245,7 +245,7 @@ impl App {
             });
         // The country picker takes its width from this
         // card, so it remembers the rect for next frame.
-        self.connect_card_rect = Some(card.response.rect);
+        self.session.connect_card_rect = Some(card.response.rect);
         col.add_space(SP_4_5);
         if !wide {
             // The stepper doubles as the state slot: the
@@ -258,13 +258,13 @@ impl App {
         }
         // The other pairing path, as a real secondary
         // button under the status line.
-        let (label, target) = match self.pair_mode {
+        let (label, target) = match self.session.pair_mode {
             PairMode::Qr => (crate::i18n::t("connect.link_with_number"), PairMode::Code),
             PairMode::Code => (crate::i18n::t("connect.link_with_qr"), PairMode::Qr),
         };
         if crate::widgets::button(&mut *col, t, &label, crate::widgets::Btn::Secondary).clicked() {
-            self.pair_mode = target;
-            self.country_picker_open = false;
+            self.session.pair_mode = target;
+            self.session.country_picker_open = false;
         }
     }
 
@@ -276,7 +276,7 @@ impl App {
     /// and only then do the steps wear checks (see
     /// [`step_marks`]).
     fn stepper_complete(&self) -> bool {
-        self.live.as_ref().is_some_and(|s| s.status.is_linked())
+        self.session.live.as_ref().is_some_and(|s| s.status.is_linked())
     }
 
     /// The card's main content: the QR side of the flow, or the
@@ -284,7 +284,7 @@ impl App {
     /// the wide card's right pane, so both arrangements present
     /// exactly the same states.
     fn connect_card_main(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        match self.pair_mode {
+        match self.session.pair_mode {
             PairMode::Qr => {
                 // The failed-start panel sizes by its content
                 // (the wrapped reason runs long), so it flows in
@@ -306,7 +306,7 @@ impl App {
                         crate::live::ConnectQr::Live(matrix) => {
                             draw_qr_matrix(ui.painter(), rect, matrix);
                             ui.add_space(SP_3);
-                            let fake = self.live.as_ref().is_some_and(|s| s.fake);
+                            let fake = self.session.live.as_ref().is_some_and(|s| s.fake);
                             ui.label(
                                 RichText::new(if fake {
                                     crate::i18n::t("connect.qr_test_mode")
@@ -339,7 +339,7 @@ impl App {
         ));
         // A failed live start owns the line in both pair modes:
         // nothing is waiting to be scanned or entered.
-        if self.live_start_error.is_some() {
+        if self.session.live_start_error.is_some() {
             slot.label(
                 RichText::new(crate::i18n::t("connect.could_not_connect_dot"))
                     .size(12.0)
@@ -347,8 +347,8 @@ impl App {
             );
             return;
         }
-        if self.live_mode {
-            if let Some(session) = &self.live {
+        if self.session.live_mode {
+            if let Some(session) = &self.session.live {
                 let failed = matches!(
                     session.status,
                     crate::live::LinkStatus::Failed(_)
@@ -363,11 +363,14 @@ impl App {
                 // code. It never narrates the machinery behind
                 // the wait, and it never claims a scan is being
                 // awaited before a payload exists to scan.
-                let status_label =
-                    match waiting_line_key(self.pair_mode, &session.status, session.qr.is_some()) {
-                        Some(key) => crate::i18n::t(key),
-                        None => session.status.label(),
-                    };
+                let status_label = match waiting_line_key(
+                    self.session.pair_mode,
+                    &session.status,
+                    session.qr.is_some(),
+                ) {
+                    Some(key) => crate::i18n::t(key),
+                    None => session.status.label(),
+                };
                 let (status_text, color) = if session.fake {
                     (
                         crate::i18n::tf("connect.test_mode_prefix", "status", &status_label),
@@ -396,7 +399,7 @@ impl App {
                     egui::Label::new(RichText::new(status_text).size(12.0).color(rgb(color)))
                         .wrap_mode(egui::TextWrapMode::Truncate),
                 );
-            } else if self.logged_out {
+            } else if self.session.logged_out {
                 slot.add(
                     egui::Label::new(
                         RichText::new(crate::i18n::t("connect.logged_out_line"))
@@ -408,7 +411,7 @@ impl App {
             }
             return;
         }
-        match self.pair_mode {
+        match self.session.pair_mode {
             PairMode::Qr => {
                 slot.add(
                     egui::Label::new(
@@ -419,7 +422,7 @@ impl App {
                     .wrap_mode(egui::TextWrapMode::Truncate),
                 );
             }
-            PairMode::Code if self.pair_code_shown => {
+            PairMode::Code if self.session.pair_code_shown => {
                 crate::widgets::spinner(&mut slot, 14.0);
                 slot.add_space(SP_1_5);
                 slot.add(
@@ -572,18 +575,18 @@ impl App {
         // A failed live start owns the whole card: the demo code
         // path below must never present itself as the real flow
         // to a user whose live start just failed.
-        if let Some(message) = self.live_start_error.clone() {
+        if let Some(message) = self.session.live_start_error.clone() {
             self.connect_start_failed_panel(ui, t, &message);
             return;
         }
         // A logged-out device owns the card the same way: there
         // is no session to pair against until a fresh link starts.
-        if self.logged_out && self.live.is_none() {
+        if self.session.logged_out && self.session.live.is_none() {
             self.connect_logged_out_panel(ui, t);
             return;
         }
         ui.add_space(SP_1_5);
-        if self.pair_code_shown {
+        if self.session.pair_code_shown {
             ui.label(
                 RichText::new(crate::i18n::t("connect.enter_code_on_phone")).size(15.0).strong(),
             );
@@ -592,9 +595,12 @@ impl App {
             // exists: while the flow is still waiting for one,
             // the tiles stay empty, because a dotted tile reads
             // as a masked code that has already arrived.
-            let live_code = self.live.as_ref().and_then(|s| s.pair_code.clone());
-            let code: Option<String> =
-                if self.live_mode { live_code } else { Some(pairing_code(&self.pair_phone)) };
+            let live_code = self.session.live.as_ref().and_then(|s| s.pair_code.clone());
+            let code: Option<String> = if self.session.live_mode {
+                live_code
+            } else {
+                Some(pairing_code(&self.session.pair_phone))
+            };
             let tiles = pair_code_tiles(code.as_deref());
             ui.vertical_centered(|ui| {
                 for row in 0..2 {
@@ -643,8 +649,8 @@ impl App {
                     ui.add_space(SP_2);
                 }
             });
-            let caption = if self.live_mode {
-                match self.live.as_ref().and_then(|s| s.pair_code_at) {
+            let caption = if self.session.live_mode {
+                match self.session.live.as_ref().and_then(|s| s.pair_code_at) {
                     Some(at) => {
                         let left = crate::live::PAIR_CODE_TTL.saturating_sub(at.elapsed());
                         crate::i18n::tf(
@@ -658,8 +664,8 @@ impl App {
             } else {
                 crate::i18n::t("connect.demo_code")
             };
-            let waiting_code =
-                self.live_mode && self.live.as_ref().and_then(|s| s.pair_code_at).is_none();
+            let waiting_code = self.session.live_mode
+                && self.session.live.as_ref().and_then(|s| s.pair_code_at).is_none();
             if waiting_code {
                 crate::widgets::loading_row(ui, &caption, 14.0, t.text_faint);
             } else {
@@ -670,15 +676,15 @@ impl App {
                 RichText::new(crate::i18n::t("connect.enter_phone_number")).size(15.0).strong(),
             );
             ui.add_space(SP_2_5);
-            let country = crate::countries::by_iso(&self.pair_country_iso)
+            let country = crate::countries::by_iso(&self.session.pair_country_iso)
                 .unwrap_or_else(|| crate::countries::default_country());
             // The country selector: the selected country's flag,
             // name, and dial code over a chevron. Opens the
             // searchable country picker.
             if self.country_selector(ui, t, country) {
-                self.country_picker_open = !self.country_picker_open;
-                if self.country_picker_open {
-                    self.country_search.clear();
+                self.session.country_picker_open = !self.session.country_picker_open;
+                if self.session.country_picker_open {
+                    self.session.country_search.clear();
                 }
             }
             ui.add_space(SP_2);
@@ -688,8 +694,8 @@ impl App {
             // full international number the request consumes.
             let changed = self.phone_number_field(ui, t, country);
             if changed {
-                self.pair_phone =
-                    crate::countries::compose_number(country.dial, &self.pair_national);
+                self.session.pair_phone =
+                    crate::countries::compose_number(country.dial, &self.session.pair_national);
             }
             ui.add_space(SP_3);
             // The shared primary button, stretched across the
@@ -710,18 +716,18 @@ impl App {
                 )
                 .inner;
             if bresp.clicked() {
-                if self.pair_national.chars().any(|c| c.is_ascii_digit()) {
+                if self.session.pair_national.chars().any(|c| c.is_ascii_digit()) {
                     // The shown latch arms only for a code
                     // that is actually coming: a
                     // failed dispatch would otherwise strand
                     // the panel on the empty tiles with no
                     // code ever requested.
-                    if self.live_mode {
+                    if self.session.live_mode {
                         if self.request_pair_code() {
-                            self.pair_code_shown = true;
+                            self.session.pair_code_shown = true;
                         }
                     } else {
-                        self.pair_code_shown = true;
+                        self.session.pair_code_shown = true;
                     }
                 } else {
                     self.notice = Some(Notice::info(crate::i18n::t("connect.enter_number_first")));
@@ -743,7 +749,7 @@ impl App {
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(FIELD_W, 40.0), Sense::click());
         // The picker anchors to this rect (see
         // draw_country_picker), so it is remembered each frame.
-        self.country_anchor = Some(rect);
+        self.session.country_anchor = Some(rect);
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         let painter = ui.painter();
         painter.rect_filled(rect, CornerRadius::same(8), crate::widgets::field_fill(t));
@@ -828,7 +834,7 @@ impl App {
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         let resp = slot.add(
-            egui::TextEdit::singleline(&mut self.pair_national)
+            egui::TextEdit::singleline(&mut self.session.pair_national)
                 .frame(egui::Frame::NONE)
                 .hint_text("812 3456 7890")
                 .desired_width(edit_rect.width()),
@@ -861,31 +867,38 @@ impl App {
             .data(|d| d.get_temp::<bool>(egui::Id::unique("country_picker_seen")))
             .unwrap_or(false);
         ctx.data_mut(|d| {
-            d.insert_temp(egui::Id::unique("country_picker_seen"), self.country_picker_open);
+            d.insert_temp(
+                egui::Id::unique("country_picker_seen"),
+                self.session.country_picker_open,
+            );
         });
         // The entrance runs on the shared popup phase (FADE in,
         // EXIT out) like every other menu and dialog. While the exit
         // runs the picker still draws, but its dismissals and
         // selections are ignored, the same contract the other
         // popup_phase surfaces follow.
-        let Some(pick_p) =
-            crate::anim::popup_phase(ctx, "country_picker", self.country_picker_open, self.motion)
-        else {
+        let Some(pick_p) = crate::anim::popup_phase(
+            ctx,
+            "country_picker",
+            self.session.country_picker_open,
+            self.motion,
+        ) else {
             return;
         };
-        let exiting = !self.country_picker_open;
+        let exiting = !self.session.country_picker_open;
         let t = self.tokens();
         let area = ctx.content_rect();
-        let rect = country_picker_rect(area, self.connect_card_rect, self.country_anchor);
+        let rect =
+            country_picker_rect(area, self.session.connect_card_rect, self.session.country_anchor);
         let size = rect.size();
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.country_picker_open = false;
+            self.session.country_picker_open = false;
             return;
         }
         if !exiting && was_open && ctx.input(|i| i.pointer.any_click()) {
             if let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) {
                 if !rect.contains(pos) {
-                    self.country_picker_open = false;
+                    self.session.country_picker_open = false;
                     return;
                 }
             }
@@ -903,7 +916,7 @@ impl App {
                     crate::widgets::text_field(
                         ui,
                         t,
-                        &mut self.country_search,
+                        &mut self.session.country_search,
                         &crate::i18n::t("connect.search_country"),
                         size.x - 48.0,
                     );
@@ -916,7 +929,7 @@ impl App {
                     // stalls the frame entirely.
                     let filtered: Vec<&crate::countries::Country> = crate::countries::COUNTRIES
                         .iter()
-                        .filter(|c| crate::countries::matches(c, &self.country_search))
+                        .filter(|c| crate::countries::matches(c, &self.session.country_search))
                         .collect();
                     crate::widgets::show_scroll_rows(
                         ui,
@@ -992,10 +1005,10 @@ impl App {
             });
         if !exiting {
             if let Some(country) = chosen {
-                self.pair_country_iso = country.iso.to_owned();
-                self.pair_phone =
-                    crate::countries::compose_number(country.dial, &self.pair_national);
-                self.country_picker_open = false;
+                self.session.pair_country_iso = country.iso.to_owned();
+                self.session.pair_phone =
+                    crate::countries::compose_number(country.dial, &self.session.pair_national);
+                self.session.country_picker_open = false;
             }
         }
     }
@@ -1083,8 +1096,8 @@ impl App {
                                 }
                                 ui.add_space(42.0);
                                 ui.vertical(|ui| {
-                                    let (name, sub) = if self.live_mode {
-                                        let session = self.live.as_ref();
+                                    let (name, sub) = if self.session.live_mode {
+                                        let session = self.session.live.as_ref();
                                         // The header names the
                                         // account by its real
                                         // push name once the
@@ -1205,7 +1218,7 @@ impl App {
                         // connection screen and must say so; in
                         // demo mode it is the path into linking,
                         // which "Add account" describes fairly.
-                        crate::i18n::t(if self.live_mode {
+                        crate::i18n::t(if self.session.live_mode {
                             "account.connection"
                         } else {
                             "account.add_account"
@@ -1215,11 +1228,11 @@ impl App {
                     );
                     if rresp.clicked() && !exiting {
                         self.account_menu_open = false;
-                        if !self.live_mode {
+                        if !self.session.live_mode {
                             // The in-app path into live mode: start
                             // the real backend, then show the link
                             // flow it drives.
-                            if let Some(ctx) = self.egui_ctx.clone() {
+                            if let Some(ctx) = self.services.egui_ctx.clone() {
                                 self.start_live(&ctx, false, false);
                             }
                         }
@@ -1291,7 +1304,9 @@ impl App {
                     );
                     if qresp.clicked() && !exiting {
                         self.account_menu_open = false;
-                        self.quit_requested.store(true, std::sync::atomic::Ordering::Relaxed);
+                        self.services
+                            .quit_requested
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 });

@@ -7,6 +7,11 @@ use core::model::{Chat, Message};
 use core::theme::{ThemeId, Tokens};
 use eframe::egui::{self};
 
+mod services;
+mod session;
+pub(crate) use services::Services;
+pub(crate) use session::SessionState;
+
 /// The QA treatment overrides: hidden flags
 /// that restamp the surface-vitality treatment for one run so
 /// candidate captures can sweep emboss strength, ladder
@@ -2171,10 +2176,10 @@ impl App {
     /// and nothing else. Built from coarse state only, so it
     /// can never hold an identifier or a name.
     pub(crate) fn error_session_summary(&self) -> core::error_report::SessionSummary {
-        if !self.live_mode {
+        if !self.session.live_mode {
             return core::error_report::SessionSummary::demo();
         }
-        let (connected, sync) = match &self.live {
+        let (connected, sync) = match &self.session.live {
             Some(s) => {
                 let sync = if s.syncing {
                     "syncing"
@@ -2504,31 +2509,8 @@ pub(crate) struct App {
     /// what releases the own business profile's failed-fetch
     /// latch when Settings reopens straight onto Business.
     pub(crate) settings_painted_frame: Option<u64>,
-    pub(crate) pair_mode: PairMode,
-    /// The full international number the pairing request
-    /// consumes, composed from the selected country and the
-    /// national number on every edit (see `countries`).
-    pub(crate) pair_phone: String,
-    /// The pairing form's selected country (ISO alpha-2),
-    /// preselected from the device locale; its dial code is
-    /// what `pair_phone` is composed with.
-    pub(crate) pair_country_iso: String,
-    /// The pairing form's national number as typed, without a
-    /// country code.
-    pub(crate) pair_national: String,
-    /// Whether the country picker popup is open.
-    pub(crate) country_picker_open: bool,
-    /// The country picker's search text.
-    pub(crate) country_search: String,
-    /// The country selector's rect from the last drawn frame.
-    /// The picker anchors to it (dropping from the selector at
-    /// the connect card's width) instead of floating over the
-    /// window, so it needs the rect one frame after it is drawn.
-    pub(crate) country_anchor: Option<egui::Rect>,
-    /// The connect card's rect from the last drawn frame; the
-    /// country picker takes its width from it.
-    pub(crate) connect_card_rect: Option<egui::Rect>,
-    pub(crate) pair_code_shown: bool,
+    pub(crate) session: SessionState,
+    pub(crate) services: Services,
     pub(crate) account_menu_open: bool,
     /// The egui frame on which the rail avatar toggle last
     /// opened the account menu, if it was opened that way.
@@ -2577,58 +2559,6 @@ pub(crate) struct App {
     /// anchor, never from the raw wall clock, so a forward
     /// clock jump cannot mass-delete messages.
     pub(crate) expiry_anchor: Option<(u64, std::time::Instant)>,
-    /// True when the shell renders live data instead of the demo set.
-    pub(crate) live_mode: bool,
-    /// The running live session, when live mode is on.
-    pub(crate) live: Option<crate::live::LiveSession>,
-    /// Why the most recent live start failed before a session
-    /// existed (for example the database key could not be read),
-    /// when it did. The connect screen renders this state instead
-    /// of any pairing surface: a start that never produced a
-    /// session must not present a scannable-looking code or a
-    /// waiting-for-scan status. Cleared by the next start attempt.
-    pub(crate) live_start_error: Option<String>,
-    /// A live session ended by logging out and no new session
-    /// has started since. The connect screen renders its
-    /// logged-out state (not the demo panel) while this is set;
-    /// cleared when a fresh session starts.
-    pub(crate) logged_out: bool,
-    /// Whether the backend's session store held a saved session
-    /// when the current live start began (the
-    /// `backend::stored_session_exists` probe, recorded by
-    /// `start_live` before the backend spawns). It chooses the
-    /// first paint only: the session-restore gate arms on it,
-    /// and the backend's outcome events arbitrate what the
-    /// stored session is actually worth.
-    pub(crate) stored_session: bool,
-    /// The session-restore gate: armed at
-    /// startup when a stored session exists, holding the first
-    /// paint on the restoring spinner until the backend's
-    /// outcome events arbitrate (linked, logged out, failed) or
-    /// the bounded timeout yields to the connect flow. `None`
-    /// whenever the gate is not holding the paint.
-    pub(crate) restore_gate: Option<std::time::Instant>,
-    /// The deferred startup archive load:
-    /// the worker reading the archive into a snapshot, while
-    /// the first paint and the backend link proceed. While it
-    /// is in flight the session's store is with the worker and
-    /// `poll_backend` holds event application, so the snapshot
-    /// lands on an untouched mirror exactly as the old
-    /// synchronous load did. Cleared when the snapshot applies
-    /// or the load fails.
-    pub(crate) archive_load: Option<crate::live::PendingArchiveLoad>,
-    /// Generation counter for archive loads: every live start
-    /// takes the next value and stamps its load with it, so the
-    /// poll can tell a current load from a superseded one.
-    pub(crate) archive_load_gen: u64,
-    /// The archive's reopen coordinates (file path and key),
-    /// captured by `start_live` when it opens the store. If the
-    /// deferred load fails, the store that went to the load
-    /// worker never comes back; these are what let the failure
-    /// path open a fresh store on the same file so the
-    /// session's archive writes land again.
-    /// `None` when no archive opened this run.
-    pub(crate) archive_reopen: Option<(std::path::PathBuf, [u8; 32])>,
     /// Transient user-facing notice (backend errors, feature
     /// crashes, export results). Shown as a dismissible banner.
     pub(crate) notice: Option<Notice>,
@@ -2646,9 +2576,6 @@ pub(crate) struct App {
     /// button confirms in place ("Copied") instead of raising a
     /// notice over the dialog.
     pub(crate) crash_copied: bool,
-    /// The egui context, kept so the account modal can start live
-    /// mode (the backend wake hook needs it) after startup.
-    pub(crate) egui_ctx: Option<egui::Context>,
     /// Appearance fine-tuning from the --saturation and
     /// --contrast launch flags (QA captures only), applied over
     /// the active theme's tokens via
@@ -2674,88 +2601,6 @@ pub(crate) struct App {
     /// session start) instead of on every frame. `None` while
     /// no session has been told yet.
     pub(crate) link_previews_synced: Option<bool>,
-    /// Privacy values reported by the account (live mode), spelling
-    /// per `backend::BackendCommand::SetPrivacy`.
-    pub(crate) privacy_state: std::collections::BTreeMap<String, String>,
-    /// Per-contact About texts fetched this session (contact
-    /// JID → About), filled by `BackendEvent::ContactAbout`
-    /// answers. Session-scoped like the other per-contact
-    /// profile caches: the profile panel asks once per contact
-    /// per session and reads the answer from here.
-    pub(crate) contact_about: std::collections::HashMap<String, String>,
-    /// Contact JIDs whose About fetch is in flight or done
-    /// this session, so the profile panel asks once, not once
-    /// per frame.
-    pub(crate) contact_about_requested: std::collections::HashSet<String>,
-    /// Privacy exception lists this client set this session
-    /// (category → contact JIDs), the editing state behind the
-    /// Privacy page's exception pickers. Session-scoped: the
-    /// protocol fetch does not return the lists a phone
-    /// configured, so a fresh session starts from what it can
-    /// see (the category's `contact_blacklist` value) and this
-    /// map records only what this client itself set.
-    pub(crate) privacy_exception_lists: std::collections::BTreeMap<String, Vec<String>>,
-    /// The privacy category whose exception-list editor the
-    /// Privacy page currently shows open, when the user opened
-    /// it by hand. Pure UI state: opening the editor must not
-    /// by itself record a list or send one to the account (the
-    /// category only flips to its exception-list value when
-    /// the user actually toggles a contact), so the open
-    /// editor is remembered here instead of being inferred
-    /// from the category's account value.
-    pub(crate) privacy_exceptions_open: Option<String>,
-    /// App message ID → protocol message ID (live mode). Holds
-    /// an entry per message in the session mirror (plus, briefly,
-    /// a send whose binding landed before its upsert); when a
-    /// message leaves the mirror its entry is dropped with it
-    /// (see `App::forget_live_message`), so the map tracks the
-    /// mirror instead of the whole session history.
-    pub(crate) protocol_ids: std::collections::HashMap<u64, String>,
-    /// App message ID → author JID (live mode): the participant a
-    /// reply quotes. Same lifecycle as `protocol_ids`.
-    pub(crate) sender_jids: std::collections::HashMap<u64, String>,
-    /// Author JID → the app message IDs that carry it: the
-    /// inverse of `sender_jids`, kept in step by
-    /// `note_sender_jid` / `drop_sender_jid`, so a sender rename
-    /// rewrites exactly that sender's labels instead of scanning
-    /// every mirrored message.
-    pub(crate) sender_msgs: std::collections::HashMap<String, std::collections::HashSet<u64>>,
-    /// Chat ID → protocol IDs of unread incoming messages (live).
-    pub(crate) unread_live: std::collections::HashMap<u64, Vec<String>>,
-    /// (Chat ID, protocol ID) pairs a self receipt has already
-    /// adopted this session, so a redelivered or overlapping
-    /// self receipt cannot decrement a chat badge twice for the
-    /// same message. Session-scoped: cleared with the rest of
-    /// the in-flight state when a session ends.
-    pub(crate) self_read_adopted: std::collections::HashSet<(u64, String)>,
-    /// Receipt history per app message ID: (kind, "HH:MM").
-    pub(crate) receipt_log: std::collections::HashMap<u64, Vec<(backend::ReceiptKind, String)>>,
-    /// First-insertion order of `receipt_log`'s keys, so the
-    /// log's size cap can drop the oldest histories instead of
-    /// clearing the whole map (VRF-05).
-    pub(crate) receipt_log_order: std::collections::VecDeque<u64>,
-    /// Live mode: chats whose peer is currently typing, mapped to
-    /// the local time the last typing event arrived (the header
-    /// shows "typing..." for a few seconds after it).
-    pub(crate) live_typing: std::collections::HashMap<u64, std::time::Instant>,
-    /// Live mode: the watched DM contact's presence, as last
-    /// reported by the backend. The presence watch subscribes to
-    /// exactly one contact (the open DM conversation), and an
-    /// entry is dropped the moment its feed stops: the chat is
-    /// left, the connection drops, or the session ends. The
-    /// header therefore never presents presence it is no longer
-    /// receiving as if it were current.
-    pub(crate) live_presence: std::collections::HashMap<u64, ContactPresence>,
-    /// The DM chat the backend is currently asked to watch
-    /// presence for: (chat ID, JID). Kept next to the state it
-    /// feeds so `sync_presence_watch` can move the subscription
-    /// as the open conversation changes.
-    pub(crate) presence_watch: Option<(u64, String)>,
-    /// Who is typing in a chat, by name, for the chat list's
-    /// typing row state. Demo mode seeds it; the live layer
-    /// reports typing through `live_typing` instants instead,
-    /// which carry no name.
-    pub(crate) typing_names: std::collections::HashMap<u64, String>,
     /// Group state: member lists, modes and invite data reported by the backend, plus the join-by-link and create-group dialog state.
     pub(crate) groups: GroupsState,
     /// New-chat-by-number dialog state (see NewChatState).
@@ -2763,82 +2608,12 @@ pub(crate) struct App {
     /// Business state: labels, quick replies, business
     /// profiles and catalogs (see BusinessState).
     pub(crate) business: BusinessState,
-    /// Contacts blocked from this client (live: also sent to the
-    /// backend; demo: local state with an honest caption).
-    /// Persisted in the encrypted archive store (older builds
-    /// kept it in the settings file, whose copy
-    /// is migrated on the first live start), and replaced by the
-    /// backend's connect-time Blocklist event when a live session
-    /// reports the server's list: the persisted copy only covers
-    /// the time before that fetch lands.
-    pub(crate) blocked_chats: std::collections::HashSet<u64>,
-    /// The stored lock-code verifier (salt and digest only,
-    /// loaded from the settings file; the code itself is
-    /// never stored). One code gates both the locked-chats
-    /// folder and the app lock.
-    pub(crate) lock_code: Option<core::lockcode::LockCode>,
-    /// Whether the app starts behind the lock screen
-    /// (Settings > Privacy & Security; needs a code).
-    pub(crate) app_lock_enabled: bool,
-    /// Whether this session is currently behind the lock
-    /// screen: armed at start when the app lock is on, or by
-    /// Lock now. While set, the shell draws only the lock
-    /// screen and notifications carry no content.
-    pub(crate) app_locked_now: bool,
-    /// The lock screen's log-out action is armed (its first
-    /// click landed): the recovery unlinks the device, so it
-    /// confirms inline with a second click, like the house
-    /// confirmation pattern, inside the locked surface.
-    pub(crate) lock_logout_armed: bool,
-    /// Whether the locked-chats folder gate has been passed
-    /// for the current visit to the Locked screen; cleared
-    /// whenever the screen is left, so entering the folder
-    /// always asks for the code.
-    pub(crate) folder_unlocked: bool,
-    /// The open code prompt, if any.
-    pub(crate) code_prompt: Option<CodePrompt>,
-    /// The code typed into the code prompt or lock screen.
-    pub(crate) code_entry: String,
-    /// The repeat field of the prompt's create form.
-    pub(crate) code_entry_repeat: String,
-    /// The code prompt's inline failure, if the last submit
-    /// failed.
-    pub(crate) code_error: Option<CodeError>,
-    /// Settings lock-code form: the current-code field shown
-    /// when a code exists and is being changed or removed.
-    pub(crate) lock_current_entry: String,
-    /// Settings lock-code form: the new-code field.
-    pub(crate) lock_new_entry: String,
-    /// Settings lock-code form: its inline failure key (an
-    /// i18n key), if the last submit failed.
-    pub(crate) lock_form_error: Option<&'static str>,
     /// Whether the settings panel shows the blocked-contacts
     /// page instead of the selected tab's page.
     pub(crate) settings_blocked_open: bool,
     /// Whether the blocked page's block-a-contact picker is
     /// open.
     pub(crate) block_picker_open: bool,
-    /// Whether WhatsHeaven stays resident in the system tray when
-    /// its window closes (Settings > Notifications; Linux
-    /// only, and only while a tray host answers).
-    pub(crate) tray_residence: bool,
-    /// A real quit was chosen (the tray menu's Quit): window
-    /// close stops hiding to the tray and closes for real.
-    /// Shared with the tray thread, which sets it from the
-    /// tray menu.
-    pub(crate) quit_requested: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// The still-running notice has been shown for this
-    /// run's first hide to the tray: the hide is silent after
-    /// that, the first one must not be (a window that simply
-    /// vanishes reads as a quit that did not happen).
-    pub(crate) tray_hide_notice_shown: bool,
-    /// The running tray service, while the tray setting is
-    /// on: its handle (title updates, shutdown) and the
-    /// watcher-liveness flag the close path consults.
-    pub(crate) tray: Option<crate::tray::TrayRuntime>,
-    /// The unread count last pushed to the tray title, so the
-    /// title only changes when the count does.
-    pub(crate) tray_last_unread: u32,
     /// Profile panel group-edit form state.
     pub(crate) profile_form_for: Option<u64>,
     /// A destructive action waiting on the house confirmation
@@ -3039,19 +2814,6 @@ pub(crate) struct App {
     /// home's Other groups section (demo data; live mode has no
     /// other groups).
     pub(crate) joined_community_groups: std::collections::HashSet<u64>,
-    /// Sticker filehashes the account's other devices marked
-    /// favorite (app-state sync), and the recent-sticker
-    /// removals the sync reported. Both sets persist in the
-    /// archive store (loaded with the business archive at live
-    /// start, written through on every change), and the media
-    /// picker's stickers tab reads them for its Favorites and
-    /// Recents sections.
-    pub(crate) synced_sticker_favorites: std::collections::HashSet<String>,
-    /// Recent-sticker removals as (filehash, cutoff) pairs:
-    /// a removal suppresses the sticker's archived
-    /// occurrences at or before its cutoff; a later
-    /// occurrence revives it.
-    pub(crate) synced_recent_sticker_removals: std::collections::HashMap<String, i64>,
     /// The community whose description is expanded on its home,
     /// if any.
     pub(crate) community_desc_expanded: Option<u64>,
@@ -3115,11 +2877,6 @@ pub(crate) struct App {
     pub(crate) disappearing_open: bool,
     /// The photo editor session (section 25), when open.
     pub(crate) photo_editor: Option<PhotoEditor>,
-    /// The ZIP export's attachment collection in flight
-    /// (section 25), when one is gathering.
-    pub(crate) zip_gather: Option<crate::live::ZipGather>,
-    /// The ZIP export worker's result channel.
-    pub(crate) zip_export_rx: Option<std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>>,
     /// A chat that can be open in the conversation view without
     /// belonging to the chat list: the community announcement
     /// chat. It lives in this slot instead of `chats` precisely so
@@ -3185,18 +2942,6 @@ pub(crate) struct App {
     /// Community home management state: the create-subgroup
     /// form's name field on the open community's home.
     pub(crate) community_subgroup_name: String,
-    /// Communities created during this session, through the
-    /// "New community" form: demo mode creates them locally, live
-    /// mode appends them when the backend's CommunityCreated
-    /// event lands. They merge into the overview list and their
-    /// homes resolve like any other community's.
-    pub(crate) session_communities: Vec<core::model::Community>,
-    /// Live community structure by chat id: a subgroup maps to
-    /// its parent community's chat id, a parent maps to itself.
-    /// Learned from group metadata (BackendEvent::ChatCommunity
-    /// and LiveChat parent fields); the Communities panel
-    /// derives from it, never from name heuristics.
-    pub(crate) chat_parents: std::collections::HashMap<u64, u64>,
     /// Memoized chat-list filter result: the key it was
     /// computed under (the live
     /// session's roster generation, or the roster fingerprint
@@ -3213,30 +2958,7 @@ pub(crate) struct App {
     /// moves (see `starred.rs`), so a steady frame runs no
     /// archive query and rebuilds nothing.
     pub(crate) starred_memo: std::cell::RefCell<Option<crate::starred::StarredMemo>>,
-    /// The announcement chats of the session-created communities,
-    /// kept outside `chats` under the same rule as the demo
-    /// announcement chat: the chat list never renders them as
-    /// regular rows, and opening one loads it into the detached
-    /// slot.
-    pub(crate) session_announcements: Vec<Chat>,
     pub(crate) header_menu_open: bool,
-    /// OS notification requests queued by the upsert path for new
-    /// incoming messages; drained per frame by the notify module.
-    pub(crate) pending_notifications: Vec<crate::notify::NotifyRequest>,
-    /// Backend events received but not yet applied. `poll_backend`
-    /// applies them in per-frame budgeted batches, so a history
-    /// sync burst cannot freeze the UI; the rest wait here, in
-    /// order, for the following frames (see live.rs).
-    pub(crate) event_queue: std::collections::VecDeque<backend::BackendEvent>,
-    /// Side effects deferred while one event batch is being
-    /// applied: per-chat sorts, the chat-list sort, the
-    /// conversation rebuild and the archive writes are coalesced
-    /// to once per batch instead of once per event (see live.rs).
-    pub(crate) event_batch: crate::live::EventBatch,
-    /// In-flight chat export: a worker renders and writes the
-    /// file off the UI thread; the result is the written path or
-    /// the error text (see conversation/mod.rs).
-    pub(crate) export_rx: Option<std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>>,
     /// Data & Storage page sizes (archive bytes, account bytes,
     /// total bytes), measured once when the page opens and
     /// dropped when another settings page is shown: walking the
@@ -3269,8 +2991,6 @@ pub(crate) struct App {
     pub(crate) debug: DebugState,
     /// Last persisted notification-toggle tuple (persist on change).
     pub(crate) notify_snapshot: Option<(bool, bool, bool, bool)>,
-    /// Self-update state (see update.rs): the phase, the release on offer, worker results and check bookkeeping.
-    pub(crate) update: UpdateState,
 }
 
 /// A poll under construction in the composer menu.
@@ -3591,18 +3311,91 @@ impl App {
                 Some("about") => "About",
                 _ => "Appearance",
             },
-            pair_mode: if args.pair_code || args.pair_form { PairMode::Code } else { PairMode::Qr },
-            pair_phone: crate::countries::compose_number(
-                crate::countries::default_country().dial,
-                "",
-            ),
-            pair_country_iso: crate::countries::default_country().iso.to_owned(),
-            pair_national: String::new(),
-            country_picker_open: args.country_picker,
-            country_search: String::new(),
-            country_anchor: None,
-            connect_card_rect: None,
-            pair_code_shown: args.pair_code,
+            session: SessionState {
+                pair_mode: if args.pair_code || args.pair_form {
+                    PairMode::Code
+                } else {
+                    PairMode::Qr
+                },
+                pair_phone: crate::countries::compose_number(
+                    crate::countries::default_country().dial,
+                    "",
+                ),
+                pair_country_iso: crate::countries::default_country().iso.to_owned(),
+                pair_national: String::new(),
+                country_picker_open: args.country_picker,
+                country_search: String::new(),
+                country_anchor: None,
+                connect_card_rect: None,
+                pair_code_shown: args.pair_code,
+                live_mode: false,
+                live: None,
+                live_start_error: None,
+                logged_out: false,
+                stored_session: false,
+                restore_gate: None,
+                archive_load: None,
+                archive_load_gen: 0,
+                archive_reopen: None,
+                privacy_state: std::collections::BTreeMap::new(),
+                contact_about: std::collections::HashMap::new(),
+                contact_about_requested: std::collections::HashSet::new(),
+                privacy_exception_lists: std::collections::BTreeMap::new(),
+                privacy_exceptions_open: None,
+                protocol_ids: std::collections::HashMap::new(),
+                sender_jids: std::collections::HashMap::new(),
+                sender_msgs: std::collections::HashMap::new(),
+                unread_live: std::collections::HashMap::new(),
+                self_read_adopted: std::collections::HashSet::new(),
+                receipt_log: std::collections::HashMap::new(),
+                receipt_log_order: std::collections::VecDeque::new(),
+                live_typing: std::collections::HashMap::new(),
+                live_presence: std::collections::HashMap::new(),
+                presence_watch: None,
+                typing_names: std::collections::HashMap::new(),
+                blocked_chats: std::collections::HashSet::new(),
+                lock_code: None,
+                app_lock_enabled: false,
+                app_locked_now: false,
+                lock_logout_armed: false,
+                folder_unlocked: args.locked_open,
+                code_prompt: if args.lock_prompt { Some(CodePrompt::OpenFolder) } else { None },
+                code_entry: String::new(),
+                code_entry_repeat: String::new(),
+                code_error: None,
+                lock_current_entry: String::new(),
+                lock_new_entry: String::new(),
+                lock_form_error: None,
+                synced_sticker_favorites: std::collections::HashSet::new(),
+                synced_recent_sticker_removals: std::collections::HashMap::new(),
+                zip_gather: None,
+                zip_export_rx: None,
+                session_communities: Vec::new(),
+                chat_parents: std::collections::HashMap::new(),
+                session_announcements: Vec::new(),
+                pending_notifications: Vec::new(),
+                event_queue: std::collections::VecDeque::new(),
+                event_batch: crate::live::EventBatch::default(),
+                export_rx: None,
+            },
+            services: Services {
+                egui_ctx: Some(egui_ctx.clone()),
+                tray_residence: true,
+                quit_requested: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                tray_hide_notice_shown: false,
+                tray: None,
+                tray_last_unread: 0,
+                update: UpdateState {
+                    phase: crate::update::UpdatePhase::Idle,
+                    release: None,
+                    rx: None,
+                    last_check: 0,
+                    auto_check: true,
+                    manual: false,
+                    startup_done: false,
+                    target: None,
+                },
+            },
             account_menu_open: args.account_menu,
             account_menu_open_frame: None,
             profile_anchor: None,
@@ -3659,15 +3452,6 @@ impl App {
             last_expiry_scan: 0,
             last_expiry_reconcile: 0,
             expiry_anchor: None,
-            live_mode: false,
-            live: None,
-            live_start_error: None,
-            logged_out: false,
-            stored_session: false,
-            restore_gate: None,
-            archive_load: None,
-            archive_load_gen: 0,
-            archive_reopen: None,
             notice: if args.error_notice {
                 Some(Notice::error_detailed(
                     "Export failed: the export worker stopped.",
@@ -3681,28 +3465,11 @@ impl App {
             crash_report: core::crash::unseen_report(&backend::data_dir().join("crashes")),
             crash_details_open: false,
             crash_copied: false,
-            egui_ctx: Some(egui_ctx.clone()),
             saturation: args.saturation,
             contrast: args.contrast,
             treatment_override: args.treatment_override,
             link_previews: true,
             link_previews_synced: None,
-            privacy_state: std::collections::BTreeMap::new(),
-            contact_about: std::collections::HashMap::new(),
-            contact_about_requested: std::collections::HashSet::new(),
-            privacy_exception_lists: std::collections::BTreeMap::new(),
-            privacy_exceptions_open: None,
-            protocol_ids: std::collections::HashMap::new(),
-            sender_jids: std::collections::HashMap::new(),
-            sender_msgs: std::collections::HashMap::new(),
-            unread_live: std::collections::HashMap::new(),
-            self_read_adopted: std::collections::HashSet::new(),
-            receipt_log: std::collections::HashMap::new(),
-            receipt_log_order: std::collections::VecDeque::new(),
-            live_typing: std::collections::HashMap::new(),
-            live_presence: std::collections::HashMap::new(),
-            presence_watch: None,
-            typing_names: std::collections::HashMap::new(),
             groups: GroupsState {
                 live_members: std::collections::HashMap::new(),
                 own_admin: std::collections::HashMap::new(),
@@ -3750,26 +3517,8 @@ impl App {
                 save_error: None,
             },
             business: BusinessState::new(),
-            blocked_chats: std::collections::HashSet::new(),
-            lock_code: None,
-            app_lock_enabled: false,
-            app_locked_now: false,
-            lock_logout_armed: false,
-            folder_unlocked: args.locked_open,
-            code_prompt: if args.lock_prompt { Some(CodePrompt::OpenFolder) } else { None },
-            code_entry: String::new(),
-            code_entry_repeat: String::new(),
-            code_error: None,
-            lock_current_entry: String::new(),
-            lock_new_entry: String::new(),
-            lock_form_error: None,
             settings_blocked_open: args.blocked_page,
             block_picker_open: false,
-            tray_residence: true,
-            quit_requested: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            tray_hide_notice_shown: false,
-            tray: None,
-            tray_last_unread: 0,
             profile_form_for: None,
             ui_confirm: None,
             clear_keep_starred: true,
@@ -3850,8 +3599,6 @@ impl App {
             my_profile: crate::profile::MyProfileState::default(),
             my_profile_open: false,
             joined_community_groups: std::collections::HashSet::new(),
-            synced_sticker_favorites: std::collections::HashSet::new(),
-            synced_recent_sticker_removals: std::collections::HashMap::new(),
             community_desc_expanded: None,
             open_community: None,
             community_home_from_overview: false,
@@ -3870,8 +3617,6 @@ impl App {
             gallery_section: None,
             disappearing_open: false,
             photo_editor: None,
-            zip_gather: None,
-            zip_export_rx: None,
             detached_chat: None,
             community_origin: None,
             channel_find_open: false,
@@ -3894,16 +3639,9 @@ impl App {
             community_create_error: None,
             community_link_picker_open: false,
             community_subgroup_name: String::new(),
-            session_communities: Vec::new(),
-            chat_parents: std::collections::HashMap::new(),
             filter_memo: std::cell::RefCell::new(None),
             starred_memo: std::cell::RefCell::new(None),
-            session_announcements: Vec::new(),
             header_menu_open: args.header_menu,
-            pending_notifications: Vec::new(),
-            event_queue: std::collections::VecDeque::new(),
-            event_batch: crate::live::EventBatch::default(),
-            export_rx: None,
             staged_send: None,
             bubble_menu: None,
             menu_choice: None,
@@ -3921,16 +3659,6 @@ impl App {
                 reveal_bodies: false,
             },
             notify_snapshot: None,
-            update: UpdateState {
-                phase: crate::update::UpdatePhase::Idle,
-                release: None,
-                rx: None,
-                last_check: 0,
-                auto_check: true,
-                manual: false,
-                startup_done: false,
-                target: None,
-            },
         };
         app.load_persisted_state();
         app.tokens = app.base_tokens();
@@ -3940,7 +3668,7 @@ impl App {
             // row states: Alex is typing in the Sunrise Yoga Club
             // group, and a draft is parked in the Maple Street
             // Neighbors group.
-            app.typing_names.insert(3, "Alex".to_owned());
+            app.session.typing_names.insert(3, "Alex".to_owned());
             app.composer
                 .chat_drafts
                 .insert(6, "Can we move the block cleanup to Saturday?".to_owned());
@@ -3965,8 +3693,11 @@ impl App {
                 // is known. A start failure owns the connect
                 // screen instead (it is recorded as start state,
                 // and the gate never arms over it).
-                if app.stored_session && app.live_start_error.is_none() && app.live.is_some() {
-                    app.restore_gate = Some(std::time::Instant::now());
+                if app.session.stored_session
+                    && app.session.live_start_error.is_none()
+                    && app.session.live.is_some()
+                {
+                    app.session.restore_gate = Some(std::time::Instant::now());
                 }
             }
         }
@@ -3974,7 +3705,7 @@ impl App {
             // The demo announcement chat can be selected directly
             // (screenshots, debugging): it takes the detached slot,
             // never a chat-list place.
-            if !app.live_mode && id == core::model::demo_announcement_chat().id {
+            if !app.session.live_mode && id == core::model::demo_announcement_chat().id {
                 let mut announcement = core::model::demo_announcement_chat();
                 announcement.messages = core::model::demo_announcement_messages();
                 app.detached_chat = Some(announcement);
@@ -3983,7 +3714,7 @@ impl App {
                 || app.detached_chat.as_ref().is_some_and(|c| c.id == id)
             {
                 app.select_chat_now(id);
-            } else if app.live_mode {
+            } else if app.session.live_mode {
                 // Live chats arrive via backend events; defer.
                 app.pending_select_chat = Some(id);
             }
@@ -3993,7 +3724,7 @@ impl App {
             // so screenshots can reach it without a click.
             if app.communities().iter().any(|c| c.id == id) {
                 app.open_community = Some(id);
-            } else if app.live_mode {
+            } else if app.session.live_mode {
                 // Live communities derive from the chat list,
                 // which the deferred archive load fills after
                 // startup; the load's completion resolves this.
@@ -4056,7 +3787,7 @@ impl App {
     /// behaves like any other listed group. Live mode has no
     /// other groups, so nothing resolves there.
     pub(crate) fn join_community_group(&mut self, chat_id: u64) {
-        if self.live_mode {
+        if self.session.live_mode {
             return;
         }
         // A known other-group id is recorded as joined BEFORE the
@@ -4100,7 +3831,7 @@ impl App {
     /// keeps its conversation in the session and archive, so this
     /// is a no-op there.
     pub(crate) fn write_back_conversation(&mut self, leaving: u64) {
-        if self.live_mode {
+        if self.session.live_mode {
             return;
         }
         if let Some(old) = self.chats.iter_mut().find(|c| c.id == leaving) {
@@ -4251,7 +3982,7 @@ impl App {
             .map(|c| c.unread)
             .or_else(|| self.detached_chat.as_ref().filter(|c| c.id == id).map(|c| c.unread))
             .unwrap_or(0);
-        if self.live_mode {
+        if self.session.live_mode {
             self.sync_conversation();
             // Opening a conversation warms its send caches, so
             // the first send typed here does not pay the cold
@@ -4262,7 +3993,7 @@ impl App {
             // (design standard section 22): a conversation that
             // opens at its top may ask the phone for the page
             // before it.
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.history_armed.insert(id);
             }
             // A channel opens on its backend record: live
@@ -4968,12 +4699,12 @@ mod tests {
         // on. The constructor literal and the loader fallback
         // agree; the fallback is the half a test can isolate
         // from the machine's file.
-        app.tray_residence = false;
+        app.services.tray_residence = false;
         app.apply_settings_document(&serde_json::json!({}));
-        assert!(app.tray_residence, "a missing key restores the on default");
+        assert!(app.services.tray_residence, "a missing key restores the on default");
 
         let mut fresh = reload_from_document(&serde_json::json!({}));
-        assert!(fresh.tray_residence, "a missing key must not turn tray residence off");
+        assert!(fresh.services.tray_residence, "a missing key must not turn tray residence off");
 
         // An UNSTAMPED false is not a choice:
         // pre-stamp builds emitted the key unconditionally
@@ -4981,14 +4712,20 @@ mod tests {
         // unset and the on default applies. The stamped form
         // of the same value is a real choice and wins.
         fresh.apply_settings_document(&serde_json::json!({ "tray_residence": false }));
-        assert!(fresh.tray_residence, "an unstamped stored false is ambient, not a choice");
+        assert!(
+            fresh.services.tray_residence,
+            "an unstamped stored false is ambient, not a choice"
+        );
         fresh.apply_settings_document(&serde_json::json!({
             "doc_version": crate::extras::SETTINGS_DOC_VERSION,
             "tray_residence": false,
         }));
-        assert!(!fresh.tray_residence, "a stamped stored false is a choice and keeps winning");
+        assert!(
+            !fresh.services.tray_residence,
+            "a stamped stored false is a choice and keeps winning"
+        );
 
-        app.tray_residence = false;
+        app.services.tray_residence = false;
         let doc = app.settings_json();
         assert_eq!(doc["tray_residence"], serde_json::json!(false));
         assert_eq!(
@@ -4999,7 +4736,7 @@ mod tests {
         assert!(doc.get("seed").is_none(), "no user seed is written (Item K)");
         assert!(doc.get("features").is_none(), "no feature flags are written (Item P)");
         let mut reloaded = reload_from_document(&doc);
-        assert!(!reloaded.tray_residence, "the stored choice round-trips");
+        assert!(!reloaded.services.tray_residence, "the stored choice round-trips");
 
         // A legacy document carrying the removed keys loads
         // tolerantly: the keys are ignored, nothing else moves.
@@ -5008,7 +4745,7 @@ mod tests {
             "features": { "export-chat": false, "stickers": false, "giphy": false },
             "tray_residence": true,
         }));
-        assert!(reloaded.tray_residence);
+        assert!(reloaded.services.tray_residence);
         assert_eq!(reloaded.base_tokens(), Tokens::dark().adjust(1.0, 1.0).with_glow(false));
     }
 
@@ -5047,7 +4784,7 @@ mod tests {
             "giphy_prefs": { "rating": "pg-13", "result_limit": 25 },
             "tray_residence": true,
         }));
-        assert!(app.tray_residence, "known keys in the same document still apply");
+        assert!(app.services.tray_residence, "known keys in the same document still apply");
         let doc = app.settings_json();
         assert!(doc.get("giphy_prefs").is_none(), "the retired key is never written back");
     }
@@ -5065,7 +4802,10 @@ mod tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let app = reload_from_document(&serde_json::json!({ "tray_residence": false }));
-        assert!(app.tray_residence, "the ambient pre-stamp false migrates to the on default");
+        assert!(
+            app.services.tray_residence,
+            "the ambient pre-stamp false migrates to the on default"
+        );
         let doc = app.settings_json();
         assert_eq!(
             doc["doc_version"].as_u64(),
@@ -5074,13 +4814,19 @@ mod tests {
         );
         assert_eq!(doc["tray_residence"], serde_json::json!(true), "and writes the migrated value");
         let mut reloaded = reload_from_document(&doc);
-        assert!(reloaded.tray_residence, "the migrated state is stable across the next load");
+        assert!(
+            reloaded.services.tray_residence,
+            "the migrated state is stable across the next load"
+        );
 
         reloaded.apply_settings_document(&serde_json::json!({
             "doc_version": crate::extras::SETTINGS_DOC_VERSION,
             "tray_residence": false,
         }));
-        assert!(!reloaded.tray_residence, "a stamped false from this build's era stays off");
+        assert!(
+            !reloaded.services.tray_residence,
+            "a stamped false from this build's era stays off"
+        );
     }
 
     /// The Chats page toggles (Enter sends,
@@ -5294,6 +5040,7 @@ mod tests {
             .expect("the created community is listed");
         assert!(created.group_chat_ids.is_empty());
         let announcement = app
+            .session
             .session_announcements
             .iter()
             .find(|c| c.id == created.announcement_chat_id)
@@ -5314,13 +5061,13 @@ mod tests {
         app.conversation.push(core::model::Message::mine(990_003, "unsaved edit", "10:02"));
         // In live mode the helper is a hard no-op: the working
         // copy can never be written into stored chats.
-        app.live_mode = true;
+        app.session.live_mode = true;
         app.write_back_conversation(1);
         let stored: Vec<u64> =
             app.chats.iter().find(|c| c.id == 1).unwrap().messages.iter().map(|m| m.id).collect();
         assert_eq!(stored, stored_before, "live mode must not accept demo write-backs");
         // In demo mode the same call is the normal switch path.
-        app.live_mode = false;
+        app.session.live_mode = false;
         app.write_back_conversation(1);
         let stored: Vec<u64> =
             app.chats.iter().find(|c| c.id == 1).unwrap().messages.iter().map(|m| m.id).collect();
@@ -5438,9 +5185,9 @@ mod tests {
     fn live_quote_for_reply_rejects_a_foreign_target() {
         let mut app = demo_app();
         app.select_chat_now(2);
-        app.protocol_ids.insert(2001, "proto-2001".to_owned());
-        app.protocol_ids.insert(3001, "proto-3001".to_owned());
-        app.sender_jids.insert(2001, "sarah@s.whatsapp.net".to_owned());
+        app.session.protocol_ids.insert(2001, "proto-2001".to_owned());
+        app.session.protocol_ids.insert(3001, "proto-3001".to_owned());
+        app.session.sender_jids.insert(2001, "sarah@s.whatsapp.net".to_owned());
 
         // A target from the open conversation resolves.
         app.composer.reply_to = Some((2001, "Sarah Miller".to_owned(), "hi".to_owned()));
@@ -5461,7 +5208,7 @@ mod tests {
     fn live_quote_for_reply_uses_the_current_body_after_an_edit() {
         let mut app = demo_app();
         app.select_chat_now(2);
-        app.protocol_ids.insert(2001, "proto-2001".to_owned());
+        app.session.protocol_ids.insert(2001, "proto-2001".to_owned());
         // The reply was armed against the pre-edit text.
         app.composer.reply_to =
             Some((2001, "Sarah Miller".to_owned(), "original wording".to_owned()));
@@ -5483,7 +5230,7 @@ mod tests {
     fn live_quote_for_reply_never_quotes_deleted_text() {
         let mut app = demo_app();
         app.select_chat_now(2);
-        app.protocol_ids.insert(2001, "proto-2001".to_owned());
+        app.session.protocol_ids.insert(2001, "proto-2001".to_owned());
         app.composer.reply_to =
             Some((2001, "Sarah Miller".to_owned(), "the secret wording".to_owned()));
         // The revoke lands while the reply sits armed: the
@@ -5511,7 +5258,7 @@ mod tests {
     fn live_quote_for_reply_never_quotes_a_deleted_row_body() {
         let mut app = demo_app();
         app.select_chat_now(2);
-        app.protocol_ids.insert(2001, "proto-2001".to_owned());
+        app.session.protocol_ids.insert(2001, "proto-2001".to_owned());
         app.composer.reply_to =
             Some((2001, "Sarah Miller".to_owned(), "the secret wording".to_owned()));
         if let Some(msg) = app.conversation.iter_mut().find(|m| m.id == 2001) {

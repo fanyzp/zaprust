@@ -96,6 +96,7 @@ fence fails.
 | Function complexity | clippy `cognitive_complexity`, denied via workspace lints | threshold in `clippy.toml` |
 | `impl App` | allowed only in the frozen legacy manifest set | shrink-only |
 | Root `App` fields | allowed only in the frozen baseline field list; new state goes to the owning domain partition | shrink-only |
+| Domain state fields | the field set of each partitioned domain struct (`SessionState`, `Services`, and the step 3b/3c structs as they land) is frozen in the manifest (`statefield` entries); a new field needs the same review as a new root field | shrink-only, active from step 3a |
 | Oversize legacy files/functions | per-entry ceilings in `scripts/module-fences-manifest.txt` | shrink-only |
 | Dependency direction | ui-kit seed files (widgets, icons, doodle, emoji_font, anim, motion) must not reference state, live, shell, or feature modules; once `crates/ui-kit` exists, its dependencies are restricted to the allowlist in `scripts/module-fences.conf` | allowlist |
 | Locale domains | `crates/app/locales/` holds exactly the seven domain files (`common`, `shell`, `chatlist`, `conversation`, `calls`, `panels`, `settings`); every key's first segment belongs to its file's domain (mapping in `scripts/check_modules.py`); no key defined twice | active from step 1 |
@@ -136,7 +137,16 @@ entry only shrinks from there.
   form used across `live/` and `motion.rs`, which a plain text
   search undercounts).
 - The root `App` struct carries 238 fields (frozen set in the
-  manifest; partitioned at step 3).
+  manifest; partitioned at step 3). Step 3a landed: `state.rs`
+  became `state/mod.rs` (5,676 lines) plus `state/session.rs`
+  and `state/services.rs`; the root struct now carries 175
+  fields, 58 of them moved to `SessionState` and 7 to
+  `Services`. The full field mapping is in
+  `docs/STATE-FIELDS.md`. Steps 3b and 3c partition the rest.
+  One documented scaffolding cost: `App::new` measures 664
+  lines against its 660 ceiling (the two nested constructor
+  literals add four header/closer lines); its manifest entry
+  moved to the `state/mod.rs` path at the measured size.
 - Functions over 100 lines: 131 by the fence's brace-count measure,
   the largest `draw_profile_dock` at about 1,809 lines (frozen
   per-function ceilings in the manifest; split with their owning

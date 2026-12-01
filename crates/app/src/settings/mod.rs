@@ -914,8 +914,8 @@ impl App {
                 return account.name.clone();
             }
         }
-        if self.live_mode {
-            return self.live.as_ref().map_or_else(
+        if self.session.live_mode {
+            return self.session.live.as_ref().map_or_else(
                 || "Live account".to_owned(),
                 |s| {
                     if s.account.is_empty() {
@@ -2209,8 +2209,8 @@ mod tests {
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here and wants the plain demo shell.
-        app.live = None;
-        app.live_mode = false;
+        app.session.live = None;
+        app.session.live_mode = false;
         app.settings_search = "gelap".to_owned();
         app.open_setting("Appearance", "appearance.theme", 2.5);
         assert_eq!(app.settings_tab, "Appearance");

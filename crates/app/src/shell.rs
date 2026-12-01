@@ -116,8 +116,8 @@ impl eframe::App for App {
         // outlive the unlock that revealed it. (Archived chats
         // deliberately do not do this; a locked chat is a
         // privacy boundary, not a filing state.)
-        if self.screen != Screen::Locked && self.folder_unlocked {
-            self.folder_unlocked = false;
+        if self.screen != Screen::Locked && self.session.folder_unlocked {
+            self.session.folder_unlocked = false;
             if self.chats.iter().any(|c| c.id == self.selected_chat && c.locked) {
                 self.conversation_open = false;
             }
@@ -126,7 +126,7 @@ impl eframe::App for App {
         // but the window shows only the lock screen until the
         // code passes. No shortcut acts, no tray close
         // intercepts, and nothing of the account paints.
-        if self.app_locked_now {
+        if self.session.app_locked_now {
             self.draw_lock_screen(ui);
             return;
         }
@@ -136,7 +136,7 @@ impl eframe::App for App {
         if self.debug.mode {
             self.draw_debug_banner(ui);
         }
-        if self.restore_gate.is_some() {
+        if self.session.restore_gate.is_some() {
             // The restore gate holds the paint: the restoring
             // spinner is the whole frame until the gate yields
             // (see step_restore_gate).
@@ -700,13 +700,13 @@ impl App {
     /// session ending, or anything else having moved the
     /// screen off Connect already.
     fn step_restore_gate(&mut self) {
-        let Some(started) = self.restore_gate else {
+        let Some(started) = self.session.restore_gate else {
             return;
         };
-        let yielded = self.live_start_error.is_some()
+        let yielded = self.session.live_start_error.is_some()
             || self.screen != Screen::Connect
-            || self.live.is_none()
-            || self.live.as_ref().is_some_and(|session| {
+            || self.session.live.is_none()
+            || self.session.live.as_ref().is_some_and(|session| {
                 session.status.is_linked()
                     || matches!(
                         session.status,
@@ -721,7 +721,7 @@ impl App {
             })
             || started.elapsed() > RESTORE_GATE_TIMEOUT;
         if yielded {
-            self.restore_gate = None;
+            self.session.restore_gate = None;
         }
     }
 
@@ -1514,7 +1514,7 @@ impl App {
         let route = self.video_play_route(id);
         // A GIF loops and wears no transport: the player starts
         // playing on sight and restarts at the end.
-        let is_gif = self.live.as_ref().is_some_and(|s| s.gif_videos.contains(&id));
+        let is_gif = self.session.live.as_ref().is_some_and(|s| s.gif_videos.contains(&id));
         // Opening the viewer is what starts the byte fetch, and
         // landed bytes start the player (paused on its first
         // frame).
@@ -1558,8 +1558,9 @@ impl App {
         let t = self.tokens();
         let mut retry_clicked = false;
         // The poster: the video's own thumbnail.
-        let thumb = Self::video_thumb_texture(&mut self.media, self.live.as_ref(), ui.ctx(), id)
-            .map(|(id, _aspect)| id);
+        let thumb =
+            Self::video_thumb_texture(&mut self.media, self.session.live.as_ref(), ui.ctx(), id)
+                .map(|(id, _aspect)| id);
         let thumb_aspect = self
             .media
             .video_textures
@@ -1911,8 +1912,8 @@ mod tests {
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here and wants the plain demo shell.
-        app.live = None;
-        app.live_mode = false;
+        app.session.live = None;
+        app.session.live_mode = false;
         app.screen = crate::state::Screen::Chats;
         app.motion = crate::motion::MotionSetting::Off;
         app.account_menu_open = false;

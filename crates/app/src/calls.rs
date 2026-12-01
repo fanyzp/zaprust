@@ -462,7 +462,7 @@ impl App {
     /// here directly.
     pub(crate) fn call_chat_kind(&mut self, chat_id: u64, video: bool) {
         self.open_call_target(chat_id);
-        if self.live_mode {
+        if self.session.live_mode {
             // A group chat's call is a group call: the call
             // belongs to the group, not to one member.
             let group = self
@@ -534,13 +534,13 @@ impl App {
         }
         let t = self.tokens();
         let photo_ids: Vec<u64> =
-            call_log_source(self.live_mode, &self.calls.live_entries, &self.calls.entries)
+            call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries)
                 .iter()
                 .map(|e| e.chat_id)
                 .collect();
         let photos = self.call_photos(root.ctx(), &photo_ids);
         let source: &[CallEntry] =
-            call_log_source(self.live_mode, &self.calls.live_entries, &self.calls.entries);
+            call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries);
         let rows = self.visible_call_rows(source);
         let nav_inset = self.nav_scroll_inset();
         let source_empty = source.is_empty();
@@ -599,7 +599,7 @@ impl App {
                                     kebab_new_call = true;
                                     ui.close();
                                 }
-                                if self.live_mode {
+                                if self.session.live_mode {
                                     if crate::widgets::menu_item_icon(
                                         ui,
                                         t,
@@ -658,7 +658,7 @@ impl App {
                     &mut self.calls.search,
                 );
                 ui.add_space(SP_2);
-                if self.live_mode {
+                if self.session.live_mode {
                     // Call links: create one to share, or join
                     // with one. Two secondary actions under a
                     // quiet caption; the panel's one primary
@@ -786,13 +786,13 @@ impl App {
     fn draw_calls_panel_portrait(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let photo_ids: Vec<u64> =
-            call_log_source(self.live_mode, &self.calls.live_entries, &self.calls.entries)
+            call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries)
                 .iter()
                 .map(|e| e.chat_id)
                 .collect();
         let photos = self.call_photos(root.ctx(), &photo_ids);
         let source: &[CallEntry] =
-            call_log_source(self.live_mode, &self.calls.live_entries, &self.calls.entries);
+            call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries);
         let rows = self.visible_call_rows(source);
         let nav_inset = self.nav_scroll_inset();
         let source_empty = source.is_empty();
@@ -1051,7 +1051,7 @@ impl App {
                                         // so a one-action row (voice
                                         // only on Windows) leaves no
                                         // hole where video would sit.
-                                        let actions = picker_call_actions(self.live_mode);
+                                        let actions = picker_call_actions(self.session.live_mode);
                                         for (i, action) in actions.iter().enumerate() {
                                             let btn_rect = egui::Rect::from_center_size(
                                                 Pos2::new(
@@ -1143,7 +1143,7 @@ impl App {
             self.conversation_open = true;
             return;
         }
-        if !self.live_mode {
+        if !self.session.live_mode {
             let previous = self.selected_chat;
             self.write_back_conversation(previous);
         }
@@ -1550,15 +1550,16 @@ mod tests {
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here.
-        app.live = None;
-        app.live_mode = true;
+        app.session.live = None;
+        app.session.live_mode = true;
         app.calls.live_entries = vec![
             entry(11, 4, CallDirection::Incoming, true, 300),
             entry(12, 2, CallDirection::Outgoing, false, 200),
             entry(13, 4, CallDirection::Incoming, false, 100),
         ];
         app.calls.missed_only = true;
-        let source = call_log_source(app.live_mode, &app.calls.live_entries, &app.calls.entries);
+        let source =
+            call_log_source(app.session.live_mode, &app.calls.live_entries, &app.calls.entries);
         let rows = app.visible_call_rows(source);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].entry.id, 11, "only the missed entry survives the filter");
@@ -1652,7 +1653,7 @@ mod tests {
         let (_evt_tx, evt_rx) = std::sync::mpsc::channel::<backend::BackendEvent>();
         let mut jids = std::collections::HashMap::new();
         jids.insert(4, "6281234567890@s.whatsapp.net".to_owned());
-        app.live = Some(crate::live::LiveSession {
+        app.session.live = Some(crate::live::LiveSession {
             saved_contacts: std::collections::HashMap::new(),
             saved_contact_forms: std::collections::HashMap::new(),
             retired_contact_forms: std::collections::HashMap::new(),
@@ -1728,7 +1729,7 @@ mod tests {
             poll_ballots: std::collections::HashMap::new(),
             event_ballots: std::collections::HashMap::new(),
         });
-        app.live_mode = true;
+        app.session.live_mode = true;
         app.chats = core::model::demo_chats();
         (app, cmd_rx)
     }
@@ -1774,8 +1775,8 @@ mod tests {
         let ctx = eframe::egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(Args::parse(), &ctx);
-        app.live = None;
-        app.live_mode = false;
+        app.session.live = None;
+        app.session.live_mode = false;
         app.chats = core::model::demo_chats();
         app.selected_chat = 2;
         app.notice = None;
@@ -1859,9 +1860,10 @@ mod tests {
         let (mut app, _cmd_rx) = fake_call_app(&ctx);
         // A real live session, not the fake backend's test
         // mode: demo fixtures may not stand in as content.
-        app.live.as_mut().unwrap().fake = false;
+        app.session.live.as_mut().unwrap().fake = false;
         app.portrait = false;
-        app.live
+        app.session
+            .live
             .as_mut()
             .unwrap()
             .put_avatar_bytes("6281234567890@s.whatsapp.net".to_owned(), staged_png());
@@ -1885,8 +1887,8 @@ mod tests {
         let ctx = eframe::egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(Args::parse(), &ctx);
-        app.live = None;
-        app.live_mode = false;
+        app.session.live = None;
+        app.session.live_mode = false;
         app.portrait = false;
         app.chats = core::model::demo_chats();
         app.calls.entries = super::demo_call_log(1_700_000_000);
@@ -1908,9 +1910,9 @@ mod tests {
     fn call_photos_resolves_only_chats_with_a_picture() {
         let ctx = eframe::egui::Context::default();
         let (mut app, _cmd_rx) = fake_call_app(&ctx);
-        app.live.as_mut().unwrap().fake = false;
+        app.session.live.as_mut().unwrap().fake = false;
         {
-            let session = app.live.as_mut().unwrap();
+            let session = app.session.live.as_mut().unwrap();
             session.put_avatar_bytes("6281234567890@s.whatsapp.net".to_owned(), staged_png());
             // The Lake House group (chat 1) gets a JID and a
             // picture of its own; chat 7 gets a JID but no
@@ -1936,8 +1938,8 @@ mod tests {
         let ctx = eframe::egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(Args::parse(), &ctx);
-        app.live = None;
-        app.live_mode = false;
+        app.session.live = None;
+        app.session.live_mode = false;
         app.chats = core::model::demo_chats();
         let ids: Vec<u64> = super::demo_call_log(1_700_000_000).iter().map(|e| e.chat_id).collect();
         let via_funnel = app.call_photos(&ctx, &ids);

@@ -335,8 +335,8 @@ impl App {
                 egui::ScrollArea::vertical(),
                 |ui| {
                     ui.heading("Debug inspector");
-                    let status = if self.live_mode {
-                        match &self.live {
+                    let status = if self.session.live_mode {
+                        match &self.session.live {
                             Some(s) => format!("live · {:?}", s.status),
                             None => "live · starting".to_owned(),
                         }

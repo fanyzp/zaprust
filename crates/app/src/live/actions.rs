@@ -28,22 +28,22 @@ impl crate::state::App {
             c.favorite = favorite;
         }
         if flipped {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
         if let Some(c) = self.detached_chat.as_mut().filter(|c| c.id == chat_id) {
             c.favorite = favorite;
         }
-        if let Some(session) = &self.live {
-            if self.event_batch.active {
+        if let Some(session) = &self.session.live {
+            if self.session.event_batch.active {
                 // Same rule as apply_favorites_sync: the chat
                 // row may still be queued in this batch, and
                 // set_chat_favorite UPDATEs the row, so writing
                 // now would land nowhere. Queue the write; the
                 // batch flush applies it after the chat upserts.
                 if let Some(jid) = session.jids.get(&chat_id) {
-                    self.event_batch.favorite_writes.push((jid.clone(), favorite));
+                    self.session.event_batch.favorite_writes.push((jid.clone(), favorite));
                 }
             } else if let (Some(store), Some(jid)) = (&session.store, session.jids.get(&chat_id)) {
                 let _ = store.set_chat_favorite(jid, favorite);
@@ -60,6 +60,7 @@ impl crate::state::App {
     /// anywhere else (least of all from demo fixtures).
     pub(crate) fn apply_stored_favorites(&mut self) {
         let favorites: std::collections::HashSet<u64> = self
+            .session
             .live
             .as_ref()
             .and_then(|session| session.store.as_ref())
@@ -75,7 +76,7 @@ impl crate::state::App {
             chat.favorite = favorite;
         }
         if flipped {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
@@ -101,27 +102,27 @@ impl crate::state::App {
             chat.favorite = favorite;
         }
         if flipped {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
         if let Some(c) = self.detached_chat.as_mut() {
             c.favorite = favorites.contains(&c.id);
         }
-        if let Some(session) = &self.live {
+        if let Some(session) = &self.session.live {
             let writes: Vec<(String, bool)> = session
                 .jids
                 .iter()
                 .map(|(id, jid)| (jid.clone(), favorites.contains(id)))
                 .collect();
-            if self.event_batch.active {
+            if self.session.event_batch.active {
                 // The chat rows these flags belong to may still
                 // be queued in this very batch (a first link
                 // delivers the roster and the favorites together):
                 // set_chat_favorite UPDATEs the row, so writing
                 // now would land nowhere. The batch flush applies
                 // the flags after the chat upserts.
-                self.event_batch.favorite_writes.extend(writes);
+                self.session.event_batch.favorite_writes.extend(writes);
             } else if let Some(store) = &session.store {
                 for (jid, favorite) in &writes {
                     let _ = store.set_chat_favorite(jid, *favorite);
@@ -146,7 +147,7 @@ impl crate::state::App {
     ) {
         let chat_id = jid_id(chat_jid);
         let mid = message_id(chat_jid, proto_id);
-        if let Some(session) = &self.live {
+        if let Some(session) = &self.session.live {
             if session
                 .messages
                 .get(&chat_id)
@@ -163,7 +164,7 @@ impl crate::state::App {
             return;
         }
         let sender_name = sender_jid.as_deref().and_then(|jid| {
-            self.live.as_ref().and_then(|s| s.names_resolve(jid).map(str::to_owned))
+            self.session.live.as_ref().and_then(|s| s.names_resolve(jid).map(str::to_owned))
         });
         // The placeholder is its own kind, never a fake text
         // message: it carries no body, so nothing downstream
@@ -204,7 +205,7 @@ impl crate::state::App {
         // archive write-through are durable, while the
         // failure event that would roll them back can only
         // answer a command that left.
-        if in_chats && self.live.is_some() {
+        if in_chats && self.session.live.is_some() {
             if let Some(jid) = self.live_jid(chat_id) {
                 use backend::{BackendCommand, ChatAction};
                 if !self.send_backend_outcome(BackendCommand::ChatAction {
@@ -215,7 +216,7 @@ impl crate::state::App {
                 }
             }
         }
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             self.pending_lock_actions.entry(chat_id).or_insert(was_locked);
         }
         if let Some(c) = self.chats.iter_mut().find(|c| c.id == chat_id) {
@@ -227,7 +228,7 @@ impl crate::state::App {
         // flip (the early return above guarantees it is one)
         // is a roster change.
         if in_chats {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
@@ -246,7 +247,7 @@ impl crate::state::App {
     /// the code: the menu is only reachable where the chat is
     /// already visible.
     pub(crate) fn request_lock_chat(&mut self, chat_id: u64, locked: bool) {
-        if locked && self.lock_code.is_none() {
+        if locked && self.session.lock_code.is_none() {
             self.open_code_prompt(crate::state::CodePrompt::CreateThenLock(chat_id));
             return;
         }
@@ -256,18 +257,18 @@ impl crate::state::App {
     /// Opens the code prompt fresh: empty fields, no stale
     /// error.
     pub(crate) fn open_code_prompt(&mut self, prompt: crate::state::CodePrompt) {
-        self.code_prompt = Some(prompt);
-        self.code_entry.clear();
-        self.code_entry_repeat.clear();
-        self.code_error = None;
+        self.session.code_prompt = Some(prompt);
+        self.session.code_entry.clear();
+        self.session.code_entry_repeat.clear();
+        self.session.code_error = None;
     }
 
     /// Closes the code prompt and wipes the typed code.
     pub(crate) fn close_code_prompt(&mut self) {
-        self.code_prompt = None;
-        self.code_entry.clear();
-        self.code_entry_repeat.clear();
-        self.code_error = None;
+        self.session.code_prompt = None;
+        self.session.code_entry.clear();
+        self.session.code_entry_repeat.clear();
+        self.session.code_error = None;
     }
 
     /// Enters the locked-chats folder: the screen opens
@@ -277,8 +278,8 @@ impl crate::state::App {
     pub(crate) fn request_locked_folder(&mut self) {
         self.screen = crate::state::Screen::Locked;
         self.filter = core::filter::ChatFilter::Locked;
-        if !self.folder_unlocked {
-            self.open_code_prompt(if self.lock_code.is_some() {
+        if !self.session.folder_unlocked {
+            self.open_code_prompt(if self.session.lock_code.is_some() {
                 crate::state::CodePrompt::OpenFolder
             } else {
                 crate::state::CodePrompt::CreateThenFolder
@@ -292,33 +293,39 @@ impl crate::state::App {
     /// failed submit keeps the prompt open with its inline
     /// error.
     pub(crate) fn submit_code_prompt(&mut self) {
-        let Some(prompt) = self.code_prompt.clone() else {
+        let Some(prompt) = self.session.code_prompt.clone() else {
             return;
         };
         match prompt {
             crate::state::CodePrompt::OpenFolder => {
-                if self.lock_code.as_ref().is_some_and(|c| c.verify(&self.code_entry)) {
-                    self.folder_unlocked = true;
+                if self
+                    .session
+                    .lock_code
+                    .as_ref()
+                    .is_some_and(|c| c.verify(&self.session.code_entry))
+                {
+                    self.session.folder_unlocked = true;
                     self.close_code_prompt();
                 } else {
-                    self.code_error = Some(crate::state::CodeError::Wrong);
+                    self.session.code_error = Some(crate::state::CodeError::Wrong);
                 }
             }
             crate::state::CodePrompt::CreateThenFolder
             | crate::state::CodePrompt::CreateThenLock(_) => {
-                if self.code_entry.chars().count() < core::lockcode::MIN_CODE_LEN {
-                    self.code_error = Some(crate::state::CodeError::TooShort);
+                if self.session.code_entry.chars().count() < core::lockcode::MIN_CODE_LEN {
+                    self.session.code_error = Some(crate::state::CodeError::TooShort);
                     return;
                 }
-                if self.code_entry != self.code_entry_repeat {
-                    self.code_error = Some(crate::state::CodeError::Mismatch);
+                if self.session.code_entry != self.session.code_entry_repeat {
+                    self.session.code_error = Some(crate::state::CodeError::Mismatch);
                     return;
                 }
-                self.lock_code = Some(core::lockcode::LockCode::new(&self.code_entry));
+                self.session.lock_code =
+                    Some(core::lockcode::LockCode::new(&self.session.code_entry));
                 self.persist_settings();
                 match prompt {
                     crate::state::CodePrompt::CreateThenFolder => {
-                        self.folder_unlocked = true;
+                        self.session.folder_unlocked = true;
                     }
                     crate::state::CodePrompt::CreateThenLock(chat_id) => {
                         self.apply_lock_chat(chat_id, true);
@@ -357,7 +364,7 @@ impl crate::state::App {
         // The backend dispatch below only runs for a chat
         // found in the list: in live mode the detached slot
         // is always None, and the guard makes that explicit.
-        if in_chats && self.live.is_some() {
+        if in_chats && self.session.live.is_some() {
             if let Some(jid) = self.live_jid(chat_id) {
                 use backend::{BackendCommand, ChatAction};
                 let mut actions = Vec::new();
@@ -389,7 +396,7 @@ impl crate::state::App {
         // action owns. First change wins: a second action on the
         // same group while the first is unsettled rolls back to
         // the state before both, the last server-known state.
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             let snap =
                 (was_archived, was_pinned, was_muted, i64::try_from(was_mute_until).unwrap_or(0));
             if archived != was_archived {
@@ -425,7 +432,7 @@ impl crate::state::App {
         // the pre-action membership until some unrelated event
         // invalidated them.
         if in_chats && (archived != was_archived || pinned != was_pinned) {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
@@ -433,7 +440,7 @@ impl crate::state::App {
         // a chat found in the list reaches this write-through;
         // the detached fallback above is a local-only mutation.
         let snapshot = if in_chats {
-            self.live.as_ref().and_then(|session| {
+            self.session.live.as_ref().and_then(|session| {
                 let jid = session.jids.get(&chat_id)?.clone();
                 let ts = session.times.get(&chat_id).copied().unwrap_or(0);
                 let chat = self.chats.iter().find(|c| c.id == chat_id)?.clone();
@@ -442,7 +449,7 @@ impl crate::state::App {
         } else {
             None
         };
-        if let (Some((chat, jid, ts)), Some(session)) = (snapshot, &self.live) {
+        if let (Some((chat, jid, ts)), Some(session)) = (snapshot, &self.session.live) {
             if let Some(store) = &session.store {
                 let _ = store.upsert_chat(&self.chat_row_to_live(&chat, &jid, ts));
             }
@@ -462,14 +469,14 @@ impl crate::state::App {
         // persists through the archive, while the failure
         // event that would roll it back can only answer a
         // command that left.
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             if let Some(jid) = self.live_jid(chat_id) {
                 if !self.send_backend_outcome(BackendCommand::MarkChatUnread { chat_jid: jid }) {
                     return;
                 }
             }
         }
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             self.pending_unread.entry(chat_id).or_insert(current);
         }
         self.apply_chat_read_changed(chat_id, false, current);
@@ -495,7 +502,7 @@ impl crate::state::App {
             }
             self.pending_clears.insert(chat_id, keep_starred);
             self.notice = Some(Notice::busy(crate::i18n::t("notice.clearing_chat")));
-        } else if !self.live_mode {
+        } else if !self.session.live_mode {
             // Demo mode: the chat's messages live in the model
             // itself; the same keep-starred rule applies.
             if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
@@ -522,7 +529,7 @@ impl crate::state::App {
             }
             self.pending_chat_deletes.insert(chat_id);
             self.notice = Some(Notice::busy(crate::i18n::t("notice.deleting_chat")));
-        } else if self.live_mode {
+        } else if self.session.live_mode {
             // A live session whose address book does not know
             // this chat: nothing to delete against, and no
             // silent pretend-delete.
@@ -566,7 +573,7 @@ impl crate::state::App {
         // persists through the archive, while the failure
         // event that would roll it back can only answer a
         // command that left.
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             if let Some(jid) = self.live_jid(chat_id) {
                 if !self.send_backend_outcome(BackendCommand::ChatAction { chat_jid: jid, action })
                 {
@@ -576,7 +583,7 @@ impl crate::state::App {
         }
         // The mute snapshot a ChatActionFailed restores,
         // taken before the mirror moves (see apply_chat_action).
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             if let Some(c) = self.chats.iter().find(|c| c.id == chat_id) {
                 let snap =
                     (c.archived, c.pinned, c.muted, i64::try_from(c.mute_until).unwrap_or(0));
@@ -605,7 +612,7 @@ impl crate::state::App {
     /// pending echo instead. Demo mode appends the card
     /// locally, the way the demo's other sends land.
     pub(crate) fn send_contact_card(&mut self, chat_id: u64, name: &str, phone: &str) {
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             if let Some(jid) = self.live_jid(chat_id) {
                 let ephemeral_secs =
                     self.chats.iter().find(|c| c.id == chat_id).map_or(0, |c| c.ephemeral_secs);
@@ -635,7 +642,7 @@ impl crate::state::App {
                     self.notice = Some(Notice::busy(crate::i18n::t("notice.sending_contact")));
                 }
             }
-        } else if !self.live_mode {
+        } else if !self.session.live_mode {
             // Demo mode: append the card locally, the shape the
             // demo's other sends take (the location send in
             // attach.rs is the model).
@@ -658,7 +665,7 @@ impl crate::state::App {
 
     /// The live JID for a chat id, when known.
     pub(crate) fn live_jid(&self, chat_id: u64) -> Option<String> {
-        self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned())
+        self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned())
     }
 
     /// Asks the phone for the page of history older than the
@@ -678,7 +685,7 @@ impl crate::state::App {
     /// and an exhausted channel is never re-asked.
     pub(crate) fn fetch_channel_page(&mut self, jid: &str, before: Option<u64>) {
         let chat_id = jid_id(jid);
-        let idle = self.live.as_ref().is_some_and(|session| {
+        let idle = self.session.live.as_ref().is_some_and(|session| {
             !matches!(
                 session.channel_history.get(&chat_id),
                 Some(HistoryFetch::Fetching) | Some(HistoryFetch::Exhausted)
@@ -692,7 +699,7 @@ impl crate::state::App {
             count: 30,
             before,
         }) {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.channel_history.insert(chat_id, HistoryFetch::Fetching);
             }
         }
@@ -710,9 +717,10 @@ impl crate::state::App {
         // The role drives the composer; if this channel's
         // metadata has not landed yet, ask for the list that
         // carries it.
-        let meta_missing = self.live.as_ref().is_some_and(|s| !s.channel_meta.contains_key(&jid));
+        let meta_missing =
+            self.session.live.as_ref().is_some_and(|s| !s.channel_meta.contains_key(&jid));
         if meta_missing && self.send_backend_outcome(BackendCommand::FetchChannels) {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.channels_list_requested = true;
             }
         }
@@ -725,16 +733,17 @@ impl crate::state::App {
         // apply path writes it into channel_meta, so the
         // header upgrades to the fetched count.
         let info_unrequested =
-            self.live.as_ref().is_some_and(|s| !s.channel_info_requested.contains(&jid));
+            self.session.live.as_ref().is_some_and(|s| !s.channel_info_requested.contains(&jid));
         if info_unrequested
             && self.send_backend_outcome(BackendCommand::FetchChannelInfo { jid: jid.clone() })
         {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.channel_info_requested.insert(jid.clone());
             }
         }
         self.send_backend(BackendCommand::WatchChannel { jid: jid.clone() });
-        let idle = self.live.as_ref().is_some_and(|s| !s.channel_history.contains_key(&chat_id));
+        let idle =
+            self.session.live.as_ref().is_some_and(|s| !s.channel_history.contains_key(&chat_id));
         if idle {
             self.fetch_channel_page(&jid, None);
         }
@@ -748,7 +757,7 @@ impl crate::state::App {
         let Some(jid) = self.live_jid(chat_id) else {
             return;
         };
-        let before = self.live.as_ref().and_then(|s| {
+        let before = self.session.live.as_ref().and_then(|s| {
             s.server_ids.keys().filter(|(cid, _)| *cid == chat_id).map(|(_, sid)| *sid).min()
         });
         self.fetch_channel_page(&jid, before);
@@ -765,6 +774,7 @@ impl crate::state::App {
         use sha2::Digest as _;
         let chat_id = jid_id(&counters.jid);
         let Some(mid) = self
+            .session
             .live
             .as_ref()
             .and_then(|s| s.server_ids.get(&(chat_id, counters.server_id)).copied())
@@ -772,7 +782,7 @@ impl crate::state::App {
             return;
         };
         let mut changed = false;
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if let Some(msgs) = session.messages.get_mut(&chat_id) {
                 if let Some((_, msg)) = msgs.iter_mut().find(|(_, m)| m.id == mid) {
                     msg.reactions = counters.reactions.clone();
@@ -817,7 +827,7 @@ impl crate::state::App {
                 *my_votes = votes.to_vec();
             }
         }
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if let Some(msgs) = session.messages.get_mut(&chat_id) {
                 if let Some((_, msg)) = msgs.iter_mut().find(|(_, m)| m.id == msg_id) {
                     apply(msg, votes);
@@ -852,7 +862,7 @@ impl crate::state::App {
     /// timestamp alone, so a same-timestamp row can straddle
     /// the boundary in both.
     pub(crate) fn load_older_from_store(&mut self, chat_id: u64) -> usize {
-        let boundary = self.live.as_ref().and_then(|session| {
+        let boundary = self.session.live.as_ref().and_then(|session| {
             let jid = session.jids.get(&chat_id)?.clone();
             let (oldest_ts, oldest_pid) = match session.messages.get(&chat_id) {
                 Some(rows) if !rows.is_empty() => {
@@ -864,6 +874,7 @@ impl crate::state::App {
                     // the page covers its whole timestamp and
                     // the ID filter below drops the duplicates.
                     let pid = self
+                        .session
                         .protocol_ids
                         .get(&m.id)
                         .cloned()
@@ -880,14 +891,14 @@ impl crate::state::App {
         let Some((jid, before_ts, before_pid)) = boundary else {
             return 0;
         };
-        let page = self.live.as_ref().and_then(|session| {
+        let page = self.session.live.as_ref().and_then(|session| {
             session.store.as_ref()?.messages_before(&jid, before_ts, &before_pid, MIRROR_PAGE).ok()
         });
         let Some(page) = page else {
             return 0;
         };
         let page_len = page.len();
-        let Some(mut session) = self.live.take() else {
+        let Some(mut session) = self.session.live.take() else {
             return 0;
         };
         session.paged_chats.insert(chat_id);
@@ -924,7 +935,7 @@ impl crate::state::App {
             session.messages.insert(chat_id, merged);
             session.rebuild_msg_index(chat_id);
         }
-        self.live = Some(session);
+        self.session.live = Some(session);
         for cmd in poll_secrets {
             self.send_backend(cmd);
         }
@@ -945,7 +956,8 @@ impl crate::state::App {
     /// page or stops.
     pub(crate) fn page_chat_fully(&mut self, chat_id: u64) {
         loop {
-            let done = self.live.as_ref().is_some_and(|s| s.paged_to_start.contains(&chat_id));
+            let done =
+                self.session.live.as_ref().is_some_and(|s| s.paged_to_start.contains(&chat_id));
             if done || self.load_older_from_store(chat_id) == 0 {
                 return;
             }
@@ -953,10 +965,10 @@ impl crate::state::App {
     }
 
     pub(crate) fn request_older_page(&mut self, chat_id: u64) {
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             session.history_armed.remove(&chat_id);
         }
-        let anchor = self.live.as_ref().and_then(|session| {
+        let anchor = self.session.live.as_ref().and_then(|session| {
             let jid = session.jids.get(&chat_id)?.clone();
             let store = session.store.as_ref()?;
             let rows = store.messages(&jid).ok()?;
@@ -978,7 +990,7 @@ impl crate::state::App {
             oldest_from_me,
             oldest_timestamp_ms: oldest_ts.saturating_mul(1000),
         }) {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.history.insert(chat_id, HistoryFetch::Fetching);
             }
         }
@@ -1019,7 +1031,7 @@ impl crate::state::App {
         self.new_chat.error = None;
         let known = |jid: &str| {
             let id = jid_id(jid);
-            self.live.as_ref().is_some_and(|s| s.jids.contains_key(&id)).then_some(id)
+            self.session.live.as_ref().is_some_and(|s| s.jids.contains_key(&id)).then_some(id)
         };
         let existing = known(&chat.jid).or_else(|| alt_jid.as_deref().and_then(known));
         let target = match existing {
@@ -1067,7 +1079,7 @@ impl crate::state::App {
     pub(crate) fn new_chat_contacts(&self) -> Vec<crate::state::NewChatContact> {
         let own_jids = self.own_jids();
         let own: Vec<&str> = own_jids.iter().map(String::as_str).collect();
-        let session = self.live.as_ref();
+        let session = self.session.live.as_ref();
         let mut out: Vec<crate::state::NewChatContact> = Vec::new();
         // Canonical saved-contact keys the roster pass has
         // already represented, so the saved pass does not
@@ -1205,7 +1217,8 @@ impl crate::state::App {
         let own: Vec<&str> = own_jids.iter().map(String::as_str).collect();
         let own_name = self.own_display_name();
         let found = self.chats.iter().find(|chat| {
-            let jid = self.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
+            let jid =
+                self.session.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
             crate::chat_list::is_self_chat(chat, &own, jid, &own_name)
         });
         if let Some(chat) = found {
@@ -1369,11 +1382,11 @@ mod channel_tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(Args::parse(), &ctx);
-        app.live_start_error = None;
-        app.logged_out = false;
+        app.session.live_start_error = None;
+        app.session.logged_out = false;
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<BackendCommand>();
         let (evt_tx, evt_rx) = std::sync::mpsc::channel::<BackendEvent>();
-        app.live = Some(LiveSession {
+        app.session.live = Some(LiveSession {
             saved_contacts: std::collections::HashMap::new(),
             saved_contact_forms: std::collections::HashMap::new(),
             retired_contact_forms: std::collections::HashMap::new(),
@@ -1449,14 +1462,14 @@ mod channel_tests {
             paged_chats: std::collections::HashSet::new(),
             paged_to_start: std::collections::HashSet::new(),
         });
-        app.live_mode = true;
+        app.session.live_mode = true;
         (app, evt_tx, ctx, cmd_rx)
     }
 
     pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
         for _ in 0..512 {
             app.poll_backend(ctx);
-            if app.event_queue.is_empty() && !app.event_batch.flush_pending {
+            if app.session.event_queue.is_empty() && !app.session.event_batch.flush_pending {
                 return;
             }
             // Yield between polls: the deferred archive load
@@ -1551,7 +1564,8 @@ mod channel_tests {
     }
 
     pub(super) fn mirror_message(app: &App, chat_id: u64, mid: u64) -> Message {
-        app.live
+        app.session
+            .live
             .as_ref()
             .unwrap()
             .messages
@@ -1572,7 +1586,7 @@ mod channel_tests {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         let chat_id = open_channel(&mut app, &tx, &ctx, CHANNEL_JID);
         assert_eq!(
-            app.live.as_ref().unwrap().channel_history.get(&chat_id),
+            app.session.live.as_ref().unwrap().channel_history.get(&chat_id),
             Some(&HistoryFetch::Fetching),
             "opening a channel starts its first history page"
         );
@@ -1587,7 +1601,7 @@ mod channel_tests {
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        let session = app.live.as_ref().unwrap();
+        let session = app.session.live.as_ref().unwrap();
         assert_eq!(
             session.channel_meta.get(CHANNEL_JID).map(|m| m.followers),
             Some(12_483),
@@ -1606,7 +1620,7 @@ mod channel_tests {
         .unwrap();
         drain_all(&mut app, &ctx);
         assert_eq!(
-            app.live.as_ref().unwrap().channel_history.get(&chat_id),
+            app.session.live.as_ref().unwrap().channel_history.get(&chat_id),
             Some(&HistoryFetch::Exhausted),
             "the last page latches the history as exhausted"
         );
@@ -1649,7 +1663,7 @@ mod channel_tests {
         .unwrap();
         drain_all(&mut app, &ctx);
         assert_eq!(
-            app.live.as_ref().unwrap().channel_meta.get(CHANNEL_JID).map(|m| m.followers),
+            app.session.live.as_ref().unwrap().channel_meta.get(CHANNEL_JID).map(|m| m.followers),
             Some(12_483),
             "the per-channel answer replaces the list-grade count"
         );
@@ -1792,7 +1806,7 @@ mod channel_tests {
         assert!(!app.channel_create_open, "the form closes");
         assert_eq!(app.selected_chat, jid_id(OWN_JID), "the new channel opens");
         assert_eq!(
-            app.live.as_ref().unwrap().channel_meta.get(OWN_JID).map(|m| m.role),
+            app.session.live.as_ref().unwrap().channel_meta.get(OWN_JID).map(|m| m.role),
             Some(backend::LiveChannelRole::Owner),
             "the created metadata is cached"
         );
@@ -1838,17 +1852,17 @@ mod channel_tests {
     #[test]
     pub(super) fn code_prompt_gates_the_locked_folder() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
-        app.lock_code = Some(core::lockcode::LockCode::new("2468"));
-        app.code_prompt = Some(crate::state::CodePrompt::OpenFolder);
-        app.code_entry = "0000".to_owned();
+        app.session.lock_code = Some(core::lockcode::LockCode::new("2468"));
+        app.session.code_prompt = Some(crate::state::CodePrompt::OpenFolder);
+        app.session.code_entry = "0000".to_owned();
         app.submit_code_prompt();
-        assert!(!app.folder_unlocked, "a wrong code keeps the folder shut");
-        assert_eq!(app.code_error, Some(crate::state::CodeError::Wrong));
-        assert!(app.code_prompt.is_some(), "the prompt stays for another try");
-        app.code_entry = "2468".to_owned();
+        assert!(!app.session.folder_unlocked, "a wrong code keeps the folder shut");
+        assert_eq!(app.session.code_error, Some(crate::state::CodeError::Wrong));
+        assert!(app.session.code_prompt.is_some(), "the prompt stays for another try");
+        app.session.code_entry = "2468".to_owned();
         app.submit_code_prompt();
-        assert!(app.folder_unlocked, "the right code opens the folder");
-        assert!(app.code_prompt.is_none());
+        assert!(app.session.folder_unlocked, "the right code opens the folder");
+        assert!(app.session.code_prompt.is_none());
     }
 
     /// Rows 103/126: creating the code from the folder prompt
@@ -1857,21 +1871,21 @@ mod channel_tests {
     #[test]
     pub(super) fn code_prompt_create_flow_sets_the_code() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
-        app.code_prompt = Some(crate::state::CodePrompt::CreateThenFolder);
-        app.code_entry = "12".to_owned();
-        app.code_entry_repeat = "12".to_owned();
+        app.session.code_prompt = Some(crate::state::CodePrompt::CreateThenFolder);
+        app.session.code_entry = "12".to_owned();
+        app.session.code_entry_repeat = "12".to_owned();
         app.submit_code_prompt();
-        assert_eq!(app.code_error, Some(crate::state::CodeError::TooShort));
-        assert!(app.lock_code.is_none());
-        app.code_entry = "2468".to_owned();
-        app.code_entry_repeat = "2469".to_owned();
+        assert_eq!(app.session.code_error, Some(crate::state::CodeError::TooShort));
+        assert!(app.session.lock_code.is_none());
+        app.session.code_entry = "2468".to_owned();
+        app.session.code_entry_repeat = "2469".to_owned();
         app.submit_code_prompt();
-        assert_eq!(app.code_error, Some(crate::state::CodeError::Mismatch));
-        assert!(app.lock_code.is_none());
-        app.code_entry_repeat = "2468".to_owned();
+        assert_eq!(app.session.code_error, Some(crate::state::CodeError::Mismatch));
+        assert!(app.session.lock_code.is_none());
+        app.session.code_entry_repeat = "2468".to_owned();
         app.submit_code_prompt();
-        assert!(app.lock_code.is_some(), "the matching code is set");
-        assert!(app.folder_unlocked, "and the folder opens");
+        assert!(app.session.lock_code.is_some(), "the matching code is set");
+        assert!(app.session.folder_unlocked, "and the folder opens");
     }
 
     /// Row 126: the lock code and the app lock flag survive
@@ -1880,17 +1894,17 @@ mod channel_tests {
     #[test]
     pub(super) fn lock_settings_survive_the_round_trip() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
-        app.lock_code = Some(core::lockcode::LockCode::new("2468"));
-        app.app_lock_enabled = true;
+        app.session.lock_code = Some(core::lockcode::LockCode::new("2468"));
+        app.session.app_lock_enabled = true;
         let doc = app.settings_json();
         let (mut fresh, _tx2, _ctx2, _rx2) = live_app();
         fresh.apply_settings_document(&doc);
         assert!(
-            fresh.lock_code.as_ref().is_some_and(|c| c.verify("2468")),
+            fresh.session.lock_code.as_ref().is_some_and(|c| c.verify("2468")),
             "the digest round-trips and still verifies"
         );
-        assert!(fresh.app_lock_enabled);
-        assert!(fresh.app_locked_now, "the app lock arms at load");
+        assert!(fresh.session.app_lock_enabled);
+        assert!(fresh.session.app_locked_now, "the app lock arms at load");
         assert!(fresh.settings_json().get("lock_salt").is_some());
         assert!(
             fresh.settings_json().get("lock_hash").and_then(|v| v.as_str()).is_some(),
@@ -1960,10 +1974,10 @@ mod channel_tests {
         };
         for i in 401..=450 {
             let row = live_row(i);
-            app.protocol_ids.insert(message_id(jid, &row.id), row.id.clone());
+            app.session.protocol_ids.insert(message_id(jid, &row.id), row.id.clone());
         }
         {
-            let session = app.live.as_mut().unwrap();
+            let session = app.session.live.as_mut().unwrap();
             let store = session.store.as_ref().unwrap();
             for i in 1..=450 {
                 store.upsert_message(&live_row(i), 0).unwrap();
@@ -1981,7 +1995,7 @@ mod channel_tests {
         assert_eq!(app.load_older_from_store(chat_id), 200, "one bounded page");
         assert_eq!(app.load_older_from_store(chat_id), 200, "the next page back");
         assert_eq!(app.load_older_from_store(chat_id), 0, "the archive is exhausted");
-        let session = app.live.as_mut().unwrap();
+        let session = app.session.live.as_mut().unwrap();
         assert!(session.paged_to_start.contains(&chat_id), "exhaustion is latched");
         assert!(session.paged_chats.contains(&chat_id), "the window counts as extended");
         let rows = &session.messages[&chat_id];
@@ -2051,8 +2065,8 @@ mod new_chat_tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(Args::for_test(), &ctx);
-        app.live = None;
-        app.live_mode = false;
+        app.session.live = None;
+        app.session.live_mode = false;
         let contacts = app.new_chat_contacts();
         assert!(!contacts.is_empty(), "the demo roster has people");
         let mut seen = std::collections::HashSet::new();

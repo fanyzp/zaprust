@@ -9,7 +9,7 @@ impl App {
         // the ballot is the set of option names, keyed by the
         // update's server ID, with its own settle/rollback
         // pair.
-        if self.live_mode {
+        if self.session.live_mode {
             if let Some(jid) = self.live_jid(self.selected_chat) {
                 if jid.ends_with("@newsletter") {
                     self.vote_channel_poll(msg_id, idx);
@@ -37,10 +37,10 @@ impl App {
                 }
                 _ => None,
             });
-        if self.live_mode {
+        if self.session.live_mode {
             if let (Some(jid), Some(proto)) = (
-                self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
-                self.protocol_ids.get(&msg_id).cloned(),
+                self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
+                self.session.protocol_ids.get(&msg_id).cloned(),
             ) {
                 let Some((new_opts, new_mine)) = computed else {
                     return;
@@ -79,7 +79,7 @@ impl App {
         }
         // Mirror into the stored chat (demo) so the vote survives a
         // chat switch.
-        if !self.live_mode {
+        if !self.session.live_mode {
             if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
                 if let Some(msg) = chat.messages.iter_mut().find(|m| m.id == msg_id) {
                     if let MessageKind::Poll { options, multiple, my_votes, .. } = &mut msg.kind {
@@ -105,7 +105,7 @@ impl App {
         let Some(jid) = self.live_jid(chat_id) else {
             return;
         };
-        let server_id = self.live.as_ref().and_then(|s| {
+        let server_id = self.session.live.as_ref().and_then(|s| {
             s.server_ids
                 .iter()
                 .find(|((cid, _), mid)| *cid == chat_id && **mid == msg_id)
@@ -160,7 +160,7 @@ impl App {
         }
         // Mirror the optimistic vote into the session store,
         // the conversation's source on the next sync.
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             session.pending_channel_votes.entry(msg_id).or_insert(previous);
             if let Some(msgs) = session.messages.get_mut(&chat_id) {
                 if let Some((_, msg)) = msgs.iter_mut().find(|(_, m)| m.id == msg_id) {
@@ -193,9 +193,11 @@ impl App {
             self.composer.poll_draft = Some(draft);
             return;
         }
-        if self.live_mode {
+        if self.session.live_mode {
             let chat_id = self.selected_chat;
-            if let Some(jid) = self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()) {
+            if let Some(jid) =
+                self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned())
+            {
                 let sent = self.send_backend_outcome(BackendCommand::CreatePoll {
                     chat_jid: jid,
                     question: draft.question.trim().to_owned(),

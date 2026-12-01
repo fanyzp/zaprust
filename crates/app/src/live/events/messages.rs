@@ -66,7 +66,7 @@ pub(super) fn try_apply(
             // only the scheduling is split.
             let (message_ids, remainder) = split_receipt_ids(message_ids, MAX_EVENTS_PER_FRAME);
             if !remainder.is_empty() {
-                app.event_queue.push_front(BackendEvent::Receipt {
+                app.session.event_queue.push_front(BackendEvent::Receipt {
                     chat_jid: chat_jid.clone(),
                     message_ids: remainder,
                     kind,
@@ -108,10 +108,10 @@ pub(super) fn try_apply(
                 // First sight of this message's history:
                 // record the insertion order the size cap
                 // prunes by.
-                if !app.receipt_log.contains_key(&mid) {
-                    app.receipt_log_order.push_back(mid);
+                if !app.session.receipt_log.contains_key(&mid) {
+                    app.session.receipt_log_order.push_back(mid);
                 }
-                let log = app.receipt_log.entry(mid).or_default();
+                let log = app.session.receipt_log.entry(mid).or_default();
                 log.push((kind, fmt_time(at)));
                 // The receipt log only feeds the message-info
                 // popover; keep it bounded.
@@ -125,7 +125,7 @@ pub(super) fn try_apply(
                 // bound, so the position index can follow the
                 // bind once the vec borrow ends.
                 let mut bound_echo: Option<(usize, u64)> = None;
-                if let Some(session) = &mut app.live {
+                if let Some(session) = &mut app.session.live {
                     // The receipt names one message: find it
                     // through the position index instead of
                     // scanning the chat's whole vec per ID
@@ -143,8 +143,9 @@ pub(super) fn try_apply(
                                 };
                                 if m.delivery.is_some_and(|cur| rank(delivery) > rank(cur)) {
                                     m.delivery = Some(delivery);
-                                    if app.event_batch.active {
-                                        app.event_batch
+                                    if app.session.event_batch.active {
+                                        app.session
+                                            .event_batch
                                             .record_delivery(mid, backend_delivery(delivery));
                                     }
                                 }
@@ -161,7 +162,7 @@ pub(super) fn try_apply(
                         // expiry), and binding a fresh pending
                         // echo to its receipt would move the
                         // echo onto the wrong message.
-                        if !applied && !app.protocol_ids.contains_key(&mid) {
+                        if !applied && !app.session.protocol_ids.contains_key(&mid) {
                             // The library does not always upsert our
                             // own sends back, so the local echo (a
                             // Sending clock with no protocol id) would
@@ -197,9 +198,10 @@ pub(super) fn try_apply(
                                 }
                                 echo.id = mid;
                                 bound_echo = Some((pos, old_id));
-                                app.protocol_ids.insert(mid, pid.clone());
-                                if app.event_batch.active {
-                                    app.event_batch
+                                app.session.protocol_ids.insert(mid, pid.clone());
+                                if app.session.event_batch.active {
+                                    app.session
+                                        .event_batch
                                         .record_delivery(mid, backend_delivery(delivery));
                                 }
                             }
@@ -228,7 +230,7 @@ pub(super) fn try_apply(
             // receipts already proved. Inside a batch the
             // writes queue and land in one transaction at
             // the flush instead of one commit per ID
-            if let Some(session) = &app.live {
+            if let Some(session) = &app.session.live {
                 if session.store.is_some() {
                     let state = match kind {
                         ReceiptKind::Sent => backend::DeliveryState::Sent,
@@ -249,9 +251,9 @@ pub(super) fn try_apply(
                     } else {
                         state
                     };
-                    if app.event_batch.active {
+                    if app.session.event_batch.active {
                         for pid in &message_ids {
-                            app.event_batch.delivery_writes.push((
+                            app.session.event_batch.delivery_writes.push((
                                 chat_jid.clone(),
                                 pid.clone(),
                                 state,
@@ -275,10 +277,14 @@ pub(super) fn try_apply(
             // restored the mirror row without restoring
             // the memo, so without this the leg never runs.
             if !app.preview_sources.contains_key(&chat_id) {
-                let cold =
-                    app.live.as_ref().and_then(|session| session.messages.get(&chat_id)).and_then(
-                        |rows| rows.iter().max_by_key(|(ts, _)| *ts).map(|(ts, m)| (*ts, m.id)),
-                    );
+                let cold = app
+                    .session
+                    .live
+                    .as_ref()
+                    .and_then(|session| session.messages.get(&chat_id))
+                    .and_then(|rows| {
+                        rows.iter().max_by_key(|(ts, _)| *ts).map(|(ts, m)| (*ts, m.id))
+                    });
                 if let Some(source) = cold {
                     app.preview_sources.insert(chat_id, source);
                 }
@@ -286,6 +292,7 @@ pub(super) fn try_apply(
             if let Some((_, source)) = app.preview_sources.get(&chat_id).copied() {
                 if message_ids.iter().any(|pid| message_id(&chat_jid, pid) == source) {
                     let delivery = app
+                        .session
                         .live
                         .as_ref()
                         .and_then(|session| session.messages.get(&chat_id))
@@ -346,7 +353,7 @@ pub(super) fn try_apply(
                     }
                     let counts = count_reactions(actors);
                     if let Some(entry) =
-                        app.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id))
+                        app.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id))
                     {
                         for (_, m) in entry.iter_mut() {
                             if m.id == mid {
@@ -376,9 +383,9 @@ pub(super) fn try_apply(
                 // directly.
                 let counts = app.reaction_actors.get(&key).map(count_reactions).unwrap_or_default();
                 let mine = app.my_reactions.get(&mid).cloned();
-                if app.event_batch.active {
+                if app.session.event_batch.active {
                     let mut queued = false;
-                    for write in &mut app.event_batch.store_writes {
+                    for write in &mut app.session.event_batch.store_writes {
                         if write.chat_jid == chat_jid && write.id == pid {
                             write.reactions = counts.clone();
                             write.my_reaction = mine.clone();
@@ -386,7 +393,7 @@ pub(super) fn try_apply(
                         }
                     }
                     if !queued {
-                        app.event_batch.deferred_writes.push(
+                        app.session.event_batch.deferred_writes.push(
                             DeferredStoreWrite::SetMessageReactions {
                                 chat_jid: chat_jid.clone(),
                                 message_id: pid.clone(),
@@ -395,7 +402,8 @@ pub(super) fn try_apply(
                             },
                         );
                     }
-                } else if let Some(store) = app.live.as_ref().and_then(|s| s.store.as_ref()) {
+                } else if let Some(store) = app.session.live.as_ref().and_then(|s| s.store.as_ref())
+                {
                     let _ = store.set_message_reactions(&chat_jid, &pid, &counts, mine.as_deref());
                 }
                 if app.selected_chat == chat_id {
@@ -514,7 +522,9 @@ pub(super) fn try_apply(
                 // The edit never reached the server: the
                 // message keeps its previous body, in the
                 // session mirror and the open view alike.
-                if let Some(entry) = app.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+                if let Some(entry) =
+                    app.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id))
+                {
                     for (_, m) in entry.iter_mut() {
                         if m.id == mid {
                             m.body = body.clone();
@@ -537,7 +547,9 @@ pub(super) fn try_apply(
                 // The revoke never reached the server: the
                 // message is not deleted for anyone, so its
                 // deleted flag goes back to what it was.
-                if let Some(entry) = app.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+                if let Some(entry) =
+                    app.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id))
+                {
                     for (_, m) in entry.iter_mut() {
                         if m.id == mid {
                             m.deleted = previous;
@@ -741,7 +753,9 @@ pub(super) fn try_apply(
             let mid = message_id(&chat_jid, &pid);
             app.pending_edits.remove(&mid);
             let mut mirrored = false;
-            if let Some(entry) = app.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+            if let Some(entry) =
+                app.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id))
+            {
                 for (_, m) in entry.iter_mut() {
                     if m.id == mid {
                         m.body = new_body.clone();
@@ -767,8 +781,8 @@ pub(super) fn try_apply(
             // the archive keeps the pre-edit body and a
             // restart silently reverts the edit.
             let mut queued = false;
-            if app.event_batch.active {
-                for write in &mut app.event_batch.store_writes {
+            if app.session.event_batch.active {
+                for write in &mut app.session.event_batch.store_writes {
                     if write.chat_jid == chat_jid && write.id == pid {
                         write.body = new_body.clone();
                         write.edited = true;
@@ -780,7 +794,7 @@ pub(super) fn try_apply(
                 }
             }
             if !queued {
-                if app.event_batch.active {
+                if app.session.event_batch.active {
                     // Same deferral as an event edit's
                     // fields: the message's own upsert may
                     // still be queued in this batch, so the
@@ -788,14 +802,16 @@ pub(super) fn try_apply(
                     // then recomputes the preview from the
                     // archive under the same content rule
                     // as the event path.
-                    app.event_batch.deferred_writes.push(DeferredStoreWrite::SetMessageBody {
-                        chat_jid: chat_jid.clone(),
-                        message_id: pid.clone(),
-                        body: new_body.clone(),
-                    });
+                    app.session.event_batch.deferred_writes.push(
+                        DeferredStoreWrite::SetMessageBody {
+                            chat_jid: chat_jid.clone(),
+                            message_id: pid.clone(),
+                            body: new_body.clone(),
+                        },
+                    );
                 } else {
                     let mut body_write_error = None;
-                    if let Some(store) = app.live.as_ref().and_then(|s| s.store.as_ref()) {
+                    if let Some(store) = app.session.live.as_ref().and_then(|s| s.store.as_ref()) {
                         if let Err(error) = store.set_message_body(&chat_jid, &pid, &new_body) {
                             body_write_error = Some(error);
                         }
@@ -824,11 +840,12 @@ pub(super) fn try_apply(
                 // body: the flush's recompute, not this
                 // refresh, moves the preview.
                 let mirror_empty = app
+                    .session
                     .live
                     .as_ref()
                     .and_then(|s| s.messages.get(&chat_id))
                     .is_none_or(|msgs| msgs.is_empty());
-                if mirror_empty && !app.event_batch.active {
+                if mirror_empty && !app.session.event_batch.active {
                     app.refresh_preview_from_archive(chat_id);
                 }
             }
@@ -946,7 +963,7 @@ pub(super) fn try_apply(
             // The removal shifted every row after the deleted
             // chat: rebuild the position map from the list as
             // it now stands.
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.rebuild_chat_positions(&app.chats);
                 if was_present {
                     session.note_roster_change();
@@ -1045,9 +1062,9 @@ pub(super) fn try_apply(
                 // The toggle never reached the server: the
                 // set (and its persisted copy) goes back.
                 if previous {
-                    app.blocked_chats.insert(chat_id);
+                    app.session.blocked_chats.insert(chat_id);
                 } else {
-                    app.blocked_chats.remove(&chat_id);
+                    app.session.blocked_chats.remove(&chat_id);
                 }
                 app.persist_blocked_chats();
             }
@@ -1060,7 +1077,8 @@ pub(super) fn try_apply(
             // A ZIP export gathering this document settles
             // its item with the saved file; its notice is
             // the export's own, not a per-file Saved line.
-            let for_export = app.zip_gather.as_ref().is_some_and(|g| g.waiting == Some(mid));
+            let for_export =
+                app.session.zip_gather.as_ref().is_some_and(|g| g.waiting == Some(mid));
             if for_export {
                 app.zip_collect_file(mid, ZipKind::Document, std::path::PathBuf::from(&path));
             } else {
@@ -1116,7 +1134,7 @@ pub(super) fn try_apply(
                     // session's viewing, like a view-once
                     // photo's pixels stay until the viewer
                     // closes.
-                    if app.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&mid)) {
+                    if app.session.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&mid)) {
                         app.mark_view_once_opened(mid);
                         app.drop_sticker_ref(mid);
                     }
@@ -1147,7 +1165,7 @@ pub(super) fn try_apply(
             // disarmed until the stream scrolls away from
             // the top again.
             let id = jid_id(&chat_jid);
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 if end_of_history {
                     session.history.insert(id, HistoryFetch::Exhausted);
                 } else {
@@ -1155,7 +1173,7 @@ pub(super) fn try_apply(
                 }
                 session.history_armed.remove(&id);
             }
-            if app.selected_chat == id && app.live_mode {
+            if app.selected_chat == id && app.session.live_mode {
                 app.sync_conversation();
             }
         }
@@ -1170,10 +1188,10 @@ pub(super) fn try_apply(
             // is kept for unopened chats, by decision, not
             // by omission.
             let id = jid_id(&chat_jid);
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.history.remove(&id);
             }
-            if app.selected_chat == id && app.live_mode {
+            if app.selected_chat == id && app.session.live_mode {
                 app.notice = Some(Notice::error(message));
             }
         }
@@ -1183,7 +1201,7 @@ pub(super) fn try_apply(
             // session's references and the archive, so later
             // fetches and later sessions go straight to it.
             let mid = message_id(&chat_jid, &pid);
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 if let Some(reference) = session.photo_refs.get_mut(&mid) {
                     reference.direct_path = direct_path.clone();
                 }
@@ -1196,12 +1214,14 @@ pub(super) fn try_apply(
                 if let Some(reference) = session.sticker_refs.get_mut(&mid) {
                     reference.direct_path = direct_path.clone();
                 }
-                if app.event_batch.active {
-                    app.event_batch.deferred_writes.push(DeferredStoreWrite::MediaDirectPath {
-                        chat_jid: chat_jid.clone(),
-                        message_id: pid.clone(),
-                        direct_path: direct_path.clone(),
-                    });
+                if app.session.event_batch.active {
+                    app.session.event_batch.deferred_writes.push(
+                        DeferredStoreWrite::MediaDirectPath {
+                            chat_jid: chat_jid.clone(),
+                            message_id: pid.clone(),
+                            direct_path: direct_path.clone(),
+                        },
+                    );
                 } else if let Some(store) = &session.store {
                     let _ = store.update_media_direct_path(&chat_jid, &pid, &direct_path);
                 }
@@ -1336,14 +1356,16 @@ pub(super) fn try_apply(
                 // was superseded) is dropped, not landed.
             } else if crate::media::decode_photo(ctx, &bytes).is_some() {
                 app.media.poster_fetch.remove(&mid);
-                if let Some(session) = &mut app.live {
+                if let Some(session) = &mut app.session.live {
                     session.put_video_thumb(mid, bytes.clone());
-                    if app.event_batch.active {
-                        app.event_batch.deferred_writes.push(DeferredStoreWrite::VideoThumbnail {
-                            chat_jid: chat_jid.clone(),
-                            message_id: pid.clone(),
-                            bytes: bytes.clone(),
-                        });
+                    if app.session.event_batch.active {
+                        app.session.event_batch.deferred_writes.push(
+                            DeferredStoreWrite::VideoThumbnail {
+                                chat_jid: chat_jid.clone(),
+                                message_id: pid.clone(),
+                                bytes: bytes.clone(),
+                            },
+                        );
                     } else if let Some(store) = &session.store {
                         let _ = store.set_video_thumbnail(&chat_jid, &pid, &bytes);
                     }

@@ -524,7 +524,7 @@ impl App {
         // they would silently cover only the retained window.
         // After the first page-in the latch makes
         // this a no-op check.
-        if self.live_mode {
+        if self.session.live_mode {
             self.page_chat_fully(self.selected_chat);
         }
         // Recompute the matches when the query or the
@@ -999,10 +999,11 @@ impl App {
                                     }
                                 });
                                 let typing_now = self
+                                    .session
                                     .live_typing
                                     .get(&chat.id)
                                     .is_some_and(|at| at.elapsed().as_secs() < 6);
-                                if typing_now && self.live.is_some() {
+                                if typing_now && self.session.live.is_some() {
                                     // Animated typing state: the
                                     // label (without its static
                                     // ellipsis) plus three bouncing
@@ -1109,7 +1110,9 @@ impl App {
                 // (WhatsApp keeps blocked chats in the list and
                 // openable); the strip just stops it presenting
                 // as a normal conversation.
-                if chat.kind == core::model::ChatKind::Dm && self.blocked_chats.contains(&chat.id) {
+                if chat.kind == core::model::ChatKind::Dm
+                    && self.session.blocked_chats.contains(&chat.id)
+                {
                     let mut unblock = false;
                     egui::Frame::new()
                         .fill(rgb(t.bg_panel_alt))
@@ -1186,7 +1189,7 @@ impl App {
         // receipts for the open chat go out now and its badge
         // clears. Nothing here runs on passive arrival in an
         // unfocused window or on selection without presentation.
-        if engaged && self.live_mode && self.note_read_engagement() > 0 {
+        if engaged && self.session.live_mode && self.note_read_engagement() > 0 {
             // The local-read zero persists through the same
             // store write the server read path uses: a memory
             // only zero resurrects from the archive on restart.
@@ -1212,7 +1215,7 @@ impl App {
     /// fetched), and out of the manifest's message count.
     pub(crate) fn exportable_conversation(&self) -> Vec<core::model::Message> {
         let empty = std::collections::HashSet::new();
-        let view_once_ids = self.live.as_ref().map_or(&empty, |s| &s.view_once_ids);
+        let view_once_ids = self.session.live.as_ref().map_or(&empty, |s| &s.view_once_ids);
         exportable_messages(&self.conversation, view_once_ids)
     }
 
@@ -1224,7 +1227,7 @@ impl App {
     /// never-before-used name via a temp file plus rename, so a
     /// crash mid-write cannot leave a truncated export behind.
     pub(crate) fn export_current_chat(&mut self) {
-        if self.export_rx.is_some() {
+        if self.session.export_rx.is_some() {
             self.notice = Some(Notice::info(crate::i18n::t("export.already_running").to_owned()));
             return;
         }
@@ -1233,7 +1236,7 @@ impl App {
         // mirror's retained window: page the archive in first.
         // In demo mode there is no archive and the
         // working copy is already the whole chat.
-        if self.live_mode {
+        if self.session.live_mode {
             self.page_chat_fully(chat.id);
         }
         let conversation = self.exportable_conversation();
@@ -1253,7 +1256,7 @@ impl App {
             });
         match spawned {
             Ok(_) => {
-                self.export_rx = Some(rx);
+                self.session.export_rx = Some(rx);
                 // The write runs on its worker; until its result
                 // lands in the poll, the export reads as in
                 // flight instead of as silence.
@@ -1274,7 +1277,10 @@ impl App {
     /// attachments alike, exactly as the Markdown export
     /// excludes it.
     pub(crate) fn export_current_chat_zip(&mut self) {
-        if self.export_rx.is_some() || self.zip_export_rx.is_some() || self.zip_gather.is_some() {
+        if self.session.export_rx.is_some()
+            || self.session.zip_export_rx.is_some()
+            || self.session.zip_gather.is_some()
+        {
             self.notice = Some(Notice::info("An export is already in progress.".to_owned()));
             return;
         }
@@ -1282,7 +1288,7 @@ impl App {
         // Same whole-history rule as the Markdown export:
         // the transcript and the manifest's message
         // count describe the archive, not the retained window.
-        if self.live_mode {
+        if self.session.live_mode {
             self.page_chat_fully(chat.id);
         }
         let conversation = self.exportable_conversation();
@@ -1346,8 +1352,8 @@ impl App {
             wait_started: 0.0,
         };
         self.notice = Some(Notice::busy("Exporting chat with media…".to_owned()));
-        if self.live_mode {
-            self.zip_gather = Some(gather);
+        if self.session.live_mode {
+            self.session.zip_gather = Some(gather);
         } else {
             // Demo mode has no backend and no media bytes: the
             // export completes at once with an honest manifest.

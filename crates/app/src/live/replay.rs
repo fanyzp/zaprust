@@ -76,7 +76,7 @@ fn replay_app(
     let mut app = App::new(Args::parse(), &ctx);
     let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<BackendCommand>();
     let (evt_tx, evt_rx) = std::sync::mpsc::channel::<BackendEvent>();
-    app.live = Some(LiveSession {
+    app.session.live = Some(LiveSession {
         saved_contacts: std::collections::HashMap::new(),
         saved_contact_forms: std::collections::HashMap::new(),
         retired_contact_forms: std::collections::HashMap::new(),
@@ -152,14 +152,14 @@ fn replay_app(
         poll_ballots: HashMap::new(),
         event_ballots: HashMap::new(),
     });
-    app.live_mode = true;
+    app.session.live_mode = true;
     (app, evt_tx, ctx, cmd_rx)
 }
 
 /// Drains the queue through budgeted polls, timing each poll
 /// as one frame.
 fn drain_timed(app: &mut App, ctx: &egui::Context, phase: &mut Phase) {
-    let store = app.live.as_ref().and_then(|s| s.store.as_ref());
+    let store = app.session.live.as_ref().and_then(|s| s.store.as_ref());
     let commits_before = store.map_or(0, store::Store::write_commit_count);
     let started = Instant::now();
     for _ in 0..20_000 {
@@ -178,15 +178,15 @@ fn drain_timed(app: &mut App, ctx: &egui::Context, phase: &mut Phase) {
         // writes whose time and commits this harness exists to
         // count; stopping on an empty queue alone would leave
         // that work unexecuted and uncounted.
-        if app.event_queue.is_empty() && !app.event_batch.flush_pending {
+        if app.session.event_queue.is_empty() && !app.session.event_batch.flush_pending {
             break;
         }
     }
     phase.wall_ms = started.elapsed().as_secs_f64() * 1_000.0;
-    let store = app.live.as_ref().and_then(|s| s.store.as_ref());
+    let store = app.session.live.as_ref().and_then(|s| s.store.as_ref());
     phase.commits = store.map_or(0, store::Store::write_commit_count) - commits_before;
     assert!(
-        app.event_queue.is_empty() && !app.event_batch.flush_pending,
+        app.session.event_queue.is_empty() && !app.session.event_batch.flush_pending,
         "the replay queue did not drain"
     );
 }
@@ -323,7 +323,7 @@ fn run_sync_replay(
     drain_timed(&mut app, &ctx, &mut receipts_phase);
 
     let total_messages: usize =
-        app.live.as_ref().map(|s| s.messages.values().map(Vec::len).sum()).unwrap_or(0);
+        app.session.live.as_ref().map(|s| s.messages.values().map(Vec::len).sum()).unwrap_or(0);
     println!("SYNC REPLAY RESULTS");
     println!("{}", chats_phase.report(&format!("chats ({total_chats} upserts)")));
     println!("{}", messages_phase.report(&format!("messages ({expected_messages} upserts)")));
@@ -469,7 +469,7 @@ fn archive_load_replay() {
     // is away with the load worker while the snapshot is
     // built, and the session's slot stays empty until stage 0
     // installs the worker's store.
-    app.live.as_mut().unwrap().store = None;
+    app.session.live.as_mut().unwrap().store = None;
 
     // The snapshot build (the worker half of the load), timed
     // on its own: this is the store read being measured.
@@ -478,9 +478,9 @@ fn archive_load_replay() {
     let snapshot = super::session::load_archive_snapshot(worker_store);
     let snapshot_ms = snapshot_started.elapsed().as_secs_f64() * 1_000.0;
     let (load_tx, load_rx) = std::sync::mpsc::channel();
-    app.archive_load = Some(PendingArchiveLoad {
+    app.session.archive_load = Some(PendingArchiveLoad {
         rx: load_rx,
-        gen: app.archive_load_gen,
+        gen: app.session.archive_load_gen,
         started: Instant::now(),
     });
     load_tx.send(snapshot).unwrap();
@@ -496,7 +496,7 @@ fn archive_load_replay() {
     let mut worst_slice_ms = 0.0f64;
     for _ in 0..100_000 {
         let was_staging =
-            app.live.as_ref().is_some_and(|session| session.pending_archive.is_some());
+            app.session.live.as_ref().is_some_and(|session| session.pending_archive.is_some());
         let frame = Instant::now();
         app.poll_backend(&ctx);
         let frame_ms = frame.elapsed().as_secs_f64() * 1_000.0;
@@ -508,14 +508,15 @@ fn archive_load_replay() {
         } else if !app.chats.is_empty() && stage0_ms == 0.0 {
             stage0_ms = frame_ms;
         }
-        let staging = app.live.as_ref().is_some_and(|session| session.pending_archive.is_some());
-        if !staging && app.archive_load.is_none() {
+        let staging =
+            app.session.live.as_ref().is_some_and(|session| session.pending_archive.is_some());
+        if !staging && app.session.archive_load.is_none() {
             break;
         }
     }
     let apply_ms = apply_started.elapsed().as_secs_f64() * 1_000.0;
 
-    let session = app.live.as_ref().unwrap();
+    let session = app.session.live.as_ref().unwrap();
     let total_messages: usize = session.messages.values().map(Vec::len).sum();
     println!("ARCHIVE LOAD REPLAY RESULTS");
     println!("seed (1000 chats / 20000 messages written): wall {seed_ms:.0} ms");

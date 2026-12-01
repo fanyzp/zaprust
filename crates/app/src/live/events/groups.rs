@@ -53,7 +53,7 @@ pub(super) fn try_apply(
             app.apply_community_deactivated(&community_jid);
         }
         BackendEvent::ChannelsListed { channels } => {
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 for channel in channels {
                     session.channel_meta.insert(channel.jid.clone(), channel);
                 }
@@ -75,7 +75,7 @@ pub(super) fn try_apply(
             app.channel_panel_notice = Some(human_error(&message));
         }
         BackendEvent::ChannelFollowed { channel } => {
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.channel_meta.insert(channel.jid.clone(), channel.clone());
             }
             if app.channel_found.as_ref().is_some_and(|c| c.jid == channel.jid) {
@@ -89,7 +89,7 @@ pub(super) fn try_apply(
             app.channel_panel_notice = Some(human_error(&message));
         }
         BackendEvent::ChannelUnfollowed { jid } => {
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 if let Some(meta) = session.channel_meta.get_mut(&jid) {
                     meta.role = backend::LiveChannelRole::Guest;
                 }
@@ -106,7 +106,7 @@ pub(super) fn try_apply(
             app.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ChannelCreated { channel } => {
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.channel_meta.insert(channel.jid.clone(), channel.clone());
             }
             app.channel_create_open = false;
@@ -128,7 +128,7 @@ pub(super) fn try_apply(
         }
         BackendEvent::ChannelHistoryFetched { jid, end_of_history, .. } => {
             let chat_id = jid_id(&jid);
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 if end_of_history {
                     session.channel_history.insert(chat_id, HistoryFetch::Exhausted);
                 } else {
@@ -143,7 +143,7 @@ pub(super) fn try_apply(
             // Back to idle: the next open or scroll to
             // the top asks again, like a failed chat
             // history page.
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.channel_history.remove(&chat_id);
             }
         }
@@ -152,8 +152,11 @@ pub(super) fn try_apply(
         }
         BackendEvent::ChannelReactionSet { jid, server_id, .. } => {
             let chat_id = jid_id(&jid);
-            if let Some(mid) =
-                app.live.as_ref().and_then(|s| s.server_ids.get(&(chat_id, server_id)).copied())
+            if let Some(mid) = app
+                .session
+                .live
+                .as_ref()
+                .and_then(|s| s.server_ids.get(&(chat_id, server_id)).copied())
             {
                 app.pending_reactions.remove(&mid);
                 app.pending_channel_reactions.remove(&mid);
@@ -163,8 +166,11 @@ pub(super) fn try_apply(
             let chat_id = jid_id(&jid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel reaction failed: {message}");
-            let mid =
-                app.live.as_ref().and_then(|s| s.server_ids.get(&(chat_id, server_id)).copied());
+            let mid = app
+                .session
+                .live
+                .as_ref()
+                .and_then(|s| s.server_ids.get(&(chat_id, server_id)).copied());
             if let Some(mid) = mid {
                 if let Some(previous) = app.pending_reactions.remove(&mid) {
                     match &previous {
@@ -187,7 +193,7 @@ pub(super) fn try_apply(
             // pull the newest page so the poll lands in
             // the stream from the backend's own record.
             let chat_id = jid_id(&jid);
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.channel_history.remove(&chat_id);
             }
             app.fetch_channel_page(&jid, None);
@@ -199,10 +205,13 @@ pub(super) fn try_apply(
         }
         BackendEvent::ChannelPollVoted { jid, server_id } => {
             let chat_id = jid_id(&jid);
-            let mid =
-                app.live.as_ref().and_then(|s| s.server_ids.get(&(chat_id, server_id)).copied());
+            let mid = app
+                .session
+                .live
+                .as_ref()
+                .and_then(|s| s.server_ids.get(&(chat_id, server_id)).copied());
             if let Some(mid) = mid {
-                if let Some(session) = &mut app.live {
+                if let Some(session) = &mut app.session.live {
                     session.pending_channel_votes.remove(&mid);
                 }
             }
@@ -211,10 +220,14 @@ pub(super) fn try_apply(
             let chat_id = jid_id(&jid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel poll vote failed: {message}");
-            let mid =
-                app.live.as_ref().and_then(|s| s.server_ids.get(&(chat_id, server_id)).copied());
+            let mid = app
+                .session
+                .live
+                .as_ref()
+                .and_then(|s| s.server_ids.get(&(chat_id, server_id)).copied());
             if let Some(mid) = mid {
-                let previous = app.live.as_mut().and_then(|s| s.pending_channel_votes.remove(&mid));
+                let previous =
+                    app.session.live.as_mut().and_then(|s| s.pending_channel_votes.remove(&mid));
                 if let Some(previous) = previous {
                     app.set_poll_my_votes(chat_id, mid, &previous);
                 }
@@ -225,7 +238,7 @@ pub(super) fn try_apply(
             // Converge on the backend's record of the
             // edit, like a created poll.
             let chat_id = jid_id(&jid);
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.channel_history.remove(&chat_id);
             }
             app.fetch_channel_page(&jid, None);
@@ -240,7 +253,9 @@ pub(super) fn try_apply(
                 // update keeps its previous body, in the
                 // session mirror and the open view alike
                 // (the failed chat edit's discipline).
-                if let Some(entry) = app.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+                if let Some(entry) =
+                    app.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id))
+                {
                     for (_, m) in entry.iter_mut() {
                         if m.id == mid {
                             m.body = body.clone();
@@ -266,7 +281,9 @@ pub(super) fn try_apply(
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel update revoke failed: {message}");
             if let Some(previous) = app.pending_revokes.remove(&mid) {
-                if let Some(entry) = app.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+                if let Some(entry) =
+                    app.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id))
+                {
                     for (_, m) in entry.iter_mut() {
                         if m.id == mid {
                             m.deleted = previous;
@@ -280,7 +297,7 @@ pub(super) fn try_apply(
             app.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ChannelInfoFetched { info } => {
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.channel_meta.insert(info.channel.jid.clone(), info.channel.clone());
                 session.channel_infos.insert(info.channel.jid.clone(), info);
             }
@@ -293,7 +310,7 @@ pub(super) fn try_apply(
         }
         BackendEvent::ChannelMuteSet { jid, muted } => {
             let chat_id = jid_id(&jid);
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 if let Some(meta) = session.channel_meta.get_mut(&jid) {
                     meta.muted = muted;
                 }
@@ -334,7 +351,7 @@ pub(super) fn try_apply(
                 // path, which never overwrites a real name; a
                 // confirmed rename replaces it outright.)
                 if let Some(subject) = subject {
-                    if let Some(session) = &app.live {
+                    if let Some(session) = &app.session.live {
                         if let Some(store) = &session.store {
                             let _ = store.rename_chat_authoritative(&chat_jid, &subject);
                         }
@@ -347,7 +364,7 @@ pub(super) fn try_apply(
                         chat.title = subject.clone();
                     }
                     if renamed {
-                        if let Some(session) = &mut app.live {
+                        if let Some(session) = &mut app.session.live {
                             session.note_roster_change();
                         }
                     }
@@ -394,7 +411,7 @@ pub(super) fn try_apply(
                     c.archived = previous;
                 }
                 if restored {
-                    if let Some(session) = &mut app.live {
+                    if let Some(session) = &mut app.session.live {
                         session.note_roster_change();
                     }
                 }
@@ -447,7 +464,7 @@ pub(super) fn try_apply(
             // Member names join the name directory before
             // row resolution masks any of them: mentions of
             // this group's members resolve from here.
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 for (jid, name, _admin, _label) in &members {
                     if !name.is_empty() && !is_unresolved_identifier(name) {
                         session.names.insert(jid.clone(), name.clone());
@@ -582,8 +599,9 @@ pub(super) fn try_apply(
             // comes from this device's archive when it
             // holds the message.
             let names: std::collections::HashMap<String, String> =
-                app.live.as_ref().map(|session| session.names.clone()).unwrap_or_default();
+                app.session.live.as_ref().map(|session| session.names.clone()).unwrap_or_default();
             let archived: Vec<ReportedArchiveRow> = app
+                .session
                 .live
                 .as_ref()
                 .and_then(|session| session.store.as_ref())
@@ -662,10 +680,10 @@ pub(super) fn try_apply(
         BackendEvent::ChatCommunity { chat_jid, parent_jid, is_parent } => {
             let chat_id = jid_id(&chat_jid);
             if is_parent {
-                app.chat_parents.insert(chat_id, chat_id);
+                app.session.chat_parents.insert(chat_id, chat_id);
             }
             if let Some(parent) = &parent_jid {
-                app.chat_parents.insert(chat_id, jid_id(parent));
+                app.session.chat_parents.insert(chat_id, jid_id(parent));
             }
             // The child's community tag is the parent's
             // title; the parent's tag is its own title.
@@ -687,7 +705,7 @@ pub(super) fn try_apply(
                 // alone: an unlink (or a deactivation the
                 // server already applied) clears the mapping
                 // and the tag an earlier link had set.
-                app.chat_parents.remove(&chat_id);
+                app.session.chat_parents.remove(&chat_id);
                 if let Some(chat) = app.chats.iter_mut().find(|c| c.id == chat_id) {
                     chat.community = None;
                 }

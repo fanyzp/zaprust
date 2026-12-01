@@ -82,14 +82,16 @@ impl App {
         // goes first, because the failure event that would
         // roll the write back can only answer a command that
         // left.
-        if self.live_mode {
+        if self.session.live_mode {
             let chat_id = self.selected_chat;
             let from_me = self
                 .conversation
                 .iter()
                 .find(|m| m.id == msg_id)
                 .is_some_and(|m| m.sender.is_none());
-            if let Some(jid) = self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()) {
+            if let Some(jid) =
+                self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned())
+            {
                 if jid.ends_with("@newsletter") {
                     // Channel reactions key on the update's
                     // server ID, not the protocol ID, and
@@ -102,7 +104,7 @@ impl App {
                     // server ID the update's page is fetched
                     // and the user asked to tap again, never a
                     // silent no-op.
-                    let server_id = self.live.as_ref().and_then(|s| {
+                    let server_id = self.session.live.as_ref().and_then(|s| {
                         s.server_ids
                             .iter()
                             .find(|((cid, _), mid)| *cid == chat_id && **mid == msg_id)
@@ -160,8 +162,8 @@ impl App {
                 }
             }
             if let (Some(jid), Some(proto)) = (
-                self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
-                self.protocol_ids.get(&msg_id).cloned(),
+                self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
+                self.session.protocol_ids.get(&msg_id).cloned(),
             ) {
                 // A group reaction must name the message's
                 // author: the library builds the target key's
@@ -173,7 +175,7 @@ impl App {
                 // my group identity itself), and neither do direct
                 // chats, whose keys carry no participant.
                 let sender_jid = if !from_me && jid.ends_with("@g.us") {
-                    self.sender_jids.get(&msg_id).cloned()
+                    self.session.sender_jids.get(&msg_id).cloned()
                 } else {
                     None
                 };
@@ -213,7 +215,7 @@ impl App {
                 self.my_reactions.remove(&msg_id);
             }
         }
-        if !self.live_mode {
+        if !self.session.live_mode {
             let chat_id = self.selected_chat;
             if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
                 if let Some(msg) = chat.messages.iter_mut().find(|m| m.id == msg_id) {
@@ -268,11 +270,11 @@ impl App {
         // an EditMessageFailed restores it verbatim.
         let previous =
             self.conversation.iter().find(|m| m.id == msg_id).map(|m| (m.body.clone(), m.edited));
-        if self.live_mode {
+        if self.session.live_mode {
             let chat_id = self.selected_chat;
             if let (Some(jid), Some(proto)) = (
-                self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
-                self.protocol_ids.get(&msg_id).cloned(),
+                self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
+                self.session.protocol_ids.get(&msg_id).cloned(),
             ) {
                 // Dispatch first: the failure
                 // event that would roll the local apply back
@@ -312,7 +314,7 @@ impl App {
                 msg.edited = true;
             }
         }
-        if !self.live_mode {
+        if !self.session.live_mode {
             let chat_id = self.selected_chat;
             if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
                 for msg in &mut chat.messages {
@@ -357,15 +359,15 @@ impl App {
         // would roll it back can only answer a command that
         // left. A target with no protocol id keeps the
         // local-only apply.
-        if self.live_mode {
+        if self.session.live_mode {
             let chat_id = self.selected_chat;
             if let (Some(jid), Some(proto)) = (
-                self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
-                self.protocol_ids.get(&msg_id).cloned(),
+                self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
+                self.session.protocol_ids.get(&msg_id).cloned(),
             ) {
                 let from_me = msg.as_ref().is_some_and(|m| m.sender.is_none());
                 let sender_jid = if !from_me && jid.ends_with("@g.us") {
-                    self.sender_jids.get(&msg_id).cloned()
+                    self.session.sender_jids.get(&msg_id).cloned()
                 } else {
                     None
                 };
@@ -401,7 +403,7 @@ impl App {
                 msg.deleted = true;
             }
         }
-        if !self.live_mode {
+        if !self.session.live_mode {
             let chat_id = self.selected_chat;
             if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
                 for msg in &mut chat.messages {
@@ -422,7 +424,7 @@ impl App {
     pub(crate) fn delete_for_me(&mut self, msg_id: u64) {
         let chat_id = self.selected_chat;
         let msg = self.conversation.iter().find(|m| m.id == msg_id).cloned();
-        if !self.live_mode {
+        if !self.session.live_mode {
             // Demo mode: the removal is local only, out of the
             // rendered conversation and the stored copy alike.
             self.conversation.retain(|m| m.id != msg_id);
@@ -440,28 +442,30 @@ impl App {
         // reading them afterwards would find nothing and the
         // command would never be sent.
         let plumbing =
-            self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()).and_then(|jid| {
-                let proto = self.protocol_ids.get(&msg_id).cloned()?;
-                let from_me = msg.as_ref().is_some_and(|m| m.sender.is_none());
-                let sender_jid = if !from_me && jid.ends_with("@g.us") {
-                    self.sender_jids.get(&msg_id).cloned()
-                } else {
-                    None
-                };
-                // The message's archive row, read once for both
-                // of its uses: the wire timestamp the facade
-                // stamps the app-state patch with, and the
-                // rollback snapshot a DeleteForMeFailed restores
-                // (the local apply below deletes this very row,
-                // so it must be captured first).
-                let archived = self.live.as_ref().and_then(|s| {
-                    let store = s.store.as_ref()?;
-                    let rows = store.messages(&jid).ok()?;
-                    rows.iter().find(|(m, _)| m.id == proto).map(|(m, f)| (m.clone(), *f))
-                });
-                let message_timestamp = archived.as_ref().map(|(m, _)| m.timestamp);
-                Some((jid, proto, sender_jid, from_me, message_timestamp, archived))
-            });
+            self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()).and_then(
+                |jid| {
+                    let proto = self.session.protocol_ids.get(&msg_id).cloned()?;
+                    let from_me = msg.as_ref().is_some_and(|m| m.sender.is_none());
+                    let sender_jid = if !from_me && jid.ends_with("@g.us") {
+                        self.session.sender_jids.get(&msg_id).cloned()
+                    } else {
+                        None
+                    };
+                    // The message's archive row, read once for both
+                    // of its uses: the wire timestamp the facade
+                    // stamps the app-state patch with, and the
+                    // rollback snapshot a DeleteForMeFailed restores
+                    // (the local apply below deletes this very row,
+                    // so it must be captured first).
+                    let archived = self.session.live.as_ref().and_then(|s| {
+                        let store = s.store.as_ref()?;
+                        let rows = store.messages(&jid).ok()?;
+                        rows.iter().find(|(m, _)| m.id == proto).map(|(m, f)| (m.clone(), *f))
+                    });
+                    let message_timestamp = archived.as_ref().map(|(m, _)| m.timestamp);
+                    Some((jid, proto, sender_jid, from_me, message_timestamp, archived))
+                },
+            );
         if let Some((jid, proto, sender_jid, from_me, message_timestamp, archived)) = plumbing {
             // Dispatch first: the local apply
             // deletes the archive row itself, while the
@@ -499,13 +503,13 @@ impl App {
         // discipline: the flips, the ephemeral index move
         // and the flag write-through apply only once the
         // command has left.
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             if let (Some(jid), Some(pid)) =
-                (self.live_jid(self.selected_chat), self.protocol_ids.get(&msg_id).cloned())
+                (self.live_jid(self.selected_chat), self.session.protocol_ids.get(&msg_id).cloned())
             {
                 let from_me = msg.sender.is_none();
                 let sender_jid = if !from_me && jid.ends_with("@g.us") {
-                    self.sender_jids.get(&msg_id).cloned()
+                    self.session.sender_jids.get(&msg_id).cloned()
                 } else {
                     None
                 };
@@ -522,7 +526,7 @@ impl App {
             }
         }
         self.conversation[pos].kept = on;
-        if !self.live_mode {
+        if !self.session.live_mode {
             let chat_id = self.selected_chat;
             if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
                 if let Some(m) = chat.messages.iter_mut().find(|m| m.id == msg_id) {
@@ -530,7 +534,8 @@ impl App {
                 }
             }
         }
-        if let Some(msgs) = self.live.as_mut().and_then(|s| s.messages.get_mut(&self.selected_chat))
+        if let Some(msgs) =
+            self.session.live.as_mut().and_then(|s| s.messages.get_mut(&self.selected_chat))
         {
             for (_, m) in msgs.iter_mut() {
                 if m.id == msg_id {
@@ -540,14 +545,14 @@ impl App {
         }
         // The ephemeral index follows the keep, the
         // same discipline as the server-reported keep change.
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if on {
                 session.drop_ephemeral_entry(self.selected_chat, msg_id, msg.expires_at);
             } else {
                 session.seed_ephemeral(self.selected_chat, msg_id, msg.expires_at);
             }
         }
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             self.set_live_flag(self.selected_chat, msg_id, store::FLAG_KEPT, on);
         }
     }
@@ -563,7 +568,7 @@ impl App {
             self.notice = Some(Notice::error(crate::i18n::t("notice.report_needs_connection")));
             return;
         };
-        let Some(pid) = self.protocol_ids.get(&msg_id).cloned() else {
+        let Some(pid) = self.session.protocol_ids.get(&msg_id).cloned() else {
             // The same honest refusal as the un-timestampable
             // case below: a report that cannot name its message
             // is an error the user hears about, never a silent
@@ -571,7 +576,7 @@ impl App {
             self.notice = Some(Notice::error(crate::i18n::t("notice.report_unavailable")));
             return;
         };
-        let timestamp = self.live.as_ref().and_then(|s| {
+        let timestamp = self.session.live.as_ref().and_then(|s| {
             let store = s.store.as_ref()?;
             let rows = store.messages(&jid).ok()?;
             rows.iter().find(|(m, _)| m.id == pid).map(|(m, _)| m.timestamp)
@@ -580,8 +585,11 @@ impl App {
             self.notice = Some(Notice::error(crate::i18n::t("notice.report_unavailable")));
             return;
         };
-        let sender_jid =
-            if jid.ends_with("@g.us") { self.sender_jids.get(&msg_id).cloned() } else { None };
+        let sender_jid = if jid.ends_with("@g.us") {
+            self.session.sender_jids.get(&msg_id).cloned()
+        } else {
+            None
+        };
         self.send_backend(backend::BackendCommand::ReportSpam {
             chat_jid: jid,
             message_id: pid,
@@ -601,7 +609,7 @@ impl App {
             self.notice = Some(Notice::error(crate::i18n::t("notice.report_needs_connection")));
             return;
         };
-        let Some(pid) = self.protocol_ids.get(&msg_id).cloned() else {
+        let Some(pid) = self.session.protocol_ids.get(&msg_id).cloned() else {
             self.notice = Some(Notice::error(crate::i18n::t("notice.report_unavailable")));
             return;
         };
@@ -1260,11 +1268,11 @@ impl App {
             self.notice = Some(Notice::info("View-once media cannot be forwarded.".to_owned()));
             return;
         }
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             let (Some(from_jid), Some(to_jid), Some(pid)) = (
                 self.live_jid(source_chat),
                 self.live_jid(target_chat),
-                self.protocol_ids.get(&msg_id).cloned(),
+                self.session.protocol_ids.get(&msg_id).cloned(),
             ) else {
                 self.notice = Some(Notice::info(
                     "That message cannot be forwarded in this session.".to_owned(),
@@ -1336,9 +1344,9 @@ impl App {
         // event that would roll them back can only answer a
         // command that left. A target with no protocol id
         // keeps the local-only apply.
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             if let (Some(jid), Some(pid)) =
-                (self.live_jid(self.selected_chat), self.protocol_ids.get(&msg_id).cloned())
+                (self.live_jid(self.selected_chat), self.session.protocol_ids.get(&msg_id).cloned())
             {
                 // A group star must name the message's author:
                 // the library builds the target key's participant
@@ -1352,7 +1360,7 @@ impl App {
                 // reactions follow.
                 let from_me = msg.sender.is_none();
                 let sender_jid = if !from_me && jid.ends_with("@g.us") {
-                    self.sender_jids.get(&msg_id).cloned()
+                    self.session.sender_jids.get(&msg_id).cloned()
                 } else {
                     None
                 };
@@ -1379,7 +1387,7 @@ impl App {
         // from the store copy and silently reverts the star. The
         // listed chat wins when it has the message; otherwise the
         // detached announcement chat is the store copy.
-        if !self.live_mode {
+        if !self.session.live_mode {
             let chat_id = self.selected_chat;
             let mut mirrored = false;
             if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
@@ -1399,7 +1407,8 @@ impl App {
         // Mirror into the live session copy too, or the next
         // sync_conversation rebuild un-flips the star (logic
         // review F15).
-        if let Some(msgs) = self.live.as_mut().and_then(|s| s.messages.get_mut(&self.selected_chat))
+        if let Some(msgs) =
+            self.session.live.as_mut().and_then(|s| s.messages.get_mut(&self.selected_chat))
         {
             for (_, m) in msgs.iter_mut() {
                 if m.id == msg_id {
@@ -1407,7 +1416,7 @@ impl App {
                 }
             }
         }
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             self.set_live_flag(self.selected_chat, msg_id, store::FLAG_STARRED, on);
         }
     }
@@ -1422,9 +1431,9 @@ impl App {
         // Dispatch first, the star toggle's
         // discipline: the flips and the flag write-through
         // apply only once the command has left.
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             if let (Some(jid), Some(pid)) =
-                (self.live_jid(self.selected_chat), self.protocol_ids.get(&msg_id).cloned())
+                (self.live_jid(self.selected_chat), self.session.protocol_ids.get(&msg_id).cloned())
             {
                 // The author-naming rule is the same as for
                 // stars (and reactions): a group pin target
@@ -1433,7 +1442,7 @@ impl App {
                 // chats need no sender.
                 let from_me = msg.sender.is_none();
                 let sender_jid = if !from_me && jid.ends_with("@g.us") {
-                    self.sender_jids.get(&msg_id).cloned()
+                    self.session.sender_jids.get(&msg_id).cloned()
                 } else {
                     None
                 };
@@ -1457,7 +1466,7 @@ impl App {
         // Demo mode: mirror into the store copy too, the same
         // rule as toggle_star_message, or a direct select_chat_now
         // switch silently reverts the pin.
-        if !self.live_mode {
+        if !self.session.live_mode {
             let chat_id = self.selected_chat;
             let mut mirrored = false;
             if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
@@ -1475,7 +1484,8 @@ impl App {
             }
         }
         // Mirror into the live session copy too (logic review F15).
-        if let Some(msgs) = self.live.as_mut().and_then(|s| s.messages.get_mut(&self.selected_chat))
+        if let Some(msgs) =
+            self.session.live.as_mut().and_then(|s| s.messages.get_mut(&self.selected_chat))
         {
             for (_, m) in msgs.iter_mut() {
                 if m.id == msg_id {
@@ -1483,7 +1493,7 @@ impl App {
                 }
             }
         }
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             self.set_live_flag(self.selected_chat, msg_id, store::FLAG_PINNED_MESSAGE, on);
         }
     }
@@ -1504,7 +1514,7 @@ impl App {
             return;
         }
         if let (Some(jid), Some(pid)) =
-            (self.live_jid(self.selected_chat), self.protocol_ids.get(&msg_id).cloned())
+            (self.live_jid(self.selected_chat), self.session.protocol_ids.get(&msg_id).cloned())
         {
             // The in-flight mark and the Busy notice arm
             // only when the command actually left (item
@@ -1514,6 +1524,7 @@ impl App {
                 chat_jid: jid,
                 message_id: pid,
                 document_ref: self
+                    .session
                     .live
                     .as_ref()
                     .and_then(|s| s.document_refs.get(&msg_id).cloned()),
@@ -1546,7 +1557,7 @@ impl App {
             .map(|p| p.trim().to_owned())
             .filter(|p| !p.is_empty())
             .collect();
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             let dispatched = self.send_backend_outcome(backend::BackendCommand::CreateGroup {
                 name: name.clone(),
                 participants,

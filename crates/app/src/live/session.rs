@@ -34,7 +34,7 @@ impl crate::state::App {
         let data_dir = backend::data_dir();
         match move_stranded_data_aside(&data_dir) {
             Ok(_) => {
-                self.live_start_error = None;
+                self.session.live_start_error = None;
                 self.notice = None;
                 self.start_live(ctx, false, false);
             }
@@ -56,7 +56,7 @@ impl crate::state::App {
     /// `App::new` for `--live`, and from the account modal's
     /// "Add account" for the in-app path.
     pub(crate) fn start_live(&mut self, ctx: &egui::Context, fake: bool, fake_auto: bool) {
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             return;
         }
         let data_dir = backend::data_dir();
@@ -75,7 +75,7 @@ impl crate::state::App {
                 // exists (the notice banner alone can be dismissed,
                 // and the screen behind it must not fall through
                 // to a demo QR with a waiting-for-scan status).
-                self.live_start_error = Some(message.clone());
+                self.session.live_start_error = Some(message.clone());
                 self.notice = Some(Notice::error(message));
                 return;
             }
@@ -104,7 +104,7 @@ impl crate::state::App {
             // failure can open a fresh store on the same file
             // instead of leaving the session without one
             if let Ok(key) = &key_result {
-                self.archive_reopen = Some((data_dir.join("archive.db"), *key));
+                self.session.archive_reopen = Some((data_dir.join("archive.db"), *key));
             }
         }
         if let Some(store) = &store_opt {
@@ -119,10 +119,10 @@ impl crate::state::App {
             // again (settings_json omits it).
             match store.blocked_chats() {
                 Ok(Some(ids)) => {
-                    self.blocked_chats = ids.into_iter().collect();
+                    self.session.blocked_chats = ids.into_iter().collect();
                 }
-                Ok(None) if !self.blocked_chats.is_empty() => {
-                    let mut ids: Vec<u64> = self.blocked_chats.iter().copied().collect();
+                Ok(None) if !self.session.blocked_chats.is_empty() => {
+                    let mut ids: Vec<u64> = self.session.blocked_chats.iter().copied().collect();
                     ids.sort_unstable();
                     let _ = store.set_blocked_chats(&ids);
                 }
@@ -157,7 +157,7 @@ impl crate::state::App {
         // answer still describes what the previous run left
         // behind. It only chooses the startup gate; the
         // backend's outcome events arbitrate the restore.
-        self.stored_session = backend::stored_session_exists(&config);
+        self.session.stored_session = backend::stored_session_exists(&config);
         // Convert a plaintext session store left by an older
         // build before the backend opens it with the key. A
         // failure is kept and posted as an error once the
@@ -266,14 +266,14 @@ impl crate::state::App {
         // Live mode never shows demo data: start from empty
         // and fill from the archive when its load lands.
         self.chats = Vec::new();
-        self.live = Some(session);
+        self.session.live = Some(session);
         // The pair-code shown latch is app level, so it is
         // reset here at session birth: every new
         // session starts on the number form, never on the
         // empty waiting tiles a previous session left behind.
-        self.pair_code_shown = false;
-        self.live_start_error = None;
-        self.logged_out = false;
+        self.session.pair_code_shown = false;
+        self.session.live_start_error = None;
+        self.session.logged_out = false;
         if let Some(e) = conversion_error {
             self.notice = Some(Notice::error(format!(
                 "WhatsHeaven could not convert the stored session to its encrypted form: {e}"
@@ -286,10 +286,10 @@ impl crate::state::App {
             // skipped, so the failure is recorded as start
             // state (which the connect screen presents) and
             // posted as an error, never an info note.
-            self.live_start_error = Some(note.clone());
+            self.session.live_start_error = Some(note.clone());
             self.notice = Some(Notice::error(note));
         }
-        self.live_mode = true;
+        self.session.live_mode = true;
         // A new session never inherits a recording: cancel any
         // take in progress outright. A take recorded before
         // this session must not be sendable inside it.
@@ -314,10 +314,10 @@ impl crate::state::App {
         if let Some(store) = store_opt {
             let (tx, rx) = std::sync::mpsc::channel();
             let wake_ctx = ctx.clone();
-            self.archive_load_gen += 1;
-            self.archive_load = Some(PendingArchiveLoad {
+            self.session.archive_load_gen += 1;
+            self.session.archive_load = Some(PendingArchiveLoad {
                 rx,
-                gen: self.archive_load_gen,
+                gen: self.session.archive_load_gen,
                 started: std::time::Instant::now(),
             });
             let spawned = std::thread::Builder::new()
@@ -335,7 +335,7 @@ impl crate::state::App {
                 // archive-unavailable state as every other load
                 // failure, rather than leaving a pending load
                 // that can never land.
-                self.archive_load = None;
+                self.session.archive_load = None;
                 self.fail_archive_load("the archive load worker could not start");
             }
         }
@@ -360,23 +360,23 @@ impl crate::state::App {
         // is the session ending, which drops it with the
         // session, exactly as a snapshot landing on a dead
         // session was dropped before.
-        if self.live.as_ref().is_some_and(|session| session.pending_archive.is_some()) {
+        if self.session.live.as_ref().is_some_and(|session| session.pending_archive.is_some()) {
             self.advance_archive_apply();
             return;
         }
-        let Some(pending) = &self.archive_load else {
+        let Some(pending) = &self.session.archive_load else {
             return;
         };
-        if pending.gen != self.archive_load_gen {
+        if pending.gen != self.session.archive_load_gen {
             // A load from a superseded start: its snapshot (and
             // the store it carries) belongs to a session that no
             // longer exists. Drop it unapplied.
-            self.archive_load = None;
+            self.session.archive_load = None;
             return;
         }
         match pending.rx.try_recv() {
             Ok(load) => {
-                self.archive_load = None;
+                self.session.archive_load = None;
                 self.begin_archive_apply(load);
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {
@@ -387,7 +387,7 @@ impl crate::state::App {
                 // a slow disk. The worker's late snapshot is
                 // dropped with the receiver, store and all.
                 if pending.started.elapsed() > ARCHIVE_LOAD_TIMEOUT {
-                    self.archive_load = None;
+                    self.session.archive_load = None;
                     self.fail_archive_load("the archive load did not finish in time");
                 }
             }
@@ -396,7 +396,7 @@ impl crate::state::App {
                 // the read): the store went with it, so the
                 // session continues without its archive, the
                 // designed archive-unavailable state.
-                self.archive_load = None;
+                self.session.archive_load = None;
                 self.fail_archive_load("the archive load worker stopped");
             }
         }
@@ -419,17 +419,17 @@ impl crate::state::App {
     /// the session stay in the presented archive-unavailable
     /// state, exactly like an archive that failed to open.
     fn fail_archive_load(&mut self, reason: &str) {
-        if self.live.as_ref().is_some_and(|session| session.store.is_none()) {
-            if let Some((path, key)) = &self.archive_reopen {
+        if self.session.live.as_ref().is_some_and(|session| session.store.is_none()) {
+            if let Some((path, key)) = &self.session.archive_reopen {
                 if let Ok(store) = store::Store::open(path, key) {
-                    if let Some(session) = &mut self.live {
+                    if let Some(session) = &mut self.session.live {
                         session.store = Some(store);
                     }
                 }
             }
         }
         let message = format!("Chat archive unavailable: {reason}");
-        self.live_start_error = Some(message.clone());
+        self.session.live_start_error = Some(message.clone());
         self.notice = Some(Notice::error(message));
     }
 
@@ -457,7 +457,7 @@ impl crate::state::App {
     /// exactly as long as it did before.
     fn begin_archive_apply(&mut self, load: ArchiveLoad) {
         let ArchiveLoad { store, avatars, chats, messages, call_records, problems } = load;
-        let Some(mut session) = self.live.take() else {
+        let Some(mut session) = self.session.live.take() else {
             // The session ended while its load was in flight:
             // the snapshot, and the store it carries, belonged
             // to it and go with it.
@@ -508,9 +508,9 @@ impl crate::state::App {
         // the channel stays open and silent for exactly the
         // staging's lifetime.
         let (hold_tx, hold_rx) = std::sync::mpsc::channel();
-        self.archive_load = Some(PendingArchiveLoad {
+        self.session.archive_load = Some(PendingArchiveLoad {
             rx: hold_rx,
-            gen: self.archive_load_gen,
+            gen: self.session.archive_load_gen,
             started: std::time::Instant::now(),
         });
         session.pending_archive = Some(PendingArchiveApply {
@@ -525,7 +525,7 @@ impl crate::state::App {
             current_rows: Vec::new(),
             current_index: HashMap::new(),
         });
-        self.live = Some(session);
+        self.session.live = Some(session);
     }
 
     /// Seeds one bounded slice of a staged archive apply and,
@@ -539,11 +539,11 @@ impl crate::state::App {
     /// has been done), so the staging terminates structurally,
     /// chat by chat, with no watchdog needed of its own.
     fn advance_archive_apply(&mut self) {
-        let Some(mut session) = self.live.take() else {
+        let Some(mut session) = self.session.live.take() else {
             return;
         };
         let Some(mut staging) = session.pending_archive.take() else {
-            self.live = Some(session);
+            self.session.live = Some(session);
             return;
         };
         let started = std::time::Instant::now();
@@ -623,7 +623,7 @@ impl crate::state::App {
             self.finish_archive_apply(session, staging);
         } else {
             session.pending_archive = Some(staging);
-            self.live = Some(session);
+            self.session.live = Some(session);
         }
     }
 
@@ -635,7 +635,7 @@ impl crate::state::App {
     /// application block on, in their original order.
     fn finish_archive_apply(&mut self, session: LiveSession, staging: PendingArchiveApply) {
         let PendingArchiveApply { call_records, problems, poll_secrets, .. } = staging;
-        self.live = Some(session);
+        self.session.live = Some(session);
         // The archive's favorite flags belong to the chats just
         // loaded: the conversion cannot carry them (they are
         // not part of the synced chat row), so they are applied
@@ -652,7 +652,7 @@ impl crate::state::App {
         // under the wall clock the load finished with; rows it
         // removes move the archive starred generation like any
         // other archive deletion.
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if let Some(store) = &session.store {
                 if let Ok(removed) = store.delete_expired_messages(crate::state::now_unix()) {
                     if !removed.is_empty() {
@@ -722,7 +722,7 @@ impl crate::state::App {
         // The snapshot is fully installed: the formal pending
         // load closes here, which is what releases the held
         // backend events.
-        self.archive_load = None;
+        self.session.archive_load = None;
     }
 
     /// Seeds one archived message's per-message state into the
@@ -757,7 +757,7 @@ impl crate::state::App {
         // look the protocol id up here, so this map is
         // filled for archived messages too, or every
         // action on history would silently no-op.
-        self.protocol_ids.insert(message_id(&m.chat_jid, &m.id), m.id.clone());
+        self.session.protocol_ids.insert(message_id(&m.chat_jid, &m.id), m.id.clone());
         // The author's JID is seeded the same
         // way: a group reaction must name the
         // author, and an archived message whose
@@ -886,7 +886,7 @@ impl crate::state::App {
             let name = name.split([' ', '{', '(']).next().unwrap_or("Command");
             self.trace_push("command", &format!("Command {name} sent to backend"), None);
         }
-        if let Some(session) = &self.live {
+        if let Some(session) = &self.session.live {
             // A failed dispatch is never silent: the
             // channel only fails when the backend worker is
             // gone, and a user action vanishing without a word
@@ -916,7 +916,7 @@ impl crate::state::App {
     /// holds the link to end). A session that is still pairing
     /// has nothing to unlink, and a dead session cannot act.
     pub(crate) fn can_log_out(&self) -> bool {
-        self.live.as_ref().is_some_and(|session| {
+        self.session.live.as_ref().is_some_and(|session| {
             !session.logout_requested
                 && matches!(session.status, LinkStatus::Linked | LinkStatus::Lost(_))
         })
@@ -932,7 +932,7 @@ impl crate::state::App {
     /// finished reporting, so a deregistration failure it emits
     /// is applied (and shown) before the teardown.
     pub(crate) fn log_out(&mut self) {
-        let ready = self.live.as_ref().is_some_and(|session| {
+        let ready = self.session.live.as_ref().is_some_and(|session| {
             !session.logout_requested
                 && matches!(session.status, LinkStatus::Linked | LinkStatus::Lost(_))
         });
@@ -947,7 +947,7 @@ impl crate::state::App {
         if !self.send_backend_outcome(BackendCommand::Disconnect) {
             return;
         }
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             session.logout_requested = true;
             session.status = LinkStatus::LoggingOut;
             session.clear_qr();
@@ -984,7 +984,7 @@ impl crate::state::App {
         // memory: the next session re-seeds its badges from the
         // archive and must be free to adopt the same messages
         // against those fresh counts.
-        self.self_read_adopted.clear();
+        self.session.self_read_adopted.clear();
         // The mark-unread and edit rollback snapshots are
         // settled only by the ended session's outcome events
         // too, so they go with it: a stale snapshot would be
@@ -1155,7 +1155,7 @@ impl crate::state::App {
         // session's ask for that contact forever. The
         // fetched texts are a mirror and go at logout
         // (see end_live_session).
-        self.contact_about_requested.clear();
+        self.session.contact_about_requested.clear();
         // A number lookup in flight belonged to the
         // ended run: its outcome events carry the number
         // back, and none can arrive now, so the dialog's
@@ -1186,28 +1186,28 @@ impl crate::state::App {
         // can arrive for it after teardown, and the archive on
         // disk is exactly what survives a logout.
         self.record_active_call_at_boundary();
-        if self.live.take().is_none() {
+        if self.session.live.take().is_none() {
             return;
         }
         // The ended session takes the pair-code shown latch
         // with it.
-        self.pair_code_shown = false;
+        self.session.pair_code_shown = false;
         self.release_in_flight_state();
         // A load still in flight belonged to the ended session:
         // dropping its receiver discards the late snapshot (and
         // the store it carries) instead of letting it land in
         // whatever session starts next.
-        self.archive_load = None;
-        self.archive_reopen = None;
-        self.logged_out = true;
+        self.session.archive_load = None;
+        self.session.archive_reopen = None;
+        self.session.logged_out = true;
         self.chats = Vec::new();
         self.conversation = Vec::new();
         // The presence feed belonged to the ended session: the
         // watch is dropped without an unsubscribe (the backend
         // is gone; there is nothing left to answer it) and the
         // reported state goes with it.
-        self.presence_watch = None;
-        self.live_presence.clear();
+        self.session.presence_watch = None;
+        self.session.live_presence.clear();
         self.sync_conversation();
         // The call history mirror goes with the chats: it is
         // reloaded from the archive when the next session starts.
@@ -1230,9 +1230,9 @@ impl crate::state::App {
         // unlink), and a fresh link starts without one. The
         // chats' lock state itself is account state and is
         // untouched; only this device's local gate is removed.
-        if self.lock_code.is_some() || self.app_lock_enabled {
-            self.lock_code = None;
-            self.app_lock_enabled = false;
+        if self.session.lock_code.is_some() || self.session.app_lock_enabled {
+            self.session.lock_code = None;
+            self.session.app_lock_enabled = false;
             self.persist_settings();
         }
         // The status feed is a live data mirror like the
@@ -1256,9 +1256,9 @@ impl crate::state::App {
         // follow their own contract: a fresh session
         // starts from what it can see, not from what the
         // ended session set.
-        self.contact_about.clear();
-        self.privacy_state.clear();
-        self.privacy_exception_lists.clear();
+        self.session.contact_about.clear();
+        self.session.privacy_state.clear();
+        self.session.privacy_exception_lists.clear();
         // The account's own business profile goes with
         // the account, like my_profile above: its ensure
         // gates on the value being present, so a survivor
@@ -1266,8 +1266,8 @@ impl crate::state::App {
         // and suppress its fetch for good.
         self.business.own_profile = None;
         self.business.own_profile_failed = None;
-        self.app_locked_now = false;
-        self.lock_logout_armed = false;
+        self.session.app_locked_now = false;
+        self.session.lock_logout_armed = false;
         self.screen = crate::state::Screen::Connect;
     }
 
@@ -1285,7 +1285,7 @@ impl crate::state::App {
     /// is the real member count, and the list is shared with the
     /// profile panel (same request set, same answers).
     pub(super) fn sync_presence_watch(&mut self) {
-        let desired: Option<(u64, String)> = self.live.as_ref().and_then(|session| {
+        let desired: Option<(u64, String)> = self.session.live.as_ref().and_then(|session| {
             if !session.status.is_linked() {
                 return None;
             }
@@ -1296,9 +1296,9 @@ impl crate::state::App {
             }
             session.jids.get(&id).map(|jid| (id, jid.clone()))
         });
-        if desired != self.presence_watch {
-            if let Some((old_id, old_jid)) = self.presence_watch.take() {
-                self.live_presence.remove(&old_id);
+        if desired != self.session.presence_watch {
+            if let Some((old_id, old_jid)) = self.session.presence_watch.take() {
+                self.session.live_presence.remove(&old_id);
                 self.send_backend(BackendCommand::SetPresenceSubscription {
                     chat_jid: old_jid,
                     subscribed: false,
@@ -1314,11 +1314,11 @@ impl crate::state::App {
                     chat_jid: jid.clone(),
                     subscribed: true,
                 }) {
-                    self.presence_watch = Some((id, jid));
+                    self.session.presence_watch = Some((id, jid));
                 }
             }
         }
-        let group_jid: Option<String> = self.live.as_ref().and_then(|session| {
+        let group_jid: Option<String> = self.session.live.as_ref().and_then(|session| {
             if !session.status.is_linked() {
                 return None;
             }
@@ -1347,11 +1347,11 @@ impl crate::state::App {
     /// A live chat whose state has not arrived gets an empty
     /// line, never a placeholder.
     pub(crate) fn header_subtitle(&self, chat: &Chat) -> String {
-        if self.live.is_none() {
+        if self.session.live.is_none() {
             return chat.subtitle.clone();
         }
         match chat.kind {
-            ChatKind::Dm => match self.live_presence.get(&chat.id) {
+            ChatKind::Dm => match self.session.live_presence.get(&chat.id) {
                 Some(presence) if presence.online => crate::i18n::t("presence.online"),
                 Some(presence) => presence.last_seen.map(last_seen_label).unwrap_or_default(),
                 None => String::new(),
@@ -1374,7 +1374,7 @@ impl crate::state::App {
     /// the command actually left, so the caller can arm the
     /// code-shown latch only for a code that is coming
     pub(crate) fn request_pair_code(&mut self) -> bool {
-        let digits: String = self.pair_phone.chars().filter(char::is_ascii_digit).collect();
+        let digits: String = self.session.pair_phone.chars().filter(char::is_ascii_digit).collect();
         if digits.is_empty() {
             self.notice = Some(Notice::info(
                 "Type your phone number first (digits, with country code).".to_owned(),
@@ -1397,8 +1397,8 @@ impl crate::state::App {
         if !self.in_open_conversation(*id) {
             return None;
         }
-        let message_id = self.protocol_ids.get(id)?.clone();
-        let sender_jid = self.sender_jids.get(id).cloned();
+        let message_id = self.session.protocol_ids.get(id)?.clone();
+        let sender_jid = self.session.sender_jids.get(id).cloned();
         Some(QuotedRef {
             message_id,
             sender_jid,
@@ -1420,16 +1420,16 @@ impl crate::state::App {
     /// flag word survives for its queued archive write
     /// and for the expiry purge's keep check.
     pub(crate) fn push_local_message(&mut self, chat_id: u64, ts: i64, msg: Message) {
-        let mut snapshot = if self.event_batch.active {
-            Some(std::mem::take(&mut self.event_batch.trimmed_flags))
+        let mut snapshot = if self.session.event_batch.active {
+            Some(std::mem::take(&mut self.session.event_batch.trimmed_flags))
         } else {
             None
         };
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             session.push_message(chat_id, ts, msg, snapshot.as_mut());
         }
         if let Some(map) = snapshot {
-            self.event_batch.trimmed_flags = map;
+            self.session.event_batch.trimmed_flags = map;
         }
         // The trim the push may run drains from the front of
         // the vec, which during a deferred flush is arrival
@@ -1437,7 +1437,7 @@ impl crate::state::App {
         // include the preview memo's source.
         // Retarget the memo to the surviving selection.
         if let Some(&(_, source_id)) = self.preview_sources.get(&chat_id) {
-            let rows = self.live.as_ref().and_then(|s| s.messages.get(&chat_id));
+            let rows = self.session.live.as_ref().and_then(|s| s.messages.get(&chat_id));
             if rows.is_some_and(|rows| rows.iter().all(|(_, m)| m.id != source_id)) {
                 let rows = rows.cloned();
                 Self::retarget_preview_source(
@@ -1454,7 +1454,8 @@ impl crate::state::App {
     /// carrying the reply context when `quoted` is present so the
     /// quote reaches the wire (extendedText contextInfo).
     pub(crate) fn send_live_text(&mut self, body: &str, quoted: Option<QuotedRef>) {
-        let Some(jid) = self.live.as_ref().and_then(|s| s.jids.get(&self.selected_chat).cloned())
+        let Some(jid) =
+            self.session.live.as_ref().and_then(|s| s.jids.get(&self.selected_chat).cloned())
         else {
             return;
         };
@@ -1500,12 +1501,12 @@ impl crate::state::App {
             },
             ..Message::mine(echo_app_id, body.to_owned(), "…")
         };
-        self.protocol_ids.insert(echo_app_id, proto_id.clone());
+        self.session.protocol_ids.insert(echo_app_id, proto_id.clone());
         // push_local_message records the append in the position
         // index and the ephemeral index, the same discipline
         // every other push follows.
         self.push_local_message(self.selected_chat, now, echo);
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             // The pending echo is persisted BEFORE the send can
             // resolve: if the app dies mid-send, the archive
             // restores the row as Sending (never as sent), and a
@@ -1549,9 +1550,9 @@ impl crate::state::App {
     pub(crate) fn apply_message_sent(&mut self, chat_jid: &str, proto_id: &str) {
         let chat_id = jid_id(chat_jid);
         let mid = message_id(chat_jid, proto_id);
-        self.protocol_ids.insert(mid, proto_id.to_owned());
+        self.session.protocol_ids.insert(mid, proto_id.to_owned());
         let mut bound = false;
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             // The search enumerates positions so the index entry
             // can follow the bind when the echo still carries a
             // synthetic ID: the echo's row keeps its slot, only
@@ -1616,14 +1617,14 @@ impl crate::state::App {
             // a row the receipts already advanced further is
             // never lowered. Inside a batch the write queues
             // with the batch's other delivery writes.
-            if self.event_batch.active {
-                self.event_batch.delivery_writes.push((
+            if self.session.event_batch.active {
+                self.session.event_batch.delivery_writes.push((
                     chat_jid.to_owned(),
                     proto_id.to_owned(),
                     backend::DeliveryState::Sent,
                 ));
             } else if let Some(store) =
-                self.live.as_ref().and_then(|session| session.store.as_ref())
+                self.session.live.as_ref().and_then(|session| session.store.as_ref())
             {
                 let _ =
                     store.set_message_delivery(chat_jid, proto_id, backend::DeliveryState::Sent);
@@ -1645,14 +1646,14 @@ impl crate::state::App {
     pub(crate) fn fail_pending_echoes(&mut self) {
         let mut touched = false;
         let mut flipped: Vec<(String, String)> = Vec::new();
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             for (chat_id, msgs) in session.messages.iter_mut() {
                 for (_, m) in msgs.iter_mut() {
                     if m.delivery == Some(Delivery::Sending) {
                         m.delivery = Some(Delivery::Failed);
                         touched = true;
                         if let (Some(jid), Some(proto)) =
-                            (session.jids.get(chat_id), self.protocol_ids.get(&m.id))
+                            (session.jids.get(chat_id), self.session.protocol_ids.get(&m.id))
                         {
                             flipped.push((jid.clone(), proto.clone()));
                         }
@@ -1699,13 +1700,14 @@ impl crate::state::App {
         // The echo this failure names, when an earlier bind
         // (or a resend) recorded it under a synthetic ID.
         let recorded = self
+            .session
             .protocol_ids
             .iter()
             .find(|(_, proto)| proto.as_str() == proto_id)
             .map(|(app_id, _)| *app_id);
         let mut failed = None;
         let mut rebind: Option<(usize, u64)> = None;
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if let Some(entry) = session.messages.get_mut(&chat_id) {
                 let exact = entry.iter().position(|row| {
                     row.1.id == mid
@@ -1762,7 +1764,7 @@ impl crate::state::App {
             }
         }
         if failed.is_some() {
-            self.protocol_ids.insert(mid, proto_id.to_owned());
+            self.session.protocol_ids.insert(mid, proto_id.to_owned());
             if self.selected_chat == chat_id {
                 self.sync_conversation();
             }
@@ -1834,6 +1836,7 @@ impl crate::state::App {
             return false;
         };
         let Some(msg) = self
+            .session
             .live
             .as_ref()
             .and_then(|s| s.messages.get(&chat_id))
@@ -1845,7 +1848,7 @@ impl crate::state::App {
         if msg.delivery != Some(Delivery::Failed) || !msg.is_mine() {
             return false;
         }
-        let Some(proto_id) = self.protocol_ids.get(&msg_id).cloned() else {
+        let Some(proto_id) = self.session.protocol_ids.get(&msg_id).cloned() else {
             return false;
         };
         let ephemeral_secs = self.ephemeral_secs_of(chat_id);
@@ -1885,7 +1888,7 @@ impl crate::state::App {
         if !self.send_backend_outcome(command) {
             return true;
         }
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if let Some(entry) = session.messages.get_mut(&chat_id) {
                 if let Some((_, m)) = entry.iter_mut().find(|(_, m)| m.id == msg_id) {
                     m.delivery = Some(Delivery::Sending);
@@ -1925,9 +1928,9 @@ mod qr_gate_tests {
         // App::new may have attempted a real live start against
         // this machine's data dir; the gate tests own the state
         // from here.
-        app.live = None;
-        app.live_mode = false;
-        app.live_start_error = None;
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.session.live_start_error = None;
         (app, ctx)
     }
 
@@ -2027,7 +2030,7 @@ mod qr_gate_tests {
     #[test]
     pub(super) fn failed_start_is_reported_not_painted() {
         let (mut app, _ctx) = app();
-        app.live_start_error = Some("the database key could not be read".to_owned());
+        app.session.live_start_error = Some("the database key could not be read".to_owned());
         match app.connect_qr() {
             ConnectQr::StartFailed(message) => {
                 assert!(message.contains("database key"));
@@ -2042,26 +2045,26 @@ mod qr_gate_tests {
         // session struct in place; the newest fact is the failure,
         // and the gate must not resurrect the old payload.
         let (mut app, _ctx) = app();
-        app.live = Some(session(LinkStatus::WaitingQr, true));
-        app.live_start_error = Some("the database key could not be read".to_owned());
+        app.session.live = Some(session(LinkStatus::WaitingQr, true));
+        app.session.live_start_error = Some("the database key could not be read".to_owned());
         assert!(matches!(app.connect_qr(), ConnectQr::StartFailed(_)));
     }
 
     #[test]
     pub(super) fn pairable_status_without_payload_is_connecting() {
         let (mut app, _ctx) = app();
-        app.live = Some(session(LinkStatus::Starting, false));
+        app.session.live = Some(session(LinkStatus::Starting, false));
         assert!(matches!(app.connect_qr(), ConnectQr::Connecting));
-        app.live = Some(session(LinkStatus::WaitingQr, false));
+        app.session.live = Some(session(LinkStatus::WaitingQr, false));
         assert!(matches!(app.connect_qr(), ConnectQr::Connecting));
     }
 
     #[test]
     pub(super) fn pairable_status_with_payload_is_live() {
         let (mut app, _ctx) = app();
-        app.live = Some(session(LinkStatus::WaitingQr, true));
+        app.session.live = Some(session(LinkStatus::WaitingQr, true));
         assert!(matches!(app.connect_qr(), ConnectQr::Live(_)));
-        app.live = Some(session(LinkStatus::CodeReady, true));
+        app.session.live = Some(session(LinkStatus::CodeReady, true));
         assert!(matches!(app.connect_qr(), ConnectQr::Live(_)));
     }
 
@@ -2080,11 +2083,11 @@ mod qr_gate_tests {
             LinkStatus::Banned(401),
             LinkStatus::Linked,
         ] {
-            app.live = Some(session(status, true));
+            app.session.live = Some(session(status, true));
             assert!(
                 matches!(app.connect_qr(), ConnectQr::Unavailable(_)),
                 "status {:?} must not be Live",
-                app.live.as_ref().unwrap().status
+                app.session.live.as_ref().unwrap().status
             );
         }
     }
@@ -2092,7 +2095,7 @@ mod qr_gate_tests {
     #[test]
     pub(super) fn qr_event_stores_payload_with_its_validity_window() {
         let (mut app, ctx) = app();
-        app.live = Some(session(LinkStatus::Starting, false));
+        app.session.live = Some(session(LinkStatus::Starting, false));
         let before = std::time::Instant::now();
         app.apply_event(
             &ctx,
@@ -2101,7 +2104,7 @@ mod qr_gate_tests {
                 valid_for: std::time::Duration::from_secs(60),
             },
         );
-        let live = app.live.as_ref().unwrap();
+        let live = app.session.live.as_ref().unwrap();
         assert_eq!(live.status, LinkStatus::WaitingQr);
         assert!(live.qr.is_some());
         let expires = live.qr_expires_at.expect("the window is stored");
@@ -2112,15 +2115,15 @@ mod qr_gate_tests {
     #[test]
     pub(super) fn connection_loss_and_failure_clear_the_payload() {
         let (mut app, ctx) = app();
-        app.live = Some(session(LinkStatus::WaitingQr, true));
+        app.session.live = Some(session(LinkStatus::WaitingQr, true));
         app.apply_event(&ctx, BackendEvent::ConnectionLost { reason: "stream ended".to_owned() });
-        let live = app.live.as_ref().unwrap();
+        let live = app.session.live.as_ref().unwrap();
         assert!(matches!(live.status, LinkStatus::Lost(_)));
         assert!(live.qr.is_none() && live.qr_expires_at.is_none());
 
-        app.live = Some(session(LinkStatus::WaitingQr, true));
+        app.session.live = Some(session(LinkStatus::WaitingQr, true));
         app.apply_event(&ctx, BackendEvent::Error { message: "socket closed".to_owned() });
-        let live = app.live.as_ref().unwrap();
+        let live = app.session.live.as_ref().unwrap();
         assert!(matches!(live.status, LinkStatus::Failed(_)));
         assert!(live.qr.is_none() && live.qr_expires_at.is_none());
     }
@@ -2128,9 +2131,9 @@ mod qr_gate_tests {
     #[test]
     pub(super) fn qr_expired_clears_payload_and_fails_the_attempt() {
         let (mut app, ctx) = app();
-        app.live = Some(session(LinkStatus::WaitingQr, true));
+        app.session.live = Some(session(LinkStatus::WaitingQr, true));
         app.apply_event(&ctx, BackendEvent::QrExpired);
-        let live = app.live.as_ref().unwrap();
+        let live = app.session.live.as_ref().unwrap();
         assert!(live.qr.is_none() && live.qr_expires_at.is_none());
         assert!(matches!(live.status, LinkStatus::Failed(_)));
     }
@@ -2143,9 +2146,9 @@ mod qr_gate_tests {
         let (mut app, ctx) = app();
         let mut s = session(LinkStatus::CodeReady, true);
         s.pair_code = Some("ABCD1234".to_owned());
-        app.live = Some(s);
+        app.session.live = Some(s);
         app.apply_event(&ctx, BackendEvent::QrExpired);
-        let live = app.live.as_ref().unwrap();
+        let live = app.session.live.as_ref().unwrap();
         assert!(live.qr.is_none());
         assert_eq!(live.status, LinkStatus::CodeReady);
         assert_eq!(live.pair_code.as_deref(), Some("ABCD1234"));
@@ -2156,13 +2159,13 @@ mod qr_gate_tests {
         let (mut app, _ctx) = app();
         let mut stale = session(LinkStatus::WaitingQr, true);
         stale.qr_expires_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
-        app.live = Some(stale);
+        app.session.live = Some(stale);
         app.sweep_qr_expiry();
-        assert!(app.live.as_ref().unwrap().qr.is_none());
+        assert!(app.session.live.as_ref().unwrap().qr.is_none());
 
-        app.live = Some(session(LinkStatus::WaitingQr, true));
+        app.session.live = Some(session(LinkStatus::WaitingQr, true));
         app.sweep_qr_expiry();
-        assert!(app.live.as_ref().unwrap().qr.is_some());
+        assert!(app.session.live.as_ref().unwrap().qr.is_some());
     }
 }
 
@@ -2191,11 +2194,11 @@ mod logout_tests {
         // App::new may have attempted a real live start against
         // this machine's data dir; the harness owns the state
         // from here (the same normalization the gate tests use).
-        app.live_start_error = None;
-        app.logged_out = false;
+        app.session.live_start_error = None;
+        app.session.logged_out = false;
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<BackendCommand>();
         let (evt_tx, evt_rx) = std::sync::mpsc::channel::<BackendEvent>();
-        app.live = Some(LiveSession {
+        app.session.live = Some(LiveSession {
             saved_contacts: std::collections::HashMap::new(),
             saved_contact_forms: std::collections::HashMap::new(),
             retired_contact_forms: std::collections::HashMap::new(),
@@ -2271,14 +2274,14 @@ mod logout_tests {
             poll_ballots: HashMap::new(),
             event_ballots: HashMap::new(),
         });
-        app.live_mode = true;
+        app.session.live_mode = true;
         (app, evt_tx, ctx, cmd_rx)
     }
 
     pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
         for _ in 0..512 {
             app.poll_backend(ctx);
-            if app.event_queue.is_empty() && !app.event_batch.flush_pending {
+            if app.session.event_queue.is_empty() && !app.session.event_batch.flush_pending {
                 return;
             }
             // Yield between polls: the deferred archive load
@@ -2299,7 +2302,7 @@ mod logout_tests {
     pub(super) fn push_message_keeps_a_complete_index_truthful() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let chat_id = jid_id(CHAT_JID);
-        let session = app.live.as_mut().unwrap();
+        let session = app.session.live.as_mut().unwrap();
         session.messages.insert(
             chat_id,
             vec![
@@ -2333,7 +2336,7 @@ mod logout_tests {
     pub(super) fn ephemeral_index_tracks_push_move_drop_and_due() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let chat_id = jid_id(CHAT_JID);
-        let session = app.live.as_mut().unwrap();
+        let session = app.session.live.as_mut().unwrap();
         let mut timed = Message::mine(9_000_002, "timed", "10:00");
         timed.expires_at = 500;
         session.push_message(chat_id, 1_700_000_000, timed, None);
@@ -2371,7 +2374,7 @@ mod logout_tests {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let chat_id = jid_id(CHAT_JID);
         let total = MIRROR_RETENTION_BACKGROUND + 10;
-        let session = app.live.as_mut().unwrap();
+        let session = app.session.live.as_mut().unwrap();
         let rows: Vec<(i64, Message)> = (0..total)
             .map(|i| {
                 (1_700_000_000 + i as i64, Message::theirs(i as u64 + 1, "Sender", "x", "10:00"))
@@ -2456,12 +2459,12 @@ mod logout_tests {
         // close it: the reopen has to succeed against the real
         // file, not an in-memory stand-in.
         drop(store::Store::open(&path, &key).unwrap());
-        app.archive_reopen = Some((path, key));
-        app.live.as_mut().unwrap().store = None;
+        app.session.archive_reopen = Some((path, key));
+        app.session.live.as_mut().unwrap().store = None;
         let (load_tx, load_rx) = std::sync::mpsc::channel::<ArchiveLoad>();
-        app.archive_load = Some(PendingArchiveLoad {
+        app.session.archive_load = Some(PendingArchiveLoad {
             rx: load_rx,
-            gen: app.archive_load_gen,
+            gen: app.session.archive_load_gen,
             started: if expired {
                 std::time::Instant::now()
                     - (ARCHIVE_LOAD_TIMEOUT + std::time::Duration::from_secs(1))
@@ -2481,10 +2484,16 @@ mod logout_tests {
     pub(super) fn archive_load_watchdog_failure_reopens_the_store_for_writes() {
         let (mut app, dir, _load_tx) = app_with_doomed_load(true);
         app.poll_archive_load();
-        assert!(app.archive_load.is_none(), "the doomed load is settled");
-        assert!(app.live_start_error.is_some(), "the failure stays visible as start state");
-        let store =
-            app.live.as_ref().unwrap().store.as_ref().expect("the failure path reopened a store");
+        assert!(app.session.archive_load.is_none(), "the doomed load is settled");
+        assert!(app.session.live_start_error.is_some(), "the failure stays visible as start state");
+        let store = app
+            .session
+            .live
+            .as_ref()
+            .unwrap()
+            .store
+            .as_ref()
+            .expect("the failure path reopened a store");
         store.set_blocked_chats(&[42]).unwrap();
         assert_eq!(store.blocked_chats().unwrap(), Some(vec![42]), "the write landed");
         let _ = std::fs::remove_dir_all(&dir);
@@ -2498,10 +2507,16 @@ mod logout_tests {
         let (mut app, dir, load_tx) = app_with_doomed_load(false);
         drop(load_tx);
         app.poll_archive_load();
-        assert!(app.archive_load.is_none(), "the dead load is settled");
-        assert!(app.live_start_error.is_some(), "the failure stays visible as start state");
-        let store =
-            app.live.as_ref().unwrap().store.as_ref().expect("the failure path reopened a store");
+        assert!(app.session.archive_load.is_none(), "the dead load is settled");
+        assert!(app.session.live_start_error.is_some(), "the failure stays visible as start state");
+        let store = app
+            .session
+            .live
+            .as_ref()
+            .unwrap()
+            .store
+            .as_ref()
+            .expect("the failure path reopened a store");
         store.set_blocked_chats(&[7]).unwrap();
         assert_eq!(store.blocked_chats().unwrap(), Some(vec![7]), "the write landed");
         let _ = std::fs::remove_dir_all(&dir);
@@ -2542,7 +2557,7 @@ mod logout_tests {
         let sent = sent_commands(&cmd_rx);
         assert_eq!(sent.len(), 1, "exactly one command: {sent:?}");
         assert!(matches!(sent[0], BackendCommand::Disconnect));
-        let session = app.live.as_ref().unwrap();
+        let session = app.session.live.as_ref().unwrap();
         assert!(session.logout_requested);
         assert!(matches!(session.status, LinkStatus::LoggingOut));
         assert_eq!(app.screen, Screen::Connect);
@@ -2556,13 +2571,13 @@ mod logout_tests {
     #[test]
     pub(super) fn log_out_refuses_sessions_that_are_not_linked() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
-        app.live.as_mut().unwrap().status = LinkStatus::WaitingQr;
+        app.session.live.as_mut().unwrap().status = LinkStatus::WaitingQr;
         assert!(!app.can_log_out());
         app.log_out();
         assert!(sent_commands(&cmd_rx).is_empty());
-        app.live = None;
+        app.session.live = None;
         app.log_out();
-        assert!(app.live.is_none());
+        assert!(app.session.live.is_none());
     }
 
     /// The fake backend answers Disconnect with LoggedOut and
@@ -2593,8 +2608,8 @@ mod logout_tests {
             sent.iter().any(|c| matches!(c, BackendCommand::Shutdown)),
             "the fake is shut down so its supervisor exits: {sent:?}"
         );
-        assert!(app.live.is_none(), "the session is dropped");
-        assert!(app.logged_out);
+        assert!(app.session.live.is_none(), "the session is dropped");
+        assert!(app.session.logged_out);
         assert_eq!(app.screen, Screen::Connect);
         assert!(app.chats.is_empty(), "no stale chats presented as live");
         assert!(
@@ -2611,7 +2626,7 @@ mod logout_tests {
     #[test]
     pub(super) fn deregistration_failure_is_shown_before_the_teardown() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
-        app.live.as_mut().unwrap().fake = false;
+        app.session.live.as_mut().unwrap().fake = false;
         app.log_out();
         tx.send(BackendEvent::LoggedOut).unwrap();
         tx.send(BackendEvent::Error {
@@ -2627,8 +2642,8 @@ mod logout_tests {
             notice.contains("still appear linked on your phone"),
             "the deregistration failure is the visible outcome: {notice}"
         );
-        assert!(app.live.is_none(), "the ended session is dropped");
-        assert!(app.logged_out);
+        assert!(app.session.live.is_none(), "the ended session is dropped");
+        assert!(app.session.logged_out);
         assert_eq!(app.screen, Screen::Connect);
     }
 
@@ -2638,14 +2653,14 @@ mod logout_tests {
     #[test]
     pub(super) fn phone_side_logout_tears_down_when_the_run_ends() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
-        app.live.as_mut().unwrap().fake = false;
+        app.session.live.as_mut().unwrap().fake = false;
         tx.send(BackendEvent::LoggedOut).unwrap();
         drain_all(&mut app, &ctx);
-        assert!(app.live.is_some(), "no teardown before the run ends");
+        assert!(app.session.live.is_some(), "no teardown before the run ends");
         drop(tx);
         app.poll_backend(&ctx);
-        assert!(app.live.is_none());
-        assert!(app.logged_out);
+        assert!(app.session.live.is_none());
+        assert!(app.session.logged_out);
         assert!(matches!(app.connect_qr(), ConnectQr::LoggedOut));
     }
 
@@ -2655,13 +2670,13 @@ mod logout_tests {
     #[test]
     pub(super) fn channel_close_without_logout_keeps_the_session() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
-        app.live.as_mut().unwrap().fake = false;
-        app.live.as_mut().unwrap().status =
+        app.session.live.as_mut().unwrap().fake = false;
+        app.session.live.as_mut().unwrap().status =
             LinkStatus::Failed("The connection failed twice and stopped.".to_owned());
         drop(tx);
         app.poll_backend(&ctx);
-        assert!(app.live.is_some(), "the failure state is kept");
-        assert!(!app.logged_out);
+        assert!(app.session.live.is_some(), "the failure state is kept");
+        assert!(!app.session.logged_out);
     }
 }
 
@@ -2981,9 +2996,9 @@ mod archive_apply_tests {
     ) -> (App, egui::Context, std::sync::mpsc::Receiver<BackendCommand>) {
         let (mut app, _tx, ctx, cmd_rx) = live_app();
         let (load_tx, load_rx) = std::sync::mpsc::channel::<ArchiveLoad>();
-        app.archive_load = Some(PendingArchiveLoad {
+        app.session.archive_load = Some(PendingArchiveLoad {
             rx: load_rx,
-            gen: app.archive_load_gen,
+            gen: app.session.archive_load_gen,
             started: std::time::Instant::now(),
         });
         load_tx.send(load).unwrap();
@@ -2994,7 +3009,7 @@ mod archive_apply_tests {
     /// one slice per call, and returns how many slices it took.
     fn drive_apply(app: &mut App) -> usize {
         let mut slices = 0;
-        while app.live.as_ref().is_some_and(|session| session.pending_archive.is_some()) {
+        while app.session.live.as_ref().is_some_and(|session| session.pending_archive.is_some()) {
             app.poll_archive_load();
             slices += 1;
             assert!(slices < 1_000, "the staged apply did not terminate");
@@ -3007,12 +3022,12 @@ mod archive_apply_tests {
         let big_count = ARCHIVE_SLICE_MESSAGE_CAP + 10;
         let (mut app, _ctx, _cmd_rx) = app_with_snapshot(snapshot(big_count));
         app.poll_archive_load();
-        let session = app.live.as_ref().unwrap();
+        let session = app.session.live.as_ref().unwrap();
         assert!(session.pending_archive.is_some(), "the messages wait in the staging");
         assert!(session.store.is_some(), "the store is installed at stage 0");
         assert!(session.messages.is_empty(), "no chat is seeded yet");
         assert_eq!(app.chats.len(), 2, "the chat list is usable from stage 0");
-        assert!(app.archive_load.is_some(), "the formal load holds events while staging");
+        assert!(app.session.archive_load.is_some(), "the formal load holds events while staging");
     }
 
     #[test]
@@ -3021,8 +3036,8 @@ mod archive_apply_tests {
         let (mut app, _ctx, _cmd_rx) = app_with_snapshot(snapshot(big_count));
         app.poll_archive_load();
         drive_apply(&mut app);
-        assert!(app.archive_load.is_none(), "the formal load closed at the finish");
-        let session = app.live.as_mut().unwrap();
+        assert!(app.session.archive_load.is_none(), "the formal load closed at the finish");
+        let session = app.session.live.as_mut().unwrap();
         let small_id = jid_id(CHAT_JID);
         let big_id = jid_id(BIG_CHAT_JID);
         assert_eq!(session.messages[&small_id].len(), SMALL_COUNT);
@@ -3125,7 +3140,7 @@ mod archive_apply_tests {
         drive_apply(&mut app);
 
         {
-            let session = app.live.as_ref().unwrap();
+            let session = app.session.live.as_ref().unwrap();
             let store = session.store.as_ref().unwrap();
             let archived = store.messages(BIG_CHAT_JID).unwrap();
             assert_eq!(archived.len(), 299, "exactly the one due row was purged");
@@ -3260,7 +3275,7 @@ mod archive_apply_tests {
         assert!(!d0_cache.exists(), "the purged row's cached playback file is removed");
         assert!(d1_download.exists() && d1_cache.exists(), "the kept row's files survive");
         assert!(d2_download.exists() && d2_cache.exists(), "the unexpired row's files survive");
-        let session = app.live.as_ref().unwrap();
+        let session = app.session.live.as_ref().unwrap();
         let store = session.store.as_ref().unwrap();
         assert_eq!(store.messages(BIG_CHAT_JID).unwrap().len(), 299, "the due row was purged");
         // Leave no seeded files behind for other tests.
@@ -3299,7 +3314,7 @@ mod archive_apply_tests {
         app.poll_archive_load();
         let slices = drive_apply(&mut app);
         assert!(slices >= 2, "an over-cap seed takes several slices, took {slices}");
-        let session = app.live.as_ref().unwrap();
+        let session = app.session.live.as_ref().unwrap();
         for jid in jids {
             assert_eq!(
                 session.messages[&jid_id(jid)].len(),
@@ -3314,9 +3329,9 @@ mod archive_apply_tests {
         let big_count = ARCHIVE_SLICE_MESSAGE_CAP + 10;
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         let (load_tx, load_rx) = std::sync::mpsc::channel::<ArchiveLoad>();
-        app.archive_load = Some(PendingArchiveLoad {
+        app.session.archive_load = Some(PendingArchiveLoad {
             rx: load_rx,
-            gen: app.archive_load_gen,
+            gen: app.session.archive_load_gen,
             started: std::time::Instant::now(),
         });
         load_tx.send(snapshot(big_count)).unwrap();
@@ -3333,7 +3348,7 @@ mod archive_apply_tests {
         for _ in 0..1_000 {
             app.poll_backend(&ctx);
             let staging =
-                app.live.as_ref().is_some_and(|session| session.pending_archive.is_some());
+                app.session.live.as_ref().is_some_and(|session| session.pending_archive.is_some());
             if !staging {
                 break;
             }
@@ -3343,7 +3358,7 @@ mod archive_apply_tests {
             );
         }
         assert!(
-            app.live.as_ref().is_some_and(|session| session.pending_archive.is_none()),
+            app.session.live.as_ref().is_some_and(|session| session.pending_archive.is_none()),
             "the staged apply finished"
         );
         // With the snapshot installed, the held event applies,
@@ -3369,7 +3384,7 @@ mod archive_apply_tests {
         app.log_out();
         assert!(app.can_log_out(), "a logout that never left can be re-issued");
         assert!(
-            matches!(app.live.as_ref().unwrap().status, LinkStatus::Linked),
+            matches!(app.session.live.as_ref().unwrap().status, LinkStatus::Linked),
             "the session stays linked when the disconnect never left"
         );
     }

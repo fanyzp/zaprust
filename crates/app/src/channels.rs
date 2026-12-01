@@ -43,7 +43,7 @@ impl App {
     /// This chat's channel metadata, when the live session
     /// has it (the roster alone cannot say the role).
     pub(crate) fn channel_meta_for(&self, chat_id: u64) -> Option<backend::LiveChannel> {
-        let session = self.live.as_ref()?;
+        let session = self.session.live.as_ref()?;
         let jid = session.jids.get(&chat_id)?;
         session.channel_meta.get(jid).cloned()
     }
@@ -77,15 +77,15 @@ impl App {
         // First show in live mode asks for the subscribed
         // list once; the answer fills the metadata the rows
         // and the conversation read.
-        if self.live_mode {
-            let ask = self.live.as_ref().is_some_and(|s| !s.channels_list_requested);
+        if self.session.live_mode {
+            let ask = self.session.live.as_ref().is_some_and(|s| !s.channels_list_requested);
             if ask && self.send_backend_outcome(BackendCommand::FetchChannels) {
-                if let Some(session) = &mut self.live {
+                if let Some(session) = &mut self.session.live {
                     session.channels_list_requested = true;
                 }
             }
         }
-        let live = self.live_mode;
+        let live = self.session.live_mode;
         self.list_panel(root)
             .frame(
                 egui::Frame::new()
@@ -549,7 +549,7 @@ impl crate::state::App {
         ctx: &egui::Context,
         chat_id: u64,
     ) -> Option<egui::TextureId> {
-        let jid = self.live.as_ref().and_then(|s| s.jids.get(&chat_id)).cloned()?;
+        let jid = self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id)).cloned()?;
         self.ensure_avatar(ctx, &jid);
         self.live_avatar(&jid).map(|tex| tex.id())
     }
@@ -560,7 +560,7 @@ impl crate::state::App {
     /// has not landed yet gets the bar too (channels are
     /// one-way until the role proves otherwise).
     pub(crate) fn channel_composer_blocked(&self, chat: &Chat) -> Option<backend::LiveChannelRole> {
-        if chat.kind != ChatKind::Channel || !self.live_mode {
+        if chat.kind != ChatKind::Channel || !self.session.live_mode {
             return None;
         }
         let role = self
@@ -667,7 +667,7 @@ impl crate::state::App {
         let t = self.tokens();
         let chat = self.chats.iter().find(|c| c.id == chat_id).cloned();
         let meta = self.channel_meta_for(chat_id);
-        let info = self.live.as_ref().and_then(|s| {
+        let info = self.session.live.as_ref().and_then(|s| {
             let jid = s.jids.get(&chat_id)?;
             s.channel_infos.get(jid).cloned()
         });

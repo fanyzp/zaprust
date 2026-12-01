@@ -202,7 +202,7 @@ impl App {
                     // instead of one that cannot work.
                     if mine
                         && !in_channel
-                        && self.live.is_some()
+                        && self.session.live.is_some()
                         && msg.delivery == Some(core::model::Delivery::Failed)
                         && matches!(
                             msg.kind,
@@ -449,7 +449,7 @@ impl App {
                         close = true;
                     }
                     if !in_channel
-                        && self.live.is_some()
+                        && self.session.live.is_some()
                         && crate::widgets::menu_item_icon(
                             ui,
                             t,
@@ -501,7 +501,7 @@ impl App {
                     }
                     if !mine
                         && !in_channel
-                        && self.live.is_some()
+                        && self.session.live.is_some()
                         && crate::widgets::menu_item_danger(
                             ui,
                             t,
@@ -522,7 +522,7 @@ impl App {
                     }
                     if !mine
                         && in_group
-                        && self.live.is_some()
+                        && self.session.live.is_some()
                         && crate::widgets::menu_item_icon(
                             ui,
                             t,
@@ -546,7 +546,7 @@ impl App {
                     }
                     if is_media
                         && !view_once
-                        && self.live.is_some()
+                        && self.session.live.is_some()
                         && crate::widgets::menu_item_icon(
                             ui,
                             t,
@@ -861,7 +861,7 @@ impl App {
         }
         let t = self.tokens;
         let delivery = self.conversation.iter().find(|m| m.id == msg_id).and_then(|m| m.delivery);
-        let entries = self.receipt_log.get(&msg_id).cloned().unwrap_or_default();
+        let entries = self.session.receipt_log.get(&msg_id).cloned().unwrap_or_default();
         egui::Area::new(egui::Id::unique("message_info"))
             .pivot(Align2::CENTER_CENTER)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1185,7 +1185,7 @@ impl App {
                             "",
                             280.0,
                         );
-                        if !self.live_mode {
+                        if !self.session.live_mode {
                             ui.label(
                                 RichText::new(crate::i18n::t("groups.demo_note"))
                                     .size(10.0)
@@ -1306,7 +1306,7 @@ impl App {
                             "https://chat.whatsapp.com/...",
                             280.0,
                         );
-                        if !self.live_mode {
+                        if !self.session.live_mode {
                             ui.label(
                                 RichText::new(crate::i18n::t("groups.join_live_only"))
                                     .size(10.0)
@@ -1329,7 +1329,7 @@ impl App {
                             {
                                 close = true;
                             }
-                            if self.live_mode
+                            if self.session.live_mode
                                 && crate::widgets::button(
                                     ui,
                                     t,
@@ -2043,7 +2043,7 @@ impl App {
             {
                 *back = true;
             }
-            if self.live_mode {
+            if self.session.live_mode {
                 let can_act = !busy && !self.new_chat.phone.trim().is_empty();
                 ui.add_enabled_ui(can_act, |ui| {
                     if crate::widgets::button(
@@ -2184,8 +2184,8 @@ mod tests {
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here and wants the plain demo shell.
-        app.live = None;
-        app.live_mode = false;
+        app.session.live = None;
+        app.session.live_mode = false;
         app.motion = crate::motion::MotionSetting::Off;
         app
     }

@@ -1884,11 +1884,11 @@ pub(crate) enum ConnectQr<'a> {
 impl crate::state::App {
     /// The connect screen's QR-area state (see [`ConnectQr`]).
     pub(crate) fn connect_qr(&self) -> ConnectQr<'_> {
-        if let Some(message) = &self.live_start_error {
+        if let Some(message) = &self.session.live_start_error {
             return ConnectQr::StartFailed(message);
         }
-        let Some(session) = &self.live else {
-            if self.logged_out {
+        let Some(session) = &self.session.live else {
+            if self.session.logged_out {
                 return ConnectQr::LoggedOut;
             }
             return ConnectQr::Demo;
@@ -1909,7 +1909,7 @@ impl crate::state::App {
     /// payload long before this fires, so it is the backstop for
     /// a library that goes quiet without an exhaustion event.
     fn sweep_qr_expiry(&mut self) {
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             let expired = session.qr.is_some()
                 && session.qr_expires_at.is_some_and(|at| at <= std::time::Instant::now());
             if expired {
@@ -3146,9 +3146,10 @@ impl crate::state::App {
     /// JID book.
     pub(crate) fn chat_row_to_live(&self, chat: &Chat, jid: &str, timestamp: i64) -> LiveChat {
         let mut row = chat_to_live(chat, jid, timestamp);
-        if let Some(parent_id) = self.chat_parents.get(&chat.id).copied() {
+        if let Some(parent_id) = self.session.chat_parents.get(&chat.id).copied() {
             row.is_parent = parent_id == chat.id;
-            row.parent_jid = self.live.as_ref().and_then(|s| s.jids.get(&parent_id).cloned());
+            row.parent_jid =
+                self.session.live.as_ref().and_then(|s| s.jids.get(&parent_id).cloned());
         }
         row
     }

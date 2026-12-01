@@ -821,9 +821,9 @@ impl App {
     /// announcement chat and the rest are its groups. Empty when
     /// nothing is tagged, which hides the chat-list entry.
     pub(crate) fn communities(&self) -> Vec<Community> {
-        if !self.live_mode {
+        if !self.session.live_mode {
             let mut all = demo_communities();
-            all.extend(self.session_communities.iter().cloned());
+            all.extend(self.session.session_communities.iter().cloned());
             return all;
         }
         let mut names: Vec<&str> = Vec::new();
@@ -854,7 +854,7 @@ impl App {
                 // whose metadata has not landed yet.
                 let announcement_chat_id = tagged
                     .iter()
-                    .find(|c| self.chat_parents.get(&c.id) == Some(&c.id))
+                    .find(|c| self.session.chat_parents.get(&c.id) == Some(&c.id))
                     .map_or_else(|| tagged.first().map_or(0, |c| c.id), |c| c.id);
                 let avatar_seed = name.bytes().fold(0u8, u8::wrapping_add);
                 Community {
@@ -874,7 +874,7 @@ impl App {
             .collect();
         // Session-created communities merge in unless the tagged
         // chats already derive one under the same name.
-        for created in &self.session_communities {
+        for created in &self.session.session_communities {
             if !derived.iter().any(|c| c.name == created.name) {
                 derived.push(created.clone());
             }
@@ -914,7 +914,7 @@ impl App {
         let t = self.tokens();
         // Seed the shared demo photo slot in demo mode, the
         // way the other screens that read it do.
-        if !self.live_mode && self.media.photo_texture.is_none() {
+        if !self.session.live_mode && self.media.photo_texture.is_none() {
             self.media.photo_texture = Some(crate::media::demo_photo(root.ctx()));
         }
         let communities = self.communities();
@@ -945,13 +945,14 @@ impl App {
                         .cloned()
                 })
                 .or_else(|| {
-                    self.session_announcements
+                    self.session
+                        .session_announcements
                         .iter()
                         .find(|c| c.id == community.announcement_chat_id)
                         .cloned()
                 })
                 .or_else(|| {
-                    (!self.live_mode
+                    (!self.session.live_mode
                         && community.announcement_chat_id == demo_announcement_chat().id)
                         .then(demo_announcement_chat)
                 });
@@ -980,7 +981,7 @@ impl App {
             .collect();
         let groups: Vec<&Chat> = groups_owned.iter().collect();
         // Other groups: not joined yet, demo data only.
-        let other_owned: Vec<Chat> = if self.live_mode {
+        let other_owned: Vec<Chat> = if self.session.live_mode {
             Vec::new()
         } else {
             let all = demo_community_other_groups(community.id);
@@ -1002,7 +1003,7 @@ impl App {
         // and the role exists only once a group's members were
         // fetched.
         let announcement_id = community.announcement_chat_id;
-        if self.live_mode && !self.groups.members_requested.contains(&announcement_id) {
+        if self.session.live_mode && !self.groups.members_requested.contains(&announcement_id) {
             if let Some(jid) = self.live_jid(announcement_id) {
                 // The fetch-once mark stands only when the
                 // fetch actually left.
@@ -1013,7 +1014,7 @@ impl App {
                 }
             }
         }
-        if self.live_mode && self.community_link_picker_open {
+        if self.session.live_mode && self.community_link_picker_open {
             let unknown: Vec<u64> = self
                 .chats
                 .iter()
@@ -1037,7 +1038,7 @@ impl App {
             }
         }
         let ctx = root.ctx().clone();
-        let members_owned: Vec<crate::state::MemberRow> = if self.live_mode {
+        let members_owned: Vec<crate::state::MemberRow> = if self.session.live_mode {
             self.groups.live_members.get(&announcement_id).cloned().unwrap_or_default()
         } else {
             Vec::new()
@@ -1053,7 +1054,7 @@ impl App {
             .as_ref()
             .filter(|(id, _)| *id == announcement_id)
             .map(|(_, link)| link.clone());
-        let candidates_owned: Vec<Chat> = if self.live_mode {
+        let candidates_owned: Vec<Chat> = if self.session.live_mode {
             self.chats
                 .iter()
                 .filter(|c| {
@@ -1071,8 +1072,9 @@ impl App {
         // chat IS the parent group, so its JID drives the shared
         // avatar pipeline; the decoded texture (when one exists)
         // goes to the home's identity block.
-        let community_photo = if self.live_mode {
-            let jid = self.live.as_ref().and_then(|s| s.jids.get(&announcement.id).cloned());
+        let community_photo = if self.session.live_mode {
+            let jid =
+                self.session.live.as_ref().and_then(|s| s.jids.get(&announcement.id).cloned());
             match jid {
                 Some(jid) => {
                     self.ensure_avatar(root.ctx(), &jid);
@@ -1113,7 +1115,7 @@ impl App {
                     self.qa_community_scroll,
                     community_photo,
                     &group_photos,
-                    if self.live_mode {
+                    if self.session.live_mode {
                         Some(CommunityAdmin {
                             members: &members_owned,
                             member_photos: member_photos.clone(),
@@ -1222,11 +1224,11 @@ impl App {
         let t = self.tokens();
         // The demo photo is demo-only; live rows resolve each
         // community's own picture below.
-        if !self.live_mode && self.media.photo_texture.is_none() {
+        if !self.session.live_mode && self.media.photo_texture.is_none() {
             self.media.photo_texture = Some(crate::media::demo_photo(root.ctx()));
         }
         let communities = self.communities();
-        let cover = if self.live_mode { None } else { self.media.photo_texture.clone() };
+        let cover = if self.session.live_mode { None } else { self.media.photo_texture.clone() };
         // Live mode: each community's own picture through the
         // shared avatar pipeline, keyed by its announcement
         // chat: the rows used to paint the
@@ -1234,10 +1236,11 @@ impl App {
         // photo was ever requested for them. The seed color
         // remains only as the fallback while no photo exists.
         let mut row_photos: Vec<(u64, Option<egui::TextureHandle>)> = Vec::new();
-        if self.live_mode {
+        if self.session.live_mode {
             let ctx = root.ctx().clone();
             for community in &communities {
                 let jid = self
+                    .session
                     .live
                     .as_ref()
                     .and_then(|s| s.jids.get(&community.announcement_chat_id))
@@ -1386,7 +1389,7 @@ impl App {
                                 Pos2::new(rect.left() + 8.0, rect.center().y - 24.0),
                                 Vec2::splat(48.0),
                             );
-                            let row_cover = if self.live_mode {
+                            let row_cover = if self.session.live_mode {
                                 row_photos
                                     .iter()
                                     .find(|(id, _)| *id == community.id)
@@ -1482,12 +1485,12 @@ impl App {
         if !self.chats.iter().any(|c| c.id == id)
             && self.detached_chat.as_ref().is_none_or(|c| c.id != id)
         {
-            if !self.live_mode && id == demo_announcement_chat().id {
+            if !self.session.live_mode && id == demo_announcement_chat().id {
                 let mut announcement = demo_announcement_chat();
                 announcement.messages = demo_announcement_messages();
                 self.detached_chat = Some(announcement);
             } else if let Some(chat) =
-                self.session_announcements.iter().find(|c| c.id == id).cloned()
+                self.session.session_announcements.iter().find(|c| c.id == id).cloned()
             {
                 // A session-created community's announcement chat
                 // loads into the detached slot the same way, so it
@@ -1510,7 +1513,7 @@ impl App {
     fn add_session_community(&mut self, name: String, announcement_chat_id: u64) {
         let avatar_seed = name.bytes().fold(0u8, u8::wrapping_add);
         let id = self.communities().iter().map(|c| c.id).max().unwrap_or(0) + 1;
-        self.session_announcements.push(Chat {
+        self.session.session_announcements.push(Chat {
             id: announcement_chat_id,
             kind: ChatKind::Group,
             title: crate::i18n::t("community.announcements"),
@@ -1536,7 +1539,7 @@ impl App {
             ephemeral_secs: 0,
             messages: Vec::new(),
         });
-        self.session_communities.push(Community {
+        self.session.session_communities.push(Community {
             id,
             name,
             description: None,
@@ -1554,10 +1557,10 @@ impl App {
     /// community JID.
     pub(crate) fn register_created_community(&mut self, jid: &str, name: &str) {
         let chat_id = crate::live::jid_id(jid);
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             session.jids.insert(chat_id, jid.to_owned());
         }
-        if self.session_communities.iter().any(|c| c.name == name) {
+        if self.session.session_communities.iter().any(|c| c.name == name) {
             return;
         }
         self.add_session_community(name.to_owned(), chat_id);
@@ -1660,6 +1663,7 @@ impl App {
     pub(crate) fn apply_community_deactivated(&mut self, community_jid: &str) {
         let parent_id = crate::live::jid_id(community_jid);
         let children: Vec<u64> = self
+            .session
             .chat_parents
             .iter()
             .filter(|(_, p)| **p == parent_id)
@@ -1667,15 +1671,15 @@ impl App {
             .filter(|c| *c != parent_id)
             .collect();
         for child in children {
-            self.chat_parents.remove(&child);
+            self.session.chat_parents.remove(&child);
             if let Some(chat) = self.chats.iter_mut().find(|c| c.id == child) {
                 chat.community = None;
             }
         }
-        self.chat_parents.remove(&parent_id);
+        self.session.chat_parents.remove(&parent_id);
         if let Some(parent) = self.chats.iter().find(|c| c.id == parent_id) {
             let name = parent.title.clone();
-            self.session_communities.retain(|c| c.name != name);
+            self.session.session_communities.retain(|c| c.name != name);
         }
         self.apply_chat_deleted(parent_id, community_jid);
         self.open_community = None;
@@ -1695,7 +1699,7 @@ impl App {
             return false;
         }
         self.community_create_error = None;
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             if !self.send_backend_outcome(backend::BackendCommand::CreateCommunity {
                 name: name.clone(),
             }) {
@@ -1711,7 +1715,7 @@ impl App {
             .chats
             .iter()
             .map(|c| c.id)
-            .chain(self.session_announcements.iter().map(|c| c.id))
+            .chain(self.session.session_announcements.iter().map(|c| c.id))
             .max()
             .unwrap_or(0)
             + 1;
@@ -1770,7 +1774,7 @@ impl App {
                             "",
                             280.0,
                         );
-                        if !self.live_mode {
+                        if !self.session.live_mode {
                             ui.label(
                                 RichText::new(crate::i18n::t("community.demo_note"))
                                     .size(10.0)
@@ -2043,15 +2047,15 @@ mod avatar_photo_tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(Args::for_test(), &ctx);
-        app.live = None;
-        app.live_mode = false;
+        app.session.live = None;
+        app.session.live_mode = false;
         let mut session = session();
         session.jids.insert(ANN_ID, ANN_JID.to_owned());
         session.jids.insert(GROUP_ID, GROUP_JID.to_owned());
         session.jids.insert(CANDIDATE_ID, CANDIDATE_JID.to_owned());
         session.jids.insert(NO_PHOTO_ID, NO_PHOTO_JID.to_owned());
-        app.live = Some(session);
-        app.live_mode = true;
+        app.session.live = Some(session);
+        app.session.live_mode = true;
         let solid = |name: &'static str, color: egui::Color32| {
             ctx.load_texture(
                 name,
@@ -2071,7 +2075,7 @@ mod avatar_photo_tests {
             group_chat(CANDIDATE_ID, "Proof Candidate", None, 9),
             group_chat(NO_PHOTO_ID, "Proof No Photo", Some(COMMUNITY_NAME), 10),
         ];
-        app.chat_parents.insert(ANN_ID, ANN_ID);
+        app.session.chat_parents.insert(ANN_ID, ANN_ID);
         app.groups.own_admin.insert(ANN_ID, true);
         app.groups.own_admin.insert(CANDIDATE_ID, true);
         app.groups.members_requested.insert(ANN_ID);

@@ -274,7 +274,7 @@ impl crate::state::App {
         if self.spell_names_chat != Some(self.selected_chat) {
             self.spell_names_chat = Some(self.selected_chat);
             let mut names: Vec<String> = self.chats.iter().map(|c| c.title.clone()).collect();
-            if let Some(session) = &self.live {
+            if let Some(session) = &self.session.live {
                 names.extend(session.names.values().cloned());
             }
             if let Some(checker) = &mut self.spell_checker {

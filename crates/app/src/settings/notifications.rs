@@ -70,7 +70,7 @@ impl App {
         ui.add_space(SP_4);
         #[cfg(target_os = "linux")]
         settings_card(ui, t, |ui| {
-            let mut v = self.tray_residence;
+            let mut v = self.services.tray_residence;
             switch_row_hl(
                 ui,
                 &mut self.settings_highlight,
@@ -81,8 +81,8 @@ impl App {
                 &crate::i18n::t("notifications.tray_caption"),
                 &mut v,
             );
-            if v != self.tray_residence {
-                self.tray_residence = v;
+            if v != self.services.tray_residence {
+                self.services.tray_residence = v;
                 self.persist_settings();
             }
         });

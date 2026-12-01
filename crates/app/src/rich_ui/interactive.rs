@@ -22,17 +22,17 @@ impl App {
         choice_id: String,
         choice_text: String,
     ) {
-        if !self.live_mode {
+        if !self.session.live_mode {
             return;
         }
         let chat_id = self.selected_chat;
         let (Some(jid), Some(proto)) = (
-            self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
-            self.protocol_ids.get(&msg_id).cloned(),
+            self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
+            self.session.protocol_ids.get(&msg_id).cloned(),
         ) else {
             return;
         };
-        let sender_jid = self.sender_jids.get(&msg_id).cloned();
+        let sender_jid = self.session.sender_jids.get(&msg_id).cloned();
         let proto_id = backend::mint_message_id();
         let echo_id = crate::live::message_id(&jid, &proto_id);
         let dispatched = self.send_backend_outcome(BackendCommand::SendInteractiveResponse {
@@ -57,9 +57,9 @@ impl App {
             }),
             ..Message::mine(echo_id, choice_text.clone(), "…")
         };
-        self.protocol_ids.insert(echo_id, proto_id.clone());
+        self.session.protocol_ids.insert(echo_id, proto_id.clone());
         self.push_local_message(chat_id, now, echo);
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if let Some(store) = &session.store {
                 let mut archived =
                     backend::LiveMessage::text(proto_id, jid, None, choice_text, now, true);

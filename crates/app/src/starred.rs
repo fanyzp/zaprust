@@ -167,7 +167,7 @@ impl App {
     /// fold covers and why).
     pub(crate) fn starred_key(&self) -> StarredKey {
         let mut fold: u64 = 0xcbf2_9ce4_8422_2325;
-        if let Some(session) = &self.live {
+        if let Some(session) = &self.session.live {
             fold_mix(&mut fold, session.roster_generation);
             fold_mix(&mut fold, session.archive_starred_generation);
             // The flag WORD of every starred or deleted row
@@ -198,7 +198,7 @@ impl App {
         for chat in &self.chats {
             fold_mix(&mut fold, chat.id);
             fold_bytes(&mut fold, chat.title.as_bytes());
-            if !self.live_mode {
+            if !self.session.live_mode {
                 for m in &chat.messages {
                     fold_mix(&mut fold, m.id);
                     fold_mix(&mut fold, u64::from(m.starred));
@@ -208,7 +208,7 @@ impl App {
         }
         if let Some(detached) = &self.detached_chat {
             fold_mix(&mut fold, detached.id);
-            if !self.live_mode {
+            if !self.session.live_mode {
                 for m in &detached.messages {
                     fold_mix(&mut fold, m.id);
                     fold_mix(&mut fold, u64::from(m.starred));
@@ -221,7 +221,7 @@ impl App {
             fold_bytes(&mut fold, m.body.as_bytes());
         }
         StarredKey {
-            live_mode: self.live_mode,
+            live_mode: self.session.live_mode,
             selected_chat: self.selected_chat,
             query: self.starred_search.clone(),
             fold,
@@ -256,7 +256,7 @@ impl App {
         // core helper can take one slice. The stored chats are
         // never mutated.
         let mut view: Vec<Chat> = Vec::with_capacity(self.chats.len() + 1);
-        if self.live_mode {
+        if self.session.live_mode {
             // Live mode's data source is the archive, not
             // chat.messages: live conversion builds every chat
             // with an empty message list, so reading it here
@@ -266,6 +266,7 @@ impl App {
             // the truth; the open conversation's fresher working
             // copy then replaces its own chat's rows.
             let archived: Vec<(backend::LiveMessage, i64)> = self
+                .session
                 .live
                 .as_ref()
                 .and_then(|session| session.store.as_ref())
@@ -649,7 +650,7 @@ impl App {
             // stays: the back chevron is the way back to the
             // chat list.
             if id != self.selected_chat {
-                if !self.live_mode {
+                if !self.session.live_mode {
                     let previous = self.selected_chat;
                     self.write_back_conversation(previous);
                 }
@@ -684,8 +685,8 @@ mod tests {
     /// the same way the demo branch of `App::new` does.
     fn demo_app(ctx: &egui::Context) -> crate::state::App {
         let mut app = crate::state::App::new(crate::state::Args::parse(), ctx);
-        app.live = None;
-        app.live_mode = false;
+        app.session.live = None;
+        app.session.live_mode = false;
         app.notice = None;
         let mut chats = core::model::demo_chats();
         for chat in &mut chats {

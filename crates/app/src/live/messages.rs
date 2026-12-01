@@ -12,6 +12,7 @@ impl crate::state::App {
     /// must move both.
     pub(crate) fn sync_poll_from_mirror(&mut self, chat_id: u64, mid: u64) {
         let restored = self
+            .session
             .live
             .as_ref()
             .and_then(|s| s.messages.get(&chat_id))
@@ -47,7 +48,7 @@ impl crate::state::App {
         // position: inside a batch the vec is in arrival
         // order, so the last row is not necessarily the
         // newest message.
-        let last = self.live.as_ref().and_then(|s| {
+        let last = self.session.live.as_ref().and_then(|s| {
             s.messages
                 .get(&chat_id)
                 .and_then(|v| v.iter().max_by_key(|(ts, _)| *ts).map(|(ts, m)| (*ts, m.clone())))
@@ -129,7 +130,7 @@ impl crate::state::App {
             }
         }
         if roster_changed {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
@@ -144,7 +145,7 @@ impl crate::state::App {
     /// row (and its archived copy) must follow the archive's
     /// newest row instead of naming a message that is gone.
     pub(crate) fn refresh_preview_from_archive(&mut self, chat_id: u64) {
-        let newest = self.live.as_ref().and_then(|session| {
+        let newest = self.session.live.as_ref().and_then(|session| {
             let store = session.store.as_ref()?;
             let jid = session.jids.get(&chat_id)?;
             store.newest_message(jid).ok().flatten()
@@ -208,7 +209,7 @@ impl crate::state::App {
             chat.preview_sender = new_sender;
         }
         if roster_changed {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
@@ -234,7 +235,7 @@ impl crate::state::App {
         let chat_id = jid_id(chat_jid);
         let mid = message_id(chat_jid, poll_id);
         let mut tally: Option<PollTallyWrite> = None;
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             let ballots = session.poll_ballots.get(&mid).cloned().unwrap_or_default();
             if let Some(entry) = session.messages.get_mut(&chat_id) {
                 if let Some((_, msg)) = entry.iter_mut().find(|(_, m)| m.id == mid) {
@@ -270,7 +271,7 @@ impl crate::state::App {
             // The mirror never loaded this poll (its chat is not in
             // memory): aggregate against the archived copy and
             // write the tally straight back to the archive.
-            if let Some(store) = self.live.as_ref().and_then(|s| s.store.as_ref()) {
+            if let Some(store) = self.session.live.as_ref().and_then(|s| s.store.as_ref()) {
                 if let Ok(rows) = store.messages(chat_jid) {
                     if let Some((archived, _)) = rows.into_iter().find(|(m, _)| m.id == poll_id) {
                         if let backend::LiveMessageKind::Poll { options, my_votes, .. } =
@@ -317,6 +318,7 @@ impl crate::state::App {
     /// [`App::sync_poll_from_mirror`].
     pub(crate) fn sync_event_from_mirror(&mut self, chat_id: u64, mid: u64) {
         let restored = self
+            .session
             .live
             .as_ref()
             .and_then(|s| s.messages.get(&chat_id))
@@ -367,7 +369,7 @@ impl crate::state::App {
         let chat_id = jid_id(chat_jid);
         let mid = message_id(chat_jid, event_id);
         let mut tally: Option<EventTallyWrite> = None;
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             let ballots = session.event_ballots.get(&mid).cloned().unwrap_or_default();
             if let Some(entry) = session.messages.get_mut(&chat_id) {
                 if let Some((_, msg)) = entry.iter_mut().find(|(_, m)| m.id == mid) {
@@ -416,7 +418,7 @@ impl crate::state::App {
             // The mirror never loaded this event (its chat is not
             // in memory): aggregate against the archived copy and
             // write the tally straight back to the archive.
-            if let Some(store) = self.live.as_ref().and_then(|s| s.store.as_ref()) {
+            if let Some(store) = self.session.live.as_ref().and_then(|s| s.store.as_ref()) {
                 if let Ok(rows) = store.messages(chat_jid) {
                     if let Some((archived, _)) = rows.into_iter().find(|(m, _)| m.id == event_id) {
                         if let backend::LiveMessageKind::Event { my_rsvp: archived_mine, .. } =
@@ -471,7 +473,7 @@ impl crate::state::App {
         let chat_id = jid_id(chat_jid);
         let mid = message_id(chat_jid, event_id);
         let mut tally: Option<EventTallyWrite> = None;
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             let ballots = session.event_ballots.get(&mid).cloned().unwrap_or_default();
             if let Some(entry) = session.messages.get_mut(&chat_id) {
                 if let Some((_, msg)) = entry.iter_mut().find(|(_, m)| m.id == mid) {
@@ -513,7 +515,7 @@ impl crate::state::App {
             }
         }
         if tally.is_none() {
-            if let Some(store) = self.live.as_ref().and_then(|s| s.store.as_ref()) {
+            if let Some(store) = self.session.live.as_ref().and_then(|s| s.store.as_ref()) {
                 if let Ok(rows) = store.messages(chat_jid) {
                     if let Some((archived, _)) = rows.into_iter().find(|(m, _)| m.id == event_id) {
                         if let backend::LiveMessageKind::Event { .. } = &archived.kind {
@@ -624,7 +626,7 @@ impl crate::state::App {
             }
         };
         let mut mirrored = false;
-        if let Some(entry) = self.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+        if let Some(entry) = self.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
             for (_, m) in entry.iter_mut().filter(|(_, m)| m.id == mid) {
                 merge(&mut m.kind);
                 m.body = new_body.clone();
@@ -635,11 +637,11 @@ impl crate::state::App {
             merge(&mut m.kind);
             m.body = new_body.clone();
         }
-        if self.event_batch.active {
+        if self.session.event_batch.active {
             // Same deferral as the other message-row UPDATEs:
             // the event message's own upsert may still be
             // queued in this batch.
-            self.event_batch.deferred_writes.push(DeferredStoreWrite::SetEventFields {
+            self.session.event_batch.deferred_writes.push(DeferredStoreWrite::SetEventFields {
                 chat_jid: chat_jid.to_owned(),
                 message_id: event_id.to_owned(),
                 name: name.clone(),
@@ -653,7 +655,7 @@ impl crate::state::App {
                 canceled,
                 body: new_body.clone(),
             });
-        } else if let Some(store) = self.live.as_ref().and_then(|s| s.store.as_ref()) {
+        } else if let Some(store) = self.session.live.as_ref().and_then(|s| s.store.as_ref()) {
             let _ = store.set_event_fields(
                 chat_jid,
                 event_id,
@@ -675,8 +677,9 @@ impl crate::state::App {
         // when the mirror holds no row for the chat.
         if mirrored {
             self.refresh_preview_from_mirror(chat_id);
-        } else if !self.event_batch.active {
+        } else if !self.session.event_batch.active {
             let mirror_empty = self
+                .session
                 .live
                 .as_ref()
                 .and_then(|s| s.messages.get(&chat_id))
@@ -693,11 +696,11 @@ impl crate::state::App {
     /// Routes one event tally snapshot to the archive, with the
     /// same batching contract as [`App::persist_poll_tally`].
     pub(super) fn persist_event_tally(&mut self, tally: EventTallyWrite) {
-        if self.event_batch.active {
-            self.event_batch.event_tally_writes.push(tally);
+        if self.session.event_batch.active {
+            self.session.event_batch.event_tally_writes.push(tally);
             return;
         }
-        if let Some(store) = self.live.as_ref().and_then(|s| s.store.as_ref()) {
+        if let Some(store) = self.session.live.as_ref().and_then(|s| s.store.as_ref()) {
             let _ = store.set_event_tally(
                 &tally.chat_jid,
                 &tally.message_id,
@@ -715,11 +718,11 @@ impl crate::state::App {
     /// tallies after the batch's upserts), written immediately
     /// otherwise.
     pub(super) fn persist_poll_tally(&mut self, tally: PollTallyWrite) {
-        if self.event_batch.active {
-            self.event_batch.poll_tally_writes.push(tally);
+        if self.session.event_batch.active {
+            self.session.event_batch.poll_tally_writes.push(tally);
             return;
         }
-        if let Some(store) = self.live.as_ref().and_then(|s| s.store.as_ref()) {
+        if let Some(store) = self.session.live.as_ref().and_then(|s| s.store.as_ref()) {
             let _ = store.set_poll_tally(
                 &tally.chat_jid,
                 &tally.message_id,
@@ -773,7 +776,7 @@ impl crate::state::App {
         proto_id: &str,
         keep_id: u64,
     ) -> bool {
-        let Some(session) = &mut self.live else {
+        let Some(session) = &mut self.session.live else {
             return false;
         };
         // The confirmed row must actually be there: without it
@@ -802,7 +805,7 @@ impl crate::state::App {
                 m.id != keep_id
                     && m.delivery == Some(Delivery::Failed)
                     && m.is_mine()
-                    && self.protocol_ids.get(&m.id).is_some_and(|p| p == proto_id)
+                    && self.session.protocol_ids.get(&m.id).is_some_and(|p| p == proto_id)
             })
         });
         let Some(pos) = found else {
@@ -855,7 +858,7 @@ impl crate::state::App {
         // when the row's display fields end up unchanged, which
         // makes it a roster change. Read now, before
         // the session block below overwrites it.
-        let prev_activity = self.live.as_ref().and_then(|s| s.times.get(&chat_id).copied());
+        let prev_activity = self.session.live.as_ref().and_then(|s| s.times.get(&chat_id).copied());
         // Set inside the session block when this upsert pushes a
         // genuinely new incoming message (not an echo replacement,
         // not a re-upsert of a known id): the OS notification queue
@@ -871,11 +874,11 @@ impl crate::state::App {
         // by its chat's history seed (see the badge increment
         // below): a history-marked message in a seeded chat.
         let counted_in_seed = live.from_history
-            && self.live.as_ref().is_some_and(|s| s.seeded_unread.contains(&chat_id));
+            && self.session.live.as_ref().is_some_and(|s| s.seeded_unread.contains(&chat_id));
         // Whether the placed row is a tombstone, carried out
         // of the placement block for the preview legs below
         let mut placed_deleted = false;
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             let msg_id = message_id(&live.chat_jid, &live.id);
             if let Some(server_id) = live.server_id {
                 session.server_ids.insert((chat_id, server_id), msg_id);
@@ -1011,14 +1014,14 @@ impl crate::state::App {
                 }
             }
             if session.store.is_some() {
-                if self.event_batch.active {
+                if self.session.event_batch.active {
                     // Deferred to the batch flush, which writes
                     // every queued upsert in one transaction; the
                     // flags are resolved there, not captured here.
                     // A message the flush's own trim drains before
                     // the write step resolves from the trim's
                     // flag snapshot instead.
-                    self.event_batch.store_writes.push(live.clone());
+                    self.session.event_batch.store_writes.push(live.clone());
                 } else if let Some(store) = &session.store {
                     if let Err(error) = store.upsert_message(live, flags) {
                         archive_write_error = Some(error);
@@ -1053,7 +1056,9 @@ impl crate::state::App {
                 session.messages.get(&chat_id).and_then(|rows| {
                     rows.iter()
                         .filter(|(_, m)| m.delivery == Some(Delivery::Failed) && m.is_mine())
-                        .find(|(_, m)| self.protocol_ids.get(&m.id).is_some_and(|p| p == &live.id))
+                        .find(|(_, m)| {
+                            self.session.protocol_ids.get(&m.id).is_some_and(|p| p == &live.id)
+                        })
                         .map(|(_, m)| m.id)
                 })
             } else {
@@ -1253,14 +1258,14 @@ impl crate::state::App {
             }
 
             new_incoming = is_new_push && !live.from_me;
-            if self.event_batch.active {
+            if self.session.event_batch.active {
                 // Sorted once when the batch finishes. In-batch
                 // readers of this vec look messages up by ID or
                 // by minimum timestamp, never by position, so the
                 // deferral cannot change what they find.
-                self.event_batch.unsorted_chats.insert(chat_id);
+                self.session.event_batch.unsorted_chats.insert(chat_id);
                 if let Some(d) = placed_delivery {
-                    self.event_batch.record_delivery(msg_id, backend_delivery(d));
+                    self.session.event_batch.record_delivery(msg_id, backend_delivery(d));
                 }
             } else {
                 entry.sort_by_key(|(ts, _)| *ts);
@@ -1338,18 +1343,18 @@ impl crate::state::App {
                 if let Some(c) = self.chats.iter_mut().find(|c| c.id == chat_id) {
                     c.archived = false;
                 }
-                if self.event_batch.active {
+                if self.session.event_batch.active {
                     // The flush writes the row from the mirror,
                     // which already carries the unarchive above.
-                    self.event_batch.chat_rows_dirty.insert(chat_id);
+                    self.session.event_batch.chat_rows_dirty.insert(chat_id);
                 } else {
-                    let snapshot = self.live.as_ref().and_then(|session| {
+                    let snapshot = self.session.live.as_ref().and_then(|session| {
                         let jid = session.jids.get(&chat_id)?.clone();
                         let ts = session.times.get(&chat_id).copied().unwrap_or(0);
                         let chat = self.chats.iter().find(|c| c.id == chat_id)?.clone();
                         Some((chat, jid, ts))
                     });
-                    if let (Some((chat, jid, ts)), Some(session)) = (snapshot, &self.live) {
+                    if let (Some((chat, jid, ts)), Some(session)) = (snapshot, &self.session.live) {
                         if let Some(store) = &session.store {
                             let _ = store.upsert_chat(&self.chat_row_to_live(&chat, &jid, ts));
                         }
@@ -1402,12 +1407,12 @@ impl crate::state::App {
         // alone never sends the receipt; the queue drains only
         // after a real user action (see `note_read_engagement`).
         let app_msg_id = message_id(&live.chat_jid, &live.id);
-        self.protocol_ids.insert(app_msg_id, live.id.clone());
+        self.session.protocol_ids.insert(app_msg_id, live.id.clone());
         if let Some(jid) = &live.sender_jid {
             self.note_sender_jid(app_msg_id, jid);
         }
         if new_incoming {
-            self.unread_live.entry(chat_id).or_default().push(live.id.clone());
+            self.session.unread_live.entry(chat_id).or_default().push(live.id.clone());
         }
         // Queue the OS notification for a genuinely new incoming
         // message; the per-frame drain applies the user's settings
@@ -1418,10 +1423,10 @@ impl crate::state::App {
         // is exempt: its clock is scripted, so the stamp
         // comparison is meaningless there and the demo keeps its
         // previous behavior.
-        let history = self
-            .live
-            .as_ref()
-            .is_some_and(|s| !s.fake && crate::notify::is_history(live.timestamp, s.connected_at));
+        let history =
+            self.session.live.as_ref().is_some_and(|s| {
+                !s.fake && crate::notify::is_history(live.timestamp, s.connected_at)
+            });
         if new_incoming && !history {
             if let Some(chat) = self.chats.iter().find(|c| c.id == chat_id) {
                 // Blocked state gates the popup like mute does:
@@ -1430,11 +1435,11 @@ impl crate::state::App {
                 // group. The server stops delivering a blocked
                 // contact's messages, but anything already in
                 // flight or synced can still land here.
-                let blocked = self.blocked_chats.contains(&chat_id)
+                let blocked = self.session.blocked_chats.contains(&chat_id)
                     || live
                         .sender_jid
                         .as_deref()
-                        .is_some_and(|j| self.blocked_chats.contains(&jid_id(j)));
+                        .is_some_and(|j| self.session.blocked_chats.contains(&jid_id(j)));
                 // Whether the message mentions the account
                 // holder: the wire's mentioned JIDs against the
                 // account's own JIDs, device parts aside. It is
@@ -1451,7 +1456,7 @@ impl crate::state::App {
                                 == crate::chat_list::strip_device_part(mentioned)
                         })
                     });
-                self.pending_notifications.push(crate::notify::NotifyRequest {
+                self.session.pending_notifications.push(crate::notify::NotifyRequest {
                     chat_id,
                     title: chat.title.clone(),
                     kind: chat.kind,
@@ -1505,24 +1510,25 @@ impl crate::state::App {
             // whose mirror holds the whole history; the
             // scan below is only the cold path for a chat
             // whose entry was never populated.
-            let preview_fresh = match self.live.as_ref().and_then(|s| s.messages.get(&chat_id)) {
-                Some(msgs) if !msgs.is_empty() => {
-                    let source = match self.preview_sources.get(&chat_id) {
-                        Some(s) => *s,
-                        None => {
-                            let s = msgs
-                                .iter()
-                                .max_by_key(|(ts, _)| *ts)
-                                .map(|(ts, m)| (*ts, m.id))
-                                .unwrap_or((live.timestamp, app_msg_id));
-                            self.preview_sources.insert(chat_id, s);
-                            s
-                        }
-                    };
-                    source.0 == live.timestamp && source.1 == app_msg_id
-                }
-                _ => prev_activity.is_none_or(|prev| live.timestamp >= prev),
-            };
+            let preview_fresh =
+                match self.session.live.as_ref().and_then(|s| s.messages.get(&chat_id)) {
+                    Some(msgs) if !msgs.is_empty() => {
+                        let source = match self.preview_sources.get(&chat_id) {
+                            Some(s) => *s,
+                            None => {
+                                let s = msgs
+                                    .iter()
+                                    .max_by_key(|(ts, _)| *ts)
+                                    .map(|(ts, m)| (*ts, m.id))
+                                    .unwrap_or((live.timestamp, app_msg_id));
+                                self.preview_sources.insert(chat_id, s);
+                                s
+                            }
+                        };
+                        source.0 == live.timestamp && source.1 == app_msg_id
+                    }
+                    _ => prev_activity.is_none_or(|prev| live.timestamp >= prev),
+                };
             if preview_fresh {
                 preview_moved = true;
                 // A tombstone's preview is the placeholder
@@ -1607,15 +1613,15 @@ impl crate::state::App {
         // Inside a batch the write defers to the flush, like the
         // message rows.
         if new_incoming || preview_moved {
-            if self.event_batch.active {
-                self.event_batch.chat_rows_dirty.insert(chat_id);
+            if self.session.event_batch.active {
+                self.session.event_batch.chat_rows_dirty.insert(chat_id);
             } else {
                 self.persist_chat_row(chat_id);
             }
         }
         self.sort_live_chats();
         if roster_changed {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
@@ -1631,8 +1637,8 @@ impl crate::state::App {
     /// list per event. The list is only ever rendered between
     /// batches, so the deferral is invisible.
     pub(super) fn sort_live_chats(&mut self) {
-        if self.event_batch.active {
-            self.event_batch.chats_dirty = true;
+        if self.session.event_batch.active {
+            self.session.event_batch.chats_dirty = true;
             return;
         }
         self.sort_live_chats_now();
@@ -1640,7 +1646,7 @@ impl crate::state::App {
 
     /// The immediate chat-list sort behind [`App::sort_live_chats`].
     pub(super) fn sort_live_chats_now(&mut self) {
-        if let Some(session) = &self.live {
+        if let Some(session) = &self.session.live {
             let times = &session.times;
             self.chats.sort_by(|a, b| {
                 times.get(&b.id).copied().unwrap_or(0).cmp(&times.get(&a.id).copied().unwrap_or(0))
@@ -1677,7 +1683,7 @@ impl crate::state::App {
             }
             count_reactions(actors)
         };
-        if let Some(entry) = self.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+        if let Some(entry) = self.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
             for (_, m) in entry.iter_mut() {
                 if m.id == msg_id {
                     m.reactions = counts.clone();
@@ -1706,7 +1712,7 @@ impl crate::state::App {
         msg_id: u64,
         counts: Vec<(String, u32)>,
     ) {
-        if let Some(entry) = self.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+        if let Some(entry) = self.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
             for (_, m) in entry.iter_mut() {
                 if m.id == msg_id {
                     m.reactions = counts.clone();
@@ -1729,9 +1735,9 @@ impl crate::state::App {
     /// a stale slot in the order queue; the prune skips them.
     pub(crate) fn prune_receipt_log(&mut self) {
         const RECEIPT_LOG_CAP: usize = 4096;
-        while self.receipt_log.len() > RECEIPT_LOG_CAP {
-            let Some(oldest) = self.receipt_log_order.pop_front() else { break };
-            self.receipt_log.remove(&oldest);
+        while self.session.receipt_log.len() > RECEIPT_LOG_CAP {
+            let Some(oldest) = self.session.receipt_log_order.pop_front() else { break };
+            self.session.receipt_log.remove(&oldest);
         }
     }
 
@@ -1751,8 +1757,8 @@ impl crate::state::App {
         msg_id: u64,
         protocol_id: Option<&str>,
     ) {
-        self.protocol_ids.remove(&msg_id);
-        if let Some(session) = &mut self.live {
+        self.session.protocol_ids.remove(&msg_id);
+        if let Some(session) = &mut self.session.live {
             session.photo_refs.remove(&msg_id);
             // Every per-message map goes: media refs
             // and thumbnails of every kind, mentions, poll
@@ -1789,8 +1795,8 @@ impl crate::state::App {
         self.media.video_bytes.remove(&msg_id);
         self.media.textures.remove(&msg_id);
         self.drop_sender_jid(msg_id);
-        self.receipt_log.remove(&msg_id);
-        self.receipt_log_order.retain(|id| *id != msg_id);
+        self.session.receipt_log.remove(&msg_id);
+        self.session.receipt_log_order.retain(|id| *id != msg_id);
         self.my_reactions.remove(&msg_id);
         self.pending_reactions.remove(&msg_id);
         self.pending_channel_reactions.remove(&msg_id);
@@ -1806,15 +1812,15 @@ impl crate::state::App {
         self.reaction_actors.remove(&format!("{chat_id}:{msg_id}"));
         if let Some(pid) = protocol_id {
             let mut drained = false;
-            if let Some(pending) = self.unread_live.get_mut(&chat_id) {
+            if let Some(pending) = self.session.unread_live.get_mut(&chat_id) {
                 pending.retain(|p| p != pid);
                 drained = pending.is_empty();
             }
             if drained {
-                self.unread_live.remove(&chat_id);
+                self.session.unread_live.remove(&chat_id);
             }
         }
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             session.flags.remove(&msg_id);
         }
     }
@@ -1822,8 +1828,8 @@ impl crate::state::App {
     /// Sets (or clears with `flags = 0`) archive flags for one
     /// message and persists them when a store row exists.
     pub(crate) fn set_live_flag(&mut self, chat_id: u64, msg_id: u64, bit: i64, on: bool) {
-        let protocol_id = self.protocol_ids.get(&msg_id).cloned();
-        if let Some(session) = &mut self.live {
+        let protocol_id = self.session.protocol_ids.get(&msg_id).cloned();
+        if let Some(session) = &mut self.session.live {
             let flags = {
                 let entry = session.flags.entry(msg_id).or_insert(0);
                 if on {
@@ -1848,7 +1854,7 @@ impl crate::state::App {
             // map (whose store write above matches no row
             // while the write is still queued) would be lost
             // or resurrected from the frozen word.
-            if let Some(snapshot) = self.event_batch.trimmed_flags.get_mut(&msg_id) {
+            if let Some(snapshot) = self.session.event_batch.trimmed_flags.get_mut(&msg_id) {
                 if on {
                     *snapshot |= bit;
                 } else {
@@ -1899,7 +1905,7 @@ impl crate::state::App {
         if !self.media.opened_view_once.insert(msg_id) {
             return;
         }
-        let chat_id = self.live.as_ref().and_then(|session| {
+        let chat_id = self.session.live.as_ref().and_then(|session| {
             session
                 .messages
                 .iter()
@@ -1931,9 +1937,9 @@ impl crate::state::App {
         // The sibling settled verbs (star, pin, keep)
         // record the ID the same way; delete-for-me keys its
         // work by it directly.
-        self.protocol_ids.insert(msg_id, protocol_id.to_owned());
+        self.session.protocol_ids.insert(msg_id, protocol_id.to_owned());
         let mut mirrored = false;
-        if let Some(entry) = self.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+        if let Some(entry) = self.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
             for (_, m) in entry.iter_mut() {
                 if m.id == msg_id {
                     m.deleted = true;
@@ -1971,6 +1977,7 @@ impl crate::state::App {
             // the placeholder for the tombstoned row instead
             // of leaving its text on the row.
             let mirror_empty = self
+                .session
                 .live
                 .as_ref()
                 .and_then(|s| s.messages.get(&chat_id))
@@ -1990,7 +1997,7 @@ impl crate::state::App {
     /// chat: switching chats mid-composing pauses the old chat
     /// instead of orphaning its indicator.
     pub(crate) fn set_typing(&mut self, typing: bool) {
-        if !self.live_mode {
+        if !self.session.live_mode {
             return;
         }
         let chat_id = self.selected_chat;
@@ -2009,7 +2016,7 @@ impl crate::state::App {
     }
 
     pub(super) fn send_typing_to(&mut self, chat_id: u64, typing: bool) {
-        if let Some(jid) = self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()) {
+        if let Some(jid) = self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()) {
             self.send_backend(BackendCommand::SetTyping { chat_jid: jid, typing });
         }
     }
@@ -2036,7 +2043,7 @@ mod mirror_pruning_tests {
         let mut app = App::new(Args::parse(), &ctx);
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<BackendCommand>();
         let (evt_tx, evt_rx) = std::sync::mpsc::channel::<BackendEvent>();
-        app.live = Some(LiveSession {
+        app.session.live = Some(LiveSession {
             saved_contacts: std::collections::HashMap::new(),
             saved_contact_forms: std::collections::HashMap::new(),
             retired_contact_forms: std::collections::HashMap::new(),
@@ -2112,14 +2119,14 @@ mod mirror_pruning_tests {
             poll_ballots: HashMap::new(),
             event_ballots: HashMap::new(),
         });
-        app.live_mode = true;
+        app.session.live_mode = true;
         (app, evt_tx, ctx, cmd_rx)
     }
 
     pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
         for _ in 0..512 {
             app.poll_backend(ctx);
-            if app.event_queue.is_empty() && !app.event_batch.flush_pending {
+            if app.session.event_queue.is_empty() && !app.session.event_batch.flush_pending {
                 return;
             }
             // Yield between polls: the deferred archive load
@@ -2146,7 +2153,7 @@ mod mirror_pruning_tests {
         let old = Message { expires_at: 100, ..Message::mine(old_mid, "about to vanish", "09:00") };
         let new = Message { expires_at: 0, ..Message::mine(new_mid, "stays", "09:01") };
         {
-            let session = app.live.as_mut().unwrap();
+            let session = app.session.live.as_mut().unwrap();
             session.jids.insert(chat_id, CHAT_JID.to_owned());
             session.messages.insert(chat_id, vec![(1_000, old), (1_060, new)]);
             session.flags.insert(old_mid, store::FLAG_STARRED);
@@ -2154,20 +2161,20 @@ mod mirror_pruning_tests {
         }
         for mid in [old_mid, new_mid] {
             let pid = if mid == old_mid { "old-pid" } else { "new-pid" };
-            app.protocol_ids.insert(mid, pid.to_owned());
-            app.sender_jids.insert(mid, "6281234567890@s.whatsapp.net".to_owned());
-            app.receipt_log.insert(mid, vec![(ReceiptKind::Read, "09:05".to_owned())]);
+            app.session.protocol_ids.insert(mid, pid.to_owned());
+            app.session.sender_jids.insert(mid, "6281234567890@s.whatsapp.net".to_owned());
+            app.session.receipt_log.insert(mid, vec![(ReceiptKind::Read, "09:05".to_owned())]);
             app.my_reactions.insert(mid, "thumbs-up".to_owned());
             app.reaction_actors.insert(
                 format!("{chat_id}:{mid}"),
                 HashMap::from([("Alice".to_owned(), "thumbs-up".to_owned())]),
             );
         }
-        app.unread_live.insert(chat_id, vec!["old-pid".to_owned()]);
+        app.session.unread_live.insert(chat_id, vec!["old-pid".to_owned()]);
 
         app.expire_disappearing_messages(200);
 
-        let session = app.live.as_ref().unwrap();
+        let session = app.session.live.as_ref().unwrap();
         let mirror = session.messages.get(&chat_id).unwrap();
         assert_eq!(mirror.len(), 1, "only the expired message leaves the mirror");
         assert_eq!(mirror[0].1.id, new_mid);
@@ -2177,9 +2184,9 @@ mod mirror_pruning_tests {
             [("protocol", old_mid), ("sender", old_mid), ("receipt", old_mid), ("mine", old_mid)]
         {
             let present = match map {
-                "protocol" => app.protocol_ids.contains_key(&mid),
-                "sender" => app.sender_jids.contains_key(&mid),
-                "receipt" => app.receipt_log.contains_key(&mid),
+                "protocol" => app.session.protocol_ids.contains_key(&mid),
+                "sender" => app.session.sender_jids.contains_key(&mid),
+                "receipt" => app.session.receipt_log.contains_key(&mid),
                 _ => app.my_reactions.contains_key(&mid),
             };
             assert!(!present, "the expired message's {map} entry is pruned");
@@ -2189,7 +2196,7 @@ mod mirror_pruning_tests {
             "the expired message's reaction entry is pruned"
         );
         assert!(
-            !app.unread_live.contains_key(&chat_id),
+            !app.session.unread_live.contains_key(&chat_id),
             "the expired message's pending read receipt is pruned with it"
         );
 
@@ -2197,17 +2204,17 @@ mod mirror_pruning_tests {
         // the same paths the UI uses: the protocol map itself,
         // the flag path that reads it to persist, and the quote
         // resolution for a reply aimed at the survivor.
-        assert_eq!(app.protocol_ids.get(&new_mid).map(String::as_str), Some("new-pid"));
+        assert_eq!(app.session.protocol_ids.get(&new_mid).map(String::as_str), Some("new-pid"));
         assert_eq!(
-            app.sender_jids.get(&new_mid).map(String::as_str),
+            app.session.sender_jids.get(&new_mid).map(String::as_str),
             Some("6281234567890@s.whatsapp.net")
         );
-        assert!(app.receipt_log.contains_key(&new_mid));
+        assert!(app.session.receipt_log.contains_key(&new_mid));
         assert!(app.my_reactions.contains_key(&new_mid));
         assert!(app.reaction_actors.contains_key(&format!("{chat_id}:{new_mid}")));
         app.set_live_flag(chat_id, new_mid, store::FLAG_PINNED_MESSAGE, true);
         assert_eq!(
-            app.live.as_ref().unwrap().flags.get(&new_mid).copied().unwrap_or(0),
+            app.session.live.as_ref().unwrap().flags.get(&new_mid).copied().unwrap_or(0),
             store::FLAG_STARRED | store::FLAG_PINNED_MESSAGE,
             "the flag path still finds the survivor's protocol id"
         );
@@ -2266,19 +2273,20 @@ mod mirror_pruning_tests {
         };
         app.chats.push(to_chat(&live_row));
         {
-            let session = app.live.as_mut().unwrap();
+            let session = app.session.live.as_mut().unwrap();
             session.jids.insert(chat_id, CHAT_JID.to_owned());
             session.times.insert(chat_id, 1_060);
             session.messages.insert(chat_id, vec![(1_000, older), (1_060, newer)]);
             session.store.as_ref().unwrap().upsert_chat(&live_row).unwrap();
         }
-        app.protocol_ids.insert(older_mid, "older-pid".to_owned());
-        app.protocol_ids.insert(newer_mid, "newer-pid".to_owned());
+        app.session.protocol_ids.insert(older_mid, "older-pid".to_owned());
+        app.session.protocol_ids.insert(newer_mid, "newer-pid".to_owned());
 
         let mirror_preview =
             |app: &App| app.chats.iter().find(|c| c.id == chat_id).unwrap().preview.clone();
         let stored_preview = |app: &App| {
-            app.live
+            app.session
+                .live
                 .as_ref()
                 .unwrap()
                 .store
@@ -2332,7 +2340,7 @@ mod mirror_pruning_tests {
         drain_all(&mut app, &ctx);
         let key = format!("{chat_id}:{mid}");
         assert!(app.reaction_actors.contains_key(&key), "the reaction registers its entry");
-        let mirror = app.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
+        let mirror = app.session.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
         assert_eq!(mirror[0].1.reactions, vec![("thumbs-up".to_owned(), 1)]);
 
         tx.send(BackendEvent::ReactionUpdate {
@@ -2344,7 +2352,7 @@ mod mirror_pruning_tests {
         .unwrap();
         drain_all(&mut app, &ctx);
         assert!(!app.reaction_actors.contains_key(&key), "the emptied entry is dropped");
-        let mirror = app.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
+        let mirror = app.session.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
         assert!(mirror[0].1.reactions.is_empty(), "the mirror count still clears");
     }
 
@@ -2369,16 +2377,16 @@ mod mirror_pruning_tests {
 
         app.set_live_flag(chat_id, mid, store::FLAG_STARRED, true);
         assert_eq!(
-            app.live.as_ref().unwrap().flags.get(&mid).copied().unwrap_or(0),
+            app.session.live.as_ref().unwrap().flags.get(&mid).copied().unwrap_or(0),
             store::FLAG_STARRED
         );
         app.set_live_flag(chat_id, mid, store::FLAG_STARRED, false);
         assert!(
-            !app.live.as_ref().unwrap().flags.contains_key(&mid),
+            !app.session.live.as_ref().unwrap().flags.contains_key(&mid),
             "a zeroed flag entry leaves the map"
         );
         let archived =
-            app.live.as_ref().unwrap().store.as_ref().unwrap().messages(CHAT_JID).unwrap();
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(CHAT_JID).unwrap();
         let row = archived.iter().find(|(m, _)| m.id == "f1").expect("the row is archived");
         assert_eq!(row.1, 0, "the archive row still records the cleared flag");
     }
@@ -2429,6 +2437,7 @@ mod mirror_pruning_tests {
     /// (counts, my_votes) of the poll in the mirror.
     pub(super) fn mirror_poll(app: &App) -> (Vec<u32>, Vec<usize>) {
         let msg = app
+            .session
             .live
             .as_ref()
             .unwrap()
@@ -2451,7 +2460,8 @@ mod mirror_pruning_tests {
     type ArchivedPoll = (Vec<u32>, Vec<usize>, Vec<(String, Vec<usize>)>);
 
     pub(super) fn archived_poll(app: &App) -> ArchivedPoll {
-        let rows = app.live.as_ref().unwrap().store.as_ref().unwrap().messages(CHAT_JID).unwrap();
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(CHAT_JID).unwrap();
         let (msg, _) = rows
             .iter()
             .find(|(m, _)| matches!(m.kind, backend::LiveMessageKind::Poll { .. }))
@@ -2528,7 +2538,7 @@ mod mirror_pruning_tests {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         tx.send(BackendEvent::MessageUpsert(poll_upsert("poll-1"))).unwrap();
         drain_all(&mut app, &ctx);
-        app.live.as_mut().unwrap().messages.remove(&jid_id(CHAT_JID));
+        app.session.live.as_mut().unwrap().messages.remove(&jid_id(CHAT_JID));
 
         tx.send(poll_vote("poll-1", "10000000007@s.whatsapp.net", false, &[2])).unwrap();
         drain_all(&mut app, &ctx);
@@ -2553,7 +2563,7 @@ mod mirror_pruning_tests {
         // it: mirror rebuilt from the archive rows, ballot map
         // seeded from the archived ballots.
         {
-            let session = app.live.as_mut().unwrap();
+            let session = app.session.live.as_mut().unwrap();
             let rows = session.store.as_ref().unwrap().messages(CHAT_JID).unwrap();
             session.poll_ballots.clear();
             for (m, _) in &rows {
@@ -2590,7 +2600,8 @@ mod mirror_pruning_tests {
         tx.send(BackendEvent::MessageUpsert(poll_upsert("poll-1"))).unwrap();
         drain_all(&mut app, &ctx);
 
-        let rows = app.live.as_ref().unwrap().store.as_ref().unwrap().messages(CHAT_JID).unwrap();
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(CHAT_JID).unwrap();
         let (msg, _) = rows.iter().find(|(m, _)| m.id == "poll-1").unwrap();
         let cmd = poll_secret_registration(msg).expect("the archived poll carries its secret");
         let BackendCommand::RegisterPollSecret {
@@ -2634,11 +2645,11 @@ mod reaction_tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(Args::parse(), &ctx);
-        app.live_start_error = None;
-        app.logged_out = false;
+        app.session.live_start_error = None;
+        app.session.logged_out = false;
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<BackendCommand>();
         let (evt_tx, evt_rx) = std::sync::mpsc::channel::<BackendEvent>();
-        app.live = Some(LiveSession {
+        app.session.live = Some(LiveSession {
             saved_contacts: std::collections::HashMap::new(),
             saved_contact_forms: std::collections::HashMap::new(),
             retired_contact_forms: std::collections::HashMap::new(),
@@ -2714,14 +2725,14 @@ mod reaction_tests {
             paged_chats: std::collections::HashSet::new(),
             paged_to_start: std::collections::HashSet::new(),
         });
-        app.live_mode = true;
+        app.session.live_mode = true;
         (app, evt_tx, ctx, cmd_rx)
     }
 
     pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
         for _ in 0..512 {
             app.poll_backend(ctx);
-            if app.event_queue.is_empty() && !app.event_batch.flush_pending {
+            if app.session.event_queue.is_empty() && !app.session.event_batch.flush_pending {
                 return;
             }
             // Yield between polls: the deferred archive load
@@ -2774,7 +2785,7 @@ mod reaction_tests {
     }
 
     pub(super) fn mirror_reactions(app: &App, chat_id: u64, mid: u64) -> Vec<(String, u32)> {
-        let mirror = app.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
+        let mirror = app.session.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
         mirror.iter().find(|(_, m)| m.id == mid).unwrap().1.reactions.clone()
     }
 
@@ -2841,7 +2852,7 @@ mod reaction_tests {
             "the mirror keeps the reactions across a sync redelivery"
         );
         let stored =
-            app.live.as_ref().unwrap().store.as_ref().unwrap().messages(GROUP_JID).unwrap();
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(GROUP_JID).unwrap();
         let row = stored.iter().find(|(m, _)| m.id == "g1").expect("the message is archived");
         assert_eq!(
             row.0.reactions,
@@ -3047,7 +3058,7 @@ mod reaction_tests {
         let mut echo = Message::mine(9_000_001, "Sticker", "…");
         echo.kind = core::model::MessageKind::Sticker;
         echo.delivery = Some(Delivery::Sending);
-        app.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, echo, None);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, echo, None);
         let mut upsert = LiveMessage::text("stk-1", DM_JID, None, "[sticker]", 1_700_000_001, true);
         upsert.kind = backend::LiveMessageKind::Media {
             media: backend::MediaKind::Sticker,
@@ -3057,7 +3068,7 @@ mod reaction_tests {
         };
         tx.send(BackendEvent::MessageUpsert(upsert)).unwrap();
         drain_all(&mut app, &ctx);
-        let mirror = &app.live.as_ref().unwrap().messages[&chat_id];
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         assert_eq!(mirror.len(), 1, "the echo retired into the upsert");
         let row = &mirror[0].1;
         assert_eq!(row.id, message_id(DM_JID, "stk-1"));
@@ -3075,9 +3086,9 @@ mod reaction_tests {
         let mut echo = Message::mine(9_000_001, "Sticker", "…");
         echo.kind = core::model::MessageKind::Sticker;
         echo.delivery = Some(Delivery::Sending);
-        app.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, echo, None);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, echo, None);
         app.apply_message_sent(DM_JID, "stk-1");
-        let mirror = &app.live.as_ref().unwrap().messages[&chat_id];
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         assert_eq!(mirror.len(), 1);
         let row = &mirror[0].1;
         assert_eq!(row.id, message_id(DM_JID, "stk-1"));
@@ -3095,7 +3106,7 @@ mod reaction_tests {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
         app.selected_chat = chat_id;
-        app.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         app.echo_live_media(
             chat_id,
             core::model::MessageKind::Image { caption: String::new(), view_once: false },
@@ -3103,19 +3114,21 @@ mod reaction_tests {
             "proto-media-1",
         );
         // The echo alone already archives the row as Sending.
-        let rows = app.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
         assert_eq!(rows.len(), 1, "the media echo left no archive row");
         assert_eq!(rows[0].0.id, "proto-media-1");
         assert_eq!(rows[0].0.delivery, Some(backend::DeliveryState::Sending));
         // The mirror row is filed under the same identity.
-        let mirror = &app.live.as_ref().unwrap().messages[&chat_id];
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         assert_eq!(mirror.len(), 1);
         assert_eq!(mirror[0].1.id, message_id(DM_JID, "proto-media-1"));
         // The confirmation advances the archived row to Sent.
         app.apply_message_sent(DM_JID, "proto-media-1");
-        let mirror = &app.live.as_ref().unwrap().messages[&chat_id];
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         assert_eq!(mirror[0].1.delivery, Some(Delivery::Sent));
-        let rows = app.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].0.delivery, Some(backend::DeliveryState::Sent));
     }
@@ -3130,7 +3143,7 @@ mod reaction_tests {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
         app.selected_chat = chat_id;
-        app.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         app.echo_live_media(
             chat_id,
             core::model::MessageKind::Image { caption: String::new(), view_once: false },
@@ -3153,7 +3166,7 @@ mod reaction_tests {
         };
         tx.send(BackendEvent::MessageUpsert(upsert)).unwrap();
         drain_all(&mut app, &ctx);
-        let mirror = &app.live.as_ref().unwrap().messages[&chat_id];
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         assert_eq!(mirror.len(), 2, "each send keeps exactly one row");
         let a_rows: Vec<&(i64, Message)> =
             mirror.iter().filter(|(_, m)| m.id == message_id(DM_JID, "proto-a")).collect();
@@ -3176,7 +3189,7 @@ mod reaction_tests {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
         app.selected_chat = chat_id;
-        app.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         app.echo_live_media(
             chat_id,
             core::model::MessageKind::Image { caption: String::new(), view_once: false },
@@ -3185,9 +3198,10 @@ mod reaction_tests {
         );
         tx.send(BackendEvent::Crashed { summary: "boom".to_owned(), restarted: false }).unwrap();
         drain_all(&mut app, &ctx);
-        let mirror = &app.live.as_ref().unwrap().messages[&chat_id];
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         assert_eq!(mirror[0].1.delivery, Some(Delivery::Failed));
-        let rows = app.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(
             rows[0].0.delivery,
@@ -3206,7 +3220,7 @@ mod reaction_tests {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let other_id = jid_id(GROUP_JID);
         app.selected_chat = jid_id(DM_JID);
-        app.live.as_mut().unwrap().jids.insert(other_id, GROUP_JID.to_owned());
+        app.session.live.as_mut().unwrap().jids.insert(other_id, GROUP_JID.to_owned());
         app.echo_live_media(
             other_id,
             core::model::MessageKind::Video {
@@ -3217,7 +3231,8 @@ mod reaction_tests {
             "party",
             "proto-media-1",
         );
-        let rows = app.live.as_ref().unwrap().store.as_ref().unwrap().messages(GROUP_JID).unwrap();
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(GROUP_JID).unwrap();
         assert_eq!(rows.len(), 1, "the late-completing media echo left no archive row");
         assert_eq!(rows[0].0.delivery, Some(backend::DeliveryState::Sending));
     }
@@ -3229,7 +3244,7 @@ mod reaction_tests {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
         app.selected_chat = chat_id;
-        app.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         app.echo_live_media(
             chat_id,
             core::model::MessageKind::Location {
@@ -3240,7 +3255,8 @@ mod reaction_tests {
             "Location",
             "proto-loc-1",
         );
-        let rows = app.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
         assert_eq!(rows.len(), 1, "the location echo left no archive row");
         assert_eq!(rows[0].0.id, "proto-loc-1");
         assert!(
@@ -3261,15 +3277,16 @@ mod reaction_tests {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
         app.selected_chat = chat_id;
-        app.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         drop(cmd_rx);
         app.send_live_text("hello", None);
-        let mirror = &app.live.as_ref().unwrap().messages[&chat_id];
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         assert!(
             mirror.iter().all(|(_, m)| m.delivery != Some(Delivery::Sending)),
             "no Sending echo may be filed when the dispatch failed"
         );
-        let rows = app.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
         assert!(
             rows.iter().all(|(m, _)| m.delivery != Some(backend::DeliveryState::Sending)),
             "no Sending row may be archived when the dispatch failed"
@@ -3284,20 +3301,21 @@ mod reaction_tests {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
         app.selected_chat = chat_id;
-        app.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         drop(cmd_rx);
         app.send_live_text("hello", None);
-        let echo_id = app.live.as_ref().unwrap().messages[&chat_id]
+        let echo_id = app.session.live.as_ref().unwrap().messages[&chat_id]
             .last()
             .map(|(_, m)| m.id)
             .expect("the failed send filed its echo");
         assert!(app.resend_failed_message(echo_id), "the failed echo is resendable");
-        let mirror = &app.live.as_ref().unwrap().messages[&chat_id];
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         assert!(
             mirror.iter().all(|(_, m)| m.delivery == Some(Delivery::Failed)),
             "the echo stays Failed in the mirror when the resend dispatch fails"
         );
-        let rows = app.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
         assert!(
             rows.iter().all(|(m, _)| m.delivery == Some(backend::DeliveryState::Failed)),
             "the archived row stays Failed when the resend dispatch fails"
@@ -3313,7 +3331,7 @@ mod reaction_tests {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
         app.selected_chat = chat_id;
-        app.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         app.composer.poll_draft = Some(crate::state::PollDraft {
             question: "Lunch?".to_owned(),
             options: vec!["Yes".to_owned(), "No".to_owned()],
@@ -3337,7 +3355,7 @@ mod reaction_tests {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
         app.selected_chat = chat_id;
-        app.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         drop(cmd_rx);
         app.send_contact_card(chat_id, "Ada", "+62000");
         let notice = app.notice.as_ref().expect("a notice stands");
@@ -3430,7 +3448,12 @@ mod reaction_tests {
     fn a_subgroup_creation_whose_dispatch_fails_keeps_its_name() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
         let parent_id = jid_id("120363000000000001@g.us");
-        app.live.as_mut().unwrap().jids.insert(parent_id, "120363000000000001@g.us".to_owned());
+        app.session
+            .live
+            .as_mut()
+            .unwrap()
+            .jids
+            .insert(parent_id, "120363000000000001@g.us".to_owned());
         app.community_subgroup_name = "Announcements".to_owned();
         drop(cmd_rx);
         app.create_community_subgroup(parent_id);
@@ -3448,7 +3471,7 @@ mod reaction_tests {
         let parent_id = jid_id("120363000000000001@g.us");
         let group_id = jid_id("120363000000000002@g.us");
         {
-            let s = app.live.as_mut().unwrap();
+            let s = app.session.live.as_mut().unwrap();
             s.jids.insert(parent_id, "120363000000000001@g.us".to_owned());
             s.jids.insert(group_id, "120363000000000002@g.us".to_owned());
         }
@@ -3523,7 +3546,12 @@ mod reaction_tests {
     fn a_participant_add_whose_dispatch_fails_arms_nothing() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
         let chat_id = jid_id("120363000000000002@g.us");
-        app.live.as_mut().unwrap().jids.insert(chat_id, "120363000000000002@g.us".to_owned());
+        app.session
+            .live
+            .as_mut()
+            .unwrap()
+            .jids
+            .insert(chat_id, "120363000000000002@g.us".to_owned());
         app.groups.share_history = false;
         drop(cmd_rx);
         app.group_participant_op(chat_id, Some("+62000".to_owned()), backend::ParticipantOp::Add);
@@ -3571,9 +3599,10 @@ mod reaction_tests {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
         app.selected_chat = chat_id;
-        app.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         app.send_live_text("hello", None);
-        let rows = app.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
         assert_eq!(rows.len(), 1, "the text send's pending echo is archived");
         assert_eq!(rows[0].0.delivery, Some(backend::DeliveryState::Sending));
     }
@@ -3590,7 +3619,7 @@ mod reaction_tests {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
         let chat_id = jid_id(DM_JID);
         app.selected_chat = chat_id;
-        app.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         app.echo_live_media(
             chat_id,
             core::model::MessageKind::Image { caption: String::new(), view_once: false },
@@ -3609,20 +3638,22 @@ mod reaction_tests {
         assert_ne!(contact_id, "proto-media-1");
         // Both echoes are filed, and both sends are archived
         // from their echoes.
-        let mirror = &app.live.as_ref().unwrap().messages[&chat_id];
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         assert_eq!(mirror.len(), 2);
-        let rows = app.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
         assert_eq!(rows.len(), 2, "both sends are archived from their echoes");
         // The contact's confirmation binds the card alone.
         app.apply_message_sent(DM_JID, &contact_id);
-        let mirror = &app.live.as_ref().unwrap().messages[&chat_id];
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         let media =
             mirror.iter().find(|row| row.1.id == message_id(DM_JID, "proto-media-1")).unwrap();
         assert_eq!(media.1.delivery, Some(Delivery::Sending), "the media echo was stolen");
         let contact =
             mirror.iter().find(|row| row.1.id == message_id(DM_JID, &contact_id)).unwrap();
         assert_eq!(contact.1.delivery, Some(Delivery::Sent));
-        let rows = app.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
         let media_row = rows.iter().find(|row| row.0.id == "proto-media-1").unwrap();
         assert_eq!(media_row.0.delivery, Some(backend::DeliveryState::Sending));
         let contact_row = rows.iter().find(|row| row.0.id == contact_id).unwrap();

@@ -26,7 +26,7 @@ pub(super) fn try_apply(
             // request is still outstanding (after a
             // connection loss, say) must still restore
             // the waiting state.
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 if let Ok(matrix) = backend::qr_matrix(&payload) {
                     session.qr = Some(matrix);
                     session.qr_expires_at = Some(std::time::Instant::now() + valid_for);
@@ -42,9 +42,9 @@ pub(super) fn try_apply(
             // yet: the waiting panel is a pairing code on
             // screen, and that flow outlives the QR
             // rotation budget just as a held code does.
-            let pair_code_outstanding = app.pair_code_shown
-                && app.live.as_ref().is_some_and(|session| session.pair_code.is_none());
-            if let Some(session) = &mut app.live {
+            let pair_code_outstanding = app.session.pair_code_shown
+                && app.session.live.as_ref().is_some_and(|session| session.pair_code.is_none());
+            if let Some(session) = &mut app.session.live {
                 session.clear_qr();
                 // The library issues no further codes for this
                 // session. Unless a pairing code is still on
@@ -62,7 +62,7 @@ pub(super) fn try_apply(
                     // The reset follows the guard above (item
                     // 192): while a code is still on screen the
                     // held code and its panel both stay.
-                    app.pair_code_shown = false;
+                    app.session.pair_code_shown = false;
                     session.status = LinkStatus::Failed(
                         "The QR code expired before it was scanned. \
                              Restart WhatsHeaven to link."
@@ -72,7 +72,7 @@ pub(super) fn try_apply(
             }
         }
         BackendEvent::PairCode { code } => {
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.pair_code = Some(code);
                 session.pair_code_at = Some(std::time::Instant::now());
                 if !session.status.is_linked() {
@@ -94,7 +94,7 @@ pub(super) fn try_apply(
             // re-asked, so a contact name the identity book
             // has since learned could never replace the
             // number on any later launch.
-            let healable_titles: Vec<String> = match &app.live {
+            let healable_titles: Vec<String> = match &app.session.live {
                 Some(session) => app
                     .chats
                     .iter()
@@ -105,7 +105,7 @@ pub(super) fn try_apply(
                     .collect(),
                 None => Vec::new(),
             };
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.status = LinkStatus::Linked;
                 session.account = account;
                 // The notification history gate compares
@@ -148,7 +148,7 @@ pub(super) fn try_apply(
                 // expiry sweep, which needs a held code, so
                 // a completed link stranded every later
                 // session's code mode on the empty tiles.
-                app.pair_code_shown = false;
+                app.session.pair_code_shown = false;
                 // The healable-titled chats collected above
                 // are reported for resolution: a later launch
                 // gets no fresh history sync to heal from,
@@ -167,20 +167,20 @@ pub(super) fn try_apply(
             }
         }
         BackendEvent::LoggedOut => {
-            let fake = app.live.as_ref().is_some_and(|session| session.fake);
-            if let Some(session) = &mut app.live {
+            let fake = app.session.live.as_ref().is_some_and(|session| session.fake);
+            if let Some(session) = &mut app.session.live {
                 session.status = LinkStatus::LoggedOut;
                 session.clear_qr();
                 // The shown latch ends with the logout
                 // a code was on screen for the
                 // session that just ended, and the next one
                 // must start on the number form.
-                app.pair_code_shown = false;
+                app.session.pair_code_shown = false;
             }
             app.notice = Some(Notice::info("The device was logged out.".to_owned()));
             // A logged-out client belongs on the link screen,
             // not on an empty chat list.
-            if app.live_mode {
+            if app.session.live_mode {
                 app.screen = crate::state::Screen::Connect;
             }
             if fake {
@@ -198,7 +198,7 @@ pub(super) fn try_apply(
             }
         }
         BackendEvent::TemporaryBan { code } => {
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.status = LinkStatus::Banned(code);
                 session.clear_qr();
                 // The ban ends any pairing code on screen
@@ -208,7 +208,7 @@ pub(super) fn try_apply(
                 // so the dead code stops painting as live.
                 session.pair_code = None;
                 session.pair_code_at = None;
-                app.pair_code_shown = false;
+                app.session.pair_code_shown = false;
             }
         }
         BackendEvent::ChatUpsert(chat) => app.apply_chat_upsert(&chat),
@@ -218,8 +218,8 @@ pub(super) fn try_apply(
             // caches are warmed once for it below, so a send
             // typed during the sync does not pay the cold
             // preparatory queries the sync is busy with.
-            let episode_started = app.live.as_ref().is_some_and(|s| !s.syncing);
-            if let Some(session) = &mut app.live {
+            let episode_started = app.session.live.as_ref().is_some_and(|s| !s.syncing);
+            if let Some(session) = &mut app.session.live {
                 // Progress arriving while not syncing starts
                 // a fresh episode: the previous episode's
                 // stamps (including a completed 100) must not
@@ -254,7 +254,7 @@ pub(super) fn try_apply(
             // The drain did not finish: the client is not
             // caught up. The sync row stays up and
             // synced_once is never latched by an interruption
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 // An interruption after a completed episode
                 // starts a new one: the completed 100 must
                 // not ride into it (100 belongs to completion
@@ -280,7 +280,7 @@ pub(super) fn try_apply(
             // report uses (a formatted phone title is
             // healable, not resolved); later syncs do not
             // repeat it.
-            let healable_titles: Vec<String> = match &app.live {
+            let healable_titles: Vec<String> = match &app.session.live {
                 Some(session) if !session.synced_once => app
                     .chats
                     .iter()
@@ -295,7 +295,7 @@ pub(super) fn try_apply(
                     .collect(),
                 _ => Vec::new(),
             };
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.syncing = false;
                 session.sync_last_activity = None;
                 session.synced_once = true;
@@ -317,12 +317,12 @@ pub(super) fn try_apply(
             // the chat list its final sort regardless of the
             // sync cadence, so the order the list
             // settles into is the fully sorted one.
-            if app.event_batch.active {
-                app.event_batch.force_chat_sort = true;
+            if app.session.event_batch.active {
+                app.session.event_batch.force_chat_sort = true;
             }
         }
         BackendEvent::ConnectionLost { reason } => {
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 if session.status.is_linked() || session.status == LinkStatus::WaitingQr {
                     session.status = LinkStatus::Lost(reason);
                 }
@@ -336,10 +336,10 @@ pub(super) fn try_apply(
             // kept on screen would be a guess. The reports
             // resume when the watch re-subscribes after the
             // reconnect.
-            app.live_presence.clear();
+            app.session.live_presence.clear();
         }
         BackendEvent::Crashed { summary, restarted } => {
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.status = LinkStatus::Crashed(summary);
                 session.clear_qr();
                 // The crash ends any pairing code on screen
@@ -352,7 +352,7 @@ pub(super) fn try_apply(
                 // in the QrExpired arm.
                 session.pair_code = None;
                 session.pair_code_at = None;
-                app.pair_code_shown = false;
+                app.session.pair_code_shown = false;
             }
             // Sends caught by the crash can never complete; do
             // not leave their echoes spinning.
@@ -404,7 +404,7 @@ pub(super) fn try_apply(
             // claims this error as its item's answer: the
             // manifest carries the reason, and the export's
             // own Busy-to-result arc keeps the notice line.
-            let zip_doc_wait = app.zip_gather.as_ref().and_then(|g| {
+            let zip_doc_wait = app.session.zip_gather.as_ref().and_then(|g| {
                 let waiting = g.waiting?;
                 g.items
                     .iter()
@@ -432,14 +432,14 @@ pub(super) fn try_apply(
             // echo there. An error here (a rename, a lookup)
             // says nothing about an in-flight send, so no
             // echo is marked from it.
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 // A refused pair-code request lands here
                 // the shown latch resets with
                 // the failure, so the panel returns to the
                 // phone-number form.
                 session.pair_code = None;
                 session.pair_code_at = None;
-                app.pair_code_shown = false;
+                app.session.pair_code_shown = false;
                 if !session.status.is_linked() {
                     session.status = LinkStatus::Failed(message);
                     session.clear_qr();

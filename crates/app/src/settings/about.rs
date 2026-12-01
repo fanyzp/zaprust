@@ -12,19 +12,20 @@ impl App {
         use crate::update::UpdatePhase;
         let ctx = ui.ctx().clone();
         let (_, install_kind) = crate::update::install_location();
-        let busy = matches!(self.update.phase, UpdatePhase::Checking | UpdatePhase::Downloading);
+        let busy =
+            matches!(self.services.update.phase, UpdatePhase::Checking | UpdatePhase::Downloading);
         let mut check_now = false;
         let mut update_now = false;
         let mut restart_now = false;
         group_label(ui, t, "Updates");
         settings_card(ui, t, |ui| {
-            let status: String = match &self.update.phase {
+            let status: String = match &self.services.update.phase {
                 // The status row states the phase, nothing
                 // more.
                 UpdatePhase::Idle => "Not checked yet.".to_owned(),
                 UpdatePhase::Checking => "Checking for updates...".to_owned(),
                 UpdatePhase::UpToDate => "You are on the latest version.".to_owned(),
-                UpdatePhase::Available => match &self.update.release {
+                UpdatePhase::Available => match &self.services.update.release {
                     Some(r) => format!("Version {} is available.", r.version),
                     None => "A new version is available.".to_owned(),
                 },
@@ -38,12 +39,14 @@ impl App {
             // row, so a check or download in flight reads as
             // waiting like every other wait in the app instead of
             // as static status text.
-            let waiting =
-                matches!(self.update.phase, UpdatePhase::Checking | UpdatePhase::Downloading);
+            let waiting = matches!(
+                self.services.update.phase,
+                UpdatePhase::Checking | UpdatePhase::Downloading
+            );
             // A failure speaks in the danger token like every
             // other failure in the app, not in the secondary voice
             // of an ordinary status.
-            let failed = matches!(self.update.phase, UpdatePhase::Failed(_));
+            let failed = matches!(self.services.update.phase, UpdatePhase::Failed(_));
             if waiting {
                 // The loading row is spinner plus text at
                 // natural width: with the downloading text it
@@ -146,7 +149,7 @@ impl App {
                 );
             }
             divider(ui, t);
-            let mut auto = self.update.auto_check;
+            let mut auto = self.services.update.auto_check;
             switch_row_hl(
                 ui,
                 &mut self.settings_highlight,
@@ -157,11 +160,11 @@ impl App {
                 "",
                 &mut auto,
             );
-            if auto != self.update.auto_check {
-                self.update.auto_check = auto;
+            if auto != self.services.update.auto_check {
+                self.services.update.auto_check = auto;
                 self.persist_settings();
             }
-            if self.update.phase == UpdatePhase::Available {
+            if self.services.update.phase == UpdatePhase::Available {
                 divider(ui, t);
                 if install_kind == core::update::InstallKind::SystemPackage {
                     // The link is vertically centred on the
@@ -207,7 +210,7 @@ impl App {
                     });
                 }
             }
-            if self.update.phase == UpdatePhase::Ready {
+            if self.services.update.phase == UpdatePhase::Ready {
                 divider(ui, t);
                 row_with(ui, t, "Finish", "", |ui| {
                     if crate::widgets::button(ui, t, "Restart now", crate::widgets::Btn::Primary)
@@ -241,8 +244,8 @@ impl App {
             // enough to reach the title at the minimum
             // window, so there the control stacks under the
             // label instead.
-            let mode_label = if self.live_mode {
-                if self.live.as_ref().is_some_and(|s| s.fake) {
+            let mode_label = if self.session.live_mode {
+                if self.session.live.as_ref().is_some_and(|s| s.fake) {
                     "Live mode (test mode)"
                 } else {
                     "Live mode"

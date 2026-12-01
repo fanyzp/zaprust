@@ -292,6 +292,7 @@ impl App {
                 .map(|(jid, _)| jid.as_str())
                 .collect();
             let jids: std::collections::HashMap<u64, &str> = self
+                .session
                 .live
                 .as_ref()
                 .map(|session| session.jids.iter().map(|(id, jid)| (*id, jid.as_str())).collect())
@@ -318,7 +319,7 @@ impl App {
             .label_filter
             .as_ref()
             .map_or(0, |label_id| label_members_fold(&self.business.chat_labels, label_id));
-        let (roster_generation, demo_fingerprint) = match &self.live {
+        let (roster_generation, demo_fingerprint) = match &self.session.live {
             Some(session) => (Some(session.roster_generation), 0),
             None => (None, self.roster_fingerprint()),
         };
@@ -570,7 +571,7 @@ impl App {
                 // never reads as silently broken. Sync progress
                 // rides the shared loading row; a lost connection
                 // is a plain label in the same slot.
-                if let Some(session) = &self.live {
+                if let Some(session) = &self.session.live {
                     if matches!(session.status, crate::live::LinkStatus::Crashed(_)) {
                         // Terminal states win over the transient
                         // ones below: a crashed or banned session
@@ -961,7 +962,7 @@ impl App {
                     && self.search.trim().is_empty()
                 {
                     let locked_count = counts.locked;
-                    if locked_count > 0 || self.lock_code.is_some() {
+                    if locked_count > 0 || self.session.lock_code.is_some() {
                         ui.add_space(SP_1);
                         let resp = crate::widgets::entry_row(
                             ui,
@@ -1036,7 +1037,7 @@ impl App {
                 // above is still the answer and both the JID
                 // rebuild and the badge scan are skipped.
                 let badge_id = ui.scope_id().with("verified_badge_memo");
-                let badge_key = self.live.as_ref().map(|s| {
+                let badge_key = self.session.live.as_ref().map(|s| {
                     (s.roster_generation, s.verified_names.len(), s.verified_levels_fold())
                 });
                 let mut memo = ui
@@ -1045,12 +1046,12 @@ impl App {
                 if memo.key != badge_key {
                     memo.key = badge_key;
                     memo.applied.clear();
-                    memo.dm_jids = if self.live.is_some() {
+                    memo.dm_jids = if self.session.live.is_some() {
                         self.chats
                             .iter()
                             .filter(|c| c.kind == ChatKind::Dm)
                             .filter_map(|c| {
-                                self.live.as_ref().and_then(|s| s.jids.get(&c.id)).cloned()
+                                self.session.live.as_ref().and_then(|s| s.jids.get(&c.id)).cloned()
                             })
                             .collect()
                     } else {
@@ -1066,7 +1067,7 @@ impl App {
                 // passes, the panel shows the gate state and
                 // none of the folder's rows (their titles and
                 // previews are exactly what the code protects).
-                if self.screen == crate::state::Screen::Locked && !self.folder_unlocked {
+                if self.screen == crate::state::Screen::Locked && !self.session.folder_unlocked {
                     self.draw_locked_gate(ui, t);
                     return;
                 }
@@ -1181,12 +1182,16 @@ impl App {
                         // before; the pipeline dedups and caches,
                         // so a row already resolved costs a map
                         // lookup.
-                        if self.live.is_some() {
+                        if self.session.live.is_some() {
                             for &row in &visible_idx[range.clone()] {
                                 let Some(chat) = self.chats.get(row) else { continue };
                                 let chat_id = chat.id;
-                                let jid =
-                                    self.live.as_ref().and_then(|s| s.jids.get(&chat_id)).cloned();
+                                let jid = self
+                                    .session
+                                    .live
+                                    .as_ref()
+                                    .and_then(|s| s.jids.get(&chat_id))
+                                    .cloned();
                                 if let Some(jid) = jid {
                                     self.ensure_avatar(ui.ctx(), &jid);
                                     if let Some(tex) = self.live_avatar(&jid) {
@@ -1419,7 +1424,7 @@ impl App {
                     let unread_at_open =
                         self.chats.iter().find(|c| c.id == id).map_or(0, |c| c.unread);
                     self.selected_chat = id;
-                    if self.live_mode {
+                    if self.session.live_mode {
                         self.sync_conversation();
                         // Read-by-action: merely opening a chat no
                         // longer marks anything read. Receipts and
@@ -1545,7 +1550,7 @@ impl App {
     /// what the folder holds in count only and offers the one
     /// action that opens it.
     fn draw_locked_gate(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        let has_code = self.lock_code.is_some();
+        let has_code = self.session.lock_code.is_some();
         ui.vertical_centered(|ui| {
             ui.add_space(72.0);
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
@@ -1720,11 +1725,11 @@ impl App {
     /// the demo layer's named typing, and the per-chat parked
     /// composer drafts (the open chat's draft is the live one).
     pub(crate) fn row_state_for(&self, chat: &Chat) -> Option<RowState> {
-        if self.live_mode {
-            if self.live_typing.get(&chat.id).is_some_and(|at| at.elapsed().as_secs() < 6) {
+        if self.session.live_mode {
+            if self.session.live_typing.get(&chat.id).is_some_and(|at| at.elapsed().as_secs() < 6) {
                 return Some(RowState::Typing(None));
             }
-        } else if let Some(name) = self.typing_names.get(&chat.id) {
+        } else if let Some(name) = self.session.typing_names.get(&chat.id) {
             return Some(RowState::Typing(Some(name.clone())));
         } else if chat.subtitle == "typing…" {
             // Demo data records a typing contact in the subtitle
@@ -1845,7 +1850,7 @@ impl App {
     /// dataset's own account (see [`core::model::demo_account`])
     /// may stand in for the signed-in identity in.
     fn demo_account(&self) -> Option<core::model::DemoAccount> {
-        if !self.live_mode && self.live.is_none() {
+        if !self.session.live_mode && self.session.live.is_none() {
             Some(core::model::demo_account())
         } else {
             None
@@ -1886,7 +1891,7 @@ impl App {
             }
         }
         if jids.is_empty() {
-            if let Some(session) = &self.live {
+            if let Some(session) = &self.session.live {
                 if session.fake {
                     jids.push(backend::fake::FAKE_OWN_JID.to_owned());
                     jids.push(backend::fake::FAKE_OWN_LID.to_owned());
@@ -1913,7 +1918,8 @@ impl App {
         let own_name = self.own_display_name();
         let own_jids = self.own_jids();
         let own_jids: Vec<&str> = own_jids.iter().map(String::as_str).collect();
-        let chat_jid = self.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
+        let chat_jid =
+            self.session.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
         if is_self_chat(chat, &own_jids, chat_jid, &own_name) {
             self_chat_title(&chat.title, &own_name, &crate::i18n::t("chat.you_suffix"))
         } else {
@@ -1930,7 +1936,8 @@ impl App {
         let own_name = self.own_display_name();
         let own_jids = self.own_jids();
         let own_jids: Vec<&str> = own_jids.iter().map(String::as_str).collect();
-        let chat_jid = self.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
+        let chat_jid =
+            self.session.live.as_ref().and_then(|s| s.jids.get(&chat.id)).map(String::as_str);
         is_self_chat(chat, &own_jids, chat_jid, &own_name)
     }
 }
@@ -2442,8 +2449,8 @@ impl App {
             mix(chat.title.as_bytes());
             mix(&[0xff]);
         }
-        if self.live_mode {
-            if let Some(store) = self.live.as_ref().and_then(|s| s.store.as_ref()) {
+        if self.session.live_mode {
+            if let Some(store) = self.session.live.as_ref().and_then(|s| s.store.as_ref()) {
                 mix(&store.revision().to_le_bytes());
             }
         } else {
@@ -2470,8 +2477,8 @@ impl App {
             return;
         }
         const CAP: usize = 100;
-        if self.live_mode {
-            let Some(session) = &self.live else { return };
+        if self.session.live_mode {
+            let Some(session) = &self.session.live else { return };
             let Some(store) = &session.store else { return };
             // The store page is newest first across every
             // chat, but hits are dropped below for locked
@@ -2687,7 +2694,7 @@ impl App {
             // goes back first), then locate the message in the
             // stream with the scroll and the highlight wash.
             if chat_id != self.selected_chat {
-                if !self.live_mode {
+                if !self.session.live_mode {
                     let previous = self.selected_chat;
                     self.write_back_conversation(previous);
                 }
@@ -3064,8 +3071,8 @@ mod fingerprint_tests {
         // seeded directly: the fingerprint reads the roster
         // and the filter state, nothing else.
         let mut app = App::new(Args::parse(), &ctx);
-        app.live = None;
-        app.live_mode = false;
+        app.session.live = None;
+        app.session.live_mode = false;
         app.chats = core::model::demo_chats();
         assert!(!app.chats.is_empty(), "the demo roster is seeded");
         let before = app.roster_fingerprint();
@@ -3086,8 +3093,8 @@ mod fingerprint_tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(Args::parse(), &ctx);
-        app.live = None;
-        app.live_mode = false;
+        app.session.live = None;
+        app.session.live_mode = false;
         app.chats = core::model::demo_chats();
         app.selected_chat = u64::MAX;
         let chat_idx = 0;

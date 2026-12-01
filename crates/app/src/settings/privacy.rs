@@ -63,7 +63,7 @@ impl App {
                         // command has left, so a dead channel
                         // keeps the known default instead of a
                         // value no answer can reconcile.
-                        let sent = !self.live_mode
+                        let sent = !self.session.live_mode
                             || self.send_backend_outcome(
                                 backend::BackendCommand::SetDefaultDisappearingTimer {
                                     duration_secs: secs,
@@ -87,13 +87,13 @@ impl App {
         );
         ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("privacy.account"));
-        if self.live_mode && !self.privacy_state.is_empty() {
+        if self.session.live_mode && !self.session.privacy_state.is_empty() {
             // These genuinely round-trip to WhatsApp through the
             // library's privacy API while linked.
-            let state = self.privacy_state.clone();
+            let state = self.session.privacy_state.clone();
             let contacts = self.privacy_contact_options();
-            let exception_lists = self.privacy_exception_lists.clone();
-            let exceptions_open = self.privacy_exceptions_open.clone();
+            let exception_lists = self.session.privacy_exception_lists.clone();
+            let exceptions_open = self.session.privacy_exceptions_open.clone();
             let mut cycle: Vec<(&str, String)> = Vec::new();
             let mut exception_edits: Vec<(&str, Vec<String>)> = Vec::new();
             let mut open_editor: Option<&str> = None;
@@ -299,7 +299,7 @@ impl App {
                 self.request_cycle_privacy(category, &label);
             }
             if let Some(category) = open_editor {
-                self.privacy_exceptions_open = Some(category.to_owned());
+                self.session.privacy_exceptions_open = Some(category.to_owned());
             }
             for (category, jids) in exception_edits {
                 self.set_privacy_exceptions(category, jids);
@@ -322,7 +322,7 @@ impl App {
         ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("privacy.blocked"));
         settings_card(ui, t, |ui| {
-            let count = self.blocked_chats.len();
+            let count = self.session.blocked_chats.len();
             let caption = if count == 0 {
                 crate::i18n::t("privacy.blocked_none")
             } else {
@@ -459,7 +459,7 @@ impl App {
     /// core::lockcode): a window gate, not encryption.
     fn lock_code_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         group_label(ui, t, &crate::i18n::t("privacy.lock_group"));
-        let has_code = self.lock_code.is_some();
+        let has_code = self.session.lock_code.is_some();
         let mut action: Option<&'static str> = None;
         settings_card(ui, t, |ui| {
             ui.label(
@@ -472,7 +472,7 @@ impl App {
                 crate::widgets::text_field_password(
                     ui,
                     t,
-                    &mut self.lock_current_entry,
+                    &mut self.session.lock_current_entry,
                     &crate::i18n::t("locked.current_hint"),
                     240.0,
                 );
@@ -481,11 +481,11 @@ impl App {
             crate::widgets::text_field_password(
                 ui,
                 t,
-                &mut self.lock_new_entry,
+                &mut self.session.lock_new_entry,
                 &crate::i18n::t("locked.new_code_hint"),
                 240.0,
             );
-            if let Some(key) = self.lock_form_error {
+            if let Some(key) = self.session.lock_form_error {
                 ui.add_space(SP_1);
                 ui.label(RichText::new(crate::i18n::t(key)).size(14.0).color(rgb(t.danger)));
             }
@@ -525,7 +525,7 @@ impl App {
             });
             if has_code {
                 divider(ui, t);
-                let mut v = self.app_lock_enabled;
+                let mut v = self.session.app_lock_enabled;
                 switch_row_hl(
                     ui,
                     &mut self.settings_highlight,
@@ -536,8 +536,8 @@ impl App {
                     &crate::i18n::t("privacy.app_lock_caption"),
                     &mut v,
                 );
-                if v != self.app_lock_enabled {
-                    self.app_lock_enabled = v;
+                if v != self.session.app_lock_enabled {
+                    self.session.app_lock_enabled = v;
                     self.persist_settings();
                 }
                 divider(ui, t);
@@ -557,49 +557,60 @@ impl App {
         });
         match action {
             Some("create") => {
-                if self.lock_new_entry.chars().count() < core::lockcode::MIN_CODE_LEN {
-                    self.lock_form_error = Some("locked.too_short");
+                if self.session.lock_new_entry.chars().count() < core::lockcode::MIN_CODE_LEN {
+                    self.session.lock_form_error = Some("locked.too_short");
                 } else {
-                    self.lock_code =
-                        Some(core::lockcode::LockCode::new(&self.lock_new_entry.clone()));
+                    self.session.lock_code =
+                        Some(core::lockcode::LockCode::new(&self.session.lock_new_entry.clone()));
                     self.persist_settings();
-                    self.lock_new_entry.clear();
-                    self.lock_form_error = None;
+                    self.session.lock_new_entry.clear();
+                    self.session.lock_form_error = None;
                     self.notice = Some(Notice::info(crate::i18n::t("privacy.lock_set")));
                 }
             }
             Some("change") => {
-                if !self.lock_code.as_ref().is_some_and(|c| c.verify(&self.lock_current_entry)) {
-                    self.lock_form_error = Some("locked.wrong_code");
-                } else if self.lock_new_entry.chars().count() < core::lockcode::MIN_CODE_LEN {
-                    self.lock_form_error = Some("locked.too_short");
+                if !self
+                    .session
+                    .lock_code
+                    .as_ref()
+                    .is_some_and(|c| c.verify(&self.session.lock_current_entry))
+                {
+                    self.session.lock_form_error = Some("locked.wrong_code");
+                } else if self.session.lock_new_entry.chars().count() < core::lockcode::MIN_CODE_LEN
+                {
+                    self.session.lock_form_error = Some("locked.too_short");
                 } else {
-                    self.lock_code =
-                        Some(core::lockcode::LockCode::new(&self.lock_new_entry.clone()));
+                    self.session.lock_code =
+                        Some(core::lockcode::LockCode::new(&self.session.lock_new_entry.clone()));
                     self.persist_settings();
-                    self.lock_current_entry.clear();
-                    self.lock_new_entry.clear();
-                    self.lock_form_error = None;
+                    self.session.lock_current_entry.clear();
+                    self.session.lock_new_entry.clear();
+                    self.session.lock_form_error = None;
                     self.notice = Some(Notice::info(crate::i18n::t("privacy.lock_changed")));
                 }
             }
             Some("remove") => {
-                if !self.lock_code.as_ref().is_some_and(|c| c.verify(&self.lock_current_entry)) {
-                    self.lock_form_error = Some("locked.wrong_code");
+                if !self
+                    .session
+                    .lock_code
+                    .as_ref()
+                    .is_some_and(|c| c.verify(&self.session.lock_current_entry))
+                {
+                    self.session.lock_form_error = Some("locked.wrong_code");
                 } else {
-                    self.lock_code = None;
-                    self.app_lock_enabled = false;
+                    self.session.lock_code = None;
+                    self.session.app_lock_enabled = false;
                     self.persist_settings();
-                    self.lock_current_entry.clear();
-                    self.lock_new_entry.clear();
-                    self.lock_form_error = None;
+                    self.session.lock_current_entry.clear();
+                    self.session.lock_new_entry.clear();
+                    self.session.lock_form_error = None;
                     self.notice = Some(Notice::info(crate::i18n::t("privacy.lock_removed")));
                 }
             }
             Some("lock_now") => {
-                self.app_locked_now = true;
-                self.code_entry.clear();
-                self.code_error = None;
+                self.session.app_locked_now = true;
+                self.session.code_entry.clear();
+                self.session.code_error = None;
             }
             _ => {}
         }

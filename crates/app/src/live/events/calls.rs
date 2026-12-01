@@ -19,7 +19,7 @@ pub(super) fn try_apply(
             // history chunk are harmless. The panel list is
             // then reloaded from the archive, the same load
             // a session start performs.
-            if let Some(session) = &app.live {
+            if let Some(session) = &app.session.live {
                 if let Some(store) = &session.store {
                     let _ = store.record_call(&record);
                 }
@@ -54,7 +54,7 @@ pub(super) fn try_apply(
                     title: title.clone(),
                     kind: chat.map(|c| c.kind).unwrap_or(core::model::ChatKind::Dm),
                     muted: chat.map(|c| c.muted).unwrap_or(false),
-                    blocked: app.blocked_chats.contains(&chat_id),
+                    blocked: app.session.blocked_chats.contains(&chat_id),
                     sender: None,
                     body: String::new(),
                     locked: chat.map(|c| c.locked).unwrap_or(false),
@@ -215,6 +215,7 @@ pub(super) fn try_apply(
 /// never entered twice.
 pub(super) fn load_call_history(app: &mut App) {
     let records = app
+        .session
         .live
         .as_ref()
         .and_then(|session| session.store.as_ref())
@@ -348,7 +349,7 @@ pub(super) fn record_call(app: &mut App, mut record: backend::CallRecord) {
     if !app.calls.recorded_ids.insert(record.call_id.clone()) {
         return;
     }
-    if let Some(session) = &app.live {
+    if let Some(session) = &app.session.live {
         if let Some(store) = &session.store {
             if let Ok(Some(row)) = store.record_call(&record) {
                 record.id = row;

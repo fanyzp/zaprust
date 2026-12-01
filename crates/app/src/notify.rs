@@ -257,7 +257,7 @@ impl App {
     /// the egui context so focus can suppress popups for the
     /// chat on screen.
     pub(crate) fn drain_os_notifications(&mut self, ctx: &egui::Context) {
-        if self.pending_notifications.is_empty() {
+        if self.session.pending_notifications.is_empty() {
             return;
         }
         let settings = NotifySettings {
@@ -268,9 +268,9 @@ impl App {
         };
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
         let looking_at = focused.then_some(self.selected_chat);
-        let queued: Vec<NotifyRequest> = std::mem::take(&mut self.pending_notifications);
+        let queued: Vec<NotifyRequest> = std::mem::take(&mut self.session.pending_notifications);
         let popups = plan_popups(settings, &queued, looking_at);
-        if self.app_locked_now {
+        if self.session.app_locked_now {
             // While the app is locked, no popup identifies its
             // chat: the whole drain folds into one generic
             // popup, whatever the preview toggle says.

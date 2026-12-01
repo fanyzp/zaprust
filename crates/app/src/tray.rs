@@ -383,7 +383,7 @@ impl App {
     /// quit is in flight, and brings a hidden window back
     /// when the hosting it hid into disappears.
     pub(crate) fn tray_frame(&mut self, ctx: &egui::Context) {
-        if self.tray_residence && self.tray.is_none() {
+        if self.services.tray_residence && self.services.tray.is_none() {
             let live = Arc::new(AtomicBool::new(false));
             let host = Arc::new(AtomicBool::new(false));
             let hidden = Arc::new(AtomicBool::new(false));
@@ -391,14 +391,14 @@ impl App {
             spawn_host_monitor(
                 host.clone(),
                 hidden.clone(),
-                self.quit_requested.clone(),
+                self.services.quit_requested.clone(),
                 monitor_stop.clone(),
                 ctx.clone(),
             );
             let state = TrayState {
                 ctx: ctx.clone(),
                 unread: total_unread(&self.chats),
-                quit: self.quit_requested.clone(),
+                quit: self.services.quit_requested.clone(),
                 live: live.clone(),
                 hidden: hidden.clone(),
             };
@@ -409,29 +409,29 @@ impl App {
             // tray's watcher_online callback) and a host is
             // registered with the watcher, the tray is not
             // genuinely hosted and closes behave normally.
-            self.tray_last_unread = total_unread(&self.chats);
-            self.tray = Some(TrayRuntime {
+            self.services.tray_last_unread = total_unread(&self.chats);
+            self.services.tray = Some(TrayRuntime {
                 handle,
                 live,
                 host,
                 hidden,
                 monitor_stop,
-                quit: self.quit_requested.clone(),
+                quit: self.services.quit_requested.clone(),
             });
         }
-        if !self.tray_residence {
-            if let Some(runtime) = self.tray.take() {
+        if !self.services.tray_residence {
+            if let Some(runtime) = self.services.tray.take() {
                 runtime.monitor_stop.store(true, Ordering::Relaxed);
                 runtime.handle.shutdown();
             }
             return;
         }
-        let Some(runtime) = &self.tray else {
+        let Some(runtime) = &self.services.tray else {
             return;
         };
         let unread = total_unread(&self.chats);
-        if unread != self.tray_last_unread {
-            self.tray_last_unread = unread;
+        if unread != self.services.tray_last_unread {
+            self.services.tray_last_unread = unread;
             runtime.handle.update(|tray| tray.unread = unread);
         }
         let close_requested = ctx.input(|i| i.viewport().close_requested());
@@ -452,8 +452,8 @@ impl App {
                 // vanishes reads as a quit that did not happen,
                 // and the tray menu is otherwise undiscoverable
                 // to anyone who does not already know it is there.
-                if !self.tray_hide_notice_shown {
-                    self.tray_hide_notice_shown = true;
+                if !self.services.tray_hide_notice_shown {
+                    self.services.tray_hide_notice_shown = true;
                     crate::notify::fire_os_notification(
                         "WhatsHeaven is still running".to_owned(),
                         "WhatsHeaven moved to the system tray. Open it again from the tray icon, or quit from the tray icon's menu."

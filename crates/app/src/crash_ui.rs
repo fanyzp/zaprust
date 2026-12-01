@@ -144,7 +144,7 @@ impl App {
         // open.
         let notice = self.notice.clone().filter(|_| {
             !self.crash_details_open
-                && !(on_connect && self.live_start_error.as_deref() == self.notice_str())
+                && !(on_connect && self.session.live_start_error.as_deref() == self.notice_str())
         });
         // Placement by kind: a Busy or
         // Error notice is a standing banner and rides the
@@ -561,8 +561,8 @@ mod tests {
         // this machine's data dir (and left its failure notice
         // behind when that start refused); the test owns the
         // state from here and wants a clean demo shell.
-        app.live = None;
-        app.live_mode = false;
+        app.session.live = None;
+        app.session.live_mode = false;
         app.notice = None;
         app
     }

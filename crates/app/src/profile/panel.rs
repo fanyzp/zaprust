@@ -53,7 +53,7 @@ impl App {
         // either reads the conversation, or both would
         // silently describe only the retained window.
         // The latch makes the repeat calls here no-ops.
-        if self.live_mode {
+        if self.session.live_mode {
             self.page_chat_fully(chat.id);
         }
         let t = self.tokens();
@@ -64,7 +64,7 @@ impl App {
         // the way the close leg releases the shown chat's.
         // The shown chat's own latch stands, so
         // staying on it does not redispatch.
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             let shown_jid = self.live_jid(chat.id);
             self.business.profiles_failed.retain(|jid, _| Some(jid) == shown_jid.as_ref());
         }
@@ -72,7 +72,7 @@ impl App {
         let header_photo = self.chat_avatar_photo(&ctx, &chat);
         // Live group: fetch the real member list once per opening.
         if chat.kind == ChatKind::Group
-            && self.live.is_some()
+            && self.session.live.is_some()
             && !self.groups.members_requested.contains(&chat.id)
         {
             if let Some(jid) = self.live_jid(chat.id) {
@@ -268,10 +268,10 @@ impl App {
         let user_id_line: Option<String> =
             if kind == ProfileKind::User { self.live_jid(chat.id) } else { None };
         let user_about: Option<String> = if kind == ProfileKind::User {
-            if self.live_mode {
+            if self.session.live_mode {
                 user_id_line
                     .as_ref()
-                    .and_then(|jid| self.contact_about.get(jid))
+                    .and_then(|jid| self.session.contact_about.get(jid))
                     .filter(|about| !about.trim().is_empty())
                     .cloned()
             } else {
@@ -289,15 +289,15 @@ impl App {
         } else {
             None
         };
-        if kind == ProfileKind::User && self.live_mode {
+        if kind == ProfileKind::User && self.session.live_mode {
             if let Some(jid) = &user_id_line {
-                if self.contact_about_requested.insert(jid.clone()) {
+                if self.session.contact_about_requested.insert(jid.clone()) {
                     dock_commands
                         .push(backend::BackendCommand::FetchContactAbout { chat_jid: jid.clone() });
                 }
             }
         }
-        let ai_description: String = if self.live_mode {
+        let ai_description: String = if self.session.live_mode {
             crate::i18n::t("profile.meta_ai_desc")
         } else {
             crate::i18n::t("profile.meta_ai_desc_demo")
@@ -466,7 +466,7 @@ impl App {
                         ui,
                         t,
                         &mut self.media,
-                        self.live.as_ref(),
+                        self.session.live.as_ref(),
                         demo_allowed,
                         &source,
                         section,
@@ -567,7 +567,7 @@ impl App {
                                     ui.label(
                                         RichText::new(desc).size(13.0).color(rgb(t.text_primary)),
                                     );
-                                    if self.live.is_some() {
+                                    if self.session.live.is_some() {
                                         ui.with_layout(
                                             egui::Layout::right_to_left(egui::Align::Min),
                                             |ui| {
@@ -589,7 +589,7 @@ impl App {
                                     }
                                 },
                             );
-                            if self.group_desc_edit_open && self.live.is_some() {
+                            if self.group_desc_edit_open && self.session.live.is_some() {
                                 ui.add_space(SP_1);
                                 let w = ui.available_width();
                                 text_field(ui, t, &mut self.group_desc_edit, "", w);
@@ -735,7 +735,7 @@ impl App {
                         // for the old popup's stage and overflowed
                         // the dock at narrow window sizes.
                         if chat.kind == ChatKind::Group {
-                            if self.live.is_some() {
+                            if self.session.live.is_some() {
                                 // Read before the settings section opens:
                                 // the requests section below it keys off
                                 // the same value.
@@ -1452,12 +1452,15 @@ impl App {
                                                     // only when a DM chat
                                                     // with this member
                                                     // actually exists.
-                                                    let dm_id = self.live.as_ref().and_then(|s| {
-                                                        s.jids
-                                                            .iter()
-                                                            .find(|(_, jid)| **jid == row.address)
-                                                            .map(|(id, _)| *id)
-                                                    });
+                                                    let dm_id =
+                                                        self.session.live.as_ref().and_then(|s| {
+                                                            s.jids
+                                                                .iter()
+                                                                .find(|(_, jid)| {
+                                                                    **jid == row.address
+                                                                })
+                                                                .map(|(id, _)| *id)
+                                                        });
                                                     if let Some(dm_id) = dm_id {
                                                         if crate::widgets::menu_item_icon(
                                                             ui,
@@ -1617,7 +1620,7 @@ impl App {
                                     .on_hover_text(crate::i18n::t("profile.add_member_caption"))
                                     .clicked()
                                     {
-                                        if self.live.is_some() {
+                                        if self.session.live.is_some() {
                                             self.add_member_open = !self.add_member_open;
                                             self.add_participant_input.clear();
                                         } else {
@@ -1626,7 +1629,7 @@ impl App {
                                             )));
                                         }
                                     }
-                                    if self.add_member_open && self.live.is_some() {
+                                    if self.add_member_open && self.session.live.is_some() {
                                         ui.add_space(SP_1);
                                         ui.allocate_ui_with_layout(
                                             egui::vec2(ui.available_width(), 40.0),
@@ -1920,7 +1923,7 @@ impl App {
             if let backend::BackendCommand::FetchContactAbout { chat_jid } = &cmd {
                 let chat_jid = chat_jid.clone();
                 if !self.send_backend_outcome(cmd) {
-                    self.contact_about_requested.remove(&chat_jid);
+                    self.session.contact_about_requested.remove(&chat_jid);
                 }
                 continue;
             }
@@ -1951,7 +1954,7 @@ impl App {
                 return;
             }
         }
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             self.pending_timers.entry(chat_id).or_insert(previous);
         }
         self.apply_disappearing_changed(chat_id, duration_secs);
@@ -2119,7 +2122,8 @@ impl App {
     /// eligibility rules on top; this only bounds and shapes
     /// what the archive can offer.
     fn history_records(&self, chat_jid: &str) -> Vec<backend::HistoryMessageRecord> {
-        let Some(store) = self.live.as_ref().and_then(|session| session.store.as_ref()) else {
+        let Some(store) = self.session.live.as_ref().and_then(|session| session.store.as_ref())
+        else {
             return Vec::new();
         };
         let Ok(messages) = store.messages(chat_jid) else {
@@ -2199,11 +2203,11 @@ impl App {
         // the left group under the unarchived filters
         // (mirroring the LeaveGroupFailed rollback).
         if flipped {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
-        let snapshot = self.live.as_ref().and_then(|session| {
+        let snapshot = self.session.live.as_ref().and_then(|session| {
             let jid = session.jids.get(&chat_id)?.clone();
             let ts = session.times.get(&chat_id).copied().unwrap_or(0);
             let chat = self.chats.iter().find(|c| c.id == chat_id)?.clone();
@@ -2214,13 +2218,13 @@ impl App {
             // plain one strips community
             // parentage on this write path too.
             let row = self.chat_row_to_live(&chat, &jid, ts);
-            if let Some(session) = &self.live {
+            if let Some(session) = &self.session.live {
                 if let Some(store) = &session.store {
                     let _ = store.upsert_chat(&row);
                 }
             }
         }
-        if self.live.is_none() {
+        if self.session.live.is_none() {
             self.notice = Some(Notice::info("You left the group.".to_owned()));
         }
     }
@@ -2238,16 +2242,17 @@ impl App {
     /// Report row blocked the contact, which its label never
     /// said.
     pub(crate) fn report_chat(&mut self, chat_id: u64) {
-        if self.live.is_none() {
+        if self.session.live.is_none() {
             self.notice = Some(Notice::error(crate::i18n::t("notice.report_needs_connection")));
             return;
         }
         let candidate = self
+            .session
             .live
             .as_ref()
             .and_then(|s| s.messages.get(&chat_id))
             .and_then(|msgs| msgs.iter().rev().find(|(_, m)| m.sender.is_some()).map(|(_, m)| m.id))
-            .filter(|id| self.protocol_ids.contains_key(id));
+            .filter(|id| self.session.protocol_ids.contains_key(id));
         let Some(msg_id) = candidate else {
             self.notice = Some(Notice::error(crate::i18n::t("notice.report_unavailable")));
             return;
@@ -2270,7 +2275,7 @@ impl App {
     /// mode has no server to wait for, so its notice stays
     /// immediate and local, like the demo's other truths.
     pub(crate) fn toggle_block_contact(&mut self, chat_id: u64) {
-        let was_blocked = self.blocked_chats.contains(&chat_id);
+        let was_blocked = self.session.blocked_chats.contains(&chat_id);
         let now_blocked = !was_blocked;
         let mut sent = false;
         if let Some(jid) = self.live_jid(chat_id) {
@@ -2288,9 +2293,9 @@ impl App {
             sent = true;
         }
         if was_blocked {
-            self.blocked_chats.remove(&chat_id);
+            self.session.blocked_chats.remove(&chat_id);
         } else {
-            self.blocked_chats.insert(chat_id);
+            self.session.blocked_chats.insert(chat_id);
         }
         // The set is persisted (to the encrypted archive store)
         // so the panel still shows the right

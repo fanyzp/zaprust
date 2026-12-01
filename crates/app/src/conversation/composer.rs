@@ -58,7 +58,7 @@ impl App {
         let focus_block = if self.ui_confirm.is_some()
             || self.my_profile_open
             || self.forward_from.is_some()
-            || self.code_prompt.is_some()
+            || self.session.code_prompt.is_some()
             || self.photo_editor.is_some()
             || self.groups.create_open
             || self.new_chat.open
@@ -87,7 +87,7 @@ impl App {
         // sends the raw fragment instead. The chooser itself
         // is drawn at the end of this function from the
         // current draft and caret.
-        let qr_gate_open = self.live.is_some()
+        let qr_gate_open = self.session.live.is_some()
             && !self.business.quick_replies.is_empty()
             && self.composer.staged.is_empty()
             && ctx.data(|d| d.get_temp::<String>(qr_dismissed_id())).as_deref()
@@ -1063,7 +1063,7 @@ impl App {
                                     // messages replaces
                                     // the send entirely.
                                     self.apply_edit(edit_id, &body);
-                                } else if self.live_mode {
+                                } else if self.session.live_mode {
                                     // Resolve the reply target's protocol
                                     // id and author JID so the quote rides
                                     // on the wire (extendedText context),
@@ -1157,7 +1157,7 @@ impl App {
                     // Typing presence: composing
                     // while the draft is non-empty
                     // (live mode, toggle-gated).
-                    if input_changed && self.live_mode {
+                    if input_changed && self.session.live_mode {
                         self.set_typing(!self.composer.draft.trim().is_empty());
                     }
                     // Draft persistence: the settings document
@@ -1223,7 +1223,7 @@ impl App {
         // unsent for editing; nothing expands invisibly at
         // send time. In demo mode there is no synced set and
         // no popup: the slash stays a plain character.
-        if self.live.is_some()
+        if self.session.live.is_some()
             && !self.business.quick_replies.is_empty()
             && self.composer.staged.is_empty()
             && self.recorder.is_none()

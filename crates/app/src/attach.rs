@@ -330,7 +330,7 @@ impl App {
             ));
             return;
         }
-        if self.live_mode {
+        if self.session.live_mode {
             self.dispatch_staged_send(engaged);
             return;
         }
@@ -494,7 +494,7 @@ impl App {
             // gets sent, never the file itself.
             let temp_path = entry.item.path.clone();
             match result {
-                Ok(bytes) if self.live.is_some() => {
+                Ok(bytes) if self.session.live.is_some() => {
                     if let Some(send) = &mut self.staged_send {
                         send.sent += 1;
                     }
@@ -613,9 +613,9 @@ impl App {
             return;
         }
         let name = draft.name.trim().to_owned();
-        if self.live_mode {
+        if self.session.live_mode {
             let Some(jid) =
-                self.live.as_ref().and_then(|s| s.jids.get(&self.selected_chat).cloned())
+                self.session.live.as_ref().and_then(|s| s.jids.get(&self.selected_chat).cloned())
             else {
                 self.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
                 return;
@@ -717,9 +717,12 @@ impl App {
         match rec.finish() {
             Ok((bytes, secs)) => {
                 let waveform = waveform_from_levels(&levels);
-                if self.live_mode {
-                    let Some(jid) =
-                        self.live.as_ref().and_then(|s| s.jids.get(&self.selected_chat).cloned())
+                if self.session.live_mode {
+                    let Some(jid) = self
+                        .session
+                        .live
+                        .as_ref()
+                        .and_then(|s| s.jids.get(&self.selected_chat).cloned())
                     else {
                         self.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
                         return;

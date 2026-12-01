@@ -256,14 +256,14 @@ impl App {
         // not lock the owner out of a gate nothing can open
         // (the logout recovery exists for a forgotten code,
         // not for a vanished one).
-        self.lock_code = match (v["lock_salt"].as_str(), v["lock_hash"].as_str()) {
+        self.session.lock_code = match (v["lock_salt"].as_str(), v["lock_hash"].as_str()) {
             (Some(salt), Some(hash)) => core::lockcode::LockCode::from_parts(salt, hash),
             _ => None,
         };
-        self.app_lock_enabled =
-            v["app_lock_enabled"].as_bool().unwrap_or(false) && self.lock_code.is_some();
-        if self.app_lock_enabled {
-            self.app_locked_now = true;
+        self.session.app_lock_enabled =
+            v["app_lock_enabled"].as_bool().unwrap_or(false) && self.session.lock_code.is_some();
+        if self.session.app_lock_enabled {
+            self.session.app_locked_now = true;
         }
         // Tray residence is on by default: the constructor
         // default is true, so the
@@ -278,7 +278,7 @@ impl App {
         // reads as unset. A stamped false is a choice this
         // build's user actually made, and it keeps winning.
         let stamped = v["doc_version"].as_u64().is_some_and(|n| n >= SETTINGS_DOC_VERSION);
-        self.tray_residence = match v["tray_residence"].as_bool() {
+        self.services.tray_residence = match v["tray_residence"].as_bool() {
             Some(stored) if stamped => stored,
             _ => true,
         };
@@ -294,7 +294,8 @@ impl App {
         // until that migration runs. Chat ids are stored,
         // not JIDs: the panel reasons in ids.
         if let Some(blocked) = v["blocked_chats"].as_array() {
-            self.blocked_chats = blocked.iter().filter_map(serde_json::Value::as_u64).collect();
+            self.session.blocked_chats =
+                blocked.iter().filter_map(serde_json::Value::as_u64).collect();
         }
         if let Some(m) = v["motion"].as_str() {
             self.motion = crate::motion::MotionSetting::from_str_or_full(m);
@@ -303,9 +304,9 @@ impl App {
         // stored language key from older builds is ignored by
         // the loader and scrubbed on the next save.
         if let Some(u) = v["update_last_check"].as_u64() {
-            self.update.last_check = u;
+            self.services.update.last_check = u;
         }
-        self.update.auto_check = v["update_auto_check"].as_bool().unwrap_or(true);
+        self.services.update.auto_check = v["update_auto_check"].as_bool().unwrap_or(true);
         // "My profile" identity: seed the editor state
         // once from the persisted keys. In live mode these
         // are only a cache of the last account read-back
@@ -433,10 +434,10 @@ impl App {
             // app-lock switch, and the tray switch. The lock
             // keys are omitted entirely when no code is set, so
             // removing the code removes its trace.
-            "lock_salt": self.lock_code.as_ref().map(|c| c.salt()),
-            "lock_hash": self.lock_code.as_ref().map(|c| c.digest()),
-            "app_lock_enabled": self.app_lock_enabled,
-            "tray_residence": self.tray_residence,
+            "lock_salt": self.session.lock_code.as_ref().map(|c| c.salt()),
+            "lock_hash": self.session.lock_code.as_ref().map(|c| c.digest()),
+            "app_lock_enabled": self.session.app_lock_enabled,
+            "tray_residence": self.services.tray_residence,
             // No "blocked_chats" here: the set persists in the
             // encrypted archive store, not in this plaintext file.
             // Omitting the field also scrubs
@@ -447,8 +448,8 @@ impl App {
             // while the user has never dragged, which the
             // loader reads as the automatic width budget.
             "list_panel_width": self.list_panel_pref,
-            "update_last_check": self.update.last_check,
-            "update_auto_check": self.update.auto_check,
+            "update_last_check": self.services.update.last_check,
+            "update_auto_check": self.services.update.auto_check,
             // No "features" here: the features
             // are built in with no switches, so there are no
             // flags to write; a stored key from older builds is
@@ -467,7 +468,7 @@ impl App {
         // session. Hand it over once per session and once per
         // change; while no session runs the marker stays unset,
         // so the next session is told on its first frame.
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             if self.link_previews_synced != Some(self.link_previews) {
                 // The synced mark stands only when the handover
                 // actually left, so a later frame
@@ -483,16 +484,16 @@ impl App {
         }
         // Chat export: the worker wrote the file (or failed);
         // the outcome is reported via the notice banner.
-        if let Some(rx) = &self.export_rx {
+        if let Some(rx) = &self.session.export_rx {
             match rx.try_recv() {
                 Ok(Ok(path)) => {
                     self.notice =
                         Some(Notice::info(format!("Chat exported to {}", path.display())));
-                    self.export_rx = None;
+                    self.session.export_rx = None;
                 }
                 Ok(Err(e)) => {
                     self.notice = Some(Notice::error(format!("Export failed: {e}")));
-                    self.export_rx = None;
+                    self.session.export_rx = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     // The worker died without reporting: the
@@ -501,7 +502,7 @@ impl App {
                     // forever.
                     self.notice =
                         Some(Notice::error("Export failed: the export worker stopped.".to_owned()));
-                    self.export_rx = None;
+                    self.session.export_rx = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
@@ -510,26 +511,26 @@ impl App {
         // collection one step per frame (issue, watchdog,
         // finish), and report the writer's result the same way
         // the Markdown export reports its own.
-        if self.zip_gather.is_some() {
+        if self.session.zip_gather.is_some() {
             self.zip_gather_advance(ctx.input(|i| i.time));
         }
-        if let Some(rx) = &self.zip_export_rx {
+        if let Some(rx) = &self.session.zip_export_rx {
             match rx.try_recv() {
                 Ok(Ok(path)) => {
                     self.notice = Some(Notice::info(format!(
                         "Chat exported with media to {}",
                         path.display()
                     )));
-                    self.zip_export_rx = None;
+                    self.session.zip_export_rx = None;
                 }
                 Ok(Err(e)) => {
                     self.notice = Some(Notice::error(format!("Export failed: {e}")));
-                    self.zip_export_rx = None;
+                    self.session.zip_export_rx = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.notice =
                         Some(Notice::error("Export failed: the export worker stopped.".to_owned()));
-                    self.zip_export_rx = None;
+                    self.session.zip_export_rx = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
@@ -727,7 +728,7 @@ impl App {
         // separator.
         system_msg.time = crate::live::fmt_time(now_unix() as i64);
         system_msg.day = crate::live::fmt_day_canonical(now_unix() as i64);
-        if self.live_mode {
+        if self.session.live_mode {
             self.push_local_message(chat_id, now_unix() as i64, system_msg);
             if self.selected_chat == chat_id {
                 self.sync_conversation();
@@ -764,17 +765,17 @@ impl App {
     /// between the two nets, no archived row outlives its
     /// timer by more than the cadence.
     pub(crate) fn expire_disappearing_messages(&mut self, now: u64) {
-        if self.live_mode {
+        if self.session.live_mode {
             // Collect first (chat, app message id, protocol id):
             // the removals below borrow the session mutably.
             let mut work: Vec<(u64, u64, Option<String>)> = Vec::new();
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 for (chat_id, mid) in session.take_due_ephemeral(now) {
                     let expired = session.messages.get(&chat_id).is_some_and(|msgs| {
                         msgs.iter().any(|(_, m)| m.id == mid && m.is_expired(now))
                     });
                     if expired {
-                        work.push((chat_id, mid, self.protocol_ids.get(&mid).cloned()));
+                        work.push((chat_id, mid, self.session.protocol_ids.get(&mid).cloned()));
                     }
                 }
             }
@@ -782,13 +783,17 @@ impl App {
                 || now >= self.last_expiry_reconcile.saturating_add(60)
             {
                 self.last_expiry_reconcile = now;
-                if let Some(session) = &self.live {
+                if let Some(session) = &self.session.live {
                     for (chat_id, msgs) in &session.messages {
                         for (_, m) in msgs {
                             if m.is_expired(now)
                                 && !work.iter().any(|(c, id, _)| c == chat_id && *id == m.id)
                             {
-                                work.push((*chat_id, m.id, self.protocol_ids.get(&m.id).cloned()));
+                                work.push((
+                                    *chat_id,
+                                    m.id,
+                                    self.session.protocol_ids.get(&m.id).cloned(),
+                                ));
                             }
                         }
                     }
@@ -803,7 +808,7 @@ impl App {
                 // other archive deletion, so the archive-fed
                 // panels rebuild without the expired rows.
                 let mut archive_preview_chats: Vec<u64> = Vec::new();
-                if let Some(session) = &mut self.live {
+                if let Some(session) = &mut self.session.live {
                     if let Some(store) = &session.store {
                         if let Ok(removed) = store.delete_expired_messages(now) {
                             if !removed.is_empty() {
@@ -858,17 +863,17 @@ impl App {
             // trim's flag snapshot is the drained row's
             // keep state, the same source its queued write
             // resolves flags from.
-            if !self.event_batch.store_writes.is_empty() {
+            if !self.session.event_batch.store_writes.is_empty() {
                 let mut gone: std::collections::HashSet<(String, String)> = work
                     .iter()
                     .filter_map(|(chat_id, _, pid)| {
                         let pid = pid.clone()?;
-                        let jid = self.live.as_ref()?.jids.get(chat_id)?.clone();
+                        let jid = self.session.live.as_ref()?.jids.get(chat_id)?.clone();
                         Some((jid, pid))
                     })
                     .collect();
-                if let Some(session) = &mut self.live {
-                    for row in &self.event_batch.store_writes {
+                if let Some(session) = &mut self.session.live {
+                    for row in &self.session.event_batch.store_writes {
                         if row.expires_at <= 0 || row.expires_at as u64 > now {
                             continue;
                         }
@@ -881,6 +886,7 @@ impl App {
                         // is too expensive.
                         let mirrored = session.message_position(chat_id, mid).is_some();
                         let kept = self
+                            .session
                             .event_batch
                             .trimmed_flags
                             .get(&mid)
@@ -894,7 +900,8 @@ impl App {
                         }
                     }
                 }
-                self.event_batch
+                self.session
+                    .event_batch
                     .store_writes
                     .retain(|row| !gone.contains(&(row.chat_jid.clone(), row.id.clone())));
             }
@@ -902,7 +909,7 @@ impl App {
                 return;
             }
             let mut touched_selected = false;
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 let mut shifted: Vec<u64> = Vec::new();
                 for (chat_id, msgs) in &mut session.messages {
                     let before = msgs.len();
@@ -953,7 +960,7 @@ impl App {
             let data_dir = backend::data_dir();
             for (chat_id, mid, pid) in &work {
                 self.forget_live_message(*chat_id, *mid, pid.as_deref());
-                if let (Some(pid), Some(session)) = (pid, &self.live) {
+                if let (Some(pid), Some(session)) = (pid, &self.session.live) {
                     if let Some(jid) = session.jids.get(chat_id) {
                         backend::remove_download_for_message(&data_dir, jid, pid);
                     }

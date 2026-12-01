@@ -27,7 +27,7 @@ pub(super) fn try_apply(
             // JID, so a list entry recorded in any known
             // form resolves to the one canonical person key.
             let mut healed_list: Option<Vec<String>> = None;
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 let mut saved_contacts = std::collections::HashMap::new();
                 let mut saved_contact_forms = std::collections::HashMap::new();
                 for contact in contacts {
@@ -161,7 +161,7 @@ pub(super) fn try_apply(
                 // nothing is ever sent for merely opening an
                 // editor.
                 app.updates.status_privacy_list = list.clone();
-                if app.live_mode {
+                if app.session.live_mode {
                     app.send_backend(BackendCommand::SetStatusPrivacy {
                         mode: app.updates.status_privacy_mode.clone(),
                         jids: list,
@@ -215,7 +215,7 @@ pub(super) fn try_apply(
             // The profile panel reads About only from this
             // cache in live mode, never from the presence
             // subtitle.
-            app.contact_about.insert(chat_jid, about);
+            app.session.contact_about.insert(chat_jid, about);
         }
         BackendEvent::BusinessProfileFetchFailed { chat_jid, message } => {
             app.apply_business_profile_fetch_failed(chat_jid, message);
@@ -266,7 +266,7 @@ pub(super) fn try_apply(
             // (the encrypted archive store, privacy audit
             // A6), so the stored truth is the server's, not
             // merely the last local toggle's.
-            app.blocked_chats = jids.iter().map(|j| jid_id(j)).collect();
+            app.session.blocked_chats = jids.iter().map(|j| jid_id(j)).collect();
             app.persist_blocked_chats();
             // A pending toggle this list confirms is settled
             // here, and only here does its success get
@@ -280,13 +280,13 @@ pub(super) fn try_apply(
                     // when the adopted set now holds the chat
                     // exactly when the toggle blocked it.
                     let was_blocked = app.pending_blocks[*id];
-                    app.blocked_chats.contains(id) != was_blocked
+                    app.session.blocked_chats.contains(id) != was_blocked
                 })
                 .copied()
                 .collect();
             for chat_id in confirmed {
                 app.pending_blocks.remove(&chat_id);
-                app.notice = Some(Notice::info(if app.blocked_chats.contains(&chat_id) {
+                app.notice = Some(Notice::info(if app.session.blocked_chats.contains(&chat_id) {
                     "Contact blocked.".to_owned()
                 } else {
                     "Contact unblocked.".to_owned()
@@ -294,7 +294,7 @@ pub(super) fn try_apply(
             }
         }
         BackendEvent::VerifiedNameResult { jid, name } => {
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.verified_checked.insert(jid.clone());
                 if let Some(name) = name {
                     // A verified name landing or changing is
@@ -312,7 +312,7 @@ pub(super) fn try_apply(
             // clears whatever the bytes turn out to be, or
             // every retry rule below it stays unreachable
             // for the whole session.
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.avatar_requested.remove(&jid);
             }
             // Persist first (the store is the launch seed),
@@ -321,7 +321,7 @@ pub(super) fn try_apply(
             // and never stored as a picture.
             let now = i64::try_from(crate::state::now_unix()).unwrap_or(0);
             if let Some(tex) = crate::media::decode_photo(ctx, &bytes) {
-                if let Some(session) = &mut app.live {
+                if let Some(session) = &mut app.session.live {
                     if let Some(store) = &session.store {
                         let _ = store.put_avatar(&jid, picture_id.as_deref(), Some(&bytes), now);
                     }
@@ -333,7 +333,7 @@ pub(super) fn try_apply(
         }
         BackendEvent::AvatarMissing { jid } => {
             let now = i64::try_from(crate::state::now_unix()).unwrap_or(0);
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 if let Some(store) = &session.store {
                     let _ = store.put_avatar(&jid, None, None, now);
                 }
@@ -353,7 +353,7 @@ pub(super) fn try_apply(
             // retry to once per five minutes of display
             // instead of once per paint.
             let now = i64::try_from(crate::state::now_unix()).unwrap_or(0);
-            if let Some(session) = &mut app.live {
+            if let Some(session) = &mut app.session.live {
                 session.avatar_requested.remove(&jid);
                 session.avatar_missing.insert(jid, now - 86_400 + 300);
             }
@@ -405,9 +405,9 @@ pub(super) fn try_apply(
         BackendEvent::TypingReceived { chat_jid, typing } => {
             let chat_id = jid_id(&chat_jid);
             if typing {
-                app.live_typing.insert(chat_id, std::time::Instant::now());
+                app.session.live_typing.insert(chat_id, std::time::Instant::now());
             } else {
-                app.live_typing.remove(&chat_id);
+                app.session.live_typing.remove(&chat_id);
             }
         }
         BackendEvent::PresenceReceived { chat_jid, online, last_seen } => {
@@ -417,8 +417,9 @@ pub(super) fn try_apply(
             // user already left cannot resurrect stale
             // presence there.
             let chat_id = jid_id(&chat_jid);
-            if app.presence_watch.as_ref().is_some_and(|(id, _)| *id == chat_id) {
-                app.live_presence
+            if app.session.presence_watch.as_ref().is_some_and(|(id, _)| *id == chat_id) {
+                app.session
+                    .live_presence
                     .insert(chat_id, crate::state::ContactPresence { online, last_seen });
             }
         }

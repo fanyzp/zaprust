@@ -142,10 +142,10 @@ impl App {
                 *my_rsvp = Some(response);
             }
         };
-        if self.live_mode {
+        if self.session.live_mode {
             if let (Some(jid), Some(proto)) = (
-                self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
-                self.protocol_ids.get(&msg_id).cloned(),
+                self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
+                self.session.protocol_ids.get(&msg_id).cloned(),
             ) {
                 let backend_response = crate::live::rsvp_to_backend(response);
                 // The dispatch goes first: a command that
@@ -175,7 +175,7 @@ impl App {
         if let Some(msg) = self.conversation.iter_mut().find(|m| m.id == msg_id) {
             apply_mine(&mut msg.kind, response);
         }
-        if !self.live_mode {
+        if !self.session.live_mode {
             // Demo: mirror into the stored chat so the answer
             // survives a chat switch, like a poll vote.
             if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
@@ -200,9 +200,11 @@ impl App {
                 return;
             }
         };
-        if self.live_mode {
+        if self.session.live_mode {
             let chat_id = self.selected_chat;
-            if let Some(jid) = self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()) {
+            if let Some(jid) =
+                self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned())
+            {
                 let sent = self.send_backend_outcome(BackendCommand::CreateEvent {
                     chat_jid: jid,
                     name: fields.name,
@@ -407,7 +409,7 @@ impl App {
         if let MessageKind::Event { canceled: c, .. } = &mut new_kind {
             *c = canceled;
         }
-        if !self.live_mode {
+        if !self.session.live_mode {
             // Demo: the conversation copy and the stored chat
             // copy move together, like a poll vote.
             if let Some(msg) = self.conversation.iter_mut().find(|m| m.id == msg_id) {
@@ -421,8 +423,8 @@ impl App {
             return;
         }
         let (Some(jid), Some(proto)) = (
-            self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
-            self.protocol_ids.get(&msg_id).cloned(),
+            self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
+            self.session.protocol_ids.get(&msg_id).cloned(),
         ) else {
             return;
         };

@@ -103,7 +103,7 @@ impl App {
         // archive does not hold either leaves the conversation
         // extended and the locate a no-op, as a missing target
         // was before paging existed.
-        if self.live_mode {
+        if self.session.live_mode {
             if let Some(target) = self.scroll_to_message {
                 if !self.conversation.iter().any(|m| m.id == target) {
                     self.page_chat_fully(chat.id);
@@ -161,7 +161,7 @@ impl App {
                 // signal: a fetch with no row would be
                 // a silent wait, a row with no fetch behind it
                 // a fake, and both are violations.
-                if self.live.as_ref().is_some_and(|s| {
+                if self.session.live.as_ref().is_some_and(|s| {
                     s.history.get(&chat.id) == Some(&crate::live::HistoryFetch::Fetching)
                 }) {
                     crate::widgets::loading_row(
@@ -199,7 +199,7 @@ impl App {
                 // pre-pass build below, so its borrow of the
                 // sender directory never spans that build's
                 // mutable borrow of the app.
-                let live_now = self.live.is_some();
+                let live_now = self.session.live.is_some();
                 // The pre-pass tables: the sender
                 // photos, the name-key map, the sender colors,
                 // the mention display bodies, the album
@@ -243,7 +243,7 @@ impl App {
                 } = prepass;
                 // The identity key of one message's sender,
                 // resolved per message in the loop below.
-                let key_of = |m: &Message| sender_key(live_now, &self.sender_jids, m);
+                let key_of = |m: &Message| sender_key(live_now, &self.session.sender_jids, m);
                 let divider_before = |i: usize| {
                     divider.is_some_and(|d| d.first_unread_id == self.conversation[i].id)
                 };
@@ -529,7 +529,7 @@ impl App {
                             if matches!(item.kind, core::model::MessageKind::Video { .. }) {
                                 Self::video_thumb_texture(
                                     &mut self.media,
-                                    self.live.as_ref(),
+                                    self.session.live.as_ref(),
                                     ui.ctx(),
                                     item.id,
                                 );
@@ -774,7 +774,7 @@ impl App {
                         if matches!(msg.kind, core::model::MessageKind::Image { .. }) {
                             Self::photo_thumb_texture(
                                 &mut self.media,
-                                self.live.as_ref(),
+                                self.session.live.as_ref(),
                                 ui.ctx(),
                                 msg.id,
                             )
@@ -789,7 +789,7 @@ impl App {
                         if matches!(msg.kind, core::model::MessageKind::Video { .. }) {
                             Self::video_thumb_texture(
                                 &mut self.media,
-                                self.live.as_ref(),
+                                self.session.live.as_ref(),
                                 ui.ctx(),
                                 msg.id,
                             )
@@ -808,7 +808,8 @@ impl App {
                         pending_poster_fetches.push(msg.id);
                     }
                     let wire_aspect = if video_thumb_pair.is_none() {
-                        self.live
+                        self.session
+                            .live
                             .as_ref()
                             .and_then(|s| s.video_dims.get(&msg.id))
                             .map(|(w, h)| *w as f32 / (*h).max(1) as f32)
@@ -823,6 +824,7 @@ impl App {
                     // view-once state of the kinds whose kind
                     // carries no flag of its own.
                     let (_, sticker_lottie) = self
+                        .session
                         .live
                         .as_ref()
                         .and_then(|s| s.sticker_anim.get(&msg.id).copied())
@@ -832,8 +834,11 @@ impl App {
                         // payload's static frame: decode it into
                         // the texture cache the sticker tile
                         // paints, exactly like fetched bytes.
-                        let frame =
-                            self.live.as_ref().and_then(|s| s.sticker_thumbs.get(&msg.id).cloned());
+                        let frame = self
+                            .session
+                            .live
+                            .as_ref()
+                            .and_then(|s| s.sticker_thumbs.get(&msg.id).cloned());
                         if let Some(frame) = frame {
                             let fingerprint = crate::media::byte_fingerprint(&frame);
                             if !self.media.thumb_decode_failed.contains(&(msg.id, fingerprint)) {
@@ -851,6 +856,7 @@ impl App {
                     let location_thumb_pair =
                         if matches!(msg.kind, core::model::MessageKind::Location { .. }) {
                             let bytes = self
+                                .session
                                 .live
                                 .as_ref()
                                 .and_then(|s| s.location_thumbs.get(&msg.id).cloned());
@@ -866,6 +872,7 @@ impl App {
                     let document_thumb_pair =
                         if matches!(msg.kind, core::model::MessageKind::Document { .. }) {
                             let bytes = self
+                                .session
                                 .live
                                 .as_ref()
                                 .and_then(|s| s.document_thumbs.get(&msg.id).cloned());
@@ -879,8 +886,11 @@ impl App {
                             None
                         };
                     let preview_thumb_pair = if msg.link_preview.is_some() {
-                        let bytes =
-                            self.live.as_ref().and_then(|s| s.preview_thumbs.get(&msg.id).cloned());
+                        let bytes = self
+                            .session
+                            .live
+                            .as_ref()
+                            .and_then(|s| s.preview_thumbs.get(&msg.id).cloned());
                         Self::embedded_thumb_texture(
                             &mut self.media,
                             ui.ctx(),
@@ -925,12 +935,14 @@ impl App {
                         // fake sessions keep the openable row.
                         view_once_unavailable: (msg.is_view_once()
                             || self
+                                .session
                                 .live
                                 .as_ref()
                                 .is_some_and(|s| s.view_once_ids.contains(&msg.id)))
                             && !self.demo_fixtures_allowed(),
                         downloading: self.media.downloads.contains(&msg.id),
                         video_gif: self
+                            .session
                             .live
                             .as_ref()
                             .is_some_and(|s| s.gif_videos.contains(&msg.id)),
@@ -940,14 +952,15 @@ impl App {
                         tags: self.message_tags(self.selected_chat, msg.id),
                         view_once: msg.is_view_once()
                             || self
+                                .session
                                 .live
                                 .as_ref()
                                 .is_some_and(|s| s.view_once_ids.contains(&msg.id)),
                         sender_photo: if group_incoming {
                             // Live: the photo map is keyed by
                             // author JID. Demo: by sender name.
-                            let photo_key = if self.live.is_some() {
-                                self.sender_jids.get(&msg.id)
+                            let photo_key = if self.session.live.is_some() {
+                                self.session.sender_jids.get(&msg.id)
                             } else {
                                 msg.sender.as_ref()
                             };
@@ -1460,10 +1473,10 @@ impl App {
         // stream has scrolled well away from the top, so
         // resting at the top never loops requests, and a chat
         // already fetching (or exhausted) never asks again.
-        if self.live_mode {
+        if self.session.live_mode {
             let offset_y = scroll_out.state.clamped_offset().y;
             if offset_y > 240.0 {
-                if let Some(session) = &mut self.live {
+                if let Some(session) = &mut self.session.live {
                     session.history_armed.insert(chat.id);
                 }
             } else if offset_y <= 24.0 && !self.conversation.is_empty() {
@@ -1471,12 +1484,12 @@ impl App {
                     // Channels page on server IDs through
                     // their own latch, not the chat anchor
                     // path.
-                    let may_fetch = self.live.as_ref().is_some_and(|s| {
+                    let may_fetch = self.session.live.as_ref().is_some_and(|s| {
                         s.history_armed.contains(&chat.id)
                             && !s.channel_history.contains_key(&chat.id)
                     });
                     if may_fetch {
-                        if let Some(session) = &mut self.live {
+                        if let Some(session) = &mut self.session.live {
                             session.history_armed.remove(&chat.id);
                         }
                         self.request_older_channel_page(chat.id);
@@ -1489,18 +1502,18 @@ impl App {
                     // Only once the mirror reaches the archive's
                     // start does the phone fetch below remain:
                     // it asks for history the archive never had.
-                    let store_first = self.live.as_ref().is_some_and(|s| {
+                    let store_first = self.session.live.as_ref().is_some_and(|s| {
                         s.history_armed.contains(&chat.id) && !s.paged_to_start.contains(&chat.id)
                     });
                     let mut paged = false;
                     if store_first {
-                        if let Some(session) = &mut self.live {
+                        if let Some(session) = &mut self.session.live {
                             session.history_armed.remove(&chat.id);
                         }
                         paged = self.load_older_from_store(chat.id) > 0;
                     }
                     if !paged {
-                        let may_fetch = self.live.as_ref().is_some_and(|s| {
+                        let may_fetch = self.session.live.as_ref().is_some_and(|s| {
                             s.history_armed.contains(&chat.id) && !s.history.contains_key(&chat.id)
                         });
                         if may_fetch {
@@ -1854,9 +1867,14 @@ fn stream_prepass_key(app: &App, chat_id: u64, width: f32, t: Tokens) -> StreamP
         width_bits: width.to_bits(),
         light: t.is_light(),
         accent: t.accent,
-        live: app.live.is_some(),
-        avatar_bytes: app.live.as_ref().map_or(0, |s| s.avatar_bytes.len()),
-        fold: prepass_fold(&app.conversation, &app.sender_jids, app.live.as_ref(), chat_id),
+        live: app.session.live.is_some(),
+        avatar_bytes: app.session.live.as_ref().map_or(0, |s| s.avatar_bytes.len()),
+        fold: prepass_fold(
+            &app.conversation,
+            &app.session.sender_jids,
+            app.session.live.as_ref(),
+            chat_id,
+        ),
     }
 }
 
@@ -1874,11 +1892,11 @@ impl App {
         // before it exists.
         let sender_photos: std::collections::HashMap<String, egui::TextureId> = {
             let mut map = std::collections::HashMap::new();
-            if self.live.is_some() {
+            if self.session.live.is_some() {
                 let jids: std::collections::HashSet<String> = self
                     .conversation
                     .iter()
-                    .filter_map(|m| self.sender_jids.get(&m.id).cloned())
+                    .filter_map(|m| self.session.sender_jids.get(&m.id).cloned())
                     .collect();
                 for jid in jids {
                     self.ensure_avatar(ctx, &jid);
@@ -1900,7 +1918,8 @@ impl App {
         // Sender identity keys for the tables below, resolved
         // through the free helper: this build holds the app
         // mutably, so no closure over the app can span it.
-        let key_of = |m: &Message| sender_key(self.live.is_some(), &self.sender_jids, m);
+        let key_of =
+            |m: &Message| sender_key(self.session.live.is_some(), &self.session.sender_jids, m);
         // A quoted sender's name resolved into the same key
         // space through this conversation's senders, so a quote
         // chip wears its author's color even though the quote
@@ -1939,7 +1958,7 @@ impl App {
         ) = {
             let mut bodies = std::collections::HashMap::new();
             let mut spans = std::collections::HashMap::new();
-            if let Some(session) = &self.live {
+            if let Some(session) = &self.session.live {
                 // The name directory is fed under both JID
                 // forms by the backend's identity book, so a
                 // mention written against either form resolves

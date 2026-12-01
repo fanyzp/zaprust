@@ -231,6 +231,7 @@ impl App {
         // (draw_picker clears the cache as the picker opens).
         if self.picker.synced_sticker_refs.is_none() {
             let rows = self
+                .session
                 .live
                 .as_ref()
                 .and_then(|s| s.store.as_ref())
@@ -249,13 +250,13 @@ impl App {
         let favorites: Vec<String> = scan
             .iter()
             .map(|(hash, _, _)| hash.clone())
-            .filter(|hash| self.synced_sticker_favorites.contains(hash))
+            .filter(|hash| self.session.synced_sticker_favorites.contains(hash))
             .collect();
         let recents: Vec<String> = scan
             .iter()
             .filter(|(hash, _, ts)| {
                 !crate::live::recent_sticker_suppressed(
-                    &self.synced_recent_sticker_removals,
+                    &self.session.synced_recent_sticker_removals,
                     hash,
                     *ts,
                 )
@@ -378,7 +379,7 @@ impl App {
             "stickers_grid",
             egui::ScrollArea::vertical(),
             |ui| {
-                if self.live_mode {
+                if self.session.live_mode {
                     self.synced_sticker_sections(ui);
                 }
                 if packs.is_empty() {
@@ -753,7 +754,7 @@ impl App {
     /// backend; the echo bubble is replaced by the backend's
     /// own upsert when it lands.
     pub(crate) fn send_sticker(&mut self, ctx: &egui::Context, path: &std::path::Path, name: &str) {
-        if !self.live_mode {
+        if !self.session.live_mode {
             self.send_demo_sticker(path, name);
             return;
         }
@@ -883,10 +884,10 @@ impl App {
             ..Message::mine(echo_id, body.to_owned(), "…")
         };
         if jid.is_some() {
-            self.protocol_ids.insert(echo_id, proto_id.to_owned());
+            self.session.protocol_ids.insert(echo_id, proto_id.to_owned());
         }
         self.push_local_message(chat_id, now, echo);
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if let (Some(store), Some(jid)) = (&session.store, &jid) {
                 let mut archived = backend::LiveMessage::text(
                     proto_id.to_owned(),
@@ -1118,8 +1119,8 @@ mod tests {
         // machine's data dir; the test owns the state from
         // here and wants the plain demo roster.
         let mut app = App::new(Args::for_test(), ctx);
-        app.live = None;
-        app.live_mode = false;
+        app.session.live = None;
+        app.session.live_mode = false;
         app.motion = crate::motion::MotionSetting::Off;
         app.chats = core::model::demo_chats();
         app.selected_chat = 1;
@@ -1342,8 +1343,8 @@ mod tests {
         let mut session = staged_session();
         session.jids.insert(3, group_jid.to_owned());
         session.jids.insert(5, channel_jid.to_owned());
-        app.live = Some(session);
-        app.live_mode = true;
+        app.session.live = Some(session);
+        app.session.live_mode = true;
         let group_tex = ctx.load_texture(
             "fwd-test-group",
             egui::ColorImage::new([4, 4], vec![egui::Color32::from_rgb(200, 40, 40); 16]),

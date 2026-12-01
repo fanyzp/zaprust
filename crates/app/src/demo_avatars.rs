@@ -136,8 +136,8 @@ mod tests {
         // App::new may have attempted a real live start against
         // this machine's data dir; the gate tests own the state
         // from here.
-        app.live = None;
-        app.live_mode = false;
+        app.session.live = None;
+        app.session.live_mode = false;
         (app, ctx)
     }
 
@@ -248,8 +248,8 @@ mod tests {
     #[test]
     fn live_session_never_resolves_a_demo_portrait() {
         let (mut app, ctx) = app();
-        app.live = Some(session(false));
-        app.live_mode = true;
+        app.session.live = Some(session(false));
+        app.session.live_mode = true;
         for name in PERSONAS {
             assert!(
                 app.demo_avatar(&ctx, name).is_none(),
@@ -272,8 +272,8 @@ mod tests {
     fn cache_from_demo_mode_is_not_served_to_a_live_session() {
         let (mut app, ctx) = app();
         assert!(app.demo_avatar(&ctx, "Mom").is_some(), "demo mode resolves the fixture");
-        app.live = Some(session(false));
-        app.live_mode = true;
+        app.session.live = Some(session(false));
+        app.session.live_mode = true;
         assert!(
             app.demo_avatar(&ctx, "Mom").is_none(),
             "a cached demo portrait must not leak into a live session"
@@ -296,8 +296,8 @@ mod tests {
     #[test]
     fn fake_backend_test_mode_still_resolves_the_fixtures() {
         let (mut app, ctx) = app();
-        app.live = Some(session(true));
-        app.live_mode = true;
+        app.session.live = Some(session(true));
+        app.session.live_mode = true;
         assert!(
             app.demo_avatar(&ctx, "Mom").is_some(),
             "test mode data is scripted fixtures, labelled as such"

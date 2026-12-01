@@ -12,7 +12,7 @@ impl crate::state::App {
     /// fixture lookup (demo photo, demo avatars) gates on this
     /// one predicate.
     pub(crate) fn demo_fixtures_allowed(&self) -> bool {
-        !self.live_mode || self.live.as_ref().is_some_and(|s| s.fake)
+        !self.session.live_mode || self.session.live.as_ref().is_some_and(|s| s.fake)
     }
 
     /// Whether the generated demo photo may stand in for a photo
@@ -77,17 +77,17 @@ impl crate::state::App {
         // open. Legacy archives can still carry a reference
         // for one; it is not used. (Fake sessions returned
         // above: their fixtures stay fetchable.)
-        if self.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&msg_id)) {
+        if self.session.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&msg_id)) {
             return;
         }
         let (chat_jid, photo_ref) = {
-            let Some(session) = &self.live else { return };
+            let Some(session) = &self.session.live else { return };
             let Some(chat_jid) = session.jids.get(&self.selected_chat).cloned() else {
                 return;
             };
             (chat_jid, session.photo_refs.get(&msg_id).cloned())
         };
-        let Some(protocol_id) = self.protocol_ids.get(&msg_id).cloned() else {
+        let Some(protocol_id) = self.session.protocol_ids.get(&msg_id).cloned() else {
             // A live photo without a protocol id can never be
             // addressed; record the failure instead of spinning.
             self.media.photo_fetch.insert(msg_id, crate::state::PhotoFetchState::Failed);
@@ -120,7 +120,7 @@ impl crate::state::App {
     /// and by our own confirmed picture writes.
     pub(crate) fn drop_avatar(&mut self, jid: &str) {
         self.media.live_avatar_textures.remove(jid);
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if let Some(store) = &session.store {
                 let _ = store.delete_avatar(jid);
             }
@@ -144,7 +144,7 @@ impl crate::state::App {
     /// asserted tier, never on the name. Groups, channels and
     /// system addresses are never businesses.
     pub(crate) fn ensure_verified_name(&mut self, jid: &str) {
-        let Some(session) = &mut self.live else { return };
+        let Some(session) = &mut self.session.live else { return };
         if session.fake
             || jid.ends_with("@g.us")
             || jid.ends_with("@newsletter")
@@ -195,7 +195,7 @@ impl crate::state::App {
         &mut self,
         applied: &mut std::collections::HashSet<u64>,
     ) {
-        let Some(session) = &self.live else { return };
+        let Some(session) = &self.session.live else { return };
         for chat in &mut self.chats {
             let Some(jid) = session.jids.get(&chat.id) else { continue };
             // The book's latest assertion for the identity,
@@ -224,13 +224,13 @@ impl crate::state::App {
     }
 
     pub(crate) fn ensure_avatar(&mut self, ctx: &egui::Context, jid: &str) {
-        if self.live.is_none() {
+        if self.session.live.is_none() {
             return;
         }
         if self.media.live_avatar_textures.contains_key(jid) {
             return;
         }
-        let staged = self.live.as_ref().and_then(|s| s.avatar_bytes.get(jid).cloned());
+        let staged = self.session.live.as_ref().and_then(|s| s.avatar_bytes.get(jid).cloned());
         if let Some(bytes) = staged {
             let fingerprint = crate::media::byte_fingerprint(&bytes);
             if !self.media.avatar_decode_failed.contains(&(jid.to_owned(), fingerprint)) {
@@ -251,7 +251,7 @@ impl crate::state::App {
         // derivation once per visible avatar row per frame
         // for the no-photo majority.
         {
-            let Some(session) = &self.live else { return };
+            let Some(session) = &self.session.live else { return };
             if session.avatar_requested.contains(jid) {
                 return;
             }
@@ -275,10 +275,10 @@ impl crate::state::App {
         // answers for the announcement group instead, a miss
         // that then caches as a day-long negative.
         let id = jid_id(jid);
-        let community = self.chat_parents.get(&id) == Some(&id)
-            || self.chat_parents.values().any(|parent| *parent == id)
+        let community = self.session.chat_parents.get(&id) == Some(&id)
+            || self.session.chat_parents.values().any(|parent| *parent == id)
             || self.communities().iter().any(|c| c.announcement_chat_id == id);
-        let Some(session) = &mut self.live else { return };
+        let Some(session) = &mut self.session.live else { return };
         session.avatar_requested.insert(jid.to_owned());
         // The fetch-once mark stands only when the command
         // actually left: a dead channel would
@@ -311,7 +311,7 @@ impl crate::state::App {
         jid: &str,
         label: &str,
     ) -> Option<egui::TextureId> {
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             self.ensure_avatar(ctx, jid);
             self.live_avatar(jid).map(|tex| tex.id())
         } else {
@@ -346,8 +346,8 @@ impl crate::state::App {
         kind: core::model::ChatKind,
         title: &str,
     ) -> Option<egui::TextureId> {
-        if self.live.is_some() {
-            let jid = self.live.as_ref().and_then(|s| s.jids.get(&id)).cloned();
+        if self.session.live.is_some() {
+            let jid = self.session.live.as_ref().and_then(|s| s.jids.get(&id)).cloned();
             if let Some(jid) = jid {
                 self.ensure_avatar(ctx, &jid);
                 return self.live_avatar(&jid).map(|tex| tex.id());
@@ -377,11 +377,12 @@ impl crate::state::App {
         // never fetched on the live path. Fake sessions keep
         // the fixture flow.
         if !self.demo_fixtures_allowed()
-            && self.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&msg_id))
+            && self.session.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&msg_id))
         {
             return;
         }
         if self
+            .session
             .live
             .as_ref()
             .and_then(|s| s.sticker_anim.get(&msg_id).copied())
@@ -390,13 +391,13 @@ impl crate::state::App {
             return;
         }
         let (chat_jid, sticker_ref) = {
-            let Some(session) = &self.live else { return };
+            let Some(session) = &self.session.live else { return };
             let Some(chat_jid) = session.jids.get(&self.selected_chat).cloned() else {
                 return;
             };
             (chat_jid, session.sticker_refs.get(&msg_id).cloned())
         };
-        let Some(protocol_id) = self.protocol_ids.get(&msg_id).cloned() else {
+        let Some(protocol_id) = self.session.protocol_ids.get(&msg_id).cloned() else {
             self.media.sticker_fetch.insert(msg_id, crate::state::PhotoFetchState::Failed);
             return;
         };
@@ -438,8 +439,8 @@ impl crate::state::App {
     /// the session map and from the archive (the view-once
     /// voice spend).
     pub(super) fn drop_voice_ref(&mut self, msg_id: u64) {
-        let protocol_id = self.protocol_ids.get(&msg_id).cloned();
-        let Some(session) = &mut self.live else { return };
+        let protocol_id = self.session.protocol_ids.get(&msg_id).cloned();
+        let Some(session) = &mut self.session.live else { return };
         session.voice_refs.remove(&msg_id);
         let chat_jid = session
             .messages
@@ -457,8 +458,8 @@ impl crate::state::App {
     /// the session map and from the archive (the view-once
     /// sticker spend).
     pub(super) fn drop_sticker_ref(&mut self, msg_id: u64) {
-        let protocol_id = self.protocol_ids.get(&msg_id).cloned();
-        let Some(session) = &mut self.live else { return };
+        let protocol_id = self.session.protocol_ids.get(&msg_id).cloned();
+        let Some(session) = &mut self.session.live else { return };
         session.sticker_refs.remove(&msg_id);
         let chat_jid = session
             .messages
@@ -526,7 +527,7 @@ impl crate::state::App {
                 return;
             }
         }
-        if self.live.is_none() {
+        if self.session.live.is_none() {
             self.media.voice_fetch.insert(msg_id, crate::state::VoiceFetchState::Failed);
             self.notice = Some(Notice::info(crate::i18n::t("voice.demo_unavailable")));
             return;
@@ -540,13 +541,13 @@ impl crate::state::App {
             return;
         }
         let (chat_jid, voice_ref) = {
-            let Some(session) = &self.live else { return };
+            let Some(session) = &self.session.live else { return };
             let Some(chat_jid) = session.jids.get(&self.selected_chat).cloned() else {
                 return;
             };
             (chat_jid, session.voice_refs.get(&msg_id).cloned())
         };
-        let Some(protocol_id) = self.protocol_ids.get(&msg_id).cloned() else {
+        let Some(protocol_id) = self.session.protocol_ids.get(&msg_id).cloned() else {
             // A live voice note without a protocol id can never be
             // addressed; record the failure instead of spinning.
             self.media.voice_fetch.insert(msg_id, crate::state::VoiceFetchState::Failed);
@@ -599,7 +600,7 @@ impl crate::state::App {
                 // note cannot be fetched again after a restart.
                 // The loaded player remains usable until another
                 // note replaces it; that session is the viewing.
-                if self.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&msg_id)) {
+                if self.session.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&msg_id)) {
                     self.mark_view_once_opened(msg_id);
                     self.drop_voice_ref(msg_id);
                 }
@@ -624,17 +625,20 @@ impl crate::state::App {
         if !incoming {
             return;
         }
-        let Some(session) = &self.live else { return };
+        let Some(session) = &self.session.live else { return };
         let Some(chat_jid) = session.jids.get(&self.selected_chat).cloned() else {
             return;
         };
-        let Some(protocol_id) = self.protocol_ids.get(&msg_id).cloned() else {
+        let Some(protocol_id) = self.session.protocol_ids.get(&msg_id).cloned() else {
             return;
         };
         // A group receipt names the note's author as its
         // participant; a direct chat's carries none.
-        let sender_jid =
-            if chat_jid.ends_with("@g.us") { self.sender_jids.get(&msg_id).cloned() } else { None };
+        let sender_jid = if chat_jid.ends_with("@g.us") {
+            self.session.sender_jids.get(&msg_id).cloned()
+        } else {
+            None
+        };
         self.send_backend(BackendCommand::MarkAsPlayed {
             chat_jid,
             sender_jid,
@@ -711,8 +715,8 @@ impl crate::state::App {
     /// Removes one message's photo re-download reference from the
     /// session map and from the archive.
     pub(super) fn drop_photo_ref(&mut self, msg_id: u64) {
-        let protocol_id = self.protocol_ids.get(&msg_id).cloned();
-        let Some(session) = &mut self.live else { return };
+        let protocol_id = self.session.protocol_ids.get(&msg_id).cloned();
+        let Some(session) = &mut self.session.live else { return };
         session.photo_refs.remove(&msg_id);
         let chat_jid = session
             .messages
@@ -733,7 +737,7 @@ impl crate::state::App {
     /// a video never paints a generated picture, in any mode.
     pub(crate) fn video_tile(&self, msg_id: u64) -> crate::media::VideoTile {
         if self.media.video_textures.contains_key(&msg_id)
-            || self.live.as_ref().is_some_and(|s| s.video_thumbs.contains_key(&msg_id))
+            || self.session.live.as_ref().is_some_and(|s| s.video_thumbs.contains_key(&msg_id))
         {
             crate::media::VideoTile::Thumb
         } else {
@@ -851,7 +855,7 @@ impl crate::state::App {
     /// for the bubble and the viewer, so the play gesture can
     /// never drift from the fetch state it depends on.
     pub(crate) fn video_play_route(&self, msg_id: u64) -> crate::media::VideoPlayRoute {
-        if !self.live_mode {
+        if !self.session.live_mode {
             return crate::media::VideoPlayRoute::DemoUnavailable;
         }
         if self.media.video_files.contains_key(&msg_id)
@@ -874,7 +878,7 @@ impl crate::state::App {
     /// Only live sessions fetch; demo mode's scripted videos
     /// have no bytes to fetch (see `video_play_route`).
     pub(crate) fn ensure_video_fetch(&mut self, msg_id: u64, view_once: bool) {
-        if !self.live_mode
+        if !self.session.live_mode
             || self.media.video_files.contains_key(&msg_id)
             || self.media.video_bytes.contains_key(&msg_id)
             || self.media.video_fetch.contains_key(&msg_id)
@@ -889,13 +893,13 @@ impl crate::state::App {
             return;
         }
         let (chat_jid, video_ref) = {
-            let Some(session) = &self.live else { return };
+            let Some(session) = &self.session.live else { return };
             let Some(chat_jid) = session.jids.get(&self.selected_chat).cloned() else {
                 return;
             };
             (chat_jid, session.video_refs.get(&msg_id).cloned())
         };
-        let Some(protocol_id) = self.protocol_ids.get(&msg_id).cloned() else {
+        let Some(protocol_id) = self.session.protocol_ids.get(&msg_id).cloned() else {
             // A live video without a protocol id can never be
             // addressed; record the failure instead of spinning.
             self.media.video_fetch.insert(msg_id, crate::state::PhotoFetchState::Failed);
@@ -936,11 +940,11 @@ impl crate::state::App {
         }
         // A view-once video's poster is a frame of the sealed
         // content: never fetched on the live path.
-        if self.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&msg_id)) {
+        if self.session.live.as_ref().is_some_and(|s| s.view_once_ids.contains(&msg_id)) {
             return;
         }
         let (chat_jid, poster_ref) = {
-            let Some(session) = &self.live else { return };
+            let Some(session) = &self.session.live else { return };
             if session.video_thumbs.contains_key(&msg_id) {
                 return;
             }
@@ -949,7 +953,7 @@ impl crate::state::App {
             };
             (chat_jid, session.poster_refs.get(&msg_id).cloned())
         };
-        let Some(protocol_id) = self.protocol_ids.get(&msg_id).cloned() else {
+        let Some(protocol_id) = self.session.protocol_ids.get(&msg_id).cloned() else {
             // A live video without a protocol id can never be
             // addressed; record the failure instead of spinning.
             self.media.poster_fetch.insert(msg_id, crate::state::PhotoFetchState::Failed);
@@ -1011,7 +1015,7 @@ impl crate::state::App {
         // paused on its first frame and the stage gives it
         // the video transport instead.
         if self.animated_autoplay
-            && self.live.as_ref().is_some_and(|s| s.gif_videos.contains(&msg_id))
+            && self.session.live.as_ref().is_some_and(|s| s.gif_videos.contains(&msg_id))
         {
             player.play();
         }
@@ -1022,8 +1026,8 @@ impl crate::state::App {
     /// thumbnail and poster reference from the session maps and
     /// from the archive.
     pub(super) fn drop_video_ref(&mut self, msg_id: u64) {
-        let protocol_id = self.protocol_ids.get(&msg_id).cloned();
-        let Some(session) = &mut self.live else { return };
+        let protocol_id = self.session.protocol_ids.get(&msg_id).cloned();
+        let Some(session) = &mut self.session.live else { return };
         session.video_refs.remove(&msg_id);
         session.remove_video_thumb(msg_id);
         session.poster_refs.remove(&msg_id);

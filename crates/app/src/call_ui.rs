@@ -855,7 +855,7 @@ impl App {
 
     /// The shared start path (live and test mode only).
     fn start_call_inner(&mut self, video: bool, group: bool) {
-        if !self.live_mode {
+        if !self.session.live_mode {
             self.notice = Some(Notice::info(
                 "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
             ));
@@ -890,7 +890,7 @@ impl App {
     /// Connecting from the backend's first phase event, which
     /// the outgoing-link flag lets adoption recognize.
     pub(crate) fn join_call_link(&mut self, url: &str, video: bool) {
-        if !self.live_mode {
+        if !self.session.live_mode {
             self.notice = Some(Notice::info(
                 "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
             ));

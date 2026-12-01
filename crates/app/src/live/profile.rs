@@ -24,7 +24,7 @@ impl crate::state::App {
     /// adopts: the fake backend's scripted state is not an
     /// account and must not rewrite real settings.
     pub(super) fn apply_privacy_state(&mut self, map: std::collections::BTreeMap<String, String>) {
-        if self.live_mode {
+        if self.session.live_mode {
             if let Some(on) = server_read_receipts(map.get("readreceipts")) {
                 if on != self.read_receipts {
                     self.read_receipts = on;
@@ -72,7 +72,7 @@ impl crate::state::App {
                 // dispatch keeps the editors' discipline
                 // (nothing is sent for merely opening an
                 // editor).
-                let followed: Vec<String> = match &self.live {
+                let followed: Vec<String> = match &self.session.live {
                     Some(session) => {
                         adopted.iter().filter_map(|jid| session.heal_stored_entry(jid)).collect()
                     }
@@ -95,7 +95,7 @@ impl crate::state::App {
                 }
             }
         }
-        self.privacy_state = map;
+        self.session.privacy_state = map;
     }
 
     /// Applies an exception-list edit from the Privacy page:
@@ -113,7 +113,7 @@ impl crate::state::App {
         // Dispatch first: the mirror records the
         // list only once the command has left, so a dead
         // channel leaves the known list alone.
-        if self.live_mode
+        if self.session.live_mode
             && !self.send_backend_outcome(BackendCommand::SetPrivacyExceptions {
                 category: category.to_owned(),
                 jids: jids.clone(),
@@ -121,7 +121,7 @@ impl crate::state::App {
         {
             return;
         }
-        self.privacy_exception_lists.insert(category.to_owned(), jids);
+        self.session.privacy_exception_lists.insert(category.to_owned(), jids);
     }
 
     /// Whether the category exception editor's row for one
@@ -139,7 +139,7 @@ impl crate::state::App {
     /// one the status surfaces use, so the display follows
     /// the person. Without a session the raw compare stands.
     pub(crate) fn privacy_exception_contains(&self, chosen: &[String], jid: &str) -> bool {
-        match &self.live {
+        match &self.session.live {
             Some(session) => chosen.iter().any(|entry| session.resolve_stored_jid(entry) == jid),
             None => chosen.iter().any(|entry| entry == jid),
         }
@@ -160,7 +160,7 @@ impl crate::state::App {
         checked: bool,
     ) -> Vec<String> {
         if checked {
-            match &self.live {
+            match &self.session.live {
                 Some(session) => chosen
                     .iter()
                     .filter(|entry| session.resolve_stored_jid(entry) != jid)
@@ -191,7 +191,7 @@ impl crate::state::App {
     /// pick, so the editor still fails safe. Empty without a
     /// session.
     pub(crate) fn privacy_contact_options(&self) -> Vec<(String, String)> {
-        let Some(session) = &self.live else {
+        let Some(session) = &self.session.live else {
             return Vec::new();
         };
         let mut options: Vec<(String, String)> = Vec::new();
@@ -234,14 +234,14 @@ impl crate::state::App {
     /// passes through unchanged, and the backend additionally
     /// canonicalizes what it writes to the account.
     pub(crate) fn set_status_privacy(&mut self, mode: &str, jids: Vec<String>) {
-        let jids: Vec<String> = match &self.live {
+        let jids: Vec<String> = match &self.session.live {
             Some(session) => jids.into_iter().map(|jid| session.resolve_stored_jid(&jid)).collect(),
             None => jids,
         };
         // Dispatch first: the mirror records the
         // mode and the list only once the command has left,
         // so a dead channel leaves the known audience alone.
-        if self.live_mode
+        if self.session.live_mode
             && !self.send_backend_outcome(BackendCommand::SetStatusPrivacy {
                 mode: mode.to_owned(),
                 jids: jids.clone(),
@@ -249,7 +249,7 @@ impl crate::state::App {
         {
             return;
         }
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             // A list the editor writes names the people
             // the picker showed, under their current
             // keys: a form it names is spoken for by a
@@ -270,12 +270,12 @@ impl crate::state::App {
     /// the account; a session that is not linked yet has no
     /// account profile to edit.
     pub(crate) fn my_profile_mode(&self) -> crate::profile::MyProfileMode {
-        match &self.live {
+        match &self.session.live {
             // Live mode without a session (a start that failed,
             // or a session ended by logging out) is not demo
             // mode: there is no account to edit until a device
             // links again.
-            None if self.live_mode => crate::profile::MyProfileMode::NotLinked,
+            None if self.session.live_mode => crate::profile::MyProfileMode::NotLinked,
             None => crate::profile::MyProfileMode::Demo,
             Some(session) if session.status.is_linked() => crate::profile::MyProfileMode::Live,
             Some(_) => crate::profile::MyProfileMode::NotLinked,
@@ -396,7 +396,10 @@ impl crate::state::App {
         } else {
             self.my_profile.account = Some(account);
         }
-        if changed && !self.my_profile.live_dirty() && self.live.as_ref().is_some_and(|s| !s.fake) {
+        if changed
+            && !self.my_profile.live_dirty()
+            && self.session.live.as_ref().is_some_and(|s| !s.fake)
+        {
             self.persist_settings();
         }
     }
@@ -426,7 +429,7 @@ impl crate::state::App {
     /// reconciliation channel, the same server-wins rule as
     /// [`App::apply_privacy_state`]. Demo mode never adopts.
     pub(super) fn apply_default_disappearing_timer(&mut self, duration_secs: u32) {
-        if self.live_mode && duration_secs != self.default_ephemeral_secs {
+        if self.session.live_mode && duration_secs != self.default_ephemeral_secs {
             self.default_ephemeral_secs = duration_secs;
             self.persist_settings();
         }
@@ -441,8 +444,8 @@ impl crate::state::App {
     /// then lives in memory for the session, and in live mode
     /// the server's connect-time blocklist re-seeds it anyway.
     pub(crate) fn persist_blocked_chats(&self) {
-        if let Some(store) = self.live.as_ref().and_then(|s| s.store.as_ref()) {
-            let mut ids: Vec<u64> = self.blocked_chats.iter().copied().collect();
+        if let Some(store) = self.session.live.as_ref().and_then(|s| s.store.as_ref()) {
+            let mut ids: Vec<u64> = self.session.blocked_chats.iter().copied().collect();
             ids.sort_unstable();
             let _ = store.set_blocked_chats(&ids);
         }
@@ -458,7 +461,7 @@ impl crate::state::App {
     /// not a name and is skipped.
     pub(super) fn known_person_names(&self) -> HashMap<String, String> {
         let mut names: HashMap<String, String> = HashMap::new();
-        let Some(session) = &self.live else {
+        let Some(session) = &self.session.live else {
             return names;
         };
         for (chat_id, jid) in &session.jids {
@@ -479,7 +482,7 @@ impl crate::state::App {
                 if name.trim().is_empty() {
                     continue;
                 }
-                if let Some(jid) = self.sender_jids.get(&msg.id) {
+                if let Some(jid) = self.session.sender_jids.get(&msg.id) {
                     names.entry(jid.clone()).or_insert_with(|| name.clone());
                 }
             }
@@ -541,7 +544,7 @@ impl crate::state::App {
     /// the value the server kept, so the toggle never keeps
     /// claiming a state the server rejected.
     pub(crate) fn set_read_receipts(&mut self, on: bool) {
-        if self.live_mode {
+        if self.session.live_mode {
             // Dispatch first: the local flip and
             // its persist happen only on success. Demo mode
             // has no dispatch and keeps the local flip below.
@@ -564,11 +567,11 @@ impl crate::state::App {
     /// rejected change), so the page never claims a value the
     /// server did not take.
     pub(crate) fn cycle_privacy(&mut self, category: &str) {
-        let current = self.privacy_state.get(category).cloned().unwrap_or_default();
+        let current = self.session.privacy_state.get(category).cloned().unwrap_or_default();
         let Some(next) = next_privacy_audience(category, &current) else {
             return;
         };
-        if self.live_mode {
+        if self.session.live_mode {
             self.send_backend(BackendCommand::SetPrivacy {
                 category: category.to_owned(),
                 value: next.to_owned(),
@@ -587,7 +590,7 @@ impl crate::state::App {
     /// other step is a reversible value-to-value change and
     /// cycles at once.
     pub(crate) fn request_cycle_privacy(&mut self, category: &str, label: &str) {
-        let current = self.privacy_state.get(category).cloned().unwrap_or_default();
+        let current = self.session.privacy_state.get(category).cloned().unwrap_or_default();
         if current == "contact_blacklist" {
             self.ui_confirm = Some(crate::state::UiConfirm::ReplaceExceptionList {
                 category: category.to_owned(),
@@ -611,7 +614,7 @@ impl crate::state::App {
     /// or not any receipt is queued.
     pub(crate) fn note_read_engagement(&mut self) -> usize {
         let chat_id = self.selected_chat;
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             session.engaged_chats.insert(chat_id);
         }
         self.mark_selected_chat_read()
@@ -643,11 +646,12 @@ impl crate::state::App {
     /// current (see [`App::set_read_receipts`]).
     pub(crate) fn mark_selected_chat_read(&mut self) -> usize {
         let chat_id = self.selected_chat;
-        let engaged = self.live.as_ref().is_some_and(|s| s.engaged_chats.contains(&chat_id));
-        if !self.live_mode || !engaged {
+        let engaged =
+            self.session.live.as_ref().is_some_and(|s| s.engaged_chats.contains(&chat_id));
+        if !self.session.live_mode || !engaged {
             return 0;
         }
-        let Some(session) = &self.live else {
+        let Some(session) = &self.session.live else {
             return 0;
         };
         let Some(jid) = session.jids.get(&chat_id).cloned() else {
@@ -659,7 +663,8 @@ impl crate::state::App {
         // dispatch has left, because on a dead channel the
         // receipts could never be re-earned while the mirror
         // and the archive permanently said read.
-        let protocol_ids: Vec<String> = self.unread_live.get(&chat_id).cloned().unwrap_or_default();
+        let protocol_ids: Vec<String> =
+            self.session.unread_live.get(&chat_id).cloned().unwrap_or_default();
         // The read-state sync is decoupled from the receipt
         // queue: the badge is a stored,
         // protocol-seeded counter that survives restarts,
@@ -680,7 +685,7 @@ impl crate::state::App {
             // engagement is spent by this mark, as before, so
             // messages that arrive later need a fresh action
             // before their receipts go out.
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.engaged_chats.remove(&chat_id);
             }
             return 0;
@@ -699,7 +704,7 @@ impl crate::state::App {
             // before senders were tracked.
             let mut by_sender: Vec<(Option<String>, Vec<String>)> = Vec::new();
             for pid in protocol_ids {
-                let sender = self.sender_jids.get(&message_id(&jid, &pid)).cloned();
+                let sender = self.session.sender_jids.get(&message_id(&jid, &pid)).cloned();
                 match by_sender.iter_mut().find(|(s, _)| *s == sender) {
                     Some((_, ids)) => ids.push(pid),
                     None => by_sender.push((sender, vec![pid])),
@@ -727,8 +732,8 @@ impl crate::state::App {
         // the queue drains and the engagement is spent by
         // this mark, so messages that arrive later need a
         // fresh action before their receipts go out.
-        self.unread_live.remove(&chat_id);
-        if let Some(session) = &mut self.live {
+        self.session.unread_live.remove(&chat_id);
+        if let Some(session) = &mut self.session.live {
             session.engaged_chats.remove(&chat_id);
         }
         // The local zero lands here, inside the engagement

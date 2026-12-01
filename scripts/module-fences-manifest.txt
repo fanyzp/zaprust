@@ -37,7 +37,7 @@ file crates/app/src/rich_ui/mod.rs 1618
 file crates/app/src/rich_ui/pickers.rs 1414
 file crates/app/src/settings/mod.rs 2342
 file crates/app/src/shell.rs 2094
-file crates/app/src/state.rs 5952
+file crates/app/src/state/mod.rs 5676
 file crates/app/src/updates.rs 2900
 file crates/app/src/video.rs 2483
 file crates/backend/src/fake.rs 9228
@@ -105,7 +105,7 @@ implapp crates/app/src/shell.rs
 implapp crates/app/src/shortcuts.rs
 implapp crates/app/src/spell.rs
 implapp crates/app/src/starred.rs
-implapp crates/app/src/state.rs
+implapp crates/app/src/state/mod.rs
 implapp crates/app/src/tray.rs
 implapp crates/app/src/update.rs
 implapp crates/app/src/updates.rs
@@ -156,15 +156,6 @@ appfield settings_tab
 appfield shortcuts_open
 appfield shortcuts_page_seen
 appfield settings_painted_frame
-appfield pair_mode
-appfield pair_phone
-appfield pair_country_iso
-appfield pair_national
-appfield country_picker_open
-appfield country_search
-appfield country_anchor
-appfield connect_card_rect
-appfield pair_code_shown
 appfield account_menu_open
 appfield account_menu_open_frame
 appfield profile_anchor
@@ -182,65 +173,21 @@ appfield sent_counter
 appfield last_expiry_scan
 appfield last_expiry_reconcile
 appfield expiry_anchor
-appfield live_mode
-appfield live
-appfield live_start_error
-appfield logged_out
-appfield stored_session
-appfield restore_gate
-appfield archive_load
-appfield archive_load_gen
-appfield archive_reopen
 appfield notice
 appfield error_copied_at
 appfield crash_report
 appfield crash_details_open
 appfield crash_copied
-appfield egui_ctx
 appfield saturation
 appfield contrast
 appfield treatment_override
 appfield link_previews
 appfield link_previews_synced
-appfield privacy_state
-appfield contact_about
-appfield contact_about_requested
-appfield privacy_exception_lists
-appfield privacy_exceptions_open
-appfield protocol_ids
-appfield sender_jids
-appfield sender_msgs
-appfield unread_live
-appfield self_read_adopted
-appfield receipt_log
-appfield receipt_log_order
-appfield live_typing
-appfield live_presence
-appfield presence_watch
-appfield typing_names
 appfield groups
 appfield new_chat
 appfield business
-appfield blocked_chats
-appfield lock_code
-appfield app_lock_enabled
-appfield app_locked_now
-appfield lock_logout_armed
-appfield folder_unlocked
-appfield code_prompt
-appfield code_entry
-appfield code_entry_repeat
-appfield code_error
-appfield lock_current_entry
-appfield lock_new_entry
-appfield lock_form_error
 appfield settings_blocked_open
 appfield block_picker_open
-appfield tray_residence
-appfield quit_requested
-appfield tray_hide_notice_shown
-appfield tray
-appfield tray_last_unread
 appfield profile_form_for
 appfield ui_confirm
 appfield clear_keep_starred
@@ -285,8 +232,6 @@ appfield profile_verify
 appfield my_profile
 appfield my_profile_open
 appfield joined_community_groups
-appfield synced_sticker_favorites
-appfield synced_recent_sticker_removals
 appfield community_desc_expanded
 appfield open_community
 appfield community_home_from_overview
@@ -305,8 +250,6 @@ appfield chat_search
 appfield gallery_section
 appfield disappearing_open
 appfield photo_editor
-appfield zip_gather
-appfield zip_export_rx
 appfield detached_chat
 appfield community_origin
 appfield channel_find_open
@@ -329,16 +272,9 @@ appfield community_create_name
 appfield community_create_error
 appfield community_link_picker_open
 appfield community_subgroup_name
-appfield session_communities
-appfield chat_parents
 appfield filter_memo
 appfield starred_memo
-appfield session_announcements
 appfield header_menu_open
-appfield pending_notifications
-appfield event_queue
-appfield event_batch
-appfield export_rx
 appfield staged_send
 appfield bubble_menu
 appfield menu_choice
@@ -349,7 +285,8 @@ appfield forward_from
 appfield typing_sent_for
 appfield debug
 appfield notify_snapshot
-appfield update
+appfield session
+appfield services
 
 # Oversize functions: path, name, current line count.
 bigfn crates/app/src/attach.rs draw_photo_editor 142
@@ -458,8 +395,8 @@ bigfn crates/app/src/shell.rs draw_titlebar 155
 bigfn crates/app/src/shell.rs ui 208
 bigfn crates/app/src/shortcuts.rs handle_shortcuts 178
 bigfn crates/app/src/starred.rs draw_starred_panel 279
-bigfn crates/app/src/state.rs new 660
-bigfn crates/app/src/state.rs parse 302
+bigfn crates/app/src/state/mod.rs new 664
+bigfn crates/app/src/state/mod.rs parse 302
 bigfn crates/app/src/theme.rs apply_visuals 112
 bigfn crates/app/src/theme.rs font_definitions 135
 bigfn crates/app/src/updates.rs draw_status_composer 174
@@ -492,3 +429,71 @@ bigfn crates/store/src/lib.rs write_message 275
 # Removed at step 4 (ui-kit extraction).
 uidep crates/app/src/motion.rs crate::state
 uidep crates/app/src/widgets/buttons.rs crate::state
+
+
+# Domain state struct fields (step 3 partition freeze): struct, field.
+statefield SessionState app_lock_enabled
+statefield SessionState app_locked_now
+statefield SessionState archive_load
+statefield SessionState archive_load_gen
+statefield SessionState archive_reopen
+statefield SessionState blocked_chats
+statefield SessionState chat_parents
+statefield SessionState code_entry
+statefield SessionState code_entry_repeat
+statefield SessionState code_error
+statefield SessionState code_prompt
+statefield SessionState connect_card_rect
+statefield SessionState contact_about
+statefield SessionState contact_about_requested
+statefield SessionState country_anchor
+statefield SessionState country_picker_open
+statefield SessionState country_search
+statefield SessionState event_batch
+statefield SessionState event_queue
+statefield SessionState export_rx
+statefield SessionState folder_unlocked
+statefield SessionState live
+statefield SessionState live_mode
+statefield SessionState live_presence
+statefield SessionState live_start_error
+statefield SessionState live_typing
+statefield SessionState lock_code
+statefield SessionState lock_current_entry
+statefield SessionState lock_form_error
+statefield SessionState lock_logout_armed
+statefield SessionState lock_new_entry
+statefield SessionState logged_out
+statefield SessionState pair_code_shown
+statefield SessionState pair_country_iso
+statefield SessionState pair_mode
+statefield SessionState pair_national
+statefield SessionState pair_phone
+statefield SessionState pending_notifications
+statefield SessionState presence_watch
+statefield SessionState privacy_exception_lists
+statefield SessionState privacy_exceptions_open
+statefield SessionState privacy_state
+statefield SessionState protocol_ids
+statefield SessionState receipt_log
+statefield SessionState receipt_log_order
+statefield SessionState restore_gate
+statefield SessionState self_read_adopted
+statefield SessionState sender_jids
+statefield SessionState sender_msgs
+statefield SessionState session_announcements
+statefield SessionState session_communities
+statefield SessionState stored_session
+statefield SessionState synced_recent_sticker_removals
+statefield SessionState synced_sticker_favorites
+statefield SessionState typing_names
+statefield SessionState unread_live
+statefield SessionState zip_export_rx
+statefield SessionState zip_gather
+statefield Services egui_ctx
+statefield Services quit_requested
+statefield Services tray
+statefield Services tray_hide_notice_shown
+statefield Services tray_last_unread
+statefield Services tray_residence
+statefield Services update

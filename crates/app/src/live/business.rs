@@ -118,7 +118,7 @@ impl crate::state::App {
             self.business.quick_replies = replies;
         }
         if let Ok(favorites) = store.sticker_favorites() {
-            self.synced_sticker_favorites = favorites.into_iter().collect();
+            self.session.synced_sticker_favorites = favorites.into_iter().collect();
         }
         if let Ok(removals) = store.recent_sticker_removal_cutoffs() {
             // A cutoff stored before cutoffs existed is
@@ -137,7 +137,7 @@ impl crate::state::App {
                         recent_removal_cutoff(&scan, &hash, now)
                     }
                 };
-                self.synced_recent_sticker_removals.insert(hash, cutoff);
+                self.session.synced_recent_sticker_removals.insert(hash, cutoff);
             }
             if migrated {
                 self.persist_recent_sticker_removals(store);
@@ -150,6 +150,7 @@ impl crate::state::App {
     /// mirrors the in-memory one.
     fn persist_recent_sticker_removals(&self, store: &store::Store) {
         let mut removals: Vec<(String, i64)> = self
+            .session
             .synced_recent_sticker_removals
             .iter()
             .map(|(hash, cutoff)| (hash.clone(), *cutoff))
@@ -159,7 +160,7 @@ impl crate::state::App {
     }
 
     fn business_store(&self) -> Option<&store::Store> {
-        self.live.as_ref().and_then(|s| s.store.as_ref())
+        self.session.live.as_ref().and_then(|s| s.store.as_ref())
     }
 
     // Stickers: sync adoption
@@ -170,12 +171,13 @@ impl crate::state::App {
     /// shows the same set the sync last reported.
     pub(super) fn apply_sticker_favorite_changed(&mut self, filehash: String, favorite: bool) {
         if favorite {
-            self.synced_sticker_favorites.insert(filehash);
+            self.session.synced_sticker_favorites.insert(filehash);
         } else {
-            self.synced_sticker_favorites.remove(&filehash);
+            self.session.synced_sticker_favorites.remove(&filehash);
         }
         if let Some(store) = self.business_store() {
-            let favorites: Vec<String> = self.synced_sticker_favorites.iter().cloned().collect();
+            let favorites: Vec<String> =
+                self.session.synced_sticker_favorites.iter().cloned().collect();
             let _ = store.set_sticker_favorites(&favorites);
         }
     }
@@ -193,7 +195,7 @@ impl crate::state::App {
             .business_store()
             .and_then(|store| store.sticker_refs_by_filehash().ok())
             .map_or(now, |scan| recent_removal_cutoff(&scan, &filehash, now));
-        let entry = self.synced_recent_sticker_removals.entry(filehash).or_insert(cutoff);
+        let entry = self.session.synced_recent_sticker_removals.entry(filehash).or_insert(cutoff);
         *entry = (*entry).max(cutoff);
         if let Some(store) = self.business_store() {
             self.persist_recent_sticker_removals(store);
@@ -512,7 +514,7 @@ impl crate::state::App {
         labeled: bool,
     ) {
         let (Some(chat_jid), Some(proto_id)) =
-            (self.live_jid(chat_id), self.protocol_ids.get(&msg_id).cloned())
+            (self.live_jid(chat_id), self.session.protocol_ids.get(&msg_id).cloned())
         else {
             return;
         };
@@ -605,7 +607,7 @@ impl crate::state::App {
         // The latch clears when the dock closes, so a
         // reopened dock asks again. The fetching mark arms
         // only on a dispatched outcome.
-        if self.live.is_none()
+        if self.session.live.is_none()
             || self.business.profiles.contains_key(chat_jid)
             || self.business.profile_fetching.contains(chat_jid)
             || self.business.profiles_failed.contains_key(chat_jid)
@@ -844,7 +846,7 @@ impl crate::state::App {
         // the ask: the caller runs every frame
         // while the settings page paints, so an ungated
         // failure re-dispatched at frame rate.
-        if self.live.is_none()
+        if self.session.live.is_none()
             || self.business.own_profile.is_some()
             || self.business.own_profile_fetching
             || self.business.own_profile_failed.is_some()
@@ -1032,13 +1034,13 @@ mod tests {
         app.apply_sticker_favorite_changed("hash-b".to_owned(), true);
         app.apply_sticker_favorite_changed("hash-a".to_owned(), false);
         assert_eq!(
-            app.synced_sticker_favorites,
+            app.session.synced_sticker_favorites,
             std::collections::HashSet::from(["hash-b".to_owned()])
         );
         app.apply_recent_sticker_removed("hash-c".to_owned());
         app.apply_recent_sticker_removed("hash-c".to_owned());
-        assert_eq!(app.synced_recent_sticker_removals.len(), 1);
-        assert!(app.synced_recent_sticker_removals.contains_key("hash-c"));
+        assert_eq!(app.session.synced_recent_sticker_removals.len(), 1);
+        assert!(app.session.synced_recent_sticker_removals.contains_key("hash-c"));
     }
 
     /// A removal suppresses the
@@ -1051,21 +1053,37 @@ mod tests {
     fn a_removed_sticker_returns_to_recents_when_used_again() {
         let mut app = bare_app();
         app.apply_recent_sticker_removed("hash-c".to_owned());
-        let cutoff = app.synced_recent_sticker_removals["hash-c"];
+        let cutoff = app.session.synced_recent_sticker_removals["hash-c"];
         assert!(
-            recent_sticker_suppressed(&app.synced_recent_sticker_removals, "hash-c", cutoff),
+            recent_sticker_suppressed(
+                &app.session.synced_recent_sticker_removals,
+                "hash-c",
+                cutoff
+            ),
             "the occurrence the removal covered stays hidden"
         );
         assert!(
-            recent_sticker_suppressed(&app.synced_recent_sticker_removals, "hash-c", cutoff - 60),
+            recent_sticker_suppressed(
+                &app.session.synced_recent_sticker_removals,
+                "hash-c",
+                cutoff - 60
+            ),
             "an earlier occurrence stays hidden"
         );
         assert!(
-            !recent_sticker_suppressed(&app.synced_recent_sticker_removals, "hash-c", cutoff + 60),
+            !recent_sticker_suppressed(
+                &app.session.synced_recent_sticker_removals,
+                "hash-c",
+                cutoff + 60
+            ),
             "a use after the removal is recent again"
         );
         assert!(
-            !recent_sticker_suppressed(&app.synced_recent_sticker_removals, "hash-other", cutoff),
+            !recent_sticker_suppressed(
+                &app.session.synced_recent_sticker_removals,
+                "hash-other",
+                cutoff
+            ),
             "a sticker nobody removed is never suppressed"
         );
     }

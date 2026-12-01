@@ -18162,9 +18162,7 @@ mod chat_state_routing_tests {
             dispatched: None,
             show_viewers: false,
         });
-        app.updates
-            .status_viewers
-            .insert("st1".to_owned(), vec![(CHAT_JID.to_owned(), BASE_TS)]);
+        app.updates.status_viewers.insert("st1".to_owned(), vec![(CHAT_JID.to_owned(), BASE_TS)]);
         app.contact_about.insert(CHAT_JID.to_owned(), "busy".to_owned());
         app.privacy_state.insert("lastseen".to_owned(), "none".to_owned());
         app.privacy_exception_lists.insert("lastseen".to_owned(), vec![CHAT_JID.to_owned()]);

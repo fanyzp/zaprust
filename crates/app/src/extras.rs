@@ -225,22 +225,11 @@ impl App {
         {
             self.theme_choice = theme;
         }
-        // The active preset: a shipped preset's id activates it;
-        // an unknown or stale name degrades to no-preset, never a
-        // failed load. A document written before presets existed
-        // may carry a preset's name in the theme field itself
-        // (older versions stored "Nord" there and degraded it to
-        // Dark); that name now activates the real preset.
-        self.theme_preset = match v.get("theme_preset") {
-            Some(raw) => {
-                raw.as_str().and_then(core::theme::ThemePreset::by_id).map(|p| p.id().to_owned())
-            }
-            None => v
-                .get("theme")
-                .and_then(serde_json::Value::as_str)
-                .and_then(core::theme::ThemePreset::by_id)
-                .map(|p| p.id().to_owned()),
-        };
+        // A stored "theme_preset" key (written while presets
+        // existed) is a retired key now: it is never read, and
+        // the next save drops it. A preset name in the theme
+        // field itself already degraded to Dark through the
+        // ThemeId load above.
         self.notify_messages = v["notify_messages"].as_bool().unwrap_or(true);
         self.notify_groups = v["notify_groups"].as_bool().unwrap_or(true);
         self.notify_sound = v["notify_sound"].as_bool().unwrap_or(true);
@@ -416,7 +405,6 @@ impl App {
             "link_previews": self.link_previews,
             "zoom_percent": self.zoom_percent,
             "theme": self.theme_choice,
-            "theme_preset": self.theme_preset,
             "drafts": self.drafts_document(),
             // No "seed" here: the built-in
             // schemes are fixed palettes from the canonical

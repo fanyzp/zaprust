@@ -10,13 +10,13 @@ impl App {
             settings_card(ui, t, |ui| {
                 // One list, one active token source: the scheme
                 // rows activate the built-in scheme (the fixed
-                // native palette), the
-                // preset rows activate that preset's token
-                // table. Preset proper names stay untranslated.
-                let row_count = ThemeId::ALL.len() + core::theme::THEME_PRESETS.len();
+                // native palette). Dark, Light and System are
+                // the whole theme surface; the named presets
+                // were retired with the theme simplification.
+                let row_count = ThemeId::ALL.len();
                 for (i, id) in ThemeId::ALL.iter().enumerate() {
                     let tokens = id.tokens();
-                    let selected = self.theme_preset.is_none() && self.theme_choice == *id;
+                    let selected = self.theme_choice == *id;
                     if radio_row(
                         ui,
                         t,
@@ -25,35 +25,11 @@ impl App {
                         id.label(),
                         "",
                     ) {
-                        self.theme_preset = None;
                         self.theme_choice = *id;
                         self.apply_theme_choice(ui.ctx());
                         self.persist_settings();
                     }
                     if i + 1 < row_count {
-                        divider_inset(ui, t, 66.0);
-                    }
-                }
-                for (j, preset) in core::theme::THEME_PRESETS.iter().enumerate() {
-                    let tokens = preset.resolve();
-                    let selected = self.theme_preset.as_deref() == Some(preset.id());
-                    if radio_row(
-                        ui,
-                        t,
-                        selected,
-                        Some((rgb(tokens.bg_app), rgb(tokens.bg_panel))),
-                        preset.name(),
-                        "",
-                    ) {
-                        self.theme_preset = Some(preset.id().to_owned());
-                        // Every shipped preset is a dark scheme;
-                        // the scheme field follows it so a later
-                        // return to the built-in schemes starts dark.
-                        self.theme_choice = ThemeId::Dark;
-                        self.apply_theme_choice(ui.ctx());
-                        self.persist_settings();
-                    }
-                    if ThemeId::ALL.len() + j + 1 < row_count {
                         divider_inset(ui, t, 66.0);
                     }
                 }

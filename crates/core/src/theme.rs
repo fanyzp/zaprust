@@ -8,15 +8,11 @@
 //! Windows app (dark) and the family's published light palette.
 //! The seed generator ([`Tokens::dynamic`]) remains as machinery
 //! for the QA treatment overrides and the generator tests; it no
-//! longer drives the shipped schemes. Custom themes remain
-//! data: a JSON document in the [`Tokens::from_json`] /
-//! [`CustomTheme`] format can still pin or override tokens.
-//!
-//! Named presets ([`THEME_PRESETS`]) are the second
-//! sanctioned token source: each is an embedded [`CustomTheme`]
-//! JSON document (data, not a code path) resolved through the same
-//! machinery, and the core contrast tests pin every preset to the
-//! same WCAG AA floors as the generated schemes.
+//! longer drives the shipped schemes. There are no other token
+//! sources: the named presets and the custom-theme JSON format
+//! were retired with the theme simplification, and a stored
+//! settings document naming one of them degrades to the built-in
+//! scheme (see [`ThemeId::parse`]).
 
 use std::fmt;
 
@@ -138,12 +134,9 @@ impl ThemeId {
     }
 
     /// Parses a CLI / config value (`dark`, `light`, `auto`,
-    /// `system`) as a scheme. The built-in palette names that are
-    /// now real presets (`nord`, `monokai`; see
-    /// [`ThemePreset::by_id`]) and the retired ones (`catppuccin`,
-    /// `tokyo-night`, `gruvbox`) are accepted and degrade
-    /// gracefully to Dark as a scheme; callers that can activate a
-    /// preset check [`ThemePreset::by_id`] first.
+    /// `system`) as a scheme. The retired palette names (`nord`,
+    /// `monokai`, `catppuccin`, `tokyo-night`, `gruvbox`) are
+    /// accepted and degrade gracefully to Dark as a scheme.
     #[must_use]
     pub fn parse(s: &str) -> Option<Self> {
         match s.to_ascii_lowercase().as_str() {
@@ -435,91 +428,6 @@ impl Tokens {
             glow: if p < 0.5 { self.glow } else { other.glow },
             treatment: if p < 0.5 { self.treatment } else { other.treatment },
         }
-    }
-
-    /// Parses a full theme from its JSON document:
-    /// `{ "name": "…", "tokens": { "bg_app": "#0B141A", … } }` with all
-    /// 18 tokens present. This is the canonical file format for
-    /// custom themes; the built-in schemes are fixed tables
-    /// instead (see [`Tokens::native_dark`]).
-    ///
-    /// # Errors
-    /// Returns [`ThemeError`] on malformed JSON, a bad color, or a
-    /// missing token.
-    pub fn from_json(s: &str) -> Result<Self, ThemeError> {
-        #[derive(Deserialize)]
-        struct ThemeFile {
-            #[serde(default)]
-            name: String,
-            tokens: std::collections::BTreeMap<String, String>,
-        }
-        let file: ThemeFile =
-            serde_json::from_str(s).map_err(|e| ThemeError::Json(e.to_string()))?;
-        let _ = file.name;
-        let get = |key: &str| -> Result<Rgb, ThemeError> {
-            let raw =
-                file.tokens.get(key).ok_or_else(|| ThemeError::MissingToken(key.to_owned()))?;
-            Rgb::from_hex(raw)
-        };
-        let tokens = Self {
-            bg_app: get("bg_app")?,
-            bg_panel: get("bg_panel")?,
-            bg_panel_alt: get("bg_panel_alt")?,
-            bg_chat: get("bg_chat")?,
-            text_primary: get("text_primary")?,
-            text_secondary: get("text_secondary")?,
-            text_faint: get("text_faint")?,
-            accent: get("accent")?,
-            bubble_in: get("bubble_in")?,
-            bubble_out: get("bubble_out")?,
-            badge_bg: get("badge_bg")?,
-            badge_text: get("badge_text")?,
-            border: get("border")?,
-            system_chip: get("system_chip")?,
-            doodle: get("doodle")?,
-            danger: get("danger")?,
-            tick_read: get("tick_read")?,
-            system_text: get("system_text")?,
-            glow: true,
-            treatment: Treatment::default(),
-        };
-        // The treatment is stamped per scheme, like every
-        // resolved token set: a parsed theme
-        // carries the shipped treatment for its own scheme.
-        let mut tokens = tokens;
-        tokens.treatment = Treatment::for_scheme(!tokens.is_light());
-        tokens.validate_ladder()?;
-        Ok(tokens)
-    }
-
-    /// The design floors a token set must satisfy, built-in or
-    /// custom: the surface ladder must be monotonic in
-    /// luminance (app background, panel, panel alt, chat
-    /// background in one consistent direction), primary text
-    /// must reach 4.5:1 on the panel and app backgrounds, and
-    /// secondary text 3:1. A custom theme that fails is
-    /// rejected whole; the app keeps the current theme.
-    fn validate_ladder(&self) -> Result<(), ThemeError> {
-        let ladder = [
-            relative_luminance(self.bg_app),
-            relative_luminance(self.bg_panel),
-            relative_luminance(self.bg_panel_alt),
-            relative_luminance(self.bg_chat),
-        ];
-        let ascending = ladder.windows(2).all(|w| w[0] <= w[1] + 0.02);
-        let descending = ladder.windows(2).all(|w| w[0] + 0.02 >= w[1]);
-        if !ascending && !descending {
-            return Err(ThemeError::InvalidLadder("surface ladder is not monotonic".to_owned()));
-        }
-        if contrast_ratio(self.text_primary, self.bg_panel) < 4.5
-            || contrast_ratio(self.text_primary, self.bg_app) < 4.5
-        {
-            return Err(ThemeError::InvalidLadder("primary text contrast below 4.5:1".to_owned()));
-        }
-        if contrast_ratio(self.text_secondary, self.bg_panel) < 3.0 {
-            return Err(ThemeError::InvalidLadder("secondary text contrast below 3:1".to_owned()));
-        }
-        Ok(())
     }
 
     /// The built-in dark scheme: the fixed native table,
@@ -1203,260 +1111,6 @@ impl Tokens {
     }
 }
 
-/// A custom (community) theme file: JSON with a partial `tokens` map.
-/// Missing tokens fall back to the `extends` built-in theme, handled by
-/// [`CustomTheme::resolve`]. Same key names as the built-in files.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CustomTheme {
-    /// Theme display name.
-    pub name: String,
-    /// Base theme for fallback tokens: "dark" | "light". Retired
-    /// built-in names are accepted too and fall back to "dark",
-    /// like everywhere else (see [`ThemeId::parse`]).
-    #[serde(default = "default_extends")]
-    pub extends: String,
-    /// Token overrides as `#RRGGBB`, keyed by token name
-    /// (e.g. `bg_app`, `accent`, `bubble_out`).
-    #[serde(default)]
-    pub tokens: std::collections::BTreeMap<String, String>,
-}
-
-fn default_extends() -> String {
-    "dark".to_owned()
-}
-
-impl CustomTheme {
-    /// Parses a theme JSON document.
-    ///
-    /// # Errors
-    /// Returns [`ThemeError`] on malformed JSON or a bad color value.
-    pub fn from_json(s: &str) -> Result<Self, ThemeError> {
-        let theme: Self = serde_json::from_str(s).map_err(|e| ThemeError::Json(e.to_string()))?;
-        for value in theme.tokens.values() {
-            Rgb::from_hex(value)?;
-        }
-        Ok(theme)
-    }
-
-    /// Resolves to a full token set: overrides applied over the base theme.
-    ///
-    /// # Errors
-    /// Returns [`ThemeError`] for an unknown token name or bad color.
-    pub fn resolve(&self) -> Result<Tokens, ThemeError> {
-        let mut tokens = ThemeId::parse(&self.extends).unwrap_or_default().tokens();
-        for (key, value) in &self.tokens {
-            let rgb = Rgb::from_hex(value)?;
-            match key.as_str() {
-                "bg_app" => tokens.bg_app = rgb,
-                "bg_panel" => tokens.bg_panel = rgb,
-                "bg_panel_alt" => tokens.bg_panel_alt = rgb,
-                "bg_chat" => tokens.bg_chat = rgb,
-                "text_primary" => tokens.text_primary = rgb,
-                "text_secondary" => tokens.text_secondary = rgb,
-                "text_faint" => tokens.text_faint = rgb,
-                "accent" => tokens.accent = rgb,
-                "bubble_in" => tokens.bubble_in = rgb,
-                "bubble_out" => tokens.bubble_out = rgb,
-                "badge_bg" => tokens.badge_bg = rgb,
-                "badge_text" => tokens.badge_text = rgb,
-                "border" => tokens.border = rgb,
-                "system_chip" => tokens.system_chip = rgb,
-                "doodle" => tokens.doodle = rgb,
-                "danger" => tokens.danger = rgb,
-                "tick_read" => tokens.tick_read = rgb,
-                "system_text" => tokens.system_text = rgb,
-                other => return Err(ThemeError::MissingToken(other.to_owned())),
-            }
-        }
-        Ok(tokens)
-    }
-}
-
-/// A named theme preset: an embedded [`CustomTheme`] JSON document
-/// (all 18 tokens pinned) resolved through the existing custom-theme
-/// machinery. Presets exist because a named palette has its own
-/// surface hues and ladder, which the seed generator cannot express
-/// (a true neutral Gray is the proof: the generator floors the
-/// accent saturation at 0.45 and the surface saturation at 0.02).
-/// Presets are data, not code paths: adding one is adding a
-/// document, and the core tests pin every shipped preset to the
-/// same WCAG AA floors as the generated schemes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ThemePreset {
-    id: &'static str,
-    name: &'static str,
-    dark: bool,
-    document: &'static str,
-}
-
-impl ThemePreset {
-    /// Stable identifier persisted in settings (`nord`, ...).
-    #[must_use]
-    pub fn id(self) -> &'static str {
-        self.id
-    }
-
-    /// Display name. Preset proper names stay untranslated.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        self.name
-    }
-
-    /// Whether the preset is a dark scheme.
-    #[must_use]
-    pub fn is_dark(self) -> bool {
-        self.dark
-    }
-
-    /// The embedded CustomTheme JSON document for this preset.
-    #[must_use]
-    pub fn document(self) -> &'static str {
-        self.document
-    }
-
-    /// Resolves the preset to a full token set through
-    /// [`CustomTheme::resolve`]. The embedded documents are pinned
-    /// by the core tests, so resolution cannot fail for a shipped
-    /// preset; a failure falls back to the scheme the preset is
-    /// based on rather than panicking in UI code.
-    #[must_use]
-    pub fn resolve(self) -> Tokens {
-        CustomTheme::from_json(self.document)
-            .and_then(|theme| theme.resolve())
-            .unwrap_or_else(|_| ThemeId::Dark.tokens())
-    }
-
-    /// Looks a preset up by id or display name, case-insensitively.
-    /// Unknown or stale names return None, so a settings file
-    /// naming a preset this build does not ship degrades to
-    /// no-preset instead of failing to load.
-    #[must_use]
-    pub fn by_id(id: &str) -> Option<Self> {
-        THEME_PRESETS
-            .iter()
-            .copied()
-            .find(|p| p.id.eq_ignore_ascii_case(id) || p.name.eq_ignore_ascii_case(id))
-    }
-}
-
-/// The shipped presets, in Appearance list order. Token tables are
-/// derived from each family's published palette; values that had
-/// to move off the published color to clear the contrast floors or
-/// the surface ladder are noted per preset and are derived values,
-/// not palette claims.
-pub const THEME_PRESETS: &[ThemePreset] = &[
-    // Nord (nordtheme.com palette, nord0-nord15): surfaces are
-    // nord0-nord3 in ladder order, text is nord6 / nord4, the
-    // accent is nord8. Derived values: bg_chat darkens nord0 one
-    // step (the chat step below the app sheet), text_faint darkens
-    // nord4, bubble_out darkens nord14 to the bubble rung,
-    // border and system_chip lighten nord3 to their rungs (the
-    // chip stops where system_text still clears AA), and danger
-    // lightens nord11 so its on-color clears AA.
-    ThemePreset {
-        id: "nord",
-        name: "Nord",
-        dark: true,
-        document: r##"{
-            "name": "Nord", "extends": "dark",
-            "tokens": {
-                "bg_app": "#2E3440", "bg_panel": "#3B4252",
-                "bg_panel_alt": "#4C566A", "bg_chat": "#242933",
-                "text_primary": "#ECEFF4", "text_secondary": "#D8DEE9",
-                "text_faint": "#A7B0BE", "accent": "#88C0D0",
-                "bubble_in": "#434C5E", "bubble_out": "#3D5A45",
-                "badge_bg": "#88C0D0", "badge_text": "#2E3440",
-                "border": "#5B657A", "system_chip": "#5C687D",
-                "doodle": "#4C566A", "danger": "#E58A97",
-                "tick_read": "#53BDEB", "system_text": "#ECEFF4"
-            }
-        }"##,
-    },
-    // Monokai (the classic palette): the panel steps up from the
-    // classic background #272822 through its highlight tones,
-    // text is the classic foreground, the accent and badge wear
-    // the string green #A6E22E, and system_text is the Monokai
-    // yellow #FFD866. Derived values: bg_chat and bg_app darken
-    // the classic background into ladder steps, text_secondary
-    // and text_faint darken the foreground, bubble_out darkens
-    // the green to the bubble rung, border and system_chip
-    // lighten the #49483E line tone to their rungs, and danger
-    // uses the lightened pink-red #FF6188 (the classic #F92672
-    // family) so its on-color clears AA.
-    ThemePreset {
-        id: "monokai",
-        name: "Monokai",
-        dark: true,
-        document: r##"{
-            "name": "Monokai", "extends": "dark",
-            "tokens": {
-                "bg_app": "#1E1F1C", "bg_panel": "#2D2E2A",
-                "bg_panel_alt": "#3E3D32", "bg_chat": "#141512",
-                "text_primary": "#F8F8F2", "text_secondary": "#CFCFC2",
-                "text_faint": "#A6A69A", "accent": "#A6E22E",
-                "bubble_in": "#3E3D32", "bubble_out": "#35482A",
-                "badge_bg": "#A6E22E", "badge_text": "#272822",
-                "border": "#5A594E", "system_chip": "#5C5B4F",
-                "doodle": "#49483E", "danger": "#FF6188",
-                "tick_read": "#53BDEB", "system_text": "#FFD866"
-            }
-        }"##,
-    },
-    // Gray: a true neutral theme the seed generator cannot
-    // express. Every surface and the accent have exactly zero
-    // saturation (equal RGB channels) by construction. The only
-    // colored tokens are the two closed semantic exceptions the
-    // generated schemes also keep: danger (red family) and
-    // tick_read (the fixed blue).
-    ThemePreset {
-        id: "gray",
-        name: "Gray",
-        dark: true,
-        document: r##"{
-            "name": "Gray", "extends": "dark",
-            "tokens": {
-                "bg_app": "#121212", "bg_panel": "#1E1E1E",
-                "bg_panel_alt": "#2A2A2A", "bg_chat": "#0A0A0A",
-                "text_primary": "#EDEDED", "text_secondary": "#BDBDBD",
-                "text_faint": "#9E9E9E", "accent": "#D4D4D4",
-                "bubble_in": "#2A2A2A", "bubble_out": "#333333",
-                "badge_bg": "#757575", "badge_text": "#FFFFFF",
-                "border": "#3A3A3A", "system_chip": "#383838",
-                "doodle": "#2A2A2A", "danger": "#E58A8A",
-                "tick_read": "#53BDEB", "system_text": "#EDEDED"
-            }
-        }"##,
-    },
-    // Classic dark: deep blue-green surfaces (#0B141A chat
-    // ground, #111B21 app, #202C33 panel, #2A3942 panel alt,
-    // #005C4B outgoing bubble, #00A884 accent and badge green).
-    // Derived values: bubble_in steps the panel tone to #1F2C34
-    // so incoming bubbles separate from the panel, text_secondary
-    // lightens the family's #8696A3 (kept as text_faint) so it
-    // clears AA on the panel, and system_chip uses the family's
-    // #374954 surface so the chip sits on its ladder rung above
-    // panel alt.
-    ThemePreset {
-        id: "classic",
-        name: "Classic",
-        dark: true,
-        document: r##"{
-            "name": "Classic", "extends": "dark",
-            "tokens": {
-                "bg_app": "#111B21", "bg_panel": "#202C33",
-                "bg_panel_alt": "#2A3942", "bg_chat": "#0B141A",
-                "text_primary": "#E9EDEF", "text_secondary": "#AEBAC1",
-                "text_faint": "#8696A3", "accent": "#00A884",
-                "bubble_in": "#1F2C34", "bubble_out": "#005C4B",
-                "badge_bg": "#00A884", "badge_text": "#111B21",
-                "border": "#2A3942", "system_chip": "#374954",
-                "doodle": "#222D34", "danger": "#EA5A5A",
-                "tick_read": "#53BDEB", "system_text": "#FFD279"
-            }
-        }"##,
-    },
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1549,26 +1203,6 @@ mod tests {
     }
 
     #[test]
-    fn custom_theme_overrides_and_falls_back() {
-        let theme = CustomTheme::from_json(
-            r##"{ "name": "Test", "extends": "dark", "tokens": { "accent": "#FF0000" } }"##,
-        )
-        .unwrap();
-        let tokens = theme.resolve().unwrap();
-        assert_eq!(tokens.accent, Rgb(0xFF, 0, 0));
-        assert_eq!(tokens.bg_app, Tokens::dark().bg_app, "unset tokens fall back to base");
-    }
-
-    #[test]
-    fn custom_theme_rejects_unknown_token() {
-        let theme = CustomTheme::from_json(
-            r##"{ "name": "Test", "tokens": { "bogus_token": "#FF0000" } }"##,
-        )
-        .unwrap();
-        assert!(theme.resolve().is_err());
-    }
-
-    #[test]
     fn builtin_schemes_are_the_native_tables() {
         assert_eq!(Tokens::dark(), Tokens::native_dark());
         assert_eq!(Tokens::light(), Tokens::native_light());
@@ -1633,33 +1267,6 @@ mod tests {
     }
 
     #[test]
-    fn from_json_still_parses_a_full_theme_file() {
-        // The JSON format stays canonical for custom themes even
-        // though the built-ins are generated now.
-        let tokens = Tokens::from_json(
-            r##"{
-                "name": "Full",
-                "tokens": {
-                    "bg_app": "#0B141A", "bg_panel": "#111B21",
-                    "bg_panel_alt": "#202C33", "bg_chat": "#070D12",
-                    "text_primary": "#E9EDEF", "text_secondary": "#8696A3",
-                    "text_faint": "#5F6D77", "accent": "#00A884",
-                    "bubble_in": "#1F2C34", "bubble_out": "#005C4B",
-                    "badge_bg": "#00A884", "badge_text": "#111B21",
-                    "border": "#222D34", "system_chip": "#18232B",
-                    "doodle": "#D8DEE9", "danger": "#EA5A5A",
-                    "tick_read": "#53BDEB", "system_text": "#FFD279"
-                }
-            }"##,
-        )
-        .unwrap();
-        assert_eq!(tokens.accent, Rgb(0x00, 0xA8, 0x84));
-        assert_eq!(tokens.bg_chat, Rgb(0x07, 0x0D, 0x12));
-        // A missing token is still an error.
-        assert!(Tokens::from_json(r#"{ "name": "X", "tokens": {} }"#).is_err());
-    }
-
-    #[test]
     fn legacy_theme_names_deserialize_to_dark() {
         // Settings files written by older versions carry the retired
         // palette names; every one must load as Dark, not error.
@@ -1686,21 +1293,16 @@ mod tests {
     }
 
     /// Every generated token set the generator invariant tests
-    /// run against: all seed presets in both schemes, plus every
-    /// shipped preset (held to the same floors as the generated
-    /// schemes by every test that consumes this list: a preset
-    /// that fails does not ship). The built-in schemes are not
-    /// generated anymore; they are the fixed native tables, live
-    /// in [`all_shipped_tokens`] only, and carry their own ladder
-    /// contract (see `native_dark_table_is_the_measured_one`).
+    /// run against: all seed presets in both schemes. The
+    /// built-in schemes are not generated anymore; they are the
+    /// fixed native tables, live in [`all_shipped_tokens`] only,
+    /// and carry their own ladder contract (see
+    /// `native_dark_table_is_the_measured_one`).
     fn all_generated_tokens() -> Vec<(String, Tokens)> {
         let mut out = Vec::new();
         for (name, seed) in SEED_PRESETS {
             out.push((format!("{name} dark"), Tokens::dynamic(seed, true)));
             out.push((format!("{name} light"), Tokens::dynamic(seed, false)));
-        }
-        for preset in THEME_PRESETS {
-            out.push((format!("Preset {}", preset.name()), preset.resolve()));
         }
         out
     }
@@ -1715,73 +1317,6 @@ mod tests {
         out.push(("Native dark".to_owned(), ThemeId::Dark.tokens()));
         out.push(("Native light".to_owned(), ThemeId::Light.tokens()));
         out
-    }
-
-    #[test]
-    fn presets_resolve_through_the_custom_theme_machinery() {
-        assert_eq!(THEME_PRESETS.len(), 4);
-        for preset in THEME_PRESETS {
-            // The document parses as a CustomTheme and pins tokens
-            // over its base: resolution is the preset route, not a
-            // generated scheme.
-            let theme = CustomTheme::from_json(preset.document()).unwrap();
-            assert_eq!(theme.resolve().unwrap(), preset.resolve());
-            assert!(preset.is_dark(), "{} ships as a dark preset", preset.name());
-            assert!(!preset.resolve().is_light());
-        }
-        // Presets differ from each other and from the generated
-        // dark scheme in their surfaces, not only their accents:
-        // that difference is the reason tables exist at all.
-        let nord = ThemePreset::by_id("nord").unwrap().resolve();
-        let gray = ThemePreset::by_id("gray").unwrap().resolve();
-        assert_ne!(nord.bg_panel, gray.bg_panel);
-        assert_ne!(nord.bg_panel, Tokens::dark().bg_panel);
-        assert_ne!(
-            ThemePreset::by_id("monokai").unwrap().resolve().bg_panel,
-            ThemePreset::by_id("classic").unwrap().resolve().bg_panel
-        );
-    }
-
-    #[test]
-    fn preset_lookup_is_case_insensitive_and_unknown_names_degrade() {
-        assert_eq!(ThemePreset::by_id("NORD").unwrap().id(), "nord");
-        assert_eq!(ThemePreset::by_id("Classic").unwrap().id(), "classic");
-        assert_eq!(ThemePreset::by_id("gray").unwrap().name(), "Gray");
-        // A stale or unknown name is no preset, never an error:
-        // the settings load falls back to the seed system.
-        assert_eq!(ThemePreset::by_id("catppuccin"), None);
-        assert_eq!(ThemePreset::by_id(""), None);
-        let mut ids: Vec<&str> = THEME_PRESETS.iter().map(|p| p.id()).collect();
-        ids.sort_unstable();
-        ids.dedup();
-        assert_eq!(ids.len(), THEME_PRESETS.len(), "preset ids are unique");
-    }
-
-    #[test]
-    fn gray_preset_is_truly_neutral() {
-        // The property the seed generator cannot express: zero
-        // saturation in every surface and in the accent. Danger
-        // and the read ticks are the closed semantic exceptions.
-        let t = ThemePreset::by_id("gray").unwrap().resolve();
-        for c in [
-            t.bg_app,
-            t.bg_panel,
-            t.bg_panel_alt,
-            t.bg_chat,
-            t.text_primary,
-            t.text_secondary,
-            t.text_faint,
-            t.accent,
-            t.bubble_in,
-            t.bubble_out,
-            t.badge_bg,
-            t.badge_text,
-            t.border,
-            t.system_chip,
-        ] {
-            assert_eq!(c.0, c.1, "gray token must be neutral: {c:?}");
-            assert_eq!(c.1, c.2, "gray token must be neutral: {c:?}");
-        }
     }
 
     /// Button pairs: the computed on-accent / on-danger text must
@@ -2091,25 +1626,13 @@ mod tests {
         assert!(!t.with_glow(false).adjust(1.2, 1.1).glow);
     }
 
-    #[test]
-    fn parsed_theme_defaults_glow_on() {
-        let json = r##"{"name":"T","tokens":{
-            "bg_app":"#0B141A","bg_panel":"#111B21","bg_panel_alt":"#1F2C34",
-            "bg_chat":"#0B141A","text_primary":"#E9EDEF","text_secondary":"#8696A0",
-            "text_faint":"#667781","accent":"#00A884","bubble_in":"#1F2C34",
-            "bubble_out":"#005C4B","badge_bg":"#25D366","badge_text":"#111B21",
-            "border":"#222D34","system_chip":"#182229","doodle":"#182229",
-            "danger":"#EA0038","tick_read":"#53BDEB","system_text":"#FFD279"}}"##;
-        let t = Tokens::from_json(json).expect("valid theme");
-        assert!(t.glow);
-    }
-
     /// Every resolved token set carries the
     /// stamped treatment: dynamic schemes in both schemes and
-    /// every preset. The Light emboss step is the shipped
-    /// default, with the scheme-scaled shadow alphas.
+    /// the built-in native schemes. The Light emboss step is
+    /// the shipped default, with the scheme-scaled shadow
+    /// alphas.
     #[test]
-    fn emboss_treatment_is_stamped_on_dynamic_and_preset_tokens() {
+    fn emboss_treatment_is_stamped_on_dynamic_tokens() {
         for dark in [true, false] {
             let t = Tokens::dynamic(DEFAULT_SEED, dark);
             assert_eq!(t.treatment, Treatment::for_scheme(dark));
@@ -2122,15 +1645,6 @@ mod tests {
         assert_eq!(Tokens::dark().treatment.shadow_alpha, 51);
         assert_eq!(Tokens::light().treatment.highlight_alpha, 122);
         assert_eq!(Tokens::light().treatment.shadow_alpha, 26);
-        for preset in THEME_PRESETS {
-            let t = preset.resolve();
-            assert_eq!(
-                t.treatment,
-                Treatment::for_scheme(true),
-                "{} preset must carry the dark scheme treatment",
-                preset.name()
-            );
-        }
         // Off is the retired flat standard: every emboss field zero.
         let off = Treatment::from_strength(EmbossStrength::Off, true);
         assert_eq!(off.highlight_alpha, 0);
@@ -2187,8 +1701,8 @@ mod tests {
 
     /// The widened schemes still meet
     /// the design floors: primary text 4.5:1 and secondary 3:1
-    /// on the panel and app surfaces (the validate_ladder
-    /// floors), at the shipped separation and at 1.5.
+    /// on the panel and app surfaces, at the shipped separation
+    /// and at 1.5.
     #[test]
     fn treated_schemes_keep_contrast_floors() {
         for separation_x100 in [150_u16, 200] {

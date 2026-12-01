@@ -40,17 +40,14 @@ impl TreatmentOverride {
     }
 }
 
-/// Resolves the active token source to a token set: a named
-/// preset's table when `preset` names a shipped preset, else
-/// the built-in scheme for `dark`, the fixed native table
-/// (there is no user seed). An
-/// unknown preset id falls back to the built-in scheme, the
-/// same graceful degradation the settings load applies. The
-/// calibration adjust and the app's glow stamp apply to both
-/// sources; the effective treatment is stamped over both too
-/// (a preset's pinned colors do not move, only its emboss).
+/// Resolves the active token source to a token set: the
+/// built-in scheme for `dark`, the fixed native table (there
+/// is no user seed and there are no other token sources; the
+/// named presets were retired with the theme simplification).
+/// The calibration adjust and the app's glow stamp apply over
+/// the scheme, and the effective treatment is stamped over it
+/// too.
 fn resolve_tokens(
-    preset: Option<&str>,
     dark: bool,
     saturation: f32,
     contrast: f32,
@@ -58,11 +55,7 @@ fn resolve_tokens(
 ) -> Tokens {
     let treatment = treatment_override.effective(dark);
     let scheme = if dark { Tokens::dark() } else { Tokens::light() };
-    let base = preset.and_then(core::theme::ThemePreset::by_id).map_or_else(
-        || scheme.with_treatment(treatment),
-        |p| p.resolve().with_treatment(treatment),
-    );
-    base.adjust(saturation, contrast).with_glow(false)
+    scheme.with_treatment(treatment).adjust(saturation, contrast).with_glow(false)
 }
 
 #[derive(Debug, Clone)]
@@ -110,7 +103,6 @@ pub(crate) struct Args {
     fake_linked: bool,
     saturation: f32,
     contrast: f32,
-    preset: Option<String>,
     /// QA hooks for the candidate captures
     /// (--emboss / --ladder / --warmth): restamp the surface
     /// treatment for this run only; nothing persists.
@@ -208,7 +200,6 @@ impl Args {
             error_notice: false,
             saturation: 1.0,
             contrast: 1.0,
-            preset: None,
             treatment_override: TreatmentOverride::default(),
         };
         let mut i = 0;
@@ -216,31 +207,19 @@ impl Args {
             match argv[i].as_str() {
                 "--theme" => {
                     if let Some(v) = argv.get(i + 1) {
-                        // A preset name activates the preset (its
-                        // scheme is dark); any other value parses
-                        // as a scheme as before.
-                        if let Some(preset) = core::theme::ThemePreset::by_id(v) {
-                            args.preset = Some(preset.id().to_owned());
-                            args.theme = ThemeId::Dark;
-                        } else {
-                            args.theme = ThemeId::parse(v).unwrap_or(args.theme);
-                        }
+                        // A scheme name; a retired preset name
+                        // degrades to Dark through the same parse
+                        // (see ThemeId::parse).
+                        args.theme = ThemeId::parse(v).unwrap_or(args.theme);
                         i += 1;
                     }
                 }
                 "--seed" => {
-                    if let Some(v) = argv.get(i + 1) {
+                    if let Some(_v) = argv.get(i + 1) {
                         // The seed system is retired: appearance
                         // is theme-based now. The flag stays
-                        // accepted for the QA scripts that pass
-                        // it: a theme preset name selects that
-                        // preset, and any other value (a hex
-                        // color above all) is accepted and
-                        // ignored.
-                        if let Some(preset) = core::theme::ThemePreset::by_id(v) {
-                            args.preset = Some(preset.id().to_owned());
-                            args.theme = ThemeId::Dark;
-                        }
+                        // accepted and ignored for the QA scripts
+                        // that pass it.
                         i += 1;
                     }
                 }
@@ -2678,12 +2657,6 @@ pub(crate) struct App {
     pub(crate) saturation: f32,
     /// See `saturation`.
     pub(crate) contrast: f32,
-    /// The active named theme preset's id, when one is active.
-    /// Token sources are named themes only:
-    /// the built-in schemes are fixed palettes generated from
-    /// the canonical seed constant, and a preset's accent is
-    /// part of its own pinned palette.
-    pub(crate) theme_preset: Option<String>,
     /// This run's QA treatment overrides;
     /// all unset outside candidate captures.
     pub(crate) treatment_override: TreatmentOverride,
@@ -3457,7 +3430,6 @@ impl App {
             theme_fade_start: None,
             preview_sources: std::collections::HashMap::new(),
             tokens: resolve_tokens(
-                args.preset.as_deref(),
                 args.theme.resolve(true) == ThemeId::Dark,
                 args.saturation,
                 args.contrast,
@@ -3689,7 +3661,6 @@ impl App {
             egui_ctx: Some(egui_ctx.clone()),
             saturation: args.saturation,
             contrast: args.contrast,
-            theme_preset: args.preset.clone(),
             treatment_override: args.treatment_override,
             link_previews: true,
             link_previews_synced: None,
@@ -4335,15 +4306,10 @@ impl App {
     }
 
     /// The token set the current Appearance state resolves to:
-    /// the active preset's table when a preset is active, else
-    /// the built-in scheme, with the calibration sliders
-    /// and the app's glow stamp applied either way. Presets
-    /// resolve to the same Tokens struct as generated schemes,
-    /// so the crossfade in [`App::apply_theme_choice`] blends
-    /// between the two sources unchanged.
+    /// the built-in scheme for the choice, with the calibration
+    /// sliders and the app's glow stamp applied.
     pub(crate) fn base_tokens(&self) -> Tokens {
         resolve_tokens(
-            self.theme_preset.as_deref(),
             self.theme_choice.resolve(true) == ThemeId::Dark,
             self.saturation,
             self.contrast,
@@ -4886,48 +4852,43 @@ mod tests {
         assert_eq!(fresh.list_panel_pref, None);
     }
 
-    /// The active preset persists beside the theme
-    /// choice, resolves through the preset table on load, and a
-    /// stale preset name degrades to no-preset instead of
-    /// breaking the load.
+    /// A settings document written while presets existed
+    /// still loads: the retired "theme_preset" key is ignored,
+    /// a preset name in the theme field degrades to Dark
+    /// through ThemeId's own deserialization, and the resolved
+    /// tokens are the built-in scheme's. This is the stored
+    /// settings fallback the preset removal owes: no stored
+    /// document can strand the app on a token source that no
+    /// longer exists. Resolution is asserted through
+    /// base_tokens, the same computation App::new runs at
+    /// startup, so the check does not depend on the theme
+    /// crossfade's frame timing.
     #[test]
-    fn theme_preset_round_trips_through_the_settings_document() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = demo_app();
-        // The statements the Appearance preset row runs.
-        app.theme_preset = Some("nord".to_owned());
-        app.theme_choice = ThemeId::Dark;
-        app.apply_theme_choice(&ctx);
-        let doc = app.settings_json();
-        assert_eq!(doc["theme_preset"], serde_json::json!("nord"));
-
-        let mut fresh = reload_from_document(&doc);
-        fresh.theme_preset = None;
-        fresh.apply_settings_document(&doc);
-        assert_eq!(fresh.theme_preset.as_deref(), Some("nord"));
-        fresh.apply_theme_choice(&ctx);
+    fn retired_preset_documents_fall_back_to_the_builtin_scheme() {
+        let mut fresh = demo_app();
+        fresh.theme_choice = ThemeId::Light;
+        fresh.apply_settings_document(&serde_json::json!({
+            "theme": "Dark",
+            "theme_preset": "nord",
+        }));
+        assert_eq!(fresh.theme_choice, ThemeId::Dark);
         assert_eq!(
-            fresh.tokens,
-            core::theme::ThemePreset::by_id("nord")
-                .unwrap()
-                .resolve()
-                .adjust(fresh.saturation, fresh.contrast)
-                .with_glow(false),
-            "the loaded preset resolves to its token table at startup"
+            fresh.base_tokens(),
+            Tokens::dark().adjust(fresh.saturation, fresh.contrast).with_glow(false),
+            "a retired preset key must not move the resolved tokens off the built-in scheme"
         );
-
-        // A stale name degrades to no-preset and the seed system.
-        let mut stale = serde_json::json!({ "theme_preset": "catppuccin" });
-        fresh.apply_settings_document(&stale);
-        assert_eq!(fresh.theme_preset, None);
-        stale = serde_json::json!({ "theme": "Monokai" });
-        fresh.apply_settings_document(&stale);
+        // The legacy form: the preset's name in the theme
+        // field itself (older versions stored "Nord" there).
+        fresh.apply_settings_document(&serde_json::json!({ "theme": "Nord" }));
+        assert_eq!(fresh.theme_choice, ThemeId::Dark);
         assert_eq!(
-            fresh.theme_preset.as_deref(),
-            Some("monokai"),
-            "a legacy theme field naming a preset activates that preset"
+            fresh.base_tokens(),
+            Tokens::dark().adjust(fresh.saturation, fresh.contrast).with_glow(false)
         );
+        // And the document the app writes now carries no
+        // preset key at all.
+        let doc = fresh.settings_json();
+        assert!(doc.get("theme_preset").is_none(), "the saved document drops the retired key");
     }
 
     /// Tray residence is on by default.

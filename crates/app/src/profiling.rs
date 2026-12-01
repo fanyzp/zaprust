@@ -82,6 +82,9 @@ pub fn mark_first_frame() {
 }
 
 /// Snapshot of the recorded startup marks, in call order.
+/// Part of the harness API surface (used by this module's tests
+/// and by future in-app diagnostics), not by the frame loop.
+#[allow(dead_code)]
 pub fn marks() -> Vec<(&'static str, Duration)> {
     MARKS.lock().map(|m| m.clone()).unwrap_or_default()
 }

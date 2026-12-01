@@ -9,16 +9,13 @@ impl App {
         let scoped = ui.scope(|ui| {
             settings_card(ui, t, |ui| {
                 // One list, one active token source: the scheme
-                // rows activate the built-in scheme (a fixed
-                // palette from the canonical seed constant), the
+                // rows activate the built-in scheme (the fixed
+                // native palette), the
                 // preset rows activate that preset's token
                 // table. Preset proper names stay untranslated.
                 let row_count = ThemeId::ALL.len() + core::theme::THEME_PRESETS.len();
                 for (i, id) in ThemeId::ALL.iter().enumerate() {
-                    let tokens = core::theme::Tokens::dynamic(
-                        core::theme::DEFAULT_SEED,
-                        *id != ThemeId::Light,
-                    );
+                    let tokens = id.tokens();
                     let selected = self.theme_preset.is_none() && self.theme_choice == *id;
                     if radio_row(
                         ui,

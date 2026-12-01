@@ -42,8 +42,8 @@ impl TreatmentOverride {
 
 /// Resolves the active token source to a token set: a named
 /// preset's table when `preset` names a shipped preset, else
-/// the built-in scheme for `dark`, generated from the canonical
-/// seed constant (there is no user seed). An
+/// the built-in scheme for `dark`, the fixed native table
+/// (there is no user seed). An
 /// unknown preset id falls back to the built-in scheme, the
 /// same graceful degradation the settings load applies. The
 /// calibration adjust and the app's glow stamp apply to both
@@ -57,8 +57,9 @@ fn resolve_tokens(
     treatment_override: TreatmentOverride,
 ) -> Tokens {
     let treatment = treatment_override.effective(dark);
+    let scheme = if dark { Tokens::dark() } else { Tokens::light() };
     let base = preset.and_then(core::theme::ThemePreset::by_id).map_or_else(
-        || Tokens::dynamic_treated(core::theme::DEFAULT_SEED, dark, treatment),
+        || scheme.with_treatment(treatment),
         |p| p.resolve().with_treatment(treatment),
     );
     base.adjust(saturation, contrast).with_glow(false)
@@ -4845,9 +4846,7 @@ mod tests {
         fresh.apply_theme_choice(&ctx);
         assert_eq!(
             fresh.tokens,
-            Tokens::dynamic(core::theme::DEFAULT_SEED, false)
-                .adjust(fresh.saturation, fresh.contrast)
-                .with_glow(false),
+            Tokens::light().adjust(fresh.saturation, fresh.contrast).with_glow(false),
             "the loaded choice resolves to the light token set at startup"
         );
     }

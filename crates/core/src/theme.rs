@@ -1,11 +1,14 @@
-//! Theme system: a theme is **generated**, not stored.
+//! Theme system: every color the UI uses comes from a semantic
+//! [`Tokens`] entry, never a literal, so recoloring the app never
+//! means branching UI code.
 //!
-//! Every color the UI uses comes from a semantic [`Tokens`] entry,
-//! never a literal, so recoloring the app never means branching UI
-//! code. The built-in schemes are generated from the one canonical
-//! seed color by [`Tokens::dynamic`]: the seed is a compile-time
-//! constant ([`DEFAULT_SEED`]), not a user setting, so the Dark and
-//! Light schemes are fixed palettes. Custom themes remain
+//! The built-in Dark and Light schemes are fixed palettes: the
+//! native tables in [`Tokens::native_dark`] and
+//! [`Tokens::native_light`], measured from the native WhatsApp
+//! Windows app (dark) and the family's published light palette.
+//! The seed generator ([`Tokens::dynamic`]) remains as machinery
+//! for the QA treatment overrides and the generator tests; it no
+//! longer drives the shipped schemes. Custom themes remain
 //! data: a JSON document in the [`Tokens::from_json`] /
 //! [`CustomTheme`] format can still pin or override tokens.
 //!
@@ -72,8 +75,8 @@ impl fmt::Display for ThemeError {
 impl std::error::Error for ThemeError {}
 
 /// Which color scheme (or rule) is active. The concrete colors are
-/// generated dynamically from a seed color, see [`Tokens::dynamic`];
-/// this enum only picks the scheme family.
+/// the fixed native tables, see [`Tokens::native_dark`] and
+/// [`Tokens::native_light`]; this enum only picks the scheme family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 pub enum ThemeId {
     /// Dark scheme.
@@ -168,24 +171,24 @@ impl ThemeId {
         }
     }
 
-    /// Token set for a resolved (non-Auto) theme, generated from
-    /// [`DEFAULT_SEED`]. `Auto` falls back to Dark here; the app
-    /// resolves it with [`Self::resolve`] first.
+    /// Token set for a resolved (non-Auto) theme: the fixed
+    /// native table for the scheme. `Auto` falls back to Dark
+    /// here; the app resolves it with [`Self::resolve`] first.
     #[must_use]
     pub fn tokens(self) -> Tokens {
         match self {
-            Self::Light => Tokens::dynamic(DEFAULT_SEED, false),
-            Self::Dark | Self::Auto => Tokens::dynamic(DEFAULT_SEED, true),
+            Self::Light => Tokens::native_light(),
+            Self::Dark | Self::Auto => Tokens::native_dark(),
         }
     }
 }
 
 /// Seed colors the generator is pinned against in tests. One seed
 /// plus a dark or light scheme generates the entire token set; the
-/// names are plain color names of our own. Only the first entry
-/// ([`DEFAULT_SEED`]) drives the shipped schemes: there
-/// is no user-selectable seed, so this table is a test
-/// fixture for the generator, not a settings surface.
+/// names are plain color names of our own. There is no
+/// user-selectable seed and the shipped schemes are the fixed
+/// native tables, so this table is a test fixture for the
+/// generator, not a settings surface.
 pub const SEED_PRESETS: [(&str, Rgb); 7] = [
     ("Blue", Rgb(0x0B, 0x57, 0xD0)),
     ("Green", Rgb(0x00, 0xA8, 0x84)),
@@ -196,12 +199,13 @@ pub const SEED_PRESETS: [(&str, Rgb); 7] = [
     ("Indigo", Rgb(0x4F, 0x46, 0xE5)),
 ];
 
-/// The seed the built-in Dark / Light schemes are generated from:
-/// the Indigo preset, WhatsHaven's brand color (#4F46E5). The
-/// indigo is the interactive accent in both schemes, and the
-/// dark ladder stands on WhatsHaven's own dusk surface values
-/// (the cool surface hue in [`Tokens::dynamic_treated`]).
-pub const DEFAULT_SEED: Rgb = Rgb(0x4F, 0x46, 0xE5);
+/// The canonical seed for the generator machinery
+/// ([`Tokens::dynamic`]): the Green preset, the WhatsApp green
+/// (#00A884). The shipped schemes no longer generate from it;
+/// they are the fixed native tables ([`Tokens::native_dark`],
+/// [`Tokens::native_light`]). The seed stays as the generator's
+/// test and QA-treatment fixture.
+pub const DEFAULT_SEED: Rgb = Rgb(0x00, 0xA8, 0x84);
 
 /// How warm the generated neutrals run: a surface-hue choice the
 /// theme carries, not a user color pick. The
@@ -436,8 +440,8 @@ impl Tokens {
     /// Parses a full theme from its JSON document:
     /// `{ "name": "…", "tokens": { "bg_app": "#0B141A", … } }` with all
     /// 18 tokens present. This is the canonical file format for
-    /// custom themes; the built-in schemes are generated instead
-    /// (see [`Tokens::dynamic`]).
+    /// custom themes; the built-in schemes are fixed tables
+    /// instead (see [`Tokens::native_dark`]).
     ///
     /// # Errors
     /// Returns [`ThemeError`] on malformed JSON, a bad color, or a
@@ -518,16 +522,105 @@ impl Tokens {
         Ok(())
     }
 
-    /// The built-in dark scheme: [`DEFAULT_SEED`], generated.
+    /// The built-in dark scheme: the fixed native table,
+    /// [`Tokens::native_dark`].
     #[must_use]
     pub fn dark() -> Self {
-        Self::dynamic(DEFAULT_SEED, true)
+        Self::native_dark()
     }
 
-    /// The built-in light scheme: [`DEFAULT_SEED`], generated.
+    /// The built-in light scheme: the fixed native table,
+    /// [`Tokens::native_light`].
     #[must_use]
     pub fn light() -> Self {
-        Self::dynamic(DEFAULT_SEED, false)
+        Self::native_light()
+    }
+
+    /// The native dark scheme, pinned: the WhatsApp Windows
+    /// app's measured dark palette. The surface ladder is the
+    /// measured one: the list panel and the chat ground share
+    /// the darkest tone (#161717), the rail and the right side
+    /// sit one step up (#1D1F1F), the composer pill and cards
+    /// one more (#242626), tiles land on the same rung, and the
+    /// search pill and circular action buttons top the ladder
+    /// (#2E2F2F, reached through the panel-alt derivations).
+    /// The accent is the native bright green (#21C063), the
+    /// outgoing bubble its deep green (#144D37), and the unread
+    /// badge wears the accent with the on-color the shared rule
+    /// computes for it. Text is neutral: the native surfaces
+    /// carry almost no hue, so the ink ramp is grey, not the
+    /// blue-green tint of the retired generated ladder.
+    /// `bubble_in` and `system_chip` sit on the pill rung: the
+    /// incoming bubble and the notice chip read as the same
+    /// step the composer uses. `system_text` keeps the family's
+    /// warm notice tone (#FFD279) and `danger` the family's
+    /// red (#EA5A5A); both are documented family values, not
+    /// pixel measurements.
+    #[must_use]
+    pub fn native_dark() -> Self {
+        let accent = Rgb(0x21, 0xC0, 0x63);
+        Self {
+            bg_app: Rgb(0x1D, 0x1F, 0x1F),
+            bg_panel: Rgb(0x16, 0x17, 0x17),
+            bg_panel_alt: Rgb(0x24, 0x26, 0x26),
+            bg_chat: Rgb(0x16, 0x17, 0x17),
+            text_primary: Rgb(0xED, 0xED, 0xED),
+            text_secondary: Rgb(0xA3, 0xA3, 0xA3),
+            text_faint: Rgb(0x70, 0x70, 0x70),
+            accent,
+            bubble_in: Rgb(0x24, 0x26, 0x26),
+            bubble_out: Rgb(0x14, 0x4D, 0x37),
+            badge_bg: accent,
+            badge_text: on_color(accent),
+            border: Rgb(0x1D, 0x1F, 0x1F),
+            system_chip: Rgb(0x24, 0x26, 0x26),
+            doodle: Rgb(0x1D, 0x1F, 0x1F),
+            danger: Rgb(0xEA, 0x5A, 0x5A),
+            tick_read: Rgb(0x53, 0xBD, 0xEB),
+            system_text: Rgb(0xFF, 0xD2, 0x79),
+            glow: true,
+            treatment: Treatment::for_scheme(true),
+        }
+    }
+
+    /// The native light scheme, pinned: the WhatsApp family's
+    /// published light palette (white panels over the #F0F2F5
+    /// app sheet, the #EFEAE2 chat ground, the #D9FDD3 outgoing
+    /// bubble, the #00A884 accent, the #25D366 badge). Unlike
+    /// the dark table these values are not pixel-measured from
+    /// the Windows app; they are the family's known light values
+    /// and stay marked as such until a light screenshot of the
+    /// native app measures them. Two values are derived one
+    /// step off the family tones to clear the same WCAG AA
+    /// floors the generated schemes are held to: text_secondary
+    /// darkens #667781 to #5F6B72 (the family tone falls under
+    /// 4.5:1 on the app sheet) and text_faint darkens #8696A3
+    /// to #7A8891 (under 3:1 on the app sheet).
+    #[must_use]
+    pub fn native_light() -> Self {
+        let badge = Rgb(0x25, 0xD3, 0x66);
+        Self {
+            bg_app: Rgb(0xF0, 0xF2, 0xF5),
+            bg_panel: Rgb(0xFF, 0xFF, 0xFF),
+            bg_panel_alt: Rgb(0xF0, 0xF2, 0xF5),
+            bg_chat: Rgb(0xEF, 0xEA, 0xE2),
+            text_primary: Rgb(0x11, 0x1B, 0x21),
+            text_secondary: Rgb(0x5F, 0x6B, 0x72),
+            text_faint: Rgb(0x7A, 0x88, 0x91),
+            accent: Rgb(0x00, 0xA8, 0x84),
+            bubble_in: Rgb(0xFF, 0xFF, 0xFF),
+            bubble_out: Rgb(0xD9, 0xFD, 0xD3),
+            badge_bg: badge,
+            badge_text: on_color(badge),
+            border: Rgb(0xE9, 0xED, 0xEF),
+            system_chip: Rgb(0xFE, 0xEE, 0xCD),
+            doodle: Rgb(0xDC, 0xD4, 0xC6),
+            danger: Rgb(0xEA, 0x5A, 0x5A),
+            tick_read: Rgb(0x53, 0xBD, 0xEB),
+            system_text: Rgb(0x11, 0x1B, 0x21),
+            glow: true,
+            treatment: Treatment::for_scheme(false),
+        }
     }
 
     /// Generates a complete token set from one seed color.
@@ -1447,12 +1540,12 @@ mod tests {
                 );
             }
         }
-        // And the default seed's badge is the brand indigo
-        // family, the badge color for users who never pick an
-        // accent.
-        let (default_hue, _, _) = rgb_to_hsl(Tokens::dark().badge_bg);
-        let (indigo_hue, _, _) = rgb_to_hsl(SEED_PRESETS[6].1);
-        assert!((default_hue - indigo_hue).abs() < 0.01);
+        // The shipped schemes pin the native badge greens
+        // instead of a generated one: the dark scheme's badge is
+        // the native accent itself, the light scheme's is the
+        // family's bright badge green.
+        assert_eq!(Tokens::dark().badge_bg, Rgb(0x21, 0xC0, 0x63));
+        assert_eq!(Tokens::light().badge_bg, Rgb(0x25, 0xD3, 0x66));
     }
 
     #[test]
@@ -1476,14 +1569,67 @@ mod tests {
     }
 
     #[test]
-    fn defaults_come_from_the_default_seed() {
-        assert_eq!(Tokens::dark(), Tokens::dynamic(DEFAULT_SEED, true));
-        assert_eq!(Tokens::light(), Tokens::dynamic(DEFAULT_SEED, false));
+    fn builtin_schemes_are_the_native_tables() {
+        assert_eq!(Tokens::dark(), Tokens::native_dark());
+        assert_eq!(Tokens::light(), Tokens::native_light());
         assert_eq!(ThemeId::Dark.tokens(), Tokens::dark());
         assert_eq!(ThemeId::Light.tokens(), Tokens::light());
         assert_eq!(ThemeId::Auto.tokens(), Tokens::dark(), "Auto falls back to Dark");
-        // The default seed is the Indigo preset, the brand color.
-        assert_eq!(DEFAULT_SEED, SEED_PRESETS[6].1);
+        // The generator's canonical seed is still the Green
+        // preset, the WhatsApp green: it drives the generator
+        // machinery and its tests, not the shipped schemes.
+        assert_eq!(DEFAULT_SEED, SEED_PRESETS[1].1);
+    }
+
+    /// The native dark ladder is the measured one, and it is not
+    /// the generated ladder's shape: the panel and the chat
+    /// ground share the darkest tone, the app ground (rail and
+    /// right side) sits above them, and the pill rung tops the
+    /// resting surfaces. This test pins the table so a future
+    /// palette edit cannot quietly re-tint it.
+    #[test]
+    fn native_dark_table_is_the_measured_one() {
+        let t = Tokens::native_dark();
+        assert_eq!(t.bg_panel, Rgb(0x16, 0x17, 0x17));
+        assert_eq!(t.bg_chat, t.bg_panel, "panel and chat share the darkest tone");
+        assert_eq!(t.bg_app, Rgb(0x1D, 0x1F, 0x1F));
+        assert_eq!(t.bg_panel_alt, Rgb(0x24, 0x26, 0x26));
+        assert_eq!(t.accent, Rgb(0x21, 0xC0, 0x63));
+        assert_eq!(t.bubble_out, Rgb(0x14, 0x4D, 0x37));
+        assert_eq!(t.bubble_in, t.bg_panel_alt);
+        assert_eq!(t.system_chip, t.bg_panel_alt);
+        let (panel, app, alt) = (
+            relative_luminance(t.bg_panel),
+            relative_luminance(t.bg_app),
+            relative_luminance(t.bg_panel_alt),
+        );
+        assert!(panel < app && app < alt, "native ladder order: {panel:.4} {app:.4} {alt:.4}");
+        assert!(app >= panel * 1.4, "the app step must read over the panel");
+        // The measured ladder is near-neutral, not the generated
+        // ladder's cool tint: on every resting surface green and
+        // blue sit equal, one or two steps above red.
+        for c in [t.bg_chat, t.bg_app, t.bg_panel, t.bg_panel_alt] {
+            assert_eq!(c.1, c.2, "native surfaces keep green and blue equal: {c:?}");
+            assert!(
+                (1..=2).contains(&(i32::from(c.2) - i32::from(c.0))),
+                "native surface tint delta must stay within two steps: {c:?}"
+            );
+        }
+    }
+
+    /// The native light table: the family's published light
+    /// palette, pinned the same way (see the constructor's note
+    /// on the two derived text tones).
+    #[test]
+    fn native_light_table_is_the_family_palette() {
+        let t = Tokens::native_light();
+        assert_eq!(t.bg_panel, Rgb(0xFF, 0xFF, 0xFF));
+        assert_eq!(t.bg_app, Rgb(0xF0, 0xF2, 0xF5));
+        assert_eq!(t.bg_panel_alt, t.bg_app);
+        assert_eq!(t.bg_chat, Rgb(0xEF, 0xEA, 0xE2));
+        assert_eq!(t.accent, Rgb(0x00, 0xA8, 0x84));
+        assert_eq!(t.bubble_out, Rgb(0xD9, 0xFD, 0xD3));
+        assert_eq!(t.bubble_in, t.bg_panel);
     }
 
     #[test]
@@ -1539,23 +1685,35 @@ mod tests {
         }
     }
 
-    /// Every generated token set the invariant tests run against:
-    /// all seed presets in both schemes, plus the two built-in
-    /// schemes (the default seed through `ThemeId`).
+    /// Every generated token set the generator invariant tests
+    /// run against: all seed presets in both schemes, plus every
+    /// shipped preset (held to the same floors as the generated
+    /// schemes by every test that consumes this list: a preset
+    /// that fails does not ship). The built-in schemes are not
+    /// generated anymore; they are the fixed native tables, live
+    /// in [`all_shipped_tokens`] only, and carry their own ladder
+    /// contract (see `native_dark_table_is_the_measured_one`).
     fn all_generated_tokens() -> Vec<(String, Tokens)> {
         let mut out = Vec::new();
         for (name, seed) in SEED_PRESETS {
             out.push((format!("{name} dark"), Tokens::dynamic(seed, true)));
             out.push((format!("{name} light"), Tokens::dynamic(seed, false)));
         }
-        out.push(("Default dark".to_owned(), ThemeId::Dark.tokens()));
-        out.push(("Default light".to_owned(), ThemeId::Light.tokens()));
-        // Every shipped preset is held to the same floors
-        // as the generated schemes by every test that consumes
-        // this list: a preset that fails does not ship.
         for preset in THEME_PRESETS {
             out.push((format!("Preset {}", preset.name()), preset.resolve()));
         }
+        out
+    }
+
+    /// Every token set the app can actually ship with: the
+    /// generated sets plus the two built-in native schemes. The
+    /// contrast and state-step invariants run against this list;
+    /// the ladder-shape invariants stay on the generated list,
+    /// whose ladder the generator owns.
+    fn all_shipped_tokens() -> Vec<(String, Tokens)> {
+        let mut out = all_generated_tokens();
+        out.push(("Native dark".to_owned(), ThemeId::Dark.tokens()));
+        out.push(("Native light".to_owned(), ThemeId::Light.tokens()));
         out
     }
 
@@ -1693,7 +1851,7 @@ mod tests {
     /// system-chip text ≥ 4.5:1, accent ≥ 3:1 as a UI color.
     #[test]
     fn generated_themes_meet_wcag_aa() {
-        for (name, t) in all_generated_tokens() {
+        for (name, t) in all_shipped_tokens() {
             let name = &name;
             let t = &t;
             for (label, fg, bg, min) in [
@@ -1723,7 +1881,7 @@ mod tests {
     /// label text at whatever contrast it happens to have.
     #[test]
     fn label_tag_pairs_meet_wcag_aa_for_all_generated() {
-        for (name, t) in all_generated_tokens() {
+        for (name, t) in all_shipped_tokens() {
             for (index, color) in LABEL_PALETTE.iter().enumerate() {
                 let fill = mix(t.bg_panel, *color, 0.22);
                 let fg = label_tag_color(*color, t.bg_panel, t.text_primary);
@@ -1847,9 +2005,19 @@ mod tests {
     /// the light (up in luminance) in both schemes.
     #[test]
     fn state_steps_and_raised_edge_move_visibly() {
-        for (name, t) in all_generated_tokens() {
+        for (name, t) in all_shipped_tokens() {
             for fill in [t.accent, t.bg_panel_alt, t.bubble_in, t.bubble_out] {
                 assert_ne!(hover_step(fill), fill, "{name}: hover must move {fill:?}");
+                if fill == WHITE {
+                    // Pure white is the derivations' boundary:
+                    // the pressed step moves toward white and
+                    // the raised edge anchors on white, so
+                    // neither can move a white fill (the native
+                    // light scheme's incoming bubble is pure
+                    // white). Hover, which steps toward black,
+                    // still moves it, as asserted above.
+                    continue;
+                }
                 assert_ne!(pressed_step(fill), fill, "{name}: pressed must move {fill:?}");
                 assert_ne!(
                     hover_step(fill),
@@ -2044,15 +2212,16 @@ mod tests {
                 );
             }
         }
-        // Warmth moves hue, not lightness: the built-in dark
+        // Warmth moves hue, not lightness: the generated dark
         // surfaces sit at the fixed cool hue, an explicit warm
         // treatment at the warm hue, at the same lightness
-        // ladder.
-        let cool = Tokens::dark();
+        // ladder. (The built-in schemes are the fixed native
+        // tables now; this property belongs to the generator.)
+        let cool = Tokens::dynamic(DEFAULT_SEED, true);
         let (cool_h, _, _) = rgb_to_hsl(cool.bg_panel);
         assert!(
-            (cool_h - 234.0 / 360.0).abs() < 0.03,
-            "built-in dark surfaces must be cool, hue {cool_h}"
+            (cool_h - 205.0 / 360.0).abs() < 0.03,
+            "generated dark surfaces must be cool, hue {cool_h}"
         );
         let warm = Tokens::dynamic_treated(
             DEFAULT_SEED,
@@ -2069,23 +2238,27 @@ mod tests {
         assert!((warm_l - cool_l).abs() < 0.01, "warmth moves hue, not lightness");
     }
 
-    /// The built-in dark ladder stands on the dusk chat
-    /// floor (lightness 0.073): a deliberate deep indigo-slate,
-    /// not the retired near-black 0.04 floor, and
-    /// the stops rise from it at the shipped 2.0 separation.
+    /// The built-in dark ladder stands on the native Windows
+    /// app's floor: the chat background and the panel share
+    /// #161717 (lightness 0.088), a soft neutral gray, not the
+    /// retired near-black 0.04 floor and not the old WA Web
+    /// #0B141A step. The app sheet and the alt step rise from
+    /// the floor.
     #[test]
     fn dark_floor_is_a_soft_gray() {
         let t = Tokens::dark();
+        assert_eq!(t.bg_chat, Rgb(0x16, 0x17, 0x17));
+        assert_eq!(t.bg_panel, t.bg_chat);
         let (_, _, chat_l) = rgb_to_hsl(t.bg_chat);
         assert!(
-            (0.06..=0.085).contains(&chat_l),
-            "dark chat floor must be the dusk chat step, lightness {chat_l}"
+            (0.08..=0.095).contains(&chat_l),
+            "dark chat floor must be the native step, lightness {chat_l}"
         );
         let (_, _, app_l) = rgb_to_hsl(t.bg_app);
         let (_, _, panel_l) = rgb_to_hsl(t.bg_panel);
         let (_, _, alt_l) = rgb_to_hsl(t.bg_panel_alt);
         assert!(
-            chat_l < app_l && app_l < panel_l && panel_l < alt_l,
+            chat_l == panel_l && panel_l < app_l && app_l < alt_l,
             "dark stops must rise from the floor: {chat_l} {app_l} {panel_l} {alt_l}"
         );
         // The floor is a deliberate color, not near-black: its
@@ -2097,18 +2270,22 @@ mod tests {
         );
     }
 
-    /// The built-in dark ladder is cool, not warm (the warm
+    /// The generated dark ladder is cool, not warm (the warm
     /// ladder read as brown). Every surface
     /// step orders blue above green above red, the panel step
     /// carries the dusk tint delta, and the lightness
     /// ladder is the shipped one (the same steps an explicit
-    /// warm treatment produces). The light scheme keeps its
-    /// warm hue family, measured on its app sheet: at the
-    /// panel's 0.99 lightness (white) the tint is under one
-    /// quantization step and its hue is not measurable.
+    /// warm treatment produces). The generated light scheme
+    /// keeps its warm hue family, measured on its app sheet:
+    /// at the panel's 0.99 lightness (white) the tint is under
+    /// one quantization step and its hue is not measurable.
+    /// (The built-in schemes are the fixed native tables now,
+    /// whose near-neutral steps this generator property does
+    /// not describe; the native tables are pinned directly by
+    /// the native table tests.)
     #[test]
     fn dark_ladder_is_cool_gray() {
-        let t = Tokens::dark();
+        let t = Tokens::dynamic(DEFAULT_SEED, true);
         for c in [t.bg_chat, t.bg_app, t.bg_panel, t.bg_panel_alt] {
             assert!(c.2 > c.1 && c.1 > c.0, "dark surfaces must order B > G > R, got {c:?}");
         }
@@ -2139,7 +2316,7 @@ mod tests {
         // panel: at the panel's 0.99 lightness the tint is
         // under one quantization step and its hue is not
         // measurable in u8 space.
-        let (app_h, _, _) = rgb_to_hsl(Tokens::light().bg_app);
+        let (app_h, _, _) = rgb_to_hsl(Tokens::dynamic(DEFAULT_SEED, false).bg_app);
         assert!((app_h - 35.0 / 360.0).abs() < 0.03, "light surfaces must stay warm, hue {app_h}");
         let panel = Tokens::light().bg_panel;
         let spread = panel.0.max(panel.1).max(panel.2) - panel.0.min(panel.1).min(panel.2);

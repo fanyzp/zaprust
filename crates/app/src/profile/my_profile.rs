@@ -325,9 +325,9 @@ pub fn my_profile_sync_photo(ctx: &egui::Context, state: &mut MyProfileState, mo
 }
 
 /// Draws the self avatar for the "My profile" screen: the photo
-/// clipped to a disc when one is loaded, otherwise the standard
-/// accent disc with the white silhouette (the same avatar the rail
-/// paints for the signed-in user).
+/// clipped to a disc when one is loaded, otherwise the own
+/// account's neutral gray default avatar (the same avatar the
+/// rail paints for the signed-in user).
 fn paint_my_avatar(
     painter: &egui::Painter,
     center: egui::Pos2,
@@ -347,14 +347,14 @@ fn paint_my_avatar(
         );
         painter.circle_stroke(center, radius, Stroke::new(1.0_f32, rgb(t.border)));
     } else {
-        crate::widgets::paint_avatar_disc(painter, center, radius, false, rgb(t.accent));
+        crate::widgets::paint_own_avatar(painter, center, radius);
     }
 }
 
 /// Paints the signed-in user's avatar (photo when one is loaded,
-/// the accent disc otherwise) for the account surfaces outside
-/// the editor: the account menu header and the rail's account
-/// button. `radius` is the disc radius.
+/// the neutral gray default otherwise) for the account surfaces
+/// outside the editor: the account menu header and the rail's
+/// account button. `radius` is the disc radius.
 pub fn paint_my_avatar_disc(
     painter: &egui::Painter,
     center: egui::Pos2,

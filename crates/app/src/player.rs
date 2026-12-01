@@ -77,7 +77,9 @@ pub(crate) fn decode_voice(bytes: &[u8]) -> Result<Vec<i16>, String> {
         if stereo {
             pcm.extend(
                 frame[..decoded * 2]
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|pair| ((i32::from(pair[0]) + i32::from(pair[1])) / 2) as i16),
             );
         } else {

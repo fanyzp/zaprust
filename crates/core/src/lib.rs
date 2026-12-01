@@ -6,7 +6,7 @@
 //! - [`model`], chats, messages, contacts and the demo dataset.
 //! - [`theme`], semantic theme tokens generated from one seed color.
 //! - [`filter`], chat-list filtering and searching.
-//! - [`credentials`], [`update`], [`crash`], [`debug`], [`rich`],
+//! - [`credentials`], [`update`], [`crash`], [`debug`], [`error_report`], [`rich`],
 //!   credential storage, self-update checks, crash reports, debug
 //!   bundles and rich-text parsing.
 //! - [`net`], the shared public-address validation every remote
@@ -21,6 +21,7 @@ pub mod bidi;
 pub mod crash;
 pub mod credentials;
 pub mod debug;
+pub mod error_report;
 pub mod filter;
 pub mod lockcode;
 pub mod model;

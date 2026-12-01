@@ -9,22 +9,21 @@
 //!
 //! Everything here is built into the app; there is no plugin
 //! system. The page modules are appearance, chats,
-//! notifications, privacy, features, storage and about.
+//! notifications, privacy, storage and about.
 
 mod about;
 mod appearance;
 mod blocked;
 mod business;
 mod chats;
-mod features;
 mod notifications;
 mod privacy;
 mod shortcuts;
 mod storage;
 
 use crate::state::{App, Notice};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_4_5, SP_SECTION};
-use crate::widgets::{avatar, form_row, number_field, radio_row, select, text_field_password};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_SECTION};
+use crate::widgets::{avatar, radio_row};
 use core::theme::ThemeId;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
@@ -38,15 +37,14 @@ pub(crate) struct SettingHighlight {
     pub(crate) scroll: bool,
 }
 
-/// One searchable settings row: its category, the row's title
-/// in both shipped languages, and extra keywords in both. The
-/// registry is the single source of truth for search; entries
-/// exist only for rows the pages actually render.
+/// One searchable settings row: its category, the row's
+/// title, and extra search keywords. The registry is the
+/// single source of truth for search; entries exist only
+/// for rows the pages actually render.
 pub(crate) struct SettingEntry {
     pub(crate) id: &'static str,
     pub(crate) tab: &'static str,
     pub(crate) title_en: &'static str,
-    pub(crate) title_id: &'static str,
     pub(crate) keywords: &'static str,
 }
 
@@ -55,155 +53,103 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         id: "appearance.theme",
         tab: "Appearance",
         title_en: "Theme",
-        title_id: "Tema",
-        keywords: "dark light auto mode gelap terang nord monokai gray whatsapp preset palette",
-    },
-    SettingEntry {
-        id: "appearance.saturation",
-        tab: "Appearance",
-        title_en: "Saturation",
-        title_id: "Saturasi",
-        keywords: "color intensity slider warna",
-    },
-    SettingEntry {
-        id: "appearance.contrast",
-        tab: "Appearance",
-        title_en: "Contrast",
-        title_id: "Kontras",
-        keywords: "color slider warna",
+        keywords: "dark light auto mode nord monokai gray whatsapp preset palette",
     },
     SettingEntry {
         id: "appearance.font_size",
         tab: "Appearance",
         title_en: "Font size",
-        title_id: "Ukuran font",
-        keywords: "zoom interface size scale text ukuran antarmuka teks skala huruf",
+        keywords: "zoom interface size scale text",
     },
     SettingEntry {
         id: "appearance.motion",
         tab: "Appearance",
         title_en: "Motion",
-        title_id: "Gerakan",
-        keywords: "animations reduced off animasi",
-    },
-    SettingEntry {
-        id: "appearance.language",
-        tab: "Appearance",
-        title_en: "Language",
-        title_id: "Bahasa",
-        keywords: "english indonesian locale inggris",
+        keywords: "animations reduced off",
     },
     SettingEntry {
         id: "appearance.doodle",
         tab: "Appearance",
         title_en: "Chat doodle background",
-        title_id: "Doodle latar chat",
-        keywords: "wallpaper pattern background chat doodle latar corat-coret",
+        keywords: "wallpaper pattern background chat doodle",
     },
     SettingEntry {
         id: "chats.enter_sends",
         tab: "Chats",
         title_en: "Enter sends",
-        title_id: "Enter sends",
-        keywords: "ctrl enter keyboard kirim",
-    },
-    SettingEntry {
-        id: "chats.spell_check",
-        tab: "Chats",
-        title_en: "Spell check",
-        title_id: "Pemeriksa ejaan",
-        keywords: "spelling dictionary underline misspelled ejaan kamus garis bawah salah eja",
+        keywords: "ctrl enter keyboard",
     },
     SettingEntry {
         id: "chats.keep_archived",
         tab: "Chats",
         title_en: "Keep chats archived",
-        title_id: "Keep chats archived",
-        keywords: "archive stays arsip",
+        keywords: "archive stays",
     },
     SettingEntry {
         id: "notifications.messages",
         tab: "Notifications",
         title_en: "Message notifications",
-        title_id: "Notifikasi pesan",
-        keywords: "desktop alerts pemberitahuan",
+        keywords: "desktop alerts",
     },
     SettingEntry {
         id: "notifications.groups",
         tab: "Notifications",
         title_en: "Group notifications",
-        title_id: "Notifikasi grup",
-        keywords: "mentions replies grup",
+        keywords: "mentions replies",
     },
     SettingEntry {
         id: "notifications.sound",
         tab: "Notifications",
         title_en: "Sound",
-        title_id: "Suara",
-        keywords: "play sound incoming bunyi",
+        keywords: "play sound incoming",
     },
     SettingEntry {
         id: "notifications.preview",
         tab: "Notifications",
         title_en: "Show preview",
-        title_id: "Tampilkan pratinjau",
-        keywords: "message text inside notification privasi",
+        keywords: "message text inside notification",
     },
     SettingEntry {
         id: "privacy.read_receipts",
         tab: "Privacy & Security",
         title_en: "Read receipts",
-        title_id: "Read receipts",
-        keywords: "blue ticks centang biru dibaca",
-    },
-    SettingEntry {
-        id: "privacy.typing",
-        tab: "Privacy & Security",
-        title_en: "Typing indicators",
-        title_id: "Typing indicators",
-        keywords: "typing presence mengetik",
+        keywords: "blue ticks",
     },
     SettingEntry {
         id: "privacy.link_previews",
         tab: "Privacy & Security",
         title_en: "Link previews",
-        title_id: "Pratinjau tautan",
-        keywords: "link preview url fetch open graph tautan pratinjau ambil",
+        keywords: "link preview url fetch open graph",
     },
     SettingEntry {
         id: "privacy.default_timer",
         tab: "Privacy & Security",
         title_en: "Default message timer",
-        title_id: "Timer pesan bawaan",
-        keywords: "disappearing ephemeral timer pesan sementara hilang",
+        keywords: "disappearing ephemeral timer",
     },
     SettingEntry {
         id: "privacy.call_adds",
         tab: "Privacy & Security",
         title_en: "Call adds",
-        title_id: "Ditambahkan ke panggilan",
-        keywords: "call adds known contacts panggilan telepon",
+        keywords: "call adds known contacts",
     },
     SettingEntry {
         id: "privacy.messages_row",
         tab: "Privacy & Security",
         title_en: "Messages",
-        title_id: "Pesan",
-        keywords: "who can message me anti brigading pesan orang asing",
+        keywords: "who can message me anti brigading",
     },
     SettingEntry {
         id: "privacy.defense_mode",
         tab: "Privacy & Security",
         title_en: "Defense mode",
-        title_id: "Mode pertahanan",
-        keywords: "defense mode protection perlindungan keamanan",
+        keywords: "defense mode protection",
     },
     SettingEntry {
         id: "privacy.status_privacy",
         tab: "Privacy & Security",
         title_en: "Status privacy",
-        title_id: "Privasi status",
-        keywords: "status audience except share with story pengecualian bagikan",
+        keywords: "status audience except share with story",
     },
     // Linux-only: the tray lives on StatusNotifier over D-Bus,
     // which macOS and Windows hosts do not run, so the row (and
@@ -213,248 +159,179 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         id: "notifications.tray",
         tab: "Notifications",
         title_en: "Keep in system tray",
-        title_id: "Tetap di baki sistem",
-        keywords: "tray minimize close hide baki sistem tutup sembunyi",
+        keywords: "tray minimize close hide",
     },
     SettingEntry {
         id: "privacy.blocked",
         tab: "Privacy & Security",
         title_en: "Blocked contacts",
-        title_id: "Kontak diblokir",
-        keywords: "block blocked unblock blokir kontak buka blokir",
+        keywords: "block blocked unblock",
     },
     SettingEntry {
         id: "privacy.lock_code",
         tab: "Privacy & Security",
         title_en: "Lock code",
-        title_id: "Kode kunci",
-        keywords: "lock code pin password kunci folder locked chats",
+        keywords: "lock code pin password folder locked chats",
     },
     SettingEntry {
         id: "privacy.app_lock",
         tab: "Privacy & Security",
         title_en: "App lock",
-        title_id: "Kunci aplikasi",
-        keywords: "lock screen start kunci aplikasi layar",
+        keywords: "lock screen start",
     },
     SettingEntry {
         id: "shortcut_new_chat",
         tab: "Shortcuts",
         title_en: "New chat",
-        title_id: "Chat baru",
-        keywords: "keyboard shortcut ctrl alt n pintasan",
+        keywords: "keyboard shortcut ctrl alt n",
     },
     SettingEntry {
         id: "shortcut_new_chat_plain",
         tab: "Shortcuts",
         title_en: "New chat",
-        title_id: "Chat baru",
-        keywords: "keyboard shortcut ctrl n pintasan",
+        keywords: "keyboard shortcut ctrl n",
     },
     SettingEntry {
         id: "shortcut_next_chat",
         tab: "Shortcuts",
         title_en: "Next chat",
-        title_id: "Chat berikutnya",
-        keywords: "keyboard shortcut ctrl shift bracket pintasan",
+        keywords: "keyboard shortcut ctrl shift bracket",
     },
     SettingEntry {
         id: "shortcut_prev_chat",
         tab: "Shortcuts",
         title_en: "Previous chat",
-        title_id: "Chat sebelumnya",
-        keywords: "keyboard shortcut ctrl shift bracket pintasan",
+        keywords: "keyboard shortcut ctrl shift bracket",
     },
     SettingEntry {
         id: "shortcut_archive",
         tab: "Shortcuts",
         title_en: "Archive or unarchive chat",
-        title_id: "Arsipkan atau batalkan arsip chat",
-        keywords: "keyboard shortcut ctrl e archive arsip pintasan",
+        keywords: "keyboard shortcut ctrl e archive",
     },
     SettingEntry {
         id: "shortcut_mute",
         tab: "Shortcuts",
         title_en: "Mute or unmute chat",
-        title_id: "Bisukan atau bunyikan chat",
-        keywords: "keyboard shortcut ctrl shift m mute bisu pintasan",
+        keywords: "keyboard shortcut ctrl shift m mute",
     },
     SettingEntry {
         id: "shortcut_mark_unread",
         tab: "Shortcuts",
         title_en: "Mark chat as unread",
-        title_id: "Tandai chat belum dibaca",
-        keywords: "keyboard shortcut ctrl shift u unread pintasan",
+        keywords: "keyboard shortcut ctrl shift u unread",
     },
     SettingEntry {
         id: "shortcut_search",
         tab: "Shortcuts",
         title_en: "Search in chat",
-        title_id: "Cari di chat",
-        keywords: "keyboard shortcut ctrl f find cari pintasan",
+        keywords: "keyboard shortcut ctrl f find",
     },
     SettingEntry {
         id: "shortcut_search_chats",
         tab: "Shortcuts",
         title_en: "Search chats",
-        title_id: "Cari chat",
-        keywords: "keyboard shortcut ctrl k search cari pintasan",
+        keywords: "keyboard shortcut ctrl k search",
     },
     SettingEntry {
         id: "shortcut_sidebar",
         tab: "Shortcuts",
         title_en: "Collapse or expand sidebar",
-        title_id: "Ciutkan atau bentangkan sidebar",
-        keywords: "keyboard shortcut ctrl b sidebar pintasan",
+        keywords: "keyboard shortcut ctrl b sidebar",
     },
     SettingEntry {
         id: "shortcut_open_settings",
         tab: "Shortcuts",
         title_en: "Open settings",
-        title_id: "Buka pengaturan",
-        keywords: "keyboard shortcut ctrl comma settings pengaturan pintasan",
+        keywords: "keyboard shortcut ctrl comma settings",
     },
     SettingEntry {
         id: "shortcut_lock_app",
         tab: "Shortcuts",
         title_en: "Lock the app",
-        title_id: "Kunci aplikasi",
-        keywords: "keyboard shortcut ctrl alt l lock kunci pintasan",
-    },
-    SettingEntry {
-        id: "features.api_keys",
-        tab: "Features",
-        title_en: "API keys",
-        title_id: "Kunci API",
-        keywords: "credentials keyring store kunci",
-    },
-    SettingEntry {
-        id: "features.gif_rating",
-        tab: "Features",
-        title_en: "Content rating",
-        title_id: "Content rating",
-        keywords: "giphy gif rating",
-    },
-    SettingEntry {
-        id: "features.gif_limit",
-        tab: "Features",
-        title_en: "Results per search",
-        title_id: "Hasil per pencarian",
-        keywords: "giphy gif limit search jumlah pencarian",
+        keywords: "keyboard shortcut ctrl alt l lock",
     },
     SettingEntry {
         id: "storage.archive",
         tab: "Data & Storage",
         title_en: "Archive database & messages",
-        title_id: "Archive database & messages",
-        keywords: "storage size arsip ukuran",
+        keywords: "storage size",
     },
     SettingEntry {
         id: "storage.session",
         tab: "Data & Storage",
         title_en: "Linked account data",
-        title_id: "Linked account data",
-        keywords: "storage session size akun",
+        keywords: "storage session size",
     },
     SettingEntry {
         id: "storage.other",
         tab: "Data & Storage",
         title_en: "Feature data, settings & logs",
-        title_id: "Feature data, settings & logs",
-        keywords: "storage size fitur",
+        keywords: "storage size",
     },
     SettingEntry {
         id: "about.version",
         tab: "About",
         title_en: "Version",
-        title_id: "Version",
-        keywords: "build version versi",
+        keywords: "build version",
     },
-    SettingEntry {
-        id: "about.license",
-        tab: "About",
-        title_en: "License",
-        title_id: "License",
-        keywords: "mit lisensi",
-    },
+    SettingEntry { id: "about.license", tab: "About", title_en: "License", keywords: "mit" },
     SettingEntry {
         id: "about.repository",
         tab: "About",
         title_en: "Repository",
-        title_id: "Repository",
-        keywords: "github source code repositori",
+        keywords: "github source code",
     },
     SettingEntry {
         id: "about.status",
         tab: "About",
         title_en: "Status",
-        title_id: "Status",
-        keywords: "updates check pembaruan",
+        keywords: "updates check",
     },
     SettingEntry {
         id: "about.check_updates",
         tab: "About",
         title_en: "Version check",
-        title_id: "Version check",
-        keywords: "check for updates pembaruan",
+        keywords: "check for updates",
     },
     SettingEntry {
         id: "about.auto_check",
         tab: "About",
         title_en: "Automatic checks",
-        title_id: "Automatic checks",
-        keywords: "automatic daily update check otomatis pembaruan harian",
+        keywords: "automatic daily update check",
     },
     SettingEntry {
         id: "about.created_by",
         tab: "About",
         title_en: "Created by",
-        title_id: "Created by",
-        keywords: "author fanyzp pembuat",
-    },
-    SettingEntry {
-        id: "about.contributors",
-        tab: "About",
-        title_en: "Contributors",
-        title_id: "Contributors",
-        keywords: "solo project kontributor",
+        keywords: "author fanyzp",
     },
     SettingEntry {
         id: "about.report_bug",
         tab: "About",
         title_en: "Report a bug",
-        title_id: "Report a bug",
-        keywords: "github issue lapor",
+        keywords: "github issue",
     },
 ];
 
-/// Every searchable row as (tab, id, title in the active
-/// language, lowercase haystack): the static registry, in
-/// panel order.
+/// Every searchable row as (tab, id, title, lowercase
+/// haystack): the static registry, in panel order.
 fn search_candidates() -> Vec<(&'static str, &'static str, String, String)> {
-    let id_locale = crate::i18n::locale() == "id";
     let out: Vec<(&'static str, &'static str, String, String)> = SETTINGS_REGISTRY
         .iter()
         .map(|e| {
-            let title = if id_locale { e.title_id } else { e.title_en };
-            let haystack = format!(
-                "{} {} {}",
-                e.title_en.to_lowercase(),
-                e.title_id.to_lowercase(),
-                e.keywords
-            );
-            (e.tab, e.id, title.to_owned(), haystack)
+            let haystack = format!("{} {}", e.title_en.to_lowercase(), e.keywords);
+            (e.tab, e.id, e.title_en.to_owned(), haystack)
         })
         .collect();
     out
 }
 
 /// The settings rows a search query matches, as (tab, id,
-/// title in the active language), in registry order. A row
-/// matches when every whitespace-separated token of the
-/// query appears in its haystack: both languages' titles
-/// plus keywords for registry rows, name plus description
-/// for the feature switchboard rows.
+/// title), in registry order. A row matches when every
+/// whitespace-separated token of the query appears in its
+/// haystack: the title plus keywords for registry rows,
+/// name plus description for the feature switchboard rows.
 fn settings_search_results(query: &str) -> Vec<(&'static str, &'static str, String)> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
@@ -556,24 +433,6 @@ pub(super) fn row_hl_stacked(
     paint_highlight(ui, hl, motion, id, rect, t);
 }
 
-/// `form_row` plus the search-jump highlight for the row with
-/// registry id `id`.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn form_row_hl<R>(
-    ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
-    id: &str,
-    t: core::theme::Tokens,
-    label: &str,
-    hint: Option<&str>,
-    add: impl FnOnce(&mut egui::Ui) -> R,
-) -> R {
-    let (r, rect) = form_row(ui, t, label, hint, add);
-    paint_highlight(ui, hl, motion, id, rect, t);
-    r
-}
-
 /// The category icon for a settings tab id, shared by the
 /// navigation column and the legacy simple list panel.
 fn settings_tab_icon(item: &str) -> crate::icons::Icon {
@@ -583,7 +442,6 @@ fn settings_tab_icon(item: &str) -> crate::icons::Icon {
         "Notifications" => crate::icons::Icon::Bell,
         "Privacy & Security" => crate::icons::Icon::Shield,
         "Shortcuts" => crate::icons::Icon::Keyboard,
-        "Features" => crate::icons::Icon::Blocks,
         "Business" => crate::icons::Icon::Storefront,
         "Data & Storage" => crate::icons::Icon::Database,
         _ => crate::icons::Icon::Info,
@@ -621,7 +479,7 @@ impl App {
                     // header and list share one flat panel, and
                     // spacing separates them (design standard,
                     // hairline discipline).
-                    ui.add_space(SP_4_5);
+                    ui.add_space(SP_3);
                 }
                 for item in panel_items(title) {
                     let selected = title == "Settings" && self.settings_tab == item;
@@ -895,14 +753,13 @@ impl App {
                                 "Notifications" => self.page_notifications(ui, t),
                                 "Privacy & Security" => self.page_privacy(ui, t),
                                 "Shortcuts" => self.page_shortcuts(ui, t),
-                                "Features" => self.page_features(ui, t),
                                 "Business" => self.page_business(ui, t),
                                 "Data & Storage" => self.page_storage(ui, t),
                                 _ => self.page_about(ui, t),
                             }
                         });
                     }
-                    ui.add_space(SP_4_5);
+                    ui.add_space(SP_3);
                 });
             },
         );
@@ -1166,7 +1023,6 @@ fn tab_label(item: &str) -> String {
         "Notifications" => crate::i18n::t("settings.notifications"),
         "Privacy & Security" => crate::i18n::t("settings.privacy"),
         "Shortcuts" => crate::i18n::t("settings.shortcuts"),
-        "Features" => crate::i18n::t("settings.features"),
         "Business" => crate::i18n::t("business.title"),
         "Data & Storage" => crate::i18n::t("settings.storage"),
         "About" => crate::i18n::t("settings.about"),
@@ -1293,8 +1149,8 @@ fn segmented(
 /// reference client's settings rhythm (rows in a section
 /// carry no hairlines; the hairline belongs between
 /// sections, where settings_card closes the group). The
-/// total matches the spacing the old in-group hairline
-/// occupied, so row rhythm does not shift.
+/// compact pass (owner, 1 Dec 2026) halves the break from
+/// 16 px to 8 px.
 fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
     divider_inset(ui, t, 0.0);
 }
@@ -1304,15 +1160,16 @@ fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
 /// timer rows 34); with the in-group hairline gone it only
 /// keeps the call sites' spacing.
 fn divider_inset(ui: &mut egui::Ui, _t: core::theme::Tokens, _inset: f32) {
-    ui.add_space(SP_4);
+    ui.add_space(SP_2);
 }
 
 /// The height the row grammar gives a label column: the
 /// title (16 px) and the description (14 px), the reference
 /// client's settings text pairing, each wrapped at the
-/// column's capped width, with 10 px of air above and
-/// below, floored at 52 px so a bare title row still reads
-/// as a settings row instead of a line of text.
+/// column's capped width, with 6 px of air above and
+/// below (compact pass, owner, 1 Dec 2026), floored at
+/// 44 px so a bare title row still reads as a settings row
+/// instead of a line of text.
 fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
     let (title_h, desc_h) = ui.ctx().fonts_mut(|f| {
         let title_h = {
@@ -1337,7 +1194,7 @@ fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
         };
         (title_h, desc_h)
     });
-    (title_h + desc_h + 20.0).max(52.0)
+    (title_h + desc_h + 12.0).max(44.0)
 }
 
 /// A settings row: title + description on the left, control on
@@ -1384,16 +1241,6 @@ fn row_with(
         },
     );
     resp.response.rect
-}
-
-/// The calibration slider's rail width inside its field:
-/// the field minus the value box's reserve, floored only at
-/// a usable minimum. The old floor of 80 px made rail plus
-/// value box wider than the field at the minimum window,
-/// so the value painted past the card and the scroll
-/// viewport clipped it.
-pub(super) fn slider_rail_width(field_w: f32) -> f32 {
-    (field_w - 72.0).max(24.0)
 }
 
 /// Whether a two-button control of the given width must
@@ -1546,7 +1393,7 @@ fn row_with_wrapped_text(
     let control_w = width - label_w - 8.0;
     let height = row_height(ui, title, desc, label_w)
         .max(wrapped_text_height(ui, text, size, control_w) + 16.0)
-        .max(52.0);
+        .max(44.0);
     let resp = ui.allocate_ui_with_layout(
         Vec2::new(width, height),
         egui::Layout::left_to_right(egui::Align::Center),
@@ -1777,7 +1624,6 @@ pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
             "Notifications",
             "Privacy & Security",
             "Shortcuts",
-            "Features",
             "Business",
             "Data & Storage",
             "About",
@@ -1879,18 +1725,6 @@ mod tests {
     }
 
     #[test]
-    fn slider_rail_width_keeps_rail_and_value_inside_the_field() {
-        // The minimum window's field is 112 wide: the rail
-        // takes what the value reserve leaves, so rail plus
-        // value box stay inside the field.
-        assert_eq!(slider_rail_width(112.0), 40.0);
-        // Roomy fields keep the established rail exactly.
-        assert_eq!(slider_rail_width(472.0), 400.0);
-        // A degenerate field still yields a usable rail.
-        assert_eq!(slider_rail_width(60.0), 24.0);
-    }
-
-    #[test]
     fn single_control_row_stacks_when_the_control_reaches_the_title() {
         // The About version-check row at the minimum
         // window: title 101.4 + gap 8 + button 134 over a
@@ -1987,11 +1821,11 @@ mod tests {
     #[test]
     fn search_matches_by_title_and_by_haystack_only_keywords() {
         assert!(result_ids("theme").contains(&("Appearance", "appearance.theme")));
-        // "gelap" is in no title in either language; it only
-        // exists in the Theme row's keyword haystack.
-        assert!(result_ids("gelap").contains(&("Appearance", "appearance.theme")));
+        // "nord" is in no title; it only exists in the Theme
+        // row's keyword haystack.
+        assert!(result_ids("nord").contains(&("Appearance", "appearance.theme")));
         // Matching trims the query and ignores case.
-        assert!(result_ids("  GeLaP ").contains(&("Appearance", "appearance.theme")));
+        assert!(result_ids("  NoRd ").contains(&("Appearance", "appearance.theme")));
     }
 
     #[test]
@@ -2000,9 +1834,57 @@ mod tests {
         assert!(result_ids("defense").contains(&("Privacy & Security", "privacy.defense_mode")));
         assert!(result_ids("status privacy")
             .contains(&("Privacy & Security", "privacy.status_privacy")));
-        assert!(
-            result_ids("pengecualian").contains(&("Privacy & Security", "privacy.status_privacy"))
+        assert!(result_ids("audience").contains(&("Privacy & Security", "privacy.status_privacy")));
+    }
+
+    #[test]
+    fn removed_contributors_row_is_not_searchable() {
+        // The About page dropped its Contributors row (it
+        // repeated the Repository link), but the registry
+        // entry stayed behind: search offered a result whose
+        // activation switched the page and armed a highlight
+        // for a row that does not exist. The entry is gone;
+        // the queries that used to find it, in both
+        // languages, must not surface it.
+        for query in ["contributors", "kontributor", "solo project"] {
+            assert!(
+                !result_ids(query).iter().any(|(_, id)| *id == "about.contributors"),
+                "the removed row must not surface for {query:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_registry_entry_is_painted_by_a_page() {
+        // The registry's contract (see SettingEntry): entries
+        // exist only for rows the pages actually render, and
+        // a search activation highlights the row through the
+        // id the page paints. An entry no page paints is a
+        // dead result: the jump switches the page and arms a
+        // highlight nothing ever shows or consumes. The
+        // painted ids live in the page sources (the Shortcuts
+        // page paints the ids from the SHORTCUTS table, so
+        // that file is part of the corpus).
+        let corpus = concat!(
+            include_str!("about.rs"),
+            include_str!("appearance.rs"),
+            include_str!("blocked.rs"),
+            include_str!("business.rs"),
+            include_str!("chats.rs"),
+            include_str!("notifications.rs"),
+            include_str!("privacy.rs"),
+            include_str!("shortcuts.rs"),
+            include_str!("storage.rs"),
+            include_str!("../shortcuts.rs"),
         );
+        for entry in SETTINGS_REGISTRY {
+            let quoted = format!("\"{}\"", entry.id);
+            assert!(
+                corpus.contains(&quoted),
+                "registry entry {} is painted by no settings page",
+                entry.id
+            );
+        }
     }
 
     #[test]
@@ -2010,9 +1892,9 @@ mod tests {
         // The Features switch rows are gone (the features
         // are built in), so their registry entries went
         // with them; the queries that used to find the
-        // switches must not surface them. The GIF configuration
-        // rows that stayed are still searchable (see the
-        // gif_limit registry test below).
+        // switches must not surface them. The GIF search
+        // rows went with the feature itself, so its switch
+        // query must not surface anything either.
         for (query, id) in
             [("markdown", "export-chat"), ("stickers", "stickers"), ("gif search", "giphy")]
         {
@@ -2052,7 +1934,7 @@ mod tests {
         // document, and the window always used the system
         // decorations. The row and this registry entry were
         // removed together; these are the queries that used to
-        // find it, in both languages.
+        // find it.
         for query in ["custom title bar", "titlebar", "bilah judul kustom", "window controls"] {
             assert!(
                 !result_ids(query).iter().any(|(_, id)| *id == "appearance.title_bar"),
@@ -2090,53 +1972,6 @@ mod tests {
         // the label is exactly the workspace version the
         // updater compares against.
         assert_eq!(version_label(), env!("CARGO_PKG_VERSION"));
-    }
-
-    #[test]
-    fn rating_labels_are_human_and_stored_values_unchanged() {
-        // The dropdown renders labels; the stored GIPHY codes
-        // are what `giphy::fetch_params` validates and what
-        // gets written back, so the mapping is display-only.
-        assert_eq!(super::features::rating_label("g"), "General");
-        assert_eq!(super::features::rating_label("pg"), "PG");
-        assert_eq!(super::features::rating_label("pg-13"), "PG-13");
-        assert_eq!(super::features::rating_label("r"), "R");
-        // An unknown stored value renders as the default's
-        // label, matching the fallback in fetch_params.
-        assert_eq!(super::features::rating_label("bogus"), "General");
-    }
-
-    #[test]
-    fn gif_limit_registry_entry_uses_the_search_name() {
-        // The row was renamed from "Results per fetch" to
-        // "Results per search"; the registry entry (the search
-        // index's single source of truth) carries the new title
-        // in both languages, and the old name finds nothing.
-        let entry = SETTINGS_REGISTRY.iter().find(|e| e.id == "features.gif_limit").unwrap();
-        assert_eq!(entry.title_en, "Results per search");
-        assert_eq!(entry.title_id, "Hasil per pencarian");
-        assert!(result_ids("results per search").contains(&("Features", "features.gif_limit")));
-        assert!(settings_search_results("results per fetch").is_empty());
-        assert!(result_ids("pencarian").contains(&("Features", "features.gif_limit")));
-    }
-
-    #[test]
-    fn advanced_disclosure_starts_collapsed_and_holds_the_sliders() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let app = App::new(Args::parse(), &ctx);
-        assert!(!app.appearance_advanced_open, "the disclosure is collapsed by default");
-        // Only the two calibration sliders live under it;
-        // every other Appearance row stays on the page surface.
-        assert!(super::appearance::advanced_contains("appearance.saturation"));
-        assert!(super::appearance::advanced_contains("appearance.contrast"));
-        assert!(!super::appearance::advanced_contains("appearance.theme"));
-        assert!(!super::appearance::advanced_contains("appearance.motion"));
-        // And both sliders stay searchable while collapsed:
-        // the registry entries are the index, the page opens
-        // the disclosure when a jump targets them.
-        assert!(result_ids("saturation").contains(&("Appearance", "appearance.saturation")));
-        assert!(result_ids("contrast").contains(&("Appearance", "appearance.contrast")));
     }
 
     #[test]

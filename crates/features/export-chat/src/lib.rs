@@ -36,10 +36,7 @@ pub fn export_markdown(chat: &Chat, messages: &[Message], exported_at: &str) -> 
     if !chat.subtitle.is_empty() {
         out.push_str(&format!("_{}_\n\n", chat.subtitle));
     }
-    out.push_str(&format!(
-        "Exported by ZapRust · {exported_at} · {} messages\n\n---\n\n",
-        messages.len()
-    ));
+    out.push_str(&format!("{exported_at} · {} messages\n\n---\n\n", messages.len()));
     for msg in messages {
         if msg.kind == MessageKind::System {
             out.push_str(&format!("> _{}_\n\n", msg.body));
@@ -67,11 +64,7 @@ pub fn export_markdown(chat: &Chat, messages: &[Message], exported_at: &str) -> 
 pub fn export_text(chat: &Chat, messages: &[Message], exported_at: &str) -> String {
     let messages: Vec<&Message> = messages.iter().filter(|m| !m.is_view_once()).collect();
     let mut out = String::new();
-    out.push_str(&format!(
-        "{}, exported by ZapRust · {exported_at} · {} messages\n\n",
-        chat.title,
-        messages.len()
-    ));
+    out.push_str(&format!("{} · {exported_at} · {} messages\n\n", chat.title, messages.len()));
     for msg in messages {
         if msg.kind == MessageKind::System {
             out.push_str(&format!("--- {} ---\n", msg.body));
@@ -139,6 +132,7 @@ fn body_text(msg: &Message) -> String {
         MessageKind::Order { item_count, .. } => format!("[order: {item_count} items]"),
         MessageKind::Sticker => "[sticker]".to_string(),
         MessageKind::Unsupported { label } => format!("[unsupported message: {label}]"),
+        MessageKind::Unavailable => core::model::UNDECRYPTABLE_PLACEHOLDER.to_string(),
     };
     if msg.edited {
         text.push_str(" (edited)");
@@ -195,7 +189,10 @@ mod tests {
         let msgs = vec![edited, deleted, retained];
         let md = export_markdown(&chats[0], &msgs, "2026-11-14");
         // Metadata header: chat name, export date, message count.
-        assert!(md.contains("Exported by ZapRust · 2026-11-14 · 3 messages"), "{md}");
+        // No brand stamp: the official client's export files
+        // carry no attribution line.
+        assert!(md.contains("2026-11-14 · 3 messages"), "{md}");
+        assert!(!md.contains("ZapRust"), "brand stamp in the export: {md}");
         // Order is preserved.
         let a = md.find("schedule moved").expect("first");
         let b = md.find("this message was deleted").expect("second");
@@ -213,6 +210,24 @@ mod tests {
     }
 
     #[test]
+    fn an_undecryptable_message_exports_as_the_placeholder_sentence() {
+        use core::model::MessageKind;
+        let chats = demo_chats();
+        let mut lost = Message::theirs(20, "Sarah", "", "10:20");
+        lost.kind = MessageKind::Unavailable;
+        let text = Message::theirs(21, "Sarah", "see you at eight", "10:21");
+        let msgs = vec![lost, text];
+        let md = export_markdown(&chats[0], &msgs, "2026-11-14");
+        // The placeholder is a real row of the conversation
+        // (it is not view-once content): it exports as the
+        // standard sentence, and the count includes it.
+        assert!(md.contains("2 messages"), "{md}");
+        assert!(md.contains(core::model::UNDECRYPTABLE_PLACEHOLDER), "{md}");
+        let txt = export_text(&chats[0], &msgs, "2026-11-14");
+        assert!(txt.contains(core::model::UNDECRYPTABLE_PLACEHOLDER), "{txt}");
+    }
+
+    #[test]
     fn view_once_media_is_excluded_from_exports() {
         use core::model::MessageKind;
         let chats = demo_chats();
@@ -227,7 +242,8 @@ mod tests {
         let msgs = vec![vo_photo, vo_video, photo, text];
         let md = export_markdown(&chats[0], &msgs, "2026-11-14");
         // Only the ordinary photo and the text message are exported.
-        assert!(md.contains("Exported by ZapRust · 2026-11-14 · 2 messages"), "{md}");
+        assert!(md.contains("2026-11-14 · 2 messages"), "{md}");
+        assert!(!md.contains("ZapRust"), "brand stamp in the export: {md}");
         assert!(md.contains("[photo: hello]"), "{md}");
         assert!(md.contains("see you at eight"), "{md}");
         // No trace of the view-once messages: no caption, no

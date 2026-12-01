@@ -224,16 +224,23 @@ pub enum MessageKind {
     /// are fetched on demand like a photo's, through the sticker
     /// fetch path.
     Sticker,
-    /// A message whose content this client cannot render. It
-    /// still files as a real message bubble (sender, timestamp,
-    /// an explicit not-supported line), because it is a message
-    /// someone sent; the label names the payload kind the
-    /// translation identified, and the message body holds the
-    /// same label for previews and search.
+    /// A message whose content this client cannot render. In
+    /// the conversation it reads as one quiet centered system
+    /// line carrying the not-supported notice, the official
+    /// client's form for such a message: no participant bubble,
+    /// no sender header, no per-kind subtitle. The label names
+    /// the payload kind the translation identified, and the
+    /// message body holds the same label for previews, search
+    /// and export, so what arrived stays identifiable there.
     Unsupported {
         /// The payload kind's label (e.g. "Template message").
         label: String,
     },
+    /// A message whose content could not be decrypted: a
+    /// placeholder, not content. It carries no body; the
+    /// bubble paints the standard undecryptable notice, and
+    /// no surface may quote, copy, or search it as content.
+    Unavailable,
     /// A centred system notice (encryption notice, member joined, …).
     System,
 }
@@ -500,6 +507,8 @@ impl Message {
     pub fn preview_text(&self) -> String {
         if self.deleted {
             "This message was deleted".to_owned()
+        } else if self.kind == MessageKind::Unavailable {
+            UNDECRYPTABLE_PLACEHOLDER.to_owned()
         } else if self.is_view_once() {
             VIEW_ONCE_PREVIEW.to_owned()
         } else {
@@ -538,6 +547,15 @@ pub const EPHEMERAL_OPTIONS: [u32; 4] = [0, 86_400, 604_800, 7_776_000];
 /// displayed solely with the media itself, in the viewer, so
 /// no other surface may ever carry it.
 pub const VIEW_ONCE_PREVIEW: &str = "View once";
+
+/// The only text an undecryptable message may contribute to
+/// glanceable surfaces (chat-list previews, notification
+/// bodies, exports): the standard placeholder sentence the
+/// bubble itself paints (in the app's locale there; this
+/// canonical form serves the surfaces that carry no locale,
+/// the same split as the deleted placeholder above).
+pub const UNDECRYPTABLE_PLACEHOLDER: &str =
+    "This message could not be decrypted. It may arrive again when your phone reconnects.";
 
 /// Ids of the messages in `messages` whose disappearing timer has
 /// run out at `now` (unix seconds). Pure: the caller supplies the
@@ -1777,6 +1795,22 @@ mod tests {
         timed.expires_at = 1_000;
         assert_eq!(timed.preview_text(), "gone soon");
         assert_eq!(Message::theirs(5, "Sarah", "hello", "10:04").preview_text(), "hello");
+    }
+
+    #[test]
+    fn preview_text_of_an_undecryptable_message_is_the_placeholder() {
+        // The placeholder kind carries no body at all; the
+        // one text it may contribute to glanceable surfaces
+        // is the standard sentence, derived from the kind.
+        let mut lost = Message::theirs(1, "Sarah", "", "10:00");
+        lost.kind = MessageKind::Unavailable;
+        assert_eq!(lost.preview_text(), UNDECRYPTABLE_PLACEHOLDER);
+        // Even a body smuggled onto the row (an archive written
+        // by an older build, which stored the sentence as text)
+        // never previews: the kind governs, not the body.
+        let mut legacy = Message::theirs(2, "Sarah", "anything at all", "10:01");
+        legacy.kind = MessageKind::Unavailable;
+        assert_eq!(legacy.preview_text(), UNDECRYPTABLE_PLACEHOLDER);
     }
 
     #[test]

@@ -1,16 +1,16 @@
-//! Portrait mode: the native phone arrangement for windows
-//! that are single-pane territory and taller than wide (see
-//! `LayoutMode::Portrait` in state.rs). The rail gives way to
-//! a floating bottom navigation bar with the four phone tabs
-//! (Chat, Updates, Communities, Calls); the chat list grows a
-//! phone header, an archived row and a new-chat FAB
-//! (chat_list.rs); the Calls tab is re-sliced to the phone
-//! reference (calls.rs); and content (an open conversation, a
-//! community home) plus the non-tab pages (Starred, Archived,
-//! Settings) take the full screen with the bar hidden, the way
-//! a phone app behaves. Landscape and square single-pane
-//! windows keep the rail shell; nothing here
-//! draws outside portrait mode.
+//! The single-pane phone arrangement: in every single-pane
+//! window (see `LayoutMode` in state.rs) the rail gives way
+//! to a floating bottom navigation bar with the four phone
+//! tabs (Chat, Updates, Communities, Calls), and the chat
+//! list grows a phone header and an archived row
+//! (chat_list.rs). Portrait windows (taller than wide) go one
+//! step further: a new-chat FAB floats over the chat list,
+//! and the Calls tab is re-sliced to the phone reference
+//! (calls.rs). Content (an open conversation, a community
+//! home) plus the non-tab pages (Starred, Archived, Settings)
+//! take the full screen with the bar hidden, the way a phone
+//! app behaves. Two-pane windows keep the rail shell; the bar
+//! never draws there.
 
 use crate::state::{App, Screen};
 use crate::theme::rgb;
@@ -96,12 +96,13 @@ fn fab_rect(content: Rect, size: f32) -> Rect {
 
 impl App {
     /// Whether the bottom navigation bar is on screen this
-    /// frame: portrait mode, on one of the tab screens, with no
-    /// full-screen content over it. An open conversation or
-    /// community home hides the bar; so do Starred, Archived
-    /// and Settings, which are full-screen pages, not tabs.
+    /// frame: single-pane mode, on one of the tab screens,
+    /// with no full-screen content over it. An open
+    /// conversation or community home hides the bar; so do
+    /// Starred, Archived and Settings, which are full-screen
+    /// pages, not tabs.
     pub(crate) fn bottom_nav_visible(&self) -> bool {
-        self.portrait
+        self.single_pane
             && !self.content_visible()
             && matches!(
                 self.screen,
@@ -189,10 +190,11 @@ impl App {
                         Screen::Chats,
                         BottomTab {
                             key: "nav.chats",
-                            icon: crate::icons::Icon::Chat,
+                            icon: crate::icons::Icon::ChatLines,
                             label: crate::i18n::t("nav.chats"),
                             selected: chats_selected,
                             badge: unread,
+                            dot: false,
                         },
                     ),
                     (
@@ -203,6 +205,7 @@ impl App {
                             label: crate::i18n::t("nav.updates"),
                             selected: self.screen == Screen::Updates,
                             badge: 0,
+                            dot: self.updates_has_unviewed(),
                         },
                     ),
                     (
@@ -213,6 +216,7 @@ impl App {
                             label: crate::i18n::t("nav.communities"),
                             selected: self.screen == Screen::Communities,
                             badge: 0,
+                            dot: false,
                         },
                     ),
                     (
@@ -223,6 +227,7 @@ impl App {
                             label: crate::i18n::t("nav.calls"),
                             selected: self.screen == Screen::Calls,
                             badge: 0,
+                            dot: false,
                         },
                     ),
                 ];
@@ -238,9 +243,9 @@ impl App {
     }
 
     /// The new-chat floating action button: floats at the chat
-    /// list's bottom right, above the floating bar. It triggers
-    /// the chat list header's own compose action (the
-    /// create-group dialog state), never a second flow.
+    /// list's bottom right, above the floating bar. It opens
+    /// the unified new-chat popup, the same flow the chat list
+    /// header's compose action opens, never a second flow.
     pub(crate) fn draw_new_chat_fab(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let motion = self.motion;
@@ -272,10 +277,10 @@ impl App {
                     clicked = true;
                 }
                 resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .on_hover_text(crate::i18n::t("chats.new_group"));
+                    .on_hover_text(crate::i18n::t("chats.new_chat"));
             });
         if clicked {
-            self.groups.create_open = true;
+            self.new_chat.open = true;
         }
     }
 
@@ -366,13 +371,16 @@ struct BottomTab<'a> {
     label: String,
     selected: bool,
     badge: u32,
+    dot: bool,
 }
 
 /// One bottom navigation tab, painted inside its slot of the
 /// floating bar: the icon on a filled pill while selected
 /// (the reference bar's dark accent lozenge), the label under
-/// it (semibold while selected), and an unread count pill at
-/// the icon's top right, in the chat row badge's language.
+/// it (semibold while selected), an unread count pill at the
+/// icon's top right in the chat row badge's language, or the
+/// unviewed dot where the tab's state is a marker, not a
+/// count.
 /// Everything is positioned from the slot rect, so a tab can
 /// never drift out of the bar. The icon pops once when the tab
 /// is activated (the switch itself is instant; the pop is
@@ -385,7 +393,7 @@ fn bottom_tab(
     slot: Rect,
     tab: BottomTab<'_>,
 ) -> bool {
-    let BottomTab { key, icon, label, selected, badge: badge_count } = tab;
+    let BottomTab { key, icon, label, selected, badge: badge_count, dot } = tab;
     let label = label.as_str();
     let response = ui.interact(slot, egui::Id::unique(("portrait_tab", key)), Sense::click());
     let clicked = response.clicked();
@@ -459,6 +467,12 @@ fn bottom_tab(
             false,
             1.0,
         );
+    }
+    if dot {
+        // The unviewed dot at the icon's top right: a plain
+        // accent disc, the reference bar's marker for a tab
+        // with unseen content and no count to show.
+        ui.painter().circle_filled(icon_center + Vec2::new(13.0, -9.0), 4.5, rgb(t.accent));
     }
     let (label_font, label_color) = if selected {
         (crate::theme::semibold(10.0), rgb(t.text_primary))

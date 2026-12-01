@@ -9,7 +9,11 @@
 //! connection came up are history and never queue at all (the
 //! gate itself lives here, the queueing call site in live.rs),
 //! and whatever survives a drain is coalesced to at most one
-//! popup per chat plus a hard cap. The firing half hands popups
+//! popup per chat plus a hard cap. A chat that stays archived
+//! (the keep-archived rule) never pops up either, matching
+//! WhatsApp's own rule for archived chats; the one exception
+//! WhatsApp keeps, a group message that mentions the account
+//! holder, still notifies. The firing half hands popups
 //! to a single worker thread (notify-rust) over a bounded
 //! channel; a missing notification daemon or a headless session
 //! makes it a silent no-op, never an error the user sees.
@@ -47,6 +51,18 @@ pub(crate) struct NotifyRequest {
     /// preview toggle says. The chat's existence behind the
     /// lock code is itself protected content.
     pub locked: bool,
+    /// Whether the chat is archived at queue time. The
+    /// keep-archived rule runs before queueing, so a chat the
+    /// arrival itself unarchived (keep-archived off) is not
+    /// archived here and notifies normally; only a chat that
+    /// stays archived is silenced, per WhatsApp's rule that
+    /// archived chats do not notify.
+    pub archived: bool,
+    /// Whether the message mentions the account holder (the
+    /// wire's mentioned JIDs against the account's own JIDs).
+    /// WhatsApp's one exception to the archived silence: a
+    /// mention in an archived group still notifies.
+    pub mentions_me: bool,
 }
 
 /// The user's notification settings, copied out of App state.
@@ -119,8 +135,9 @@ pub(crate) fn is_history(message_ts: i64, connected_at: Option<i64>) -> bool {
 pub(crate) const MAX_POPUPS_PER_DRAIN: usize = 3;
 
 /// Turns a drained request queue into the popups to fire:
-/// settings filtering first (a muted or toggled-off chat never
-/// contributes, not even to a count), then one popup per chat
+/// settings filtering first (a muted, toggled-off or
+/// still-archived chat never contributes, not even to a
+/// count), then one popup per chat
 /// in first-appearance order, a per-chat count summary when
 /// several of its messages landed together, and one combined
 /// summary for whatever exceeds [`MAX_POPUPS_PER_DRAIN`].
@@ -131,6 +148,15 @@ pub(crate) fn plan_popups(
 ) -> Vec<(String, String)> {
     let mut groups: Vec<(&NotifyRequest, usize)> = Vec::new();
     for req in requests {
+        // WhatsApp's archived rule, applied to messages only:
+        // a chat that stays archived never pops up, and its
+        // messages do not even contribute to a count, unless
+        // the message mentions the account holder. Calls do
+        // not pass through here; archive organizes the list,
+        // it does not silence ringing (mute and block do).
+        if req.archived && !req.mentions_me {
+            continue;
+        }
         if !should_notify(settings, req, looking_at == Some(req.chat_id)) {
             continue;
         }
@@ -277,6 +303,8 @@ mod tests {
             sender: None,
             body: "hello there".to_owned(),
             locked: false,
+            archived: false,
+            mentions_me: false,
         }
     }
 
@@ -341,6 +369,27 @@ mod tests {
             vec![("ZapRust".to_owned(), "2 new messages".to_owned())],
             "even the coalesced count popup hides the chat's title"
         );
+    }
+
+    #[test]
+    fn archived_chat_stays_silent_unless_it_mentions_me() {
+        let mut r = req(ChatKind::Dm);
+        r.archived = true;
+        let popups = plan_popups(settings(), std::slice::from_ref(&r), None);
+        assert!(popups.is_empty(), "a chat that stays archived never pops up");
+        // A burst in the archived chat contributes nothing,
+        // not even to another chat's overflow count.
+        let mut other = req(ChatKind::Dm);
+        other.chat_id = 8;
+        let popups = plan_popups(settings(), &[r.clone(), r.clone(), other], None);
+        assert_eq!(popups.len(), 1, "only the unarchived chat pops up: {popups:?}");
+        // WhatsApp's exception: a mention of the account
+        // holder in an archived group still notifies.
+        let mut g = req(ChatKind::Group);
+        g.archived = true;
+        g.mentions_me = true;
+        let popups = plan_popups(settings(), std::slice::from_ref(&g), None);
+        assert_eq!(popups.len(), 1, "a mention in an archived group still notifies");
     }
 
     #[test]

@@ -99,6 +99,8 @@
 "chats.search_contacts" = "Search contacts"
 "chats.search_name_number_username" = "Search name, number, or @username"
 "chats.new_contact_row" = "New contact"
+"chats.phone_number" = "Phone number"
+"chats.enter_phone_start" = "Enter a phone number to start a chat"
 "chats.message_yourself" = "Message yourself"
 "chats.no_contacts" = "No contacts found"
 "chat.loading_older" = "Loading older messages..."

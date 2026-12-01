@@ -1382,10 +1382,12 @@ impl App {
         let mut open_group = false;
         let mut open_form = false;
         let mut open_community = false;
+        let mut open_dialpad = false;
         let mut open_self = false;
         let mut picked: Option<crate::state::NewChatContact> = None;
         let mut message = false;
         let mut save = false;
+        let mut dial_start = false;
         if root.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
             // Escape leaves one level at a time: a sub-step
             // returns to the picker, the picker closes.
@@ -1429,12 +1431,55 @@ impl App {
                         crate::state::NewChatStep::ContactForm => {
                             crate::i18n::t("chats.new_contact_title")
                         }
+                        crate::state::NewChatStep::Dialpad => crate::i18n::t("chats.phone_number"),
                     };
                     ui.label(
                         RichText::new(title)
                             .font(crate::theme::medium(15.0))
                             .color(rgb(t.text_primary)),
                     );
+                    if step == crate::state::NewChatStep::Picker {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            // The dialpad button: a 3x3 dot grid,
+                            // painted (the bundled icon font has
+                            // no dialpad glyph in its subset).
+                            let (rect, resp) =
+                                ui.allocate_exact_size(Vec2::splat(32.0), egui::Sense::click());
+                            let hov =
+                                crate::anim::hover_factor(ui, "new_chat_dialpad", resp.hovered());
+                            if hov > 0.001 {
+                                ui.painter().circle_filled(
+                                    rect.center(),
+                                    16.0,
+                                    crate::theme::glass_wash(
+                                        t,
+                                        t.bg_panel_alt,
+                                        (hov * 115.0) as u8,
+                                    ),
+                                );
+                            }
+                            let c = rect.center();
+                            for row in 0..3 {
+                                for col in 0..3 {
+                                    ui.painter().circle_filled(
+                                        egui::pos2(
+                                            c.x + (col as f32 - 1.0) * 7.0,
+                                            c.y + (row as f32 - 1.0) * 7.0,
+                                        ),
+                                        1.8,
+                                        rgb(t.text_primary),
+                                    );
+                                }
+                            }
+                            if resp
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(crate::i18n::t("chats.phone_number"))
+                                .clicked()
+                            {
+                                open_dialpad = true;
+                            }
+                        });
+                    }
                 });
                 ui.add_space(SP_2);
                 match step {
@@ -1450,6 +1495,9 @@ impl App {
                     crate::state::NewChatStep::ContactForm => {
                         let width = ui.available_width() + 20.0;
                         self.new_chat_form_body(ui, t, width, &mut back, &mut message, &mut save);
+                    }
+                    crate::state::NewChatStep::Dialpad => {
+                        self.new_chat_dialpad_body(ui, t, &mut dial_start);
                     }
                 }
             });
@@ -1475,6 +1523,9 @@ impl App {
             self.screen = crate::state::Screen::Communities;
             self.community_create_open = true;
         }
+        if open_dialpad {
+            self.new_chat.step = crate::state::NewChatStep::Dialpad;
+        }
         if open_self {
             self.open_new_chat_self();
         }
@@ -1486,6 +1537,11 @@ impl App {
         }
         if save {
             self.do_new_contact_save();
+        }
+        if dial_start {
+            // The dialpad's confirm: the same start-by-number
+            // lookup the contact form's Message action runs.
+            self.do_new_contact_message();
         }
         if back {
             // Back abandons what the sub-step started: an
@@ -1692,6 +1748,182 @@ impl App {
         }
     }
 
+    /// The new-chat panel's dialpad step: a number input with
+    /// the accent outline, the start-a-chat subtitle, and the
+    /// full on-screen keypad (digits with their letter groups,
+    /// '+', 0, backspace). Keys append to the input; Enter in
+    /// the input (its confirm affordance) starts the chat
+    /// through the same number lookup the contact form's
+    /// Message action runs, reported through `start`.
+    fn new_chat_dialpad_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        start: &mut bool,
+    ) {
+        // The number input: a rounded field with the green
+        // outline, the native dialpad construction.
+        let width = ui.available_width();
+        let frame = egui::Frame::new()
+            .stroke(egui::Stroke::new(1.5, rgb(t.accent)))
+            .corner_radius(egui::CornerRadius::same(10))
+            .inner_margin(egui::Margin::symmetric(12, 10));
+        let shown = frame.show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.new_chat.phone)
+                    .id(egui::Id::unique("new_chat_dialpad_input"))
+                    .hint_text(crate::i18n::t("chats.phone_number"))
+                    .font(egui::FontId::proportional(15.0))
+                    .frame(egui::Frame::NONE)
+                    .desired_width(width - 24.0),
+            )
+        });
+        if shown.inner.lost_focus()
+            && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter))
+            && self.new_chat.phone.chars().filter(char::is_ascii_digit).count() >= 7
+        {
+            *start = true;
+        }
+        ui.add_space(SP_2);
+        ui.vertical_centered(|ui| {
+            ui.label(
+                RichText::new(crate::i18n::t("chats.enter_phone_start"))
+                    .size(13.0)
+                    .color(rgb(t.text_secondary)),
+            );
+        });
+        if self.new_chat.checking.is_some() {
+            ui.add_space(SP_1);
+            crate::widgets::loading_row(
+                ui,
+                &crate::i18n::t("chats.checking_number"),
+                14.0,
+                t.text_secondary,
+            );
+        }
+        if let Some(phone) = &self.new_chat.not_found {
+            ui.add_space(SP_1);
+            ui.label(
+                RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
+                    .size(12.0)
+                    .color(rgb(t.text_secondary)),
+            );
+        }
+        if let Some(error) = &self.new_chat.error {
+            ui.add_space(SP_1);
+            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+        }
+        if !self.live_mode {
+            ui.add_space(SP_1);
+            ui.label(
+                RichText::new(crate::i18n::t("chats.new_chat_live_only"))
+                    .size(10.0)
+                    .color(rgb(t.text_faint)),
+            );
+        }
+        ui.add_space(SP_2);
+        // The keypad: three columns, digits carrying their
+        // letter groups, then '+', 0 and backspace.
+        const KEYS: [(&str, &str); 12] = [
+            ("1", ""),
+            ("2", "ABC"),
+            ("3", "DEF"),
+            ("4", "GHI"),
+            ("5", "JKL"),
+            ("6", "MNO"),
+            ("7", "PQRS"),
+            ("8", "TUV"),
+            ("9", "WXYZ"),
+            ("+", ""),
+            ("0", ""),
+            ("<", ""),
+        ];
+        let mut pressed: Option<&str> = None;
+        for row in KEYS.chunks(3) {
+            ui.columns(3, |cols| {
+                for (col, (main, sub)) in cols.iter_mut().zip(row.iter()) {
+                    let (rect, resp) = col.allocate_exact_size(
+                        Vec2::new(col.available_width(), 64.0),
+                        egui::Sense::click(),
+                    );
+                    let hov =
+                        crate::anim::hover_factor(col, ("dialpad_key", *main), resp.hovered());
+                    if hov > 0.001 {
+                        col.painter().rect_filled(
+                            rect,
+                            egui::CornerRadius::same(8),
+                            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
+                        );
+                    }
+                    let center = rect.center();
+                    if *main == "<" {
+                        // Backspace: a tag outline with an X,
+                        // painted (no glyph in the icon subset).
+                        let outline = egui::Rect::from_center_size(center, Vec2::new(26.0, 18.0));
+                        let stroke = egui::Stroke::new(1.5, rgb(t.text_primary));
+                        let tip = egui::pos2(outline.left() - 6.0, center.y);
+                        col.painter()
+                            .line_segment([egui::pos2(outline.left(), outline.top()), tip], stroke);
+                        col.painter().line_segment(
+                            [tip, egui::pos2(outline.left(), outline.bottom())],
+                            stroke,
+                        );
+                        col.painter().rect_stroke(
+                            egui::Rect::from_min_max(
+                                egui::pos2(outline.left(), outline.top()),
+                                outline.max,
+                            ),
+                            egui::CornerRadius::same(3),
+                            stroke,
+                            egui::StrokeKind::Outside,
+                        );
+                        let x = 4.5;
+                        col.painter().line_segment(
+                            [
+                                egui::pos2(center.x - x + 3.0, center.y - x),
+                                egui::pos2(center.x + x + 3.0, center.y + x),
+                            ],
+                            stroke,
+                        );
+                        col.painter().line_segment(
+                            [
+                                egui::pos2(center.x - x + 3.0, center.y + x),
+                                egui::pos2(center.x + x + 3.0, center.y - x),
+                            ],
+                            stroke,
+                        );
+                    } else {
+                        col.painter().text(
+                            egui::pos2(center.x, center.y - 6.0),
+                            Align2::CENTER_CENTER,
+                            main,
+                            egui::FontId::proportional(24.0),
+                            rgb(t.text_primary),
+                        );
+                        if !sub.is_empty() {
+                            col.painter().text(
+                                egui::pos2(center.x, center.y + 14.0),
+                                Align2::CENTER_CENTER,
+                                sub,
+                                egui::FontId::proportional(11.0),
+                                rgb(t.text_secondary),
+                            );
+                        }
+                    }
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        pressed = Some(main);
+                    }
+                }
+            });
+        }
+        if let Some(key) = pressed {
+            if key == "<" {
+                self.new_chat.phone.pop();
+            } else {
+                self.new_chat.phone.push_str(key);
+            }
+        }
+    }
     /// The new-chat popup's new-contact form step: the phone
     /// number, the first name and surname, the also-save-to-
     /// phone switch, and the Cancel / Message / Save contact

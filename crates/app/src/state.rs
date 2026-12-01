@@ -1475,6 +1475,8 @@ pub(crate) enum NewChatStep {
     Picker,
     /// The new-contact form.
     ContactForm,
+    /// The phone-number dialpad.
+    Dialpad,
 }
 
 /// One row of the new-chat popup's contact list: a person the

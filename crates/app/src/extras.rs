@@ -214,14 +214,11 @@ impl App {
             // the render scale outside the offered range.
             self.zoom_percent = (z as u32).clamp(80, 120);
         }
-        // The dragged list-panel split position: clamped to
-        // the panel's bounds, the same range the splitter
-        // drag applies, so a hand-edited file cannot park the
-        // split outside them. An absent key is the automatic
-        // width budget.
-        self.list_panel_pref = v["list_panel_width"]
-            .as_f64()
-            .map(|w| (w as f32).clamp(crate::state::LIST_PANEL_MIN, crate::state::LIST_PANEL_MAX));
+        // A stored "list_panel_width" key (written while the
+        // list split could be dragged) is a retired key now:
+        // the panel width is fixed at the measured native
+        // width, so it is never read, and the next save drops
+        // it.
         // The theme choice: ThemeId's own deserialization
         // maps retired palette names and anything unrecognized
         // onto Dark instead of failing, so any string the file
@@ -443,10 +440,10 @@ impl App {
             // the legacy copy older builds wrote, on the next
             // save.
             "motion": self.motion.as_str(),
-            // The dragged list-panel split position: null
-            // while the user has never dragged, which the
-            // loader reads as the automatic width budget.
-            "list_panel_width": self.list_panel_pref,
+            // No "list_panel_width" here: the panel width is
+            // fixed, so there is no split position to write;
+            // a stored key from older builds is ignored by
+            // the loader and scrubbed on this save.
             "update_last_check": self.update.last_check,
             "update_auto_check": self.update.auto_check,
             // No "features" here: the features

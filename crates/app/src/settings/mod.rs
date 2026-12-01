@@ -767,10 +767,7 @@ impl App {
         // area on its right shows the picked row's page, or
         // the empty conversation placeholder until a row is
         // picked (the native landing state).
-        let width = crate::state::effective_list_width(
-            root.ctx().content_rect().width(),
-            self.list_panel_pref,
-        );
+        let width = crate::state::LIST_PANEL_WIDTH;
         let panel = egui::Panel::left("settings_panel")
             .exact_size(width)
             .frame(

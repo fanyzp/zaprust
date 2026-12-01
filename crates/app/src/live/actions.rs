@@ -539,7 +539,10 @@ impl crate::state::App {
     /// standard section 24): 8 hours, 1 week, or always. The
     /// mirror updates at once with the end the wire will carry;
     /// the per-second tick lifts a timed mute when its end
-    /// passes, and the archive row persists both fields.
+    /// passes, and the archive row persists both fields. No UI
+    /// caller today (see [`MuteChoice`]): the mute tests drive
+    /// it, and the info-panel work owns its future entry point.
+    #[allow(dead_code)]
     pub(crate) fn apply_mute_for(&mut self, chat_id: u64, choice: MuteChoice) {
         let now = unix_now_secs();
         let (until, action) = match choice {

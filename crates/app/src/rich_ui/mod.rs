@@ -226,9 +226,25 @@ impl App {
         self.reaction_picker_id = None;
     }
 
-    /// Starts editing one of my own text messages.
+    /// Starts editing one of my own text messages. An echo
+    /// whose send has not settled (still Sending, or Failed)
+    /// cannot be edited: the message does not exist on the
+    /// server yet (or never landed), and the edit command is
+    /// not routed through the chat's send queue, so it would
+    /// race the queued original or name a nonexistent
+    /// message, leaving the local apply with nothing honest
+    /// behind it. The context menu hides Edit for the same
+    /// states; this is the backstop behind that gate. A
+    /// settled message never returns to these states, so an
+    /// edit armed here can never rot underneath the composer.
     pub(crate) fn start_edit(&mut self, msg_id: u64) {
         if let Some(msg) = self.conversation.iter().find(|m| m.id == msg_id) {
+            if matches!(
+                msg.delivery,
+                Some(core::model::Delivery::Sending | core::model::Delivery::Failed)
+            ) {
+                return;
+            }
             self.composer.draft = msg.body.clone();
             self.composer.editing_id = Some(msg_id);
         }
@@ -310,11 +326,12 @@ impl App {
     }
 
     /// Parks a message deletion in the house confirmation
-    /// modal: the context menu's delete
-    /// rows ask here, for the submenu flyout and the
-    /// collapsed single row alike, and only the modal's
-    /// confirm button performs the deletion, so the click
-    /// that asked can never be the click that fires it.
+    /// modal: the context menu's single-form delete rows ask
+    /// here, and only the modal's confirm button performs the
+    /// deletion, so the click that asked can never be the
+    /// click that fires it. (The both-forms case never lands
+    /// here: its choice dialog performs the picked form
+    /// itself, like the official client's delete dialog.)
     pub(crate) fn request_delete_message(&mut self, msg_id: u64, everyone: bool) {
         self.ui_confirm = Some(if everyone {
             UiConfirm::DeleteMessageEveryone { msg_id }
@@ -689,12 +706,12 @@ impl App {
         self.draw_new_chat_dialog(ctx);
         self.draw_ui_confirm(ctx);
         self.draw_context_menu(ctx);
+        self.draw_menu_choice(ctx);
         self.draw_forward_picker(ctx);
         self.draw_reaction_picker(ctx);
         self.draw_message_info(ctx);
         self.draw_rich_menu(ctx);
         self.draw_poll_builder(ctx);
-        self.draw_interactive_builder(ctx);
         self.draw_event_builder(ctx);
         self.draw_location_dialog(ctx);
         self.draw_contact_picker(ctx);
@@ -1176,9 +1193,15 @@ impl App {
                 match stickers::delete_pack(&dir) {
                     Ok(()) => {
                         self.notice = Some(Notice::info(crate::i18n::t("stickers.pack_deleted")));
+                        self.refresh_sticker_packs();
                     }
                     Err(e) => {
                         self.notice = Some(Notice::error(e));
+                        // A delete that failed partway may
+                        // still have removed files; the
+                        // cache re-reads so what is listed
+                        // matches what is on disk.
+                        self.refresh_sticker_packs();
                     }
                 }
             }

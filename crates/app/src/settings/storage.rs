@@ -139,7 +139,6 @@ impl App {
         self.media.live_avatar_textures.clear();
         self.media.sticker_fetch.clear();
         self.media.photo_thumb_textures.clear();
-        self.picker.giphy_textures.clear();
         self.picker.sticker_textures.clear();
         self.cache_cleared = true;
     }

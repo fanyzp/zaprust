@@ -14,6 +14,7 @@ use eframe::egui::{self, Align2, Color32, FontFamily, FontId, Pos2};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Icon {
     Chat,
+    ChatLines,
     Megaphone,
     Users,
     Blocks,
@@ -88,6 +89,7 @@ pub(crate) enum Icon {
     BackHand,
     ScreenShare,
     GroupAdd,
+    Eye,
 }
 
 /// The icon size grid (design standard, icon discipline):
@@ -125,6 +127,7 @@ pub(crate) fn snap_size(v: f32) -> f32 {
 pub(crate) fn glyph(icon: Icon) -> char {
     match icon {
         Icon::Chat => '\u{e0cb}',          // chat_bubble
+        Icon::ChatLines => '\u{e0c9}',     // chat
         Icon::Megaphone => '\u{ef49}',     // campaign
         Icon::Users => '\u{ea21}',         // group
         Icon::Blocks => '\u{e87b}',        // extension
@@ -199,6 +202,7 @@ pub(crate) fn glyph(icon: Icon) -> char {
         Icon::BackHand => '\u{e764}',      // back_hand
         Icon::ScreenShare => '\u{e0e2}',   // screen_share
         Icon::GroupAdd => '\u{e7f0}',      // group_add
+        Icon::Eye => '\u{e8f4}',           // visibility
     }
 }
 
@@ -233,7 +237,7 @@ pub(crate) fn draw(
 /// menus; values stay within 10 percent so stroke weights match.
 fn optical(icon: Icon) -> f32 {
     match icon {
-        Icon::Chat | Icon::MoreVert => 1.10,
+        Icon::Chat | Icon::ChatLines | Icon::MoreVert => 1.10,
         Icon::Search
         | Icon::Mic
         | Icon::Download

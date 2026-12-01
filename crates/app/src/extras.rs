@@ -16,14 +16,6 @@ use crate::state::{now_unix, App, Notice};
 /// Bump it when a future migration needs a newer line.
 pub(crate) const SETTINGS_DOC_VERSION: u64 = 1;
 
-/// Messages arriving from GIPHY worker threads.
-pub(crate) enum GiphyMsg {
-    /// Trending/search results.
-    Items(Result<Vec<giphy::GifItem>, String>),
-    /// One decoded preview image: (preview URL, PNG/JPEG bytes).
-    Preview(String, Vec<u8>),
-}
-
 /// One sticker preview decoded by a worker thread: the file it
 /// belongs to, the file's stamp when the worker read it, and the
 /// tile-sized RGBA pixels (None when the file could not be read
@@ -41,28 +33,12 @@ pub(crate) struct StickerPreviewMsg {
     pub(crate) pixels: Option<(Vec<u8>, [usize; 2])>,
 }
 
-/// One finished live-media download: the MP4 bytes for a GIF send,
-/// targeted at the chat that was open when the user clicked.
-pub(crate) struct MediaFetchResult {
-    /// Live chat JID the media belongs to.
-    pub(crate) jid: String,
-    /// GIF title, used as the video caption.
-    pub(crate) title: String,
-    /// Downloaded bytes, or the fetch error.
-    pub(crate) result: Result<Vec<u8>, String>,
-}
-
 /// Directory holding per-feature JSON state files. The folder
 /// name predates the native overhaul (it was the plugin-state
 /// directory); it is kept so existing state files stay in
 /// place across the upgrade.
 pub(crate) fn feature_state_dir() -> PathBuf {
     backend::data_dir().join("plugin-state")
-}
-
-/// Reads a state file's text, tolerating a missing file.
-fn read_state_file(name: &str) -> Option<String> {
-    read_json_file(&feature_state_dir().join(name))
 }
 
 fn read_json_file(path: &std::path::Path) -> Option<String> {
@@ -163,7 +139,7 @@ pub(crate) fn disappearing_notice_text(duration_secs: u32) -> String {
 /// One media-picker tab contributed by a native feature, as the
 /// picker strip sees it.
 pub(crate) struct PickerTab {
-    /// Tab id ("gif", "stickers").
+    /// Tab id ("stickers").
     pub(crate) tab_id: String,
     /// Tab label shown in the picker strip.
     pub(crate) label: String,
@@ -181,24 +157,20 @@ pub(crate) fn guarded_expiry_now(anchor_wall: u64, elapsed_secs: u64, wall_now: 
 }
 
 impl App {
-    /// The media picker's tabs (GIF search, Stickers). The host
+    /// The media picker's feature tabs (Stickers). The host
     /// renders the strip from this list and each tab's content
-    /// by tab id; both tabs are always present (the features
-    /// are built in, with no switches).
+    /// by tab id; the tab is always present (the feature is
+    /// built in, with no switch).
     pub(crate) fn picker_tabs() -> Vec<PickerTab> {
-        vec![
-            PickerTab { tab_id: giphy::TAB_ID.to_owned(), label: "GIF".to_owned() },
-            PickerTab { tab_id: stickers::TAB_ID.to_owned(), label: "Stickers".to_owned() },
-        ]
+        vec![PickerTab { tab_id: stickers::TAB_ID.to_owned(), label: "Stickers".to_owned() }]
     }
 
     /// Loads persisted settings + feature state from the data dir.
     pub(crate) fn load_persisted_state(&mut self) {
-        let mut had_giphy = false;
         let dir = backend::data_dir();
         if let Some(text) = read_json_file(&dir.join("settings.json")) {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                had_giphy = self.apply_settings_document(&v);
+                self.apply_settings_document(&v);
             }
         }
         // The my-profile seed ran above (or the settings file does
@@ -211,7 +183,6 @@ impl App {
         // open one directly, so move it over before any chat
         // switch can park state again.
         self.restore_open_draft();
-        self.migrate_legacy_plugin_state(had_giphy);
     }
 
     /// Applies one parsed settings document to the app state:
@@ -219,38 +190,30 @@ impl App {
     /// [`App::load_persisted_state`] runs over settings.json.
     /// Split out so tests can run a document produced by
     /// [`App::settings_json`] through the real load path without
-    /// touching the real data dir. Returns whether the document
-    /// carried GIF preferences (the legacy migration only seeds
-    /// what the document does not carry). Keys this build no
+    /// touching the real data dir. Keys this build no
     /// longer writes (a stored "seed" or "features" entry from
     /// before) are ignored, never an error.
-    pub(crate) fn apply_settings_document(&mut self, v: &serde_json::Value) -> bool {
-        let mut had_giphy = false;
+    pub(crate) fn apply_settings_document(&mut self, v: &serde_json::Value) {
         self.read_receipts = v["read_receipts"].as_bool().unwrap_or(true);
         self.enter_sends = v["enter_sends"].as_bool().unwrap_or(true);
-        self.spell_check = v["spell_check"].as_bool().unwrap_or(true);
-        if let Some(words) = v["spell_personal"].as_array() {
-            self.spell_personal =
-                words.iter().filter_map(|w| w.as_str().map(ToOwned::to_owned)).collect();
-            self.spell_personal_text = self.spell_personal.join(", ");
-        }
         self.keep_archived = v["keep_archived"].as_bool().unwrap_or(true);
         self.default_ephemeral_secs = v["default_ephemeral_secs"].as_u64().unwrap_or(0) as u32;
         self.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
-        self.typing_indicators = v["typing_indicators"].as_bool().unwrap_or(true);
         self.link_previews = v["link_previews"].as_bool().unwrap_or(true);
-        if let Some(s) = v["saturation"].as_f64() {
-            self.saturation = s as f32;
-        }
-        if let Some(c) = v["contrast"].as_f64() {
-            self.contrast = c as f32;
-        }
         if let Some(z) = v["zoom_percent"].as_u64() {
             // The same clamp the Appearance control
             // applies, so a hand-edited file cannot push
             // the render scale outside the offered range.
             self.zoom_percent = (z as u32).clamp(80, 120);
         }
+        // The dragged list-panel split position: clamped to
+        // the panel's bounds, the same range the splitter
+        // drag applies, so a hand-edited file cannot park the
+        // split outside them. An absent key is the automatic
+        // width budget.
+        self.list_panel_pref = v["list_panel_width"]
+            .as_f64()
+            .map(|w| (w as f32).clamp(crate::state::LIST_PANEL_MIN, crate::state::LIST_PANEL_MAX));
         // The theme choice: ThemeId's own deserialization
         // maps retired palette names and anything unrecognized
         // onto Dark instead of failing, so any string the file
@@ -339,17 +302,9 @@ impl App {
         if let Some(m) = v["motion"].as_str() {
             self.motion = crate::motion::MotionSetting::from_str_or_full(m);
         }
-        if let Some(l) = v["language"].as_str() {
-            self.language = l.to_owned();
-            // Under test, App::new runs in many suites that
-            // do not care about the developer's real
-            // settings.json; applying it here flips the
-            // global locale under the i18n tests' feet.
-            // Real launches always apply it.
-            if !cfg!(test) {
-                crate::i18n::set_locale(l);
-            }
-        }
+        // No "language" here: the app ships English only, so a
+        // stored language key from older builds is ignored by
+        // the loader and scrubbed on the next save.
         if let Some(u) = v["update_last_check"].as_u64() {
             self.update.last_check = u;
         }
@@ -391,11 +346,6 @@ impl App {
                 }
             }
         }
-        if let Some(g) = v["giphy_prefs"].as_object() {
-            had_giphy = true;
-            self.giphy_prefs = g.clone();
-        }
-        had_giphy
     }
 
     /// Moves the open chat's draft out of the parked map into
@@ -437,27 +387,6 @@ impl App {
         serde_json::Value::Object(map)
     }
 
-    /// One-time migration from the pre-native plugin bookkeeping:
-    /// the per-plugin settings file seeds the GIF preferences.
-    /// Runs only when the native settings carry no value yet,
-    /// so it never overrides a choice made in the native
-    /// Settings. The install book is not migrated: the features
-    /// it switched are built in now, so there
-    /// is no flag left for it to seed.
-    fn migrate_legacy_plugin_state(&mut self, had_giphy: bool) {
-        if let Some(text) = read_state_file("plugin-settings.json") {
-            if let Ok(all) =
-                serde_json::from_str::<std::collections::BTreeMap<String, serde_json::Value>>(&text)
-            {
-                if !had_giphy {
-                    if let Some(g) = all.get("giphy").and_then(|v| v.as_object()) {
-                        self.giphy_prefs = g.clone();
-                    }
-                }
-            }
-        }
-    }
-
     /// Persists the settings the user can change (privacy toggles,
     /// appearance fine-tuning, feature configuration).
     pub(crate) fn persist_settings(&self) {
@@ -481,15 +410,10 @@ impl App {
             "doc_version": SETTINGS_DOC_VERSION,
             "read_receipts": self.read_receipts,
             "enter_sends": self.enter_sends,
-            "spell_check": self.spell_check,
-            "spell_personal": self.spell_personal,
             "keep_archived": self.keep_archived,
             "default_ephemeral_secs": self.default_ephemeral_secs,
             "chat_doodle": self.chat_doodle,
-            "typing_indicators": self.typing_indicators,
             "link_previews": self.link_previews,
-            "saturation": self.saturation,
-            "contrast": self.contrast,
             "zoom_percent": self.zoom_percent,
             "theme": self.theme_choice,
             "theme_preset": self.theme_preset,
@@ -519,22 +443,24 @@ impl App {
             // the legacy copy older builds wrote, on the next
             // save.
             "motion": self.motion.as_str(),
-            "language": self.language,
+            // The dragged list-panel split position: null
+            // while the user has never dragged, which the
+            // loader reads as the automatic width budget.
+            "list_panel_width": self.list_panel_pref,
             "update_last_check": self.update.last_check,
             "update_auto_check": self.update.auto_check,
             // No "features" here: the features
             // are built in with no switches, so there are no
             // flags to write; a stored key from older builds is
             // ignored by the loader and scrubbed on this save.
-            "giphy_prefs": self.giphy_prefs,
             "my_name": self.my_profile.name,
             "my_about": self.my_profile.about,
             "my_photo_path": self.my_profile.photo_path,
         })
     }
 
-    /// Polls all worker channels (GIPHY, staged sends).
-    /// Called every frame from the shell.
+    /// Polls all worker channels (exports, staged sends,
+    /// sticker previews). Called every frame from the shell.
     pub(crate) fn poll_workers(&mut self, ctx: &egui::Context) {
         // Link previews preference: the backend does the fetch,
         // so the persisted value has to reach the running
@@ -608,105 +534,6 @@ impl App {
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
         }
-        // GIPHY results: drain the channel first (ending the
-        // borrow), then apply.
-        if self.picker.giphy_rx.is_some() {
-            let mut drained: Vec<GiphyMsg> = Vec::new();
-            let mut disconnected = false;
-            if let Some(rx) = &self.picker.giphy_rx {
-                loop {
-                    match rx.try_recv() {
-                        Ok(msg) => drained.push(msg),
-                        Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                            disconnected = true;
-                            break;
-                        }
-                    }
-                }
-            }
-            let mut failed = false;
-            let mut replaced = false;
-            for msg in drained {
-                match msg {
-                    GiphyMsg::Items(Ok(items)) => {
-                        self.picker.giphy_items = items;
-                        // A result has arrived, even an empty
-                        // one: the tab stops reading as loading.
-                        self.picker.giphy_responded = true;
-                        self.picker.giphy_rejected = false;
-                        replaced = self.load_visible_giphy_previews(ctx);
-                    }
-                    GiphyMsg::Items(Err(e)) => {
-                        // An error is a response too: the wait
-                        // is over, whatever it brought.
-                        self.picker.giphy_responded = true;
-                        if e.contains("401") || e.contains("403") {
-                            self.picker.giphy_rejected = true;
-                        }
-                        self.notice = Some(Notice::error(format!("GIF: {e}")));
-                        failed = true;
-                    }
-                    GiphyMsg::Preview(url, bytes) => {
-                        if let Some(img) = decode_image_limited(&bytes) {
-                            let rgba = img.to_rgba8();
-                            let size = [rgba.width() as usize, rgba.height() as usize];
-                            let color =
-                                egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-                            let handle = ctx.load_texture(
-                                format!("giphy-{url}"),
-                                color,
-                                egui::TextureOptions::LINEAR,
-                            );
-                            self.picker.giphy_textures.insert(url, handle);
-                        }
-                    }
-                }
-            }
-            if failed || (disconnected && !replaced) {
-                self.picker.giphy_rx = None;
-            }
-        }
-        // Live GIF send: the MP4 download finished (or failed).
-        if self.picker.media_fetch_rx.is_some() {
-            let mut results: Vec<MediaFetchResult> = Vec::new();
-            let mut disconnected = false;
-            if let Some(rx) = &self.picker.media_fetch_rx {
-                loop {
-                    match rx.try_recv() {
-                        Ok(msg) => results.push(msg),
-                        Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                            disconnected = true;
-                            break;
-                        }
-                    }
-                }
-            }
-            let landed = !results.is_empty() || disconnected;
-            let any_results = !results.is_empty();
-            for done in results {
-                match done.result {
-                    Ok(bytes) => self.complete_live_gif_send(&done.jid, &done.title, bytes),
-                    Err(e) => self.notice = Some(Notice::error(format!("GIF: {e}"))),
-                }
-            }
-            if disconnected && !any_results {
-                // The worker died without reporting:
-                // an error outcome, never a silent clear.
-                self.notice = Some(Notice::error("GIF: the fetch worker stopped.".to_owned()));
-            }
-            if landed {
-                // The fetch landed: a success leaves no notice
-                // of its own, so the Busy marker from the send's
-                // start goes with it (an error already replaced
-                // it above and is not touched).
-                self.clear_busy_notice();
-            }
-            if disconnected {
-                self.picker.media_fetch_rx = None;
-            }
-        }
         // Staged album sends: files the send worker has read.
         self.poll_staged_send();
         // Sticker previews: workers read and decode off the UI
@@ -748,75 +575,8 @@ impl App {
         }
     }
 
-    /// Starts a GIPHY trending fetch (worker thread).
-    pub(crate) fn start_giphy_trending(&mut self) {
-        self.start_giphy_fetch(None);
-    }
-
-    /// Starts a GIPHY search fetch (worker thread).
-    pub(crate) fn start_giphy_search(&mut self) {
-        let q = self.picker.giphy_query.trim().to_owned();
-        if !q.is_empty() {
-            self.start_giphy_fetch(Some(q));
-        }
-    }
-
-    fn start_giphy_fetch(&mut self, query: Option<String>) {
-        if self.picker.giphy_rx.is_some() {
-            return;
-        }
-        // A new fetch is in flight: until its result lands, an
-        // empty item list reads as loading again.
-        self.picker.giphy_responded = false;
-        let mut pool = self.credentials.pool_for(giphy::KEY_SLOT);
-        let stored = self.giphy_prefs.clone();
-        let (limit, rating) = giphy::fetch_params(&stored);
-        let (tx, rx) = std::sync::mpsc::channel::<GiphyMsg>();
-        std::thread::Builder::new()
-            .name("zaprust-giphy".to_owned())
-            .spawn(move || {
-                let result = match &query {
-                    Some(q) => giphy::search(&mut pool, q, limit, &rating, now_unix()),
-                    None => giphy::trending(&mut pool, limit, &rating, now_unix()),
-                };
-                let _ = tx.send(GiphyMsg::Items(result.map_err(|e| e.to_string())));
-            })
-            .ok();
-        self.picker.giphy_rx = Some(rx);
-    }
-
-    /// Fetches preview images for the current GIF items that have
-    /// no texture yet (worker thread per batch). Returns true when
-    /// a new worker channel replaced `giphy_rx`.
-    pub(crate) fn load_visible_giphy_previews(&mut self, ctx: &egui::Context) -> bool {
-        let _ = ctx;
-        let missing: Vec<String> = self
-            .picker
-            .giphy_items
-            .iter()
-            .map(|i| i.preview_url.clone())
-            .filter(|u| !self.picker.giphy_textures.contains_key(u))
-            .collect();
-        if missing.is_empty() {
-            return false;
-        }
-        let (tx, rx) = std::sync::mpsc::channel::<GiphyMsg>();
-        std::thread::Builder::new()
-            .name("zaprust-giphy-previews".to_owned())
-            .spawn(move || {
-                for url in missing {
-                    if let Ok(bytes) = giphy::fetch_preview(&url) {
-                        let _ = tx.send(GiphyMsg::Preview(url, bytes));
-                    }
-                }
-            })
-            .ok();
-        self.picker.giphy_rx = Some(rx);
-        true
-    }
-
     /// Queues sticker files for preview decoding on a worker
-    /// thread (the GIPHY preview pattern): the worker reads and
+    /// thread (the preview-worker pattern): the worker reads and
     /// decodes each file at tile size and reports back through
     /// the shared channel drained in `poll_workers`. Called from
     /// the sticker tab's draw with the stickers that have no
@@ -940,15 +700,6 @@ impl App {
         }
     }
 
-    /// The disappearing-messages timer of the chat behind a
-    /// live JID (`0` when unknown or off).
-    pub(crate) fn ephemeral_secs_for_jid(&self, jid: &str) -> u32 {
-        self.live
-            .as_ref()
-            .and_then(|s| s.jids.iter().find(|(_, j)| *j == jid).map(|(id, _)| *id))
-            .map_or(0, |id| self.ephemeral_secs_of(id))
-    }
-
     /// The disappearing-messages timer of one chat (`0` when the
     /// chat is unknown or its timer is off).
     pub(crate) fn ephemeral_secs_of(&self, chat_id: u64) -> u32 {
@@ -975,7 +726,7 @@ impl App {
         // day label the stream would file it under the previous
         // separator.
         system_msg.time = crate::live::fmt_time(now_unix() as i64);
-        system_msg.day = crate::live::fmt_day(now_unix() as i64);
+        system_msg.day = crate::live::fmt_day_canonical(now_unix() as i64);
         if self.live_mode {
             self.push_local_message(chat_id, now_unix() as i64, system_msg);
             if self.selected_chat == chat_id {
@@ -1273,7 +1024,7 @@ impl App {
 /// into an unbounded bitmap on the UI thread; over-limit or
 /// undecodable input simply yields no image. The public-address
 /// validation lives in
-/// `core::net`, shared with the GIPHY media fetch.
+/// `core::net`.
 pub(crate) fn decode_image_limited(bytes: &[u8]) -> Option<image::DynamicImage> {
     let mut reader =
         image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
@@ -1371,7 +1122,6 @@ impl StickerFailureCache {
 /// they get more room. At these sizes a linear lookup is cheap.
 pub(crate) const MAX_MEDIA_TEXTURES: usize = 128;
 pub(crate) const MAX_AVATAR_TEXTURES: usize = 256;
-pub(crate) const MAX_GIPHY_TEXTURES: usize = 128;
 pub(crate) const MAX_STICKER_TEXTURES: usize = 256;
 
 /// A bounded GPU texture cache with least-recently-used

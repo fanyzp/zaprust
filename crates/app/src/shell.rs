@@ -837,6 +837,7 @@ impl App {
         let t = self.tokens();
         let unread = total_unread(&self.chats);
         let status_unviewed = self.updates_has_unviewed();
+        let channels_unread = core::filter::channels_has_unread(&self.chats);
         let panel = egui::Panel::left("rail")
             .exact_size(RAIL_WIDTH)
             .frame(egui::Frame::new().fill(rgb(t.bg_app)))
@@ -850,7 +851,7 @@ impl App {
                     // group filter live in the chat list's own
                     // surfaces, not on the rail.
                     let rail_labels = [
-                        (Screen::Chats, crate::icons::Icon::Chat, crate::i18n::t("nav.chats")),
+                        (Screen::Chats, crate::icons::Icon::ChatLines, crate::i18n::t("nav.chats")),
                         (Screen::Calls, crate::icons::Icon::Phone, crate::i18n::t("nav.calls")),
                         (
                             Screen::Updates,
@@ -859,12 +860,12 @@ impl App {
                         ),
                         (
                             Screen::Channels,
-                            crate::icons::Icon::Megaphone,
+                            crate::icons::Icon::Channel,
                             crate::i18n::t("nav.channels"),
                         ),
                         (
                             Screen::Communities,
-                            crate::icons::Icon::Group,
+                            crate::icons::Icon::Communities,
                             crate::i18n::t("nav.communities"),
                         ),
                     ];
@@ -873,12 +874,16 @@ impl App {
                         // The badge language: Chats carries the
                         // total unread count pill; Status carries
                         // the plain accent dot while an unviewed
-                        // update exists; no marker anywhere else.
+                        // update exists, and Channels carries the
+                        // same dot while a followed channel has
+                        // unread posts (the reference marks both);
+                        // no marker anywhere else.
                         let count = match screen {
                             Screen::Chats => unread,
                             _ => 0,
                         };
-                        let dot = screen == Screen::Updates && status_unviewed;
+                        let dot = (screen == Screen::Updates && status_unviewed)
+                            || (screen == Screen::Channels && channels_unread);
                         if rail_button(ui, *icon, label, self.screen == screen, count, dot, t) {
                             self.screen = screen;
                             // Rail navigation lands on the new

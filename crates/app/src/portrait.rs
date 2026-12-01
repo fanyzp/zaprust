@@ -212,7 +212,7 @@ impl App {
                         Screen::Communities,
                         BottomTab {
                             key: "nav.communities",
-                            icon: crate::icons::Icon::Group,
+                            icon: crate::icons::Icon::Communities,
                             label: crate::i18n::t("nav.communities"),
                             selected: self.screen == Screen::Communities,
                             badge: 0,

@@ -111,6 +111,14 @@ pub fn total_unread(chats: &[Chat]) -> u32 {
         .fold(0u32, |total, c| total.saturating_add(c.unread))
 }
 
+/// Whether any followed channel carries unread posts: the
+/// rail's Channels dot. Mirrors the channels panel's own row
+/// set (channels, not archived).
+#[must_use]
+pub fn channels_has_unread(chats: &[Chat]) -> bool {
+    chats.iter().any(|c| c.kind == ChatKind::Channel && !c.archived && c.unread > 0)
+}
+
 /// How many chats are locked (the locked folder's entry
 /// count; a count of chats, not of their messages).
 #[must_use]
@@ -581,6 +589,36 @@ mod tests {
             chats.iter().filter(|c| c.kind != ChatKind::Channel).map(|c| c.unread).sum();
         assert_eq!(total_unread(&chats), manual);
         assert!(manual > 0);
+    }
+
+    #[test]
+    fn channels_dot_follows_channel_unread_only() {
+        let mut chats = demo_chats();
+        for c in &mut chats {
+            c.unread = 0;
+        }
+        assert!(!channels_has_unread(&chats));
+        // A DM's unread never lights the channels dot.
+        {
+            let dm = chats.iter_mut().find(|c| c.kind == ChatKind::Dm).expect("demo has a dm");
+            dm.unread = 3;
+        }
+        assert!(!channels_has_unread(&chats));
+        // A channel's unread lights it; archiving the channel
+        // puts it out again.
+        {
+            let ch =
+                chats.iter_mut().find(|c| c.kind == ChatKind::Channel).expect("demo has a channel");
+            ch.unread = 1;
+            ch.archived = false;
+        }
+        assert!(channels_has_unread(&chats));
+        {
+            let ch =
+                chats.iter_mut().find(|c| c.kind == ChatKind::Channel).expect("demo has a channel");
+            ch.archived = true;
+        }
+        assert!(!channels_has_unread(&chats));
     }
 
     #[test]

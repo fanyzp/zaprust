@@ -22295,6 +22295,7 @@ mod chat_state_routing_tests {
                 egui::Id::unique("own-biz-away-root"),
                 egui::UiBuilder::new().max_rect(screen),
             );
+            app.settings_dest_open = true;
             app.draw_settings(&mut root);
         });
         out.textures_delta.clear();
@@ -22309,6 +22310,7 @@ mod chat_state_routing_tests {
                 egui::Id::unique("own-biz-back-root"),
                 egui::UiBuilder::new().max_rect(screen),
             );
+            app.settings_dest_open = true;
             app.draw_settings(&mut root);
         });
         out.textures_delta.clear();
@@ -23164,6 +23166,7 @@ mod chat_state_routing_tests {
                 egui::Id::unique("own-biz-reopen-c19-root"),
                 egui::UiBuilder::new().max_rect(screen),
             );
+            app.settings_dest_open = true;
             app.draw_settings(&mut root);
         });
         out.textures_delta.clear();

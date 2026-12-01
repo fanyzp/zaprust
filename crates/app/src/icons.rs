@@ -39,10 +39,8 @@ pub(crate) enum Icon {
     Phone,
     Video,
     X,
-    Contrast,
     Bell,
     Shield,
-    Database,
     Info,
     Check,
     ChevronLeft,
@@ -156,10 +154,8 @@ pub(crate) fn glyph(icon: Icon) -> char {
         Icon::Phone => '\u{f0d4}',         // call
         Icon::Video => '\u{e04b}',         // videocam
         Icon::X => '\u{e5cd}',             // close
-        Icon::Contrast => '\u{eb37}',      // contrast
         Icon::Bell => '\u{e7f5}',          // notifications
         Icon::Shield => '\u{e9e0}',        // shield
-        Icon::Database => '\u{f20e}',      // database
         Icon::Info => '\u{e88e}',          // info
         Icon::Check => '\u{e668}',         // check
         Icon::ChevronLeft => '\u{e5cb}',   // chevron_left

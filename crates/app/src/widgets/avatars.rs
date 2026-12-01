@@ -3,19 +3,7 @@
 
 use crate::theme::rgb;
 use core::theme::{Rgb, Tokens};
-use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
-
-/// The signed-in profile's avatar slot: the own account's
-/// default avatar (see [`paint_own_avatar`]), or the group
-/// treatment when a group form is requested.
-pub(crate) fn avatar(ui: &mut egui::Ui, group: bool, size: f32, _t: Tokens) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    if group {
-        paint_group_avatar(ui.painter(), rect.center(), size / 2.0, 0);
-    } else {
-        paint_own_avatar(ui.painter(), rect.center(), size / 2.0);
-    }
-}
+use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Stroke, Vec2};
 
 /// A WhatsApp default-avatar tint pair: a dark tinted disc and
 /// the brighter silhouette tone laid over it, one hue family.

@@ -493,6 +493,17 @@ pub(crate) fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(font_definitions(None));
 }
 
+/// Registers one bundled icon font under an egui family of
+/// the same name: each icon font instance (the Material pair,
+/// the WDS pair) is addressed by its own family in icons::draw
+/// and icons::draw_filled.
+fn insert_icon_font(fonts: &mut egui::FontDefinitions, name: &str, bytes: &'static [u8]) {
+    fonts
+        .font_data
+        .insert(name.to_owned(), std::sync::Arc::new(egui::FontData::from_static(bytes)));
+    fonts.families.insert(egui::FontFamily::Name(name.into()), vec![name.to_owned()]);
+}
+
 /// Builds the app's font definitions. `device_emoji` carries
 /// the device's color emoji font bytes once the lazy load has
 /// produced them: the face is registered as the first fallback
@@ -609,30 +620,28 @@ pub(crate) fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefin
     );
     fonts.families.insert(egui::FontFamily::Name("oblique".into()), vec!["oblique".to_owned()]);
     // Material Symbols Rounded, subset to the app's icon set by
-    // packaging/material-icons.py (about 5 KB): the icons are a real
-    // icon font now, not hand-drawn paths (see icons.rs).
-    fonts.font_data.insert(
-        "whatsheaven-material".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
-            "../assets/fonts/material-symbols.ttf"
-        ))),
+    // packaging/material-icons.py (about 5 KB): a real icon font,
+    // not hand-drawn paths (see icons.rs). The FILL 1 instance
+    // beside it serves hovered and selected glyphs (draw_filled).
+    insert_icon_font(
+        &mut fonts,
+        "whatsheaven-material",
+        include_bytes!("../assets/fonts/material-symbols.ttf"),
     );
-    fonts.families.insert(
-        egui::FontFamily::Name("whatsheaven-material".into()),
-        vec!["whatsheaven-material".to_owned()],
+    insert_icon_font(
+        &mut fonts,
+        "whatsheaven-material-filled",
+        include_bytes!("../assets/fonts/material-symbols-filled.ttf"),
     );
-    // The FILL 1 instance of the same subset: stateful surfaces
-    // (rail, portrait tab bar) draw hovered and selected glyphs
-    // from it through icons::draw_filled.
-    fonts.font_data.insert(
-        "whatsheaven-material-filled".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
-            "../assets/fonts/material-symbols-filled.ttf"
-        ))),
-    );
-    fonts.families.insert(
-        egui::FontFamily::Name("whatsheaven-material-filled".into()),
-        vec!["whatsheaven-material-filled".to_owned()],
+    // WhatsApp's own WDS icons for the five glyphs Material does
+    // not carry (Status, Channels, Communities, new chat, chats),
+    // compiled from the verbatim SVGs in packaging/wds/ by
+    // packaging/wds-icons.py, mirroring the Material pair.
+    insert_icon_font(&mut fonts, "whatsheaven-wds", include_bytes!("../assets/fonts/wds.ttf"));
+    insert_icon_font(
+        &mut fonts,
+        "whatsheaven-wds-filled",
+        include_bytes!("../assets/fonts/wds-filled.ttf"),
     );
     fonts
 }

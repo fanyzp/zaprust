@@ -2491,6 +2491,31 @@ pub(crate) struct App {
     /// [`effective_pixels_per_point`]).
     pub(crate) zoom_percent: u32,
     pub(crate) enter_sends: bool,
+    /// Composer spell checking: underline
+    /// misspellings in the draft. Persisted in settings.json.
+    pub(crate) spell_check: bool,
+    /// The personal dictionary: words the user
+    /// added, persisted in settings.json.
+    pub(crate) spell_personal: Vec<String>,
+    /// The personal dictionary as edited in Settings: one
+    /// comma-separated line; parsed into `spell_personal`
+    /// whenever it changes.
+    pub(crate) spell_personal_text: String,
+    /// The built spell checker, lazily constructed on first
+    /// composer use (the dictionaries parse once per run).
+    pub(crate) spell_checker: Option<crate::spell::SpellChecker>,
+    /// The chat whose names were last seeded into the
+    /// checker (chat titles and the session name directory
+    /// join the known words per open chat).
+    pub(crate) spell_names_chat: Option<u64>,
+    /// Replace text emoticons with emoji while typing in
+    /// the composer. Persisted in settings.json.
+    pub(crate) replace_emoticons: bool,
+    /// Animated images move on their own: a GIF in the
+    /// viewer starts playing on sight and loops. Off, a
+    /// GIF wears the video transport and waits for a play
+    /// press like any video. Persisted in settings.json.
+    pub(crate) animated_autoplay: bool,
     pub(crate) keep_archived: bool,
     /// The current frame's layout mode, refreshed by the shell
     /// from the window width on every frame: true below
@@ -3601,6 +3626,13 @@ impl App {
             qa_community_scroll: args.community_scroll,
             zoom_percent: 100,
             enter_sends: true,
+            spell_check: true,
+            spell_personal: Vec::new(),
+            spell_personal_text: String::new(),
+            spell_checker: None,
+            spell_names_chat: None,
+            replace_emoticons: true,
+            animated_autoplay: true,
             keep_archived: true,
             single_pane: false,
             portrait: false,

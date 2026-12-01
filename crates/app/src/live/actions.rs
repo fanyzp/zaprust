@@ -1866,13 +1866,18 @@ mod channel_tests {
         );
     }
 
-    /// A settings document written by a build that still had
-    /// the spell check toggle and the personal dictionary
-    /// loads cleanly: the loader applies the keys it knows,
-    /// ignores the retired ones, and the next save no longer
-    /// writes them.
+    /// The spell check keys are live again (the native
+    /// client's Chats panel carries the toggle, so the
+    /// removal is reversed): a settings document written
+    /// before the removal, carrying `spell_check` and
+    /// `spell_personal`, applies both and the next save
+    /// writes them back. A document from the removal era
+    /// itself, which carries neither key, loads with the
+    /// defaults (spell check on, an empty dictionary), and
+    /// the chat settings keys restored alongside the toggle
+    /// default the same way.
     #[test]
-    pub(super) fn retired_spell_keys_in_a_stored_document_are_ignored() {
+    pub(super) fn spell_keys_apply_again_and_removal_era_documents_load() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let doc = serde_json::json!({
             "spell_check": false,
@@ -1881,9 +1886,23 @@ mod channel_tests {
         });
         app.apply_settings_document(&doc);
         assert!(!app.enter_sends, "the keys this build knows still apply");
+        assert!(!app.spell_check, "the pre-removal spell choice applies again");
+        assert_eq!(app.spell_personal, ["whatshaven", "folk"]);
+        assert_eq!(app.spell_personal_text, "whatshaven, folk");
         let saved = app.settings_json();
-        assert!(saved.get("spell_check").is_none(), "the retired key is not written again");
-        assert!(saved.get("spell_personal").is_none(), "the retired key is not written again");
+        assert_eq!(saved["spell_check"], serde_json::json!(false));
+        assert_eq!(saved["spell_personal"], serde_json::json!(["whatshaven", "folk"]));
+        // The removal-era document: no spell keys at all.
+        let (mut fresh, _tx2, _ctx2, _rx2) = live_app();
+        fresh.apply_settings_document(&serde_json::json!({ "enter_sends": false }));
+        assert!(fresh.spell_check, "an absent spell key defaults to on");
+        assert!(fresh.spell_personal.is_empty());
+        assert!(fresh.replace_emoticons, "an absent emoticon key defaults to on");
+        assert!(fresh.animated_autoplay, "an absent autoplay key defaults to on");
+        let saved = fresh.settings_json();
+        assert_eq!(saved["spell_check"], serde_json::json!(true));
+        assert_eq!(saved["replace_emoticons"], serde_json::json!(true));
+        assert_eq!(saved["animated_autoplay"], serde_json::json!(true));
     }
 
     /// Mirror paging: with the archive holding 450

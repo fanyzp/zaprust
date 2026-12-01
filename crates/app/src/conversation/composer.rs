@@ -748,6 +748,31 @@ impl App {
                                                 response.request_focus();
                                             }
                                             input_focused = response.has_focus();
+                                            // Spell-check underlines:
+                                            // painted over the laid-out
+                                            // draft from the edit's own
+                                            // galley, clipped to the text
+                                            // rect, so they track
+                                            // wrapping and scrolling
+                                            // exactly.
+                                            if self.spell_check && !staged_active {
+                                                self.paint_spell_underlines(ui, &edit_output, t);
+                                            }
+                                            // Replace text with emoji:
+                                            // a completed emoticon in
+                                            // the draft becomes its
+                                            // emoji as the user types
+                                            // (see `replace_emoticons`).
+                                            if self.replace_emoticons
+                                                && !staged_active
+                                                && response.changed()
+                                            {
+                                                let replaced =
+                                                    replace_emoticons(&self.composer.draft);
+                                                if replaced != self.composer.draft {
+                                                    self.composer.draft = replaced;
+                                                }
+                                            }
                                             // Read-by-action: focusing or
                                             // typing in the composer is a
                                             // real read action (see live.rs).
@@ -1399,6 +1424,74 @@ fn qr_pending_cursor_id() -> egui::Id {
     egui::Id::unique("qr_pending_cursor")
 }
 
+/// The emoticon table for replace-text-with-emoji: the
+/// classic text faces and the heart, in the spellings the
+/// native client converts. Matching is whole-token (see
+/// [`replace_emoticons`]), so a spelling never fires inside
+/// a longer word or an address.
+const EMOTICONS: &[(&str, &str)] = &[
+    (":-)", "🙂"),
+    (":)", "🙂"),
+    (":-(", "🙁"),
+    (":(", "🙁"),
+    (":-D", "😀"),
+    (":D", "😀"),
+    (";-)", "😉"),
+    (";)", "😉"),
+    (":-P", "😛"),
+    (":P", "😛"),
+    (":p", "😛"),
+    (":-O", "😮"),
+    (":O", "😮"),
+    (":o", "😮"),
+    (":'(", "😢"),
+    (":')", "😂"),
+    (":-*", "😘"),
+    (":*", "😘"),
+    (":-|", "😐"),
+    (":|", "😐"),
+    (":-/", "😕"),
+    (":/", "😕"),
+    ("B-)", "😎"),
+    ("B)", "😎"),
+    ("<3", "❤️"),
+];
+
+/// Replace text with emoji, the composer's conversion:
+/// every whitespace-delimited token that is exactly one of
+/// the [`EMOTICONS`] spellings becomes its emoji. Sentence
+/// punctuation trailing the token (`.`, `,`, `!`, `?`)
+/// stays behind the emoji, so "ok :)." converts and keeps
+/// its full stop. A token still being typed converts the
+/// moment a following space (or a later edit) completes
+/// it, which is the native client's as-you-type feel; a
+/// spelling fused into a word, a URL or a path never
+/// converts, because the token is not exactly a spelling.
+fn replace_emoticons(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for chunk in text.split_inclusive(char::is_whitespace) {
+        let (token, rest) = match chunk.find(char::is_whitespace) {
+            Some(at) => chunk.split_at(at),
+            None => (chunk, ""),
+        };
+        const SENTENCE_PUNCT: [char; 4] = ['.', ',', '!', '?'];
+        let trail_at = token
+            .find(|c| SENTENCE_PUNCT.contains(&c))
+            .filter(|at| token[*at..].chars().all(|c| SENTENCE_PUNCT.contains(&c)))
+            .unwrap_or(token.len());
+        let (core, trail) = token.split_at(trail_at);
+        match EMOTICONS.iter().find(|(spelling, _)| *spelling == core) {
+            Some((_, emoji)) => {
+                out.push_str(emoji);
+                out.push_str(trail);
+            }
+            None => out.push_str(token),
+        }
+        out.push_str(rest);
+    }
+    out
+}
+
 /// The draft up to the caret, the text the quick-reply
 /// fragment is read from: a fragment the caret has moved
 /// past is finished, and text after the caret never opens
@@ -1718,6 +1811,24 @@ mod tests {
         // A caret past the end clamps to the whole draft.
         assert_eq!(draft_prefix_at_caret("hi", Some(99)), "hi");
         assert_eq!(draft_prefix_at_caret("hi", Some(0)), "");
+    }
+
+    #[test]
+    fn emoticons_convert_as_whole_tokens() {
+        assert_eq!(replace_emoticons("hello :)"), "hello 🙂");
+        assert_eq!(replace_emoticons(":-) :-( :D ;)"), "🙂 🙁 😀 😉");
+        assert_eq!(replace_emoticons("<3"), "❤️");
+        assert_eq!(replace_emoticons("great :P!"), "great 😛!");
+        // Sentence punctuation stays behind the emoji.
+        assert_eq!(replace_emoticons("ok :)."), "ok 🙂.");
+        // Fused spellings never convert: not inside a word,
+        // a path, a URL or a time.
+        assert_eq!(replace_emoticons("a:)b"), "a:)b");
+        assert_eq!(replace_emoticons("see http://x.id/a:) now"), "see http://x.id/a:) now");
+        assert_eq!(replace_emoticons("jam 12:30 :)"), "jam 12:30 🙂");
+        // Plain text and real emoji pass through untouched.
+        assert_eq!(replace_emoticons("no faces here"), "no faces here");
+        assert_eq!(replace_emoticons("already 🙂 done"), "already 🙂 done");
     }
 
     #[test]

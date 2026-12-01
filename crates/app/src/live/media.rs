@@ -1006,8 +1006,13 @@ impl crate::state::App {
         let mut player = crate::video::VideoPlayer::start(msg_id, source, info);
         // A GIF plays on sight and loops (the viewer's pump
         // restarts it at the end): it is not a video the user
-        // transports, it is a moving picture.
-        if self.live.as_ref().is_some_and(|s| s.gif_videos.contains(&msg_id)) {
+        // transports, it is a moving picture. With animated
+        // autoplay off it does neither: the player stays
+        // paused on its first frame and the stage gives it
+        // the video transport instead.
+        if self.animated_autoplay
+            && self.live.as_ref().is_some_and(|s| s.gif_videos.contains(&msg_id))
+        {
             player.play();
         }
         self.media.video_player = Some(player);

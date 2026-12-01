@@ -3,11 +3,11 @@
 
 use crate::theme::{rgb, SP_HALF};
 use core::theme::Tokens;
-use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, RichText, Sense, Stroke, Vec2};
+use egui::{self, Color32, CornerRadius, FontId, Pos2, RichText, Sense, Stroke, Vec2};
 
 /// The field fill shared by every text input: the alt panel stepped
 /// toward the app background (same derivation as the global style).
-pub(crate) fn field_fill(t: Tokens) -> Color32 {
+pub fn field_fill(t: Tokens) -> Color32 {
     rgb(core::theme::mix(t.bg_panel_alt, t.bg_app, 0.35))
 }
 
@@ -15,7 +15,7 @@ pub(crate) fn field_fill(t: Tokens) -> Color32 {
 /// editor, and an accent ring while it has keyboard focus, so focus
 /// is as visible as hover. Replaces bare `TextEdit`s, which rendered
 /// with a bright stock outline and no focus state at all.
-pub(crate) fn text_field(
+pub fn text_field(
     ui: &mut egui::Ui,
     t: Tokens,
     value: &mut String,
@@ -26,7 +26,7 @@ pub(crate) fn text_field(
 }
 
 /// Password variant of [`text_field`] (credential values).
-pub(crate) fn text_field_password(
+pub fn text_field_password(
     ui: &mut egui::Ui,
     t: Tokens,
     value: &mut String,
@@ -79,12 +79,12 @@ fn text_field_impl(
 
 /// Default control width for form rows: selects and text fields in
 /// a settings form share it, so a form reads as one kit.
-pub(crate) const FORM_CONTROL_W: f32 = 300.0;
+pub const FORM_CONTROL_W: f32 = 300.0;
 
 /// The width a form control may actually take in this row: the
 /// kit width, or what the row offers when that is less, so a
 /// fixed-width control never runs past the row's right edge.
-pub(crate) fn form_control_w(ui: &egui::Ui) -> f32 {
+pub fn form_control_w(ui: &egui::Ui) -> f32 {
     form_control_w_for(ui.available_width())
 }
 
@@ -96,7 +96,7 @@ fn form_control_w_for(avail: f32) -> f32 {
 /// (and optional hint) above, the control below at the full
 /// available width. Returns the control closure's return value
 /// and the field's rect.
-pub(crate) fn form_field<R>(
+pub fn form_field<R>(
     ui: &mut egui::Ui,
     t: Tokens,
     label: &str,
@@ -125,7 +125,7 @@ pub(crate) fn form_field<R>(
 /// selection is carried by the radio ring and its filled
 /// center, never by a row fill, so a filled row always means
 /// the pointer is on it.
-pub(crate) fn radio_row(
+pub fn radio_row(
     ui: &mut egui::Ui,
     t: Tokens,
     selected: bool,
@@ -207,8 +207,8 @@ pub(crate) fn radio_row(
 /// inset 3 px on every side. The slide is pure travel (20 px);
 /// the thumb never changes size, so the motion reads as travel
 /// and nothing else.
-pub(crate) const SWITCH_W: f32 = 46.0;
-pub(crate) const SWITCH_H: f32 = 26.0;
+pub const SWITCH_W: f32 = 46.0;
+pub const SWITCH_H: f32 = 26.0;
 
 /// Paints the switch inside `rect`. `k` is the slide factor
 /// (0 off, 1 on), `hov` and `press` the shared interaction
@@ -217,7 +217,7 @@ pub(crate) const SWITCH_H: f32 = 26.0;
 /// the standalone widget below and the settings toggle row,
 /// which hosts the switch on its own full-row interaction.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn switch_paint(
+pub fn switch_paint(
     ui: &mut egui::Ui,
     rect: egui::Rect,
     t: Tokens,
@@ -284,7 +284,7 @@ pub(crate) fn switch_paint(
 /// toggle row): the host owns the click, this runs the slide
 /// and interaction factors under the host's id and paints.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn switch_hosted(
+pub fn switch_hosted(
     ui: &mut egui::Ui,
     rect: egui::Rect,
     t: Tokens,
@@ -311,7 +311,7 @@ pub(crate) fn switch_hosted(
 /// motion system's SWITCH duration, the track steps on hover
 /// and press, and the control paints the shared focus ring.
 /// Toggles `on` in place.
-pub(crate) fn switch(ui: &mut egui::Ui, on: &mut bool, t: Tokens) {
+pub fn switch(ui: &mut egui::Ui, on: &mut bool, t: Tokens) {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(SWITCH_W, SWITCH_H), Sense::click());
     switch_hosted(
         ui,
@@ -334,7 +334,7 @@ pub(crate) fn switch(ui: &mut egui::Ui, on: &mut bool, t: Tokens) {
 /// body size beside it, and the whole row as the click target.
 /// Replaces the stock egui checkbox, the last stock widget in
 /// the settings forms. Returns true when clicked.
-pub(crate) fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) -> bool {
+pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) -> bool {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("checkbox_row", label), response.hovered());
@@ -399,7 +399,7 @@ pub(crate) fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &
 /// editor, and the shared accent focus ring. Each panel passes
 /// its own stable [`egui::Id`] so the panels keep separate
 /// editor state. Returns the editor's response.
-pub(crate) fn search_pill(
+pub fn search_pill(
     ui: &mut egui::Ui,
     t: Tokens,
     id: egui::Id,
@@ -464,27 +464,24 @@ mod tests {
     /// over the row rect with a top-down layout.
     #[test]
     fn checkbox_row_label_stays_inside_its_row_at_the_minimum_width() {
-        let ctx = eframe::egui::Context::default();
+        let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let t = core::theme::Tokens::dark();
-        let input = eframe::egui::RawInput {
-            screen_rect: Some(eframe::egui::Rect::from_min_size(
-                eframe::egui::Pos2::ZERO,
-                eframe::egui::Vec2::new(800.0, 600.0),
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::Vec2::new(800.0, 600.0),
             )),
             ..Default::default()
         };
         let mut out = ctx.run_pass(input, |ctx| {
-            let rect = eframe::egui::Rect::from_min_max(
-                eframe::egui::pos2(44.0, 0.0),
-                eframe::egui::pos2(276.0, 40.0),
-            );
-            let mut row_ui = eframe::egui::Ui::new(
+            let rect = egui::Rect::from_min_max(egui::pos2(44.0, 0.0), egui::pos2(276.0, 40.0));
+            let mut row_ui = egui::Ui::new(
                 ctx.clone(),
-                eframe::egui::Id::unique("adj18-checkbox-row"),
-                eframe::egui::UiBuilder::new()
+                egui::Id::unique("adj18-checkbox-row"),
+                egui::UiBuilder::new()
                     .max_rect(rect)
-                    .layout(eframe::egui::Layout::top_down(eframe::egui::Align::Min)),
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
             );
             checkbox_row(&mut row_ui, t, true, "Alexander Maximilian Christopher");
         });
@@ -493,7 +490,7 @@ mod tests {
             .shapes
             .iter()
             .find_map(|clipped| match &clipped.shape {
-                eframe::egui::Shape::Text(text)
+                egui::Shape::Text(text)
                     if text.galley.job.text.contains("Alexander Maximilian Christopher") =>
                 {
                     Some(clipped.shape.visual_bounding_rect())

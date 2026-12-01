@@ -3,7 +3,7 @@
 
 use crate::theme::{rgb, SP_1_5, SP_6};
 use core::theme::{Rgb, Tokens};
-use eframe::egui::{self, Color32, FontId, Pos2, RichText, Stroke};
+use egui::{self, Color32, FontId, Pos2, RichText, Stroke};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Shortens `text` to fit `max_w` at `font`, cutting on a char
@@ -12,7 +12,7 @@ use unicode_segmentation::UnicodeSegmentation;
 /// this the width actually left after their fixed elements
 /// (timestamps, badges) have been measured, so text uses all of
 /// the space it has and never runs underneath a fixed element.
-pub(crate) fn ellipsize(ui: &egui::Ui, text: &str, font: FontId, max_w: f32) -> String {
+pub fn ellipsize(ui: &egui::Ui, text: &str, font: FontId, max_w: f32) -> String {
     let width = |s: &str| {
         ui.ctx()
             .fonts_mut(|f| f.layout_no_wrap(s.to_owned(), font.clone(), Color32::WHITE).size().x)
@@ -35,7 +35,7 @@ pub(crate) fn ellipsize(ui: &egui::Ui, text: &str, font: FontId, max_w: f32) -> 
 /// floors the cut to a grapheme boundary and appends
 /// the ellipsis. Callers guarantee the whole text does not fit
 /// and the empty prefix does, so the search always lands.
-pub(crate) fn ellipsize_fit(text: &str, fits: impl Fn(&str) -> bool) -> String {
+pub fn ellipsize_fit(text: &str, fits: impl Fn(&str) -> bool) -> String {
     // Char-boundary byte offsets, binary-searched for the
     // longest prefix the predicate still accepts.
     let bounds: Vec<usize> = text.char_indices().map(|(i, _)| i).chain([text.len()]).collect();
@@ -62,7 +62,7 @@ pub(crate) fn ellipsize_fit(text: &str, fits: impl Fn(&str) -> bool) -> String {
 /// combining one, and a hand list silently misses it).
 /// A byte offset inside a multi-byte char floors to the
 /// start of the cluster containing that char.
-pub(crate) fn floor_grapheme_boundary(text: &str, end: usize) -> usize {
+pub fn floor_grapheme_boundary(text: &str, end: usize) -> usize {
     if end >= text.len() {
         return text.len();
     }
@@ -145,7 +145,7 @@ fn is_combining(c: char) -> bool {
 /// combining mark, a joiner, or the second half of a flag.
 /// A byte offset inside a multi-byte char raises to the end
 /// of the cluster containing that char.
-pub(crate) fn ceil_grapheme_boundary(text: &str, start: usize) -> usize {
+pub fn ceil_grapheme_boundary(text: &str, start: usize) -> usize {
     if start >= text.len() {
         return text.len();
     }
@@ -159,7 +159,7 @@ pub(crate) fn ceil_grapheme_boundary(text: &str, start: usize) -> usize {
 /// land inside a cluster and paint a dangling joiner, a lone
 /// regional indicator, or a base letter stripped of the mark
 /// that completes it.
-pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
+pub fn truncate_chars(text: &str, max_chars: usize) -> String {
     let Some((end, _)) = text.char_indices().nth(max_chars) else {
         return text.to_owned();
     };
@@ -181,14 +181,14 @@ pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
 
 /// The one empty state for list panels: a quiet secondary label
 /// set off from the panel header. Panels differ only in the text.
-pub(crate) fn empty_state(ui: &mut egui::Ui, t: Tokens, text: &str) {
+pub fn empty_state(ui: &mut egui::Ui, t: Tokens, text: &str) {
     ui.add_space(SP_6);
     ui.label(RichText::new(text).size(15.0).color(rgb(t.text_secondary)));
 }
 
 /// The one spinner, sized by the caller. Use [`loading_row`]
 /// when a label travels with it.
-pub(crate) fn spinner(ui: &mut egui::Ui, size: f32) -> egui::Response {
+pub fn spinner(ui: &mut egui::Ui, size: f32) -> egui::Response {
     ui.add(egui::Spinner::new().size(size))
 }
 
@@ -196,7 +196,7 @@ pub(crate) fn spinner(ui: &mut egui::Ui, size: f32) -> egui::Response {
 /// waiting reads as waiting everywhere it appears. The label's
 /// size and colour stay the caller's, matching the surface the
 /// row sits on.
-pub(crate) fn loading_row(ui: &mut egui::Ui, label: &str, size: f32, color: Rgb) {
+pub fn loading_row(ui: &mut egui::Ui, label: &str, size: f32, color: Rgb) {
     ui.horizontal(|ui| {
         spinner(ui, 14.0);
         ui.label(RichText::new(label).size(size).color(rgb(color)));
@@ -208,7 +208,7 @@ pub(crate) fn loading_row(ui: &mut egui::Ui, label: &str, size: f32, color: Rgb)
 /// into a hard black bar at the seams, especially at 125–150%
 /// UI scaling; one line on the shared edge is the deliberate
 /// divider.)
-pub(crate) fn soft_right_edge(ui: &egui::Ui, rect: egui::Rect, t: Tokens) {
+pub fn soft_right_edge(ui: &egui::Ui, rect: egui::Rect, t: Tokens) {
     // The column separator: a full-strength 1 px line in the
     // border tone. The native columns separate mainly by their
     // surface steps; the owner additionally requires the seams
@@ -236,7 +236,7 @@ pub(crate) fn soft_right_edge(ui: &egui::Ui, rect: egui::Rect, t: Tokens) {
 /// standard, hairline discipline); this helper exists so the
 /// surviving splits all take this one quiet form instead of
 /// egui's full-contrast, full-width separator.
-pub(crate) fn soft_separator(ui: &mut egui::Ui, t: Tokens) {
+pub fn soft_separator(ui: &mut egui::Ui, t: Tokens) {
     let c = rgb(t.border);
     let inset = crate::theme::LIST_PANEL_INSET_X as f32;
     ui.add_space(SP_1_5);

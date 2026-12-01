@@ -31,6 +31,7 @@ winresource = "0.1"
 
 [dependencies]
 core = { path = "../core", features = ["keyring-store"] }
+ui-kit = { path = "../ui-kit" }
 backend = { path = "../backend", features = ["calls"] }
 store = { path = "../store" }
 export-chat = { path = "../features/export-chat" }

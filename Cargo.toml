@@ -9,6 +9,7 @@ members = [
     "crates/backend",
     "crates/camera",
     "crates/store",
+    "crates/ui-kit",
     "crates/app",
     "crates/features/export-chat",
     "crates/features/stickers",

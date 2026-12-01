@@ -23,7 +23,7 @@ never imports another feature module.
 | 1 | `crates/store` (schema, messages, chats, search, media, settings_kv) | `core` |
 | 2 | `crates/backend` contract (`contract/`) | `core` |
 | 2 | `crates/backend` whatsapp + fake implementations | contract, `core`, the vendored library |
-| 3 | `crates/ui-kit` (widgets, icons, doodle, emoji font, motion) | `core`, egui only |
+| 3 | `crates/ui-kit` (widgets, icons, doodle, emoji font, anim, motion, theme helpers) | `core`, egui, plus the support crates listed in `scripts/module-fences.conf` |
 | 4 | `crates/app` feature modules (below) | all of the above, via contract |
 | 5 | `crates/features/*` (export-chat, stickers) | `core` |
 
@@ -98,7 +98,7 @@ fence fails.
 | Root `App` fields | allowed only in the frozen baseline field list; new state goes to the owning domain partition | shrink-only |
 | Domain state fields | the field set of each partitioned domain struct (`SessionState`, `Services`, and the step 3b/3c structs as they land) is frozen in the manifest (`statefield` entries); a new field needs the same review as a new root field | shrink-only, active from step 3a |
 | Oversize legacy files/functions | per-entry ceilings in `scripts/module-fences-manifest.txt` | shrink-only |
-| Dependency direction | ui-kit seed files (widgets, icons, doodle, emoji_font, anim, motion) must not reference state, live, shell, or feature modules; once `crates/ui-kit` exists, its dependencies are restricted to the allowlist in `scripts/module-fences.conf` | allowlist |
+| Dependency direction | ui-kit code (widgets, icons, doodle, emoji_font, anim, motion, theme) must not reference state, live, shell, or feature modules; since step 4 the code lives in `crates/ui-kit`, so the crate boundary enforces this and its dependencies are restricted to the allowlist in `scripts/module-fences.conf` | allowlist, active from step 4 |
 | Locale domains | `crates/app/locales/` holds exactly the seven domain files (`common`, `shell`, `chatlist`, `conversation`, `calls`, `panels`, `settings`); every key's first segment belongs to its file's domain (mapping in `scripts/check_modules.py`); no key defined twice | active from step 1 |
 
 RATCHET RULE (owner directive): every number above, every
@@ -167,4 +167,14 @@ entry only shrinks from there.
   steps).
 - Two legacy ui-kit seed dependency references (manifest `uidep`
   entries): `widgets/buttons.rs` test code and `motion.rs` read
-  `crate::state`; both are removed at step 4.
+  `crate::state`; both were removed at step 4, when the seed code
+  moved into `crates/ui-kit` (the `impl App` block stayed in the
+  app's motion facade; the buttons test pins the rail width with
+  a local constant). The `uidep` manifest section is now empty.
+- Step 4 allowlist note (the dependency-direction change the
+  fence config requires a note for): `UIKIT_ALLOWED_DEPS` gained
+  `unicode-segmentation` (UAX #29 grapheme boundaries for the
+  ellipsize helpers in `widgets/indicators.rs`) and `image`
+  (bundled-icon decoding in `widgets/brand.rs`). Both are pure
+  support libraries; ui-kit still knows nothing about App,
+  state, or the backend.

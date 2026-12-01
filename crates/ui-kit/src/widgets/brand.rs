@@ -39,10 +39,7 @@ fn decode(
 /// light, white on dark. Both variants are cached after their
 /// first decode, so a theme switch swaps textures without
 /// decoding again.
-pub(crate) fn brand_texture(
-    ctx: &egui::Context,
-    tokens: core::theme::Tokens,
-) -> Option<egui::TextureId> {
+pub fn brand_texture(ctx: &egui::Context, tokens: core::theme::Tokens) -> Option<egui::TextureId> {
     thread_local! {
         static BRAND: std::cell::RefCell<[Option<Option<egui::TextureHandle>>; 2]> =
             const { std::cell::RefCell::new([None, None]) };

@@ -3,14 +3,14 @@
 
 use crate::theme::rgb;
 use core::theme::{Rgb, Tokens};
-use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
+use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
 /// The one panel-header title: the destination name at
 /// semibold 22, the native panels' title treatment. Every
 /// list panel (Chats, Calls, Status, Channels, Communities,
 /// Starred, Labels) leads with this so the headers can never
 /// drift apart.
-pub(crate) fn panel_title(ui: &mut egui::Ui, t: Tokens, text: &str) {
+pub fn panel_title(ui: &mut egui::Ui, t: Tokens, text: &str) {
     ui.label(
         egui::RichText::new(text).font(crate::theme::semibold(22.0)).color(rgb(t.text_primary)),
     );
@@ -20,7 +20,7 @@ pub(crate) fn panel_title(ui: &mut egui::Ui, t: Tokens, text: &str) {
 /// chat, Calls' new call): a 40 pt accent disc, flat on the
 /// panel, its fill crossfading through the shared hover and
 /// press factors. Returns true on click.
-pub(crate) fn green_circle_button(
+pub fn green_circle_button(
     ui: &mut egui::Ui,
     t: Tokens,
     key: &'static str,
@@ -42,12 +42,7 @@ pub(crate) fn green_circle_button(
 /// Communities, Labels): a 40 pt disc on the ladder's top rung with a
 /// hairline ring and the plus glyph in the primary tone.
 /// Returns true on click.
-pub(crate) fn outline_plus_circle(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    key: &'static str,
-    tooltip: &str,
-) -> bool {
+pub fn outline_plus_circle(ui: &mut egui::Ui, t: Tokens, key: &'static str, tooltip: &str) -> bool {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("outline_plus", key), resp.hovered());
     let base = core::theme::mix(t.bg_search, core::theme::hover_step(t.bg_search), hov);
@@ -67,13 +62,13 @@ pub(crate) fn outline_plus_circle(
 /// The panel header's kebab: the shared icon button at header
 /// size, returned so the caller can hang its popup menu on it
 /// in the chat list header's construction.
-pub(crate) fn panel_kebab(ui: &mut egui::Ui, t: Tokens, tooltip: &str) -> egui::Response {
+pub fn panel_kebab(ui: &mut egui::Ui, t: Tokens, tooltip: &str) -> egui::Response {
     icon_button(ui, t, crate::icons::Icon::MoreVert, 32.0, tooltip, None)
 }
 
 /// Button variants for the one app button component.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Btn {
+pub enum Btn {
     /// Accent fill, used for the primary action of a surface.
     Primary,
     /// Quiet filled surface, for secondary actions. Never an
@@ -87,7 +82,7 @@ pub(crate) enum Btn {
 /// (Material 3 button geometry), Inter Medium, consistent height.
 /// All screens use this instead of raw `egui::Button` so buttons
 /// never render as unstyled defaults.
-pub(crate) fn button(ui: &mut egui::Ui, t: Tokens, label: &str, kind: Btn) -> egui::Response {
+pub fn button(ui: &mut egui::Ui, t: Tokens, label: &str, kind: Btn) -> egui::Response {
     button_impl(ui, t, label, kind, true)
 }
 
@@ -95,7 +90,7 @@ pub(crate) fn button(ui: &mut egui::Ui, t: Tokens, label: &str, kind: Btn) -> eg
 /// button font plus the horizontal padding. Rows that must
 /// decide whether a button control fits beside their label
 /// measure with this instead of guessing.
-pub(crate) fn button_width(ui: &egui::Ui, label: &str) -> f32 {
+pub fn button_width(ui: &egui::Ui, label: &str) -> f32 {
     let font = crate::theme::medium(12.0);
     ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font, Color32::WHITE).size().x) + 28.0
 }
@@ -105,7 +100,7 @@ pub(crate) fn button_width(ui: &egui::Ui, label: &str) -> f32 {
 /// The shared button with an enabled flag (disabled renders
 /// desaturated but legible). Used by states that must show why an
 /// action is unavailable.
-pub(crate) fn button_enabled(
+pub fn button_enabled(
     ui: &mut egui::Ui,
     t: Tokens,
     label: &str,
@@ -233,27 +228,27 @@ fn button_impl(
 /// Badge for counts and Chip for interactive or label chips.
 /// Every pill in the app is one of these two; radius is
 /// height/2 everywhere in the family.
-pub(crate) const BADGE_HEIGHT: f32 = 20.0;
+pub const BADGE_HEIGHT: f32 = 20.0;
 /// Badge text size.
-pub(crate) const BADGE_FONT: f32 = 12.0;
+pub const BADGE_FONT: f32 = 12.0;
 /// Badge horizontal padding, per side.
-pub(crate) const BADGE_PAD_X: f32 = 6.0;
+pub const BADGE_PAD_X: f32 = 6.0;
 /// Chip height: the compact pass (owner, 1 Dec 2026) takes
 /// the filter chip from a 32 px pill to 28 px, the height the
 /// chat list's chip strip already reserves, carrying 14 px
 /// text.
-pub(crate) const CHIP_HEIGHT: f32 = 28.0;
+pub const CHIP_HEIGHT: f32 = 28.0;
 /// Chip text size.
-pub(crate) const CHIP_FONT: f32 = 14.0;
+pub const CHIP_FONT: f32 = 14.0;
 /// Chip horizontal padding, per side.
-pub(crate) const CHIP_PAD_X: f32 = 12.0;
+pub const CHIP_PAD_X: f32 = 12.0;
 
 /// The measured size of one count badge at `scale` (the chat
 /// row's pop animation scales the badge; every other caller
 /// passes 1.0): the text at the badge font, the badge padding
 /// per side, and at least as wide as it is tall, so a one-digit
 /// count paints as a circle.
-pub(crate) fn badge_size(ui: &egui::Ui, label: &str, scale: f32) -> Vec2 {
+pub fn badge_size(ui: &egui::Ui, label: &str, scale: f32) -> Vec2 {
     let font = FontId::proportional(BADGE_FONT * scale);
     let text_w =
         ui.ctx().fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font, Color32::WHITE).size().x);
@@ -266,7 +261,7 @@ pub(crate) fn badge_size(ui: &egui::Ui, label: &str, scale: f32) -> Vec2 {
 /// rail count pill and the portrait tab pill all paint
 /// through here, so the family's geometry cannot drift
 /// between surfaces again.
-pub(crate) fn paint_badge(
+pub fn paint_badge(
     painter: &egui::Painter,
     center: Pos2,
     label: &str,
@@ -291,7 +286,7 @@ pub(crate) fn paint_badge(
 /// Paints the mention badge: the badge family's circle form,
 /// one badge diameter across with the "@" at the badge font,
 /// in the same token pair as [`paint_badge`].
-pub(crate) fn paint_mention_badge(painter: &egui::Painter, center: Pos2, t: Tokens) {
+pub fn paint_mention_badge(painter: &egui::Painter, center: Pos2, t: Tokens) {
     painter.circle_filled(center, BADGE_HEIGHT / 2.0, rgb(t.badge_bg));
     painter.text(
         center,
@@ -311,7 +306,7 @@ pub(crate) fn paint_mention_badge(painter: &egui::Painter, center: Pos2, t: Toke
 /// the anchor's slack in the 76 px rail, and used to cross the
 /// edge, where the list panel painted over the overflow and
 /// the count read as cropped.
-pub(crate) fn rail_badge_center(button: egui::Rect, size: Vec2, rail_right: f32) -> Pos2 {
+pub fn rail_badge_center(button: egui::Rect, size: Vec2, rail_right: f32) -> Pos2 {
     let anchored = button.right_top() + Vec2::new(-7.0, 7.0);
     let max_x = rail_right - 2.0 - size.x / 2.0;
     Pos2::new(anchored.x.min(max_x), anchored.y)
@@ -323,7 +318,7 @@ pub(crate) fn rail_badge_center(button: egui::Rect, size: Vec2, rail_right: f32)
 /// shares: a numeric count pill at the top-right anchor when
 /// `badge_count > 0`, a plain accent dot at the same anchor
 /// when `dot` is set, and no marker at all otherwise.
-pub(crate) fn rail_button(
+pub fn rail_button(
     ui: &mut egui::Ui,
     icon: crate::icons::Icon,
     label: &str,
@@ -420,7 +415,7 @@ pub(crate) fn rail_button(
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label).clicked()
 }
 
-pub(crate) fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::Response {
+pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::Response {
     // Hand-painted (like the shared menu rows) so hover and press
     // run through the animation helpers and crossfade smoothly
     // instead of snapping between widget states. Geometry is the
@@ -491,7 +486,7 @@ pub(crate) fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) ->
 /// by construction, and the selected
 /// chip needs no scrolling into view because it is never out
 /// of view.
-pub(crate) fn chip_flow_row(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+pub fn chip_flow_row(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     ui.scope(|ui| {
         // The wrapped rows take the same gap as the chips in
         // a row, so the flow reads as one grid.
@@ -504,7 +499,7 @@ pub(crate) fn chip_flow_row(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut eg
 /// wash, a pressed step, the pointing hand and a tooltip. Chat list
 /// headers, the composer, conversation headers and the connect
 /// screen each hand-rolled this before; they all call this now.
-pub(crate) fn icon_button(
+pub fn icon_button(
     ui: &mut egui::Ui,
     t: Tokens,
     icon: crate::icons::Icon,
@@ -529,7 +524,7 @@ pub(crate) fn icon_button(
 /// panel (an elevated card, a glass layer), where the panel
 /// steps would be invisible against the resting fill.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn icon_button_on(
+pub fn icon_button_on(
     ui: &mut egui::Ui,
     t: Tokens,
     icon: crate::icons::Icon,
@@ -586,6 +581,12 @@ pub(crate) fn icon_button_on(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Mirror of the app shell's rail width (`state::RAIL_WIDTH` in
+    /// the app crate): the badge geometry takes the width as a
+    /// parameter, and this test pins the fit against the production
+    /// rail. Kept as a literal so ui-kit never reaches into app state.
+    const RAIL_WIDTH: f32 = 76.0;
     use std::cell::RefCell;
 
     /// The rail geometry the badge math is stated against: a
@@ -636,7 +637,7 @@ mod tests {
                 let rect = rail_button_rect();
                 for label in ["9", "19", "99+", "999", "2K+", "12K+"] {
                     let size = badge_size(ui, label, 1.0);
-                    let center = rail_badge_center(rect, size, crate::state::RAIL_WIDTH);
+                    let center = rail_badge_center(rect, size, RAIL_WIDTH);
                     measured.borrow_mut().push((label.to_owned(), size, center));
                 }
             });
@@ -649,10 +650,10 @@ mod tests {
         for (label, size, center) in measured.iter() {
             println!("rail badge {label}: size {size:?}, center {center:?}");
             assert!(
-                center.x + size.x / 2.0 <= crate::state::RAIL_WIDTH - 2.0 + 0.01,
+                center.x + size.x / 2.0 <= RAIL_WIDTH - 2.0 + 0.01,
                 "badge {label} ends at {} with the rail edge at {}",
                 center.x + size.x / 2.0,
-                crate::state::RAIL_WIDTH
+                RAIL_WIDTH
             );
         }
         // The one-digit control never moved.

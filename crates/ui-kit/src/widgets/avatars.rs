@@ -3,7 +3,7 @@
 
 use crate::theme::rgb;
 use core::theme::{Rgb, Tokens};
-use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Stroke, Vec2};
+use egui::{self, Color32, CornerRadius, FontId, Pos2, Stroke, Vec2};
 
 /// A WhatsApp default-avatar tint pair: a dark tinted disc and
 /// the brighter silhouette tone laid over it, one hue family.
@@ -15,7 +15,7 @@ use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Stroke, Vec2};
 /// desaturated disc, bright muted glyph) to hues the samples do
 /// not reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct AvatarPair {
+pub struct AvatarPair {
     pub disc: Color32,
     pub glyph: Color32,
 }
@@ -23,7 +23,7 @@ pub(crate) struct AvatarPair {
 /// The tint pair for an identity seed. The seed already derives
 /// deterministically from the identity (see `Chat::avatar_seed`),
 /// so a contact keeps its pair across surfaces and sessions.
-pub(crate) fn avatar_pair(seed: u8) -> AvatarPair {
+pub fn avatar_pair(seed: u8) -> AvatarPair {
     const PALETTE: [AvatarPair; 8] = [
         AvatarPair {
             disc: Color32::from_rgb(0x32, 0x1B, 0x28),
@@ -65,7 +65,7 @@ pub(crate) fn avatar_pair(seed: u8) -> AvatarPair {
 /// gray silhouette on a slate disc, sampled from the owner's
 /// WhatsApp settings home. WhatsApp gives the signed-in account
 /// no hue, unlike contacts.
-pub(crate) fn own_avatar_pair() -> AvatarPair {
+pub fn own_avatar_pair() -> AvatarPair {
     AvatarPair {
         disc: Color32::from_rgb(0x66, 0x76, 0x83),
         glyph: Color32::from_rgb(0xD0, 0xD7, 0xDD),
@@ -76,7 +76,7 @@ pub(crate) fn own_avatar_pair() -> AvatarPair {
 /// no-photo identity fallback: the AI avatar's disc, the
 /// community announcement row's override disc and the community
 /// cover placeholder.
-pub(crate) fn avatar_color(seed: u8) -> Color32 {
+pub fn avatar_color(seed: u8) -> Color32 {
     const PALETTE: [Color32; 8] = [
         Color32::from_rgb(0xE1, 0x70, 0x76),
         Color32::from_rgb(0xED, 0x9F, 0x5A),
@@ -94,13 +94,7 @@ pub(crate) fn avatar_color(seed: u8) -> Color32 {
 /// silhouette in the identity's tint pair, or the group
 /// treatment for a group. The glyph spans about half the disc,
 /// the proportion WhatsApp's own fallback uses.
-pub(crate) fn paint_avatar(
-    painter: &egui::Painter,
-    center: Pos2,
-    radius: f32,
-    group: bool,
-    seed: u8,
-) {
+pub fn paint_avatar(painter: &egui::Painter, center: Pos2, radius: f32, group: bool, seed: u8) {
     if group {
         paint_group_avatar(painter, center, radius, seed);
     } else {
@@ -119,7 +113,7 @@ pub(crate) fn paint_avatar(
 
 /// The own account's default avatar: the person silhouette in
 /// the neutral gray pair (see [`own_avatar_pair`]).
-pub(crate) fn paint_own_avatar(painter: &egui::Painter, center: Pos2, radius: f32) {
+pub fn paint_own_avatar(painter: &egui::Painter, center: Pos2, radius: f32) {
     let pair = own_avatar_pair();
     painter.circle_filled(center, radius, pair.disc);
     crate::icons::draw(
@@ -138,7 +132,7 @@ pub(crate) fn paint_own_avatar(painter: &egui::Painter, center: Pos2, radius: f3
 /// #42C7B8). Panel-local on purpose: the Settings surfaces keep
 /// the neutral gray pair (see [`own_avatar_pair`]), this panel's
 /// native evidence carries the teal pair.
-pub(crate) fn paint_own_avatar_new_chat(painter: &egui::Painter, center: Pos2, radius: f32) {
+pub fn paint_own_avatar_new_chat(painter: &egui::Painter, center: Pos2, radius: f32) {
     let disc = Color32::from_rgb(0x09, 0x2D, 0x2F);
     let glyph = Color32::from_rgb(0x42, 0xC7, 0xB8);
     painter.circle_filled(center, radius, disc);
@@ -151,7 +145,7 @@ pub(crate) fn paint_own_avatar_new_chat(painter: &egui::Painter, center: Pos2, r
 /// group tile. The square sits a little inside the disc
 /// footprint the surfaces allocate, the way WhatsApp's tile
 /// sits inside its row's avatar slot.
-pub(crate) fn paint_group_avatar(painter: &egui::Painter, center: Pos2, radius: f32, seed: u8) {
+pub fn paint_group_avatar(painter: &egui::Painter, center: Pos2, radius: f32, seed: u8) {
     let pair = avatar_pair(seed);
     let side = radius * 1.9;
     let corner = side * 0.22;
@@ -183,7 +177,7 @@ pub(crate) fn paint_group_avatar(painter: &egui::Painter, center: Pos2, radius: 
 
 /// The channel default avatar: the broadcast bubble glyph in
 /// the neutral gray pair, the reference client's channel mark.
-pub(crate) fn paint_channel_avatar(painter: &egui::Painter, center: Pos2, radius: f32) {
+pub fn paint_channel_avatar(painter: &egui::Painter, center: Pos2, radius: f32) {
     let pair = own_avatar_pair();
     painter.circle_filled(center, radius, pair.disc);
     crate::icons::draw(
@@ -228,7 +222,7 @@ fn rounded_square_points(center: Pos2, side: f32, corner: f32, angle: f32) -> Ve
 /// The avatar for AI chats (Meta AI): a tinted disc with the
 /// Material "auto_awesome" glyph instead of the generic person
 /// silhouette.
-pub(crate) fn paint_ai_avatar(painter: &egui::Painter, center: Pos2, radius: f32, disc: Color32) {
+pub fn paint_ai_avatar(painter: &egui::Painter, center: Pos2, radius: f32, disc: Color32) {
     painter.circle_filled(center, radius, disc);
     crate::icons::draw(
         painter,
@@ -245,7 +239,7 @@ pub(crate) fn paint_ai_avatar(painter: &egui::Painter, center: Pos2, radius: f32
 /// included (a group's own picture outranks the generic group
 /// tile, as in WhatsApp); every other case falls through to
 /// the painted forms.
-pub(crate) fn paint_chat_avatar_photo(
+pub fn paint_chat_avatar_photo(
     painter: &egui::Painter,
     center: Pos2,
     radius: f32,
@@ -258,7 +252,7 @@ pub(crate) fn paint_chat_avatar_photo(
 /// The same dispatch for the signed-in account's own chat: a
 /// one-to-one own chat without a photo wears the own account's
 /// neutral gray default, not a contact tint pair.
-pub(crate) fn paint_chat_avatar_photo_own(
+pub fn paint_chat_avatar_photo_own(
     painter: &egui::Painter,
     center: Pos2,
     radius: f32,
@@ -293,7 +287,7 @@ fn paint_chat_avatar_photo_as(
 
 /// A profile photo clipped to a disc: a textured circle fan with
 /// the image's centre mapped to the disc's centre.
-pub(crate) fn paint_photo_avatar(
+pub fn paint_photo_avatar(
     painter: &egui::Painter,
     center: Pos2,
     radius: f32,
@@ -345,7 +339,7 @@ pub(crate) fn paint_photo_avatar(
 /// `radius` is the row's avatar radius (hover lift included),
 /// so the composite scales with the row like every avatar.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn paint_community_composite(
+pub fn paint_community_composite(
     ui: &egui::Ui,
     center: Pos2,
     radius: f32,
@@ -406,7 +400,7 @@ pub(crate) fn paint_community_composite(
 
 /// The verified badge: a scalloped disc in the theme's success
 /// color with a white check, WhatsApp-style.
-pub(crate) fn verified_badge(painter: &egui::Painter, center: Pos2, radius: f32, t: Tokens) {
+pub fn verified_badge(painter: &egui::Painter, center: Pos2, radius: f32, t: Tokens) {
     let mut pts = Vec::with_capacity(24);
     for i in 0..24 {
         let angle = std::f32::consts::TAU * i as f32 / 24.0;
@@ -428,7 +422,7 @@ pub(crate) fn verified_badge(painter: &egui::Painter, center: Pos2, radius: f32,
 }
 
 /// A small "AI" chip (used next to Meta AI's name).
-pub(crate) fn ai_chip(painter: &egui::Painter, left_center: Pos2, t: Tokens) -> f32 {
+pub fn ai_chip(painter: &egui::Painter, left_center: Pos2, t: Tokens) -> f32 {
     let rect = egui::Rect::from_min_size(
         Pos2::new(left_center.x, left_center.y - 7.0),
         Vec2::new(22.0, 14.0),
@@ -454,7 +448,7 @@ pub(crate) fn ai_chip(painter: &egui::Painter, left_center: Pos2, t: Tokens) -> 
 /// `assign_sender_colors` in the conversation stream); the
 /// standalone `sender_color` below is the fallback for surfaces
 /// that name a sender outside a conversation.
-pub(crate) fn sender_palette(t: Tokens) -> [Rgb; 6] {
+pub fn sender_palette(t: Tokens) -> [Rgb; 6] {
     if t.is_light() {
         [
             Rgb(0xD9, 0x2B, 0x2B),
@@ -478,7 +472,7 @@ pub(crate) fn sender_palette(t: Tokens) -> [Rgb; 6] {
 
 /// Deterministic per-person color for group sender names.
 /// Real WhatsApp colors each member's name; so do we.
-pub(crate) fn sender_color(name: &str, t: Tokens) -> Color32 {
+pub fn sender_color(name: &str, t: Tokens) -> Color32 {
     let palette = sender_palette(t);
     let hash: usize = name.bytes().map(usize::from).sum();
     rgb(palette[hash % palette.len()])
@@ -512,7 +506,7 @@ mod tests {
     /// the pairing.
     #[test]
     fn avatar_glyphs_are_brighter_than_their_discs() {
-        fn luminance(c: eframe::egui::Color32) -> u32 {
+        fn luminance(c: egui::Color32) -> u32 {
             u32::from(c.r()) * 299 + u32::from(c.g()) * 587 + u32::from(c.b()) * 114
         }
         for seed in 0..8u8 {

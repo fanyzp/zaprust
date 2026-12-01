@@ -206,13 +206,14 @@ STATE_STRUCT_FILES = {
 
 
 UIKIT_SEED_FILES = {
-    "crates/app/src/icons.rs",
-    "crates/app/src/doodle.rs",
-    "crates/app/src/emoji_font.rs",
-    "crates/app/src/anim.rs",
-    "crates/app/src/motion.rs",
+    "crates/ui-kit/src/icons.rs",
+    "crates/ui-kit/src/doodle.rs",
+    "crates/ui-kit/src/emoji_font.rs",
+    "crates/ui-kit/src/anim.rs",
+    "crates/ui-kit/src/motion.rs",
+    "crates/ui-kit/src/theme.rs",
 }
-UIKIT_SEED_DIRS = ("crates/app/src/widgets/",)
+UIKIT_SEED_DIRS = ("crates/ui-kit/src/widgets/",)
 UIKIT_FORBIDDEN = (
     "crate::state",
     "crate::live",

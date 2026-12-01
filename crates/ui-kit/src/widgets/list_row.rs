@@ -17,7 +17,7 @@
 
 use crate::theme::rgb;
 use core::theme::Tokens;
-use eframe::egui::{self, CornerRadius, FontId, Pos2, Sense, Vec2};
+use egui::{self, CornerRadius, FontId, Pos2, Sense, Vec2};
 
 /// Shared list-row metrics: the one geometry every row built on
 /// the chat row's anatomy uses, so the rows can never drift
@@ -26,7 +26,7 @@ use eframe::egui::{self, CornerRadius, FontId, Pos2, Sense, Vec2};
 /// avatar, the title line centred 22 px down and the snippet
 /// line 44 px down. All values are in points, relative to the
 /// row rect.
-pub(crate) const ROW_H: f32 = 64.0;
+pub const ROW_H: f32 = 64.0;
 /// Height of a row that carries a community parent line
 /// (three text lines instead of two). Measured on the native
 /// references (image-5632bfe4 and image-b1283f27): two-line
@@ -37,32 +37,32 @@ pub(crate) const ROW_H: f32 = 64.0;
 /// the parent line centres 20 px down (a title line's 22
 /// pulled slightly up, as measured), the title 42 and the
 /// snippet 64.
-pub(crate) const PARENT_ROW_H: f32 = 81.0;
+pub const PARENT_ROW_H: f32 = 81.0;
 /// Parent line centre y offset in a parent-line row.
-pub(crate) const PARENT_LINE_DY: f32 = 20.0;
+pub const PARENT_LINE_DY: f32 = 20.0;
 /// Title line centre y offset in a parent-line row.
-pub(crate) const PARENT_TITLE_DY: f32 = 42.0;
+pub const PARENT_TITLE_DY: f32 = 42.0;
 /// Snippet line centre y offset in a parent-line row.
-pub(crate) const PARENT_SNIPPET_DY: f32 = 64.0;
+pub const PARENT_SNIPPET_DY: f32 = 64.0;
 /// Avatar centre x offset from the row's left edge.
-pub(crate) const AVATAR_CX: f32 = 32.0;
+pub const AVATAR_CX: f32 = 32.0;
 /// Avatar radius.
-pub(crate) const AVATAR_R: f32 = 22.0;
+pub const AVATAR_R: f32 = 22.0;
 /// Text column x offset from the row's left edge.
-pub(crate) const TEXT_X: f32 = 68.0;
+pub const TEXT_X: f32 = 68.0;
 /// Title line centre y offset from the row's top edge.
-pub(crate) const TITLE_DY: f32 = 22.0;
+pub const TITLE_DY: f32 = 22.0;
 /// Snippet line centre y offset from the row's top edge.
-pub(crate) const SNIPPET_DY: f32 = 44.0;
+pub const SNIPPET_DY: f32 = 44.0;
 /// Height of a compact entry row (the chat list's Archived,
 /// Locked and Labels entries): one line, no snippet slot.
-pub(crate) const ENTRY_ROW_H: f32 = 44.0;
+pub const ENTRY_ROW_H: f32 = 44.0;
 
 /// Paints one row's state wash: the uniform opaque step wash.
 /// `pressed` is passed in rather than read from the response
 /// because one caller (the managed-group row) derives its press
 /// from a sub-rect of the row, short of its kebab slot.
-pub(crate) fn paint_list_row_wash_with_press(
+pub fn paint_list_row_wash_with_press(
     ui: &mut egui::Ui,
     t: Tokens,
     rect: egui::Rect,
@@ -97,7 +97,7 @@ pub(crate) fn paint_list_row_wash_with_press(
 
 /// Paints the state wash for a row whose press state is its
 /// response's own pointer-down state (the common case).
-pub(crate) fn paint_list_row_wash(
+pub fn paint_list_row_wash(
     ui: &mut egui::Ui,
     t: Tokens,
     rect: egui::Rect,
@@ -118,7 +118,7 @@ pub(crate) fn paint_list_row_wash(
 
 /// One allocated list row: its rect and response plus the
 /// shared slot positions every row content paints into.
-pub(crate) struct ListRow {
+pub struct ListRow {
     pub rect: egui::Rect,
     pub response: egui::Response,
 }
@@ -126,22 +126,22 @@ pub(crate) struct ListRow {
 impl ListRow {
     /// The avatar slot's centre: every row's avatar, icon or
     /// cover glyph centres on this one point.
-    pub(crate) fn avatar_center(&self) -> Pos2 {
+    pub fn avatar_center(&self) -> Pos2 {
         Pos2::new(self.rect.left() + AVATAR_CX, self.rect.center().y)
     }
 
     /// The text column's left edge.
-    pub(crate) fn text_left(&self) -> f32 {
+    pub fn text_left(&self) -> f32 {
         self.rect.left() + TEXT_X
     }
 
     /// The title line's paint position.
-    pub(crate) fn title_pos(&self) -> Pos2 {
+    pub fn title_pos(&self) -> Pos2 {
         Pos2::new(self.text_left(), self.rect.top() + TITLE_DY)
     }
 
     /// The snippet line's paint position.
-    pub(crate) fn snippet_pos(&self) -> Pos2 {
+    pub fn snippet_pos(&self) -> Pos2 {
         Pos2::new(self.text_left(), self.rect.top() + SNIPPET_DY)
     }
 }
@@ -149,7 +149,7 @@ impl ListRow {
 /// Allocates a full-width row of `height` and paints its state
 /// wash. This is the one entry point panels use for a row built
 /// on the shared anatomy.
-pub(crate) fn list_row(
+pub fn list_row(
     ui: &mut egui::Ui,
     t: Tokens,
     key: impl std::hash::Hash + std::fmt::Debug + Clone,
@@ -164,7 +164,7 @@ pub(crate) fn list_row(
 
 /// Allocates a standard-height ([`ROW_H`]) row and paints its
 /// state wash.
-pub(crate) fn list_row_std(
+pub fn list_row_std(
     ui: &mut egui::Ui,
     t: Tokens,
     key: impl std::hash::Hash + std::fmt::Debug + Clone,
@@ -177,7 +177,7 @@ pub(crate) fn list_row_std(
 /// Paints a row's title line into the shared title slot,
 /// ellipsized to `budget`, and returns the painted rect (rows
 /// with badges after the title measure from it).
-pub(crate) fn paint_row_title(
+pub fn paint_row_title(
     ui: &mut egui::Ui,
     row: &ListRow,
     text: &str,
@@ -192,7 +192,7 @@ pub(crate) fn paint_row_title(
 /// Paints a row's snippet line into the shared snippet slot,
 /// ellipsized to the width between the text column and
 /// `right_limit`. An empty snippet paints nothing.
-pub(crate) fn paint_row_snippet(
+pub fn paint_row_snippet(
     ui: &mut egui::Ui,
     row: &ListRow,
     text: &str,
@@ -214,7 +214,7 @@ pub(crate) fn paint_row_snippet(
 /// Labels and their portrait sibling): a glyph in the avatar
 /// slot, a one-line label in the text column, and a count at
 /// the right edge, on the shared wash. Returns the row response.
-pub(crate) fn entry_row(
+pub fn entry_row(
     ui: &mut egui::Ui,
     t: Tokens,
     key: impl std::hash::Hash + std::fmt::Debug + Clone,

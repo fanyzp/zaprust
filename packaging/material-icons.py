@@ -6,7 +6,7 @@ google/material-design-icons GitHub repo, pins two static instances
 that differ only on the FILL axis (0 and 1; GRAD 0, opsz 24, wght 500,
 the friendly outline look at a medium weight), subsets both to just
 the codepoints the app uses and writes the results to
-crates/app/assets/fonts/material-symbols.ttf (resting glyphs) and
+crates/ui-kit/assets/fonts/material-symbols.ttf (resting glyphs) and
 material-symbols-filled.ttf (hovered and selected glyphs).
 
 Every codepoint is resolved at run time from the font's own
@@ -30,9 +30,9 @@ import urllib.request
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-OUT_PATH = REPO_ROOT / "crates" / "app" / "assets" / "fonts" / "material-symbols.ttf"
+OUT_PATH = REPO_ROOT / "crates" / "ui-kit" / "assets" / "fonts" / "material-symbols.ttf"
 OUT_PATH_FILLED = (
-    REPO_ROOT / "crates" / "app" / "assets" / "fonts" / "material-symbols-filled.ttf"
+    REPO_ROOT / "crates" / "ui-kit" / "assets" / "fonts" / "material-symbols-filled.ttf"
 )
 
 RAW = "https://raw.githubusercontent.com/google/material-design-icons/master"

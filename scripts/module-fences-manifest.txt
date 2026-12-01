@@ -16,7 +16,6 @@ file crates/app/src/connect.rs 1800
 file crates/app/src/conversation/composer.rs 1877
 file crates/app/src/conversation/mod.rs 1805
 file crates/app/src/conversation/stream.rs 2620
-file crates/app/src/doodle.rs 2355
 file crates/app/src/extras.rs 1387
 file crates/app/src/live/actions.rs 2150
 file crates/app/src/live/business.rs 1724
@@ -51,6 +50,7 @@ file crates/core/src/credentials.rs 1095
 file crates/core/src/model.rs 2218
 file crates/core/src/theme.rs 1881
 file crates/store/src/lib.rs 6856
+file crates/ui-kit/src/doodle.rs 2355
 
 # Files allowed to contain `impl App` (frozen set).
 implapp crates/app/src/attach.rs
@@ -113,12 +113,12 @@ implapp crates/app/src/updates.rs
 # Root App struct fields (frozen set; new state goes to
 # the owning domain partition, never to root App).
 appfield calls
-appfield media
-appfield session
-appfield services
 appfield chatlist
 appfield conversation
+appfield media
 appfield panels
+appfield services
+appfield session
 appfield settings
 appfield shell
 
@@ -153,8 +153,6 @@ bigfn crates/app/src/conversation/stream.rs build_stream_prepass 139
 bigfn crates/app/src/crash_ui.rs draw_banners_impl 208
 bigfn crates/app/src/crash_ui.rs draw_crash_details 119
 bigfn crates/app/src/debug_ui.rs trace_event 214
-bigfn crates/app/src/doodle.rs build_stamps 199
-bigfn crates/app/src/doodle.rs draw_glyph 1222
 bigfn crates/app/src/empty_states.rs draw_conversation_placeholder 274
 bigfn crates/app/src/extras.rs apply_settings_document 153
 bigfn crates/app/src/extras.rs expire_disappearing_messages 259
@@ -231,8 +229,6 @@ bigfn crates/app/src/shortcuts.rs handle_shortcuts 184
 bigfn crates/app/src/starred.rs draw_starred_panel 279
 bigfn crates/app/src/state/mod.rs new 682
 bigfn crates/app/src/state/mod.rs parse 302
-bigfn crates/app/src/theme.rs apply_visuals 112
-bigfn crates/app/src/theme.rs font_definitions 135
 bigfn crates/app/src/updates.rs draw_status_composer 174
 bigfn crates/app/src/updates.rs draw_status_viewer 565
 bigfn crates/app/src/updates.rs updates_content 273
@@ -258,79 +254,16 @@ bigfn crates/core/src/theme.rs dynamic_treated 169
 bigfn crates/store/src/lib.rs corrupt_payload_rows_degrade_per_row_and_fail_loudly_on_write 1693
 bigfn crates/store/src/lib.rs migrate 414
 bigfn crates/store/src/lib.rs write_message 275
+bigfn crates/ui-kit/src/doodle.rs build_stamps 199
+bigfn crates/ui-kit/src/doodle.rs draw_glyph 1222
+bigfn crates/ui-kit/src/theme.rs apply_visuals 112
+bigfn crates/ui-kit/src/theme.rs font_definitions 133
 
 # Legacy ui-kit seed dependency references: path, pattern.
 # Removed at step 4 (ui-kit extraction).
-uidep crates/app/src/motion.rs crate::state
-uidep crates/app/src/widgets/buttons.rs crate::state
 
 
 # Domain state struct fields (step 3 partition freeze): struct, field.
-statefield SessionState app_lock_enabled
-statefield SessionState app_locked_now
-statefield SessionState archive_load
-statefield SessionState archive_load_gen
-statefield SessionState archive_reopen
-statefield SessionState blocked_chats
-statefield SessionState chat_parents
-statefield SessionState code_entry
-statefield SessionState code_entry_repeat
-statefield SessionState code_error
-statefield SessionState code_prompt
-statefield SessionState connect_card_rect
-statefield SessionState contact_about
-statefield SessionState contact_about_requested
-statefield SessionState country_anchor
-statefield SessionState country_picker_open
-statefield SessionState country_search
-statefield SessionState event_batch
-statefield SessionState event_queue
-statefield SessionState export_rx
-statefield SessionState folder_unlocked
-statefield SessionState live
-statefield SessionState live_mode
-statefield SessionState live_presence
-statefield SessionState live_start_error
-statefield SessionState live_typing
-statefield SessionState lock_code
-statefield SessionState lock_current_entry
-statefield SessionState lock_form_error
-statefield SessionState lock_logout_armed
-statefield SessionState lock_new_entry
-statefield SessionState logged_out
-statefield SessionState pair_code_shown
-statefield SessionState pair_country_iso
-statefield SessionState pair_mode
-statefield SessionState pair_national
-statefield SessionState pair_phone
-statefield SessionState pending_notifications
-statefield SessionState presence_watch
-statefield SessionState privacy_exception_lists
-statefield SessionState privacy_exceptions_open
-statefield SessionState privacy_state
-statefield SessionState protocol_ids
-statefield SessionState receipt_log
-statefield SessionState receipt_log_order
-statefield SessionState restore_gate
-statefield SessionState self_read_adopted
-statefield SessionState sender_jids
-statefield SessionState sender_msgs
-statefield SessionState session_announcements
-statefield SessionState session_communities
-statefield SessionState stored_session
-statefield SessionState synced_recent_sticker_removals
-statefield SessionState synced_sticker_favorites
-statefield SessionState typing_names
-statefield SessionState unread_live
-statefield SessionState zip_export_rx
-statefield SessionState zip_gather
-statefield Services egui_ctx
-statefield Services quit_requested
-statefield Services tray
-statefield Services tray_hide_notice_shown
-statefield Services tray_last_unread
-statefield Services tray_residence
-statefield Services update
 statefield ChatListState chats
 statefield ChatListState fallback_chat
 statefield ChatListState filter
@@ -447,9 +380,126 @@ statefield PanelState settings_blocked_open
 statefield PanelState starred_memo
 statefield PanelState starred_search
 statefield PanelState updates
+statefield Services egui_ctx
+statefield Services quit_requested
+statefield Services tray
+statefield Services tray_hide_notice_shown
+statefield Services tray_last_unread
+statefield Services tray_residence
+statefield Services update
+statefield SessionState app_lock_enabled
+statefield SessionState app_locked_now
+statefield SessionState archive_load
+statefield SessionState archive_load_gen
+statefield SessionState archive_reopen
+statefield SessionState blocked_chats
+statefield SessionState chat_parents
+statefield SessionState code_entry
+statefield SessionState code_entry_repeat
+statefield SessionState code_error
+statefield SessionState code_prompt
+statefield SessionState connect_card_rect
+statefield SessionState contact_about
+statefield SessionState contact_about_requested
+statefield SessionState country_anchor
+statefield SessionState country_picker_open
+statefield SessionState country_search
+statefield SessionState event_batch
+statefield SessionState event_queue
+statefield SessionState export_rx
+statefield SessionState folder_unlocked
+statefield SessionState live
+statefield SessionState live_mode
+statefield SessionState live_presence
+statefield SessionState live_start_error
+statefield SessionState live_typing
+statefield SessionState lock_code
+statefield SessionState lock_current_entry
+statefield SessionState lock_form_error
+statefield SessionState lock_logout_armed
+statefield SessionState lock_new_entry
+statefield SessionState logged_out
+statefield SessionState pair_code_shown
+statefield SessionState pair_country_iso
+statefield SessionState pair_mode
+statefield SessionState pair_national
+statefield SessionState pair_phone
+statefield SessionState pending_notifications
+statefield SessionState presence_watch
+statefield SessionState privacy_exception_lists
+statefield SessionState privacy_exceptions_open
+statefield SessionState privacy_state
+statefield SessionState protocol_ids
+statefield SessionState receipt_log
+statefield SessionState receipt_log_order
+statefield SessionState restore_gate
+statefield SessionState self_read_adopted
+statefield SessionState sender_jids
+statefield SessionState sender_msgs
+statefield SessionState session_announcements
+statefield SessionState session_communities
+statefield SessionState stored_session
+statefield SessionState synced_recent_sticker_removals
+statefield SessionState synced_sticker_favorites
+statefield SessionState typing_names
+statefield SessionState unread_live
+statefield SessionState zip_export_rx
+statefield SessionState zip_gather
 bigfn crates/app/src/starred.rs build_starred_memo 105
 bigfn crates/app/src/live/events/chat_state_routing_tests.rs a_crash_releases_every_in_flight_snapshot_and_latch 103
 
+statefield CallState active
+statefield CallState entries
+statefield CallState invite_open
+statefield CallState link_busy
+statefield CallState link_create_open
+statefield CallState link_create_video
+statefield CallState link_created
+statefield CallState link_input
+statefield CallState link_join_open
+statefield CallState link_preview
+statefield CallState live_entries
+statefield CallState media
+statefield CallState missed_only
+statefield CallState outgoing_link
+statefield CallState outgoing_video
+statefield CallState pending_incoming
+statefield CallState picker_open
+statefield CallState picker_search
+statefield CallState recorded_ids
+statefield CallState search
+statefield CallState search_open
+statefield MediaState avatar_decode_failed
+statefield MediaState avatar_textures
+statefield MediaState downloads
+statefield MediaState embedded_textures
+statefield MediaState live_avatar_textures
+statefield MediaState opened_view_once
+statefield MediaState photo_fetch
+statefield MediaState photo_texture
+statefield MediaState photo_thumb_textures
+statefield MediaState poster_fetch
+statefield MediaState recorder
+statefield MediaState sticker_fetch
+statefield MediaState textures
+statefield MediaState thumb_decode_failed
+statefield MediaState video_bytes
+statefield MediaState video_fetch
+statefield MediaState video_files
+statefield MediaState video_frame
+statefield MediaState video_frame_key
+statefield MediaState video_player
+statefield MediaState video_presented
+statefield MediaState video_textures
+statefield MediaState view_once_shown
+statefield MediaState viewing_photo
+statefield MediaState voice_fetch
+statefield MediaState voice_pcm
+statefield MediaState voice_pending_seek
+statefield MediaState voice_player
+statefield MediaState voice_rates
+statefield MediaState voice_sink
+statefield MediaState voice_wanted
 statefield SettingsState animated_autoplay
 statefield SettingsState chat_doodle
 statefield SettingsState contrast
@@ -504,55 +554,3 @@ statefield ShellState theme_fade_start
 statefield ShellState theme_fade_target
 statefield ShellState tokens
 statefield ShellState ui_confirm
-statefield CallState active
-statefield CallState entries
-statefield CallState invite_open
-statefield CallState link_busy
-statefield CallState link_create_open
-statefield CallState link_create_video
-statefield CallState link_created
-statefield CallState link_input
-statefield CallState link_join_open
-statefield CallState link_preview
-statefield CallState live_entries
-statefield CallState media
-statefield CallState missed_only
-statefield CallState outgoing_link
-statefield CallState outgoing_video
-statefield CallState pending_incoming
-statefield CallState picker_open
-statefield CallState picker_search
-statefield CallState recorded_ids
-statefield CallState search
-statefield CallState search_open
-statefield MediaState avatar_decode_failed
-statefield MediaState avatar_textures
-statefield MediaState downloads
-statefield MediaState embedded_textures
-statefield MediaState live_avatar_textures
-statefield MediaState opened_view_once
-statefield MediaState photo_fetch
-statefield MediaState photo_texture
-statefield MediaState photo_thumb_textures
-statefield MediaState poster_fetch
-statefield MediaState recorder
-statefield MediaState sticker_fetch
-statefield MediaState textures
-statefield MediaState thumb_decode_failed
-statefield MediaState video_bytes
-statefield MediaState video_fetch
-statefield MediaState video_files
-statefield MediaState video_frame
-statefield MediaState video_frame_key
-statefield MediaState video_player
-statefield MediaState video_presented
-statefield MediaState video_textures
-statefield MediaState view_once_shown
-statefield MediaState viewing_photo
-statefield MediaState voice_fetch
-statefield MediaState voice_pcm
-statefield MediaState voice_pending_seek
-statefield MediaState voice_player
-statefield MediaState voice_rates
-statefield MediaState voice_sink
-statefield MediaState voice_wanted

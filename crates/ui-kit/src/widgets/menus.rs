@@ -2,7 +2,7 @@
 
 use crate::theme::rgb;
 use core::theme::{Rgb, Tokens};
-use eframe::egui::{self, FontId};
+use egui::{self, FontId};
 
 /// The sense a menu row allocates with: click normally, hover
 /// only inside a disabled scope, so a menu playing its exit
@@ -38,7 +38,7 @@ fn menu_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Respon
 /// whole menu, plus an optional right-aligned shortcut hint.
 /// Hints are only ever passed for shortcuts that really exist;
 /// most actions have none and pass `None`.
-pub(crate) fn menu_item_icon(
+pub fn menu_item_icon(
     ui: &mut egui::Ui,
     t: Tokens,
     icon: Option<crate::icons::Icon>,
@@ -51,7 +51,7 @@ pub(crate) fn menu_item_icon(
 /// Like [`menu_item_icon`], with the icon drawn in a caller
 /// colour (the star on an already-starred message, in the
 /// accent, say).
-pub(crate) fn menu_item_icon_tinted(
+pub fn menu_item_icon_tinted(
     ui: &mut egui::Ui,
     t: Tokens,
     icon: crate::icons::Icon,
@@ -63,7 +63,7 @@ pub(crate) fn menu_item_icon_tinted(
 
 /// A destructive popup menu row: icon and label in the danger
 /// colour, same gutter anatomy as [`menu_item_icon`].
-pub(crate) fn menu_item_danger(
+pub fn menu_item_danger(
     ui: &mut egui::Ui,
     t: Tokens,
     icon: crate::icons::Icon,

@@ -18,7 +18,7 @@
 //! shared dormant state. The tracker only ever observes the
 //! output state; it never consumes or alters scrolling.
 
-use eframe::egui;
+use egui;
 
 /// One area's scroll activity, kept in egui's persisted
 /// memory under the area's own id: the last offset the area
@@ -41,7 +41,7 @@ fn activity_id(id: egui::Id) -> egui::Id {
 /// id salt, so callers pass the salt the area already had, or
 /// a fresh stable one. The closure is the area's contents,
 /// exactly as with `ScrollArea::show`.
-pub(crate) fn show_scroll_area<R>(
+pub fn show_scroll_area<R>(
     ui: &mut egui::Ui,
     salt: &str,
     area: egui::ScrollArea,
@@ -60,7 +60,7 @@ pub(crate) fn show_scroll_area<R>(
 /// the same construction `show_rows` performs for the
 /// uniform case; the closure receives that range, exactly
 /// as with `show_rows`.
-pub(crate) fn show_scroll_rows_variable<R>(
+pub fn show_scroll_rows_variable<R>(
     ui: &mut egui::Ui,
     salt: &str,
     area: egui::ScrollArea,
@@ -101,7 +101,7 @@ pub(crate) fn show_scroll_rows_variable<R>(
 }
 
 /// The `show_rows` counterpart of [`show_scroll_area`].
-pub(crate) fn show_scroll_rows<R>(
+pub fn show_scroll_rows<R>(
     ui: &mut egui::Ui,
     salt: &str,
     area: egui::ScrollArea,

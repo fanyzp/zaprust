@@ -5,7 +5,7 @@ The glyphs are WhatsApp's own WDS icons: the SVG files in
 packaging/wds/ are stored verbatim (owner-supplied from WhatsApp
 Web, or extracted from WhatsApp Web's publicly served bundles) and
 this script compiles them into two TrueType fonts,
-crates/app/assets/fonts/wds.ttf (resting / outline variants) and
+crates/ui-kit/assets/fonts/wds.ttf (resting / outline variants) and
 wds-filled.ttf (hovered and selected / filled variants), mirroring
 the Material pipeline in packaging/material-icons.py. No path data
 is authored here: the script only converts the WDS SVG geometry.
@@ -39,8 +39,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SVG_DIR = REPO_ROOT / "packaging" / "wds"
-OUT_PATH = REPO_ROOT / "crates" / "app" / "assets" / "fonts" / "wds.ttf"
-OUT_PATH_FILLED = REPO_ROOT / "crates" / "app" / "assets" / "fonts" / "wds-filled.ttf"
+OUT_PATH = REPO_ROOT / "crates" / "ui-kit" / "assets" / "fonts" / "wds.ttf"
+OUT_PATH_FILLED = REPO_ROOT / "crates" / "ui-kit" / "assets" / "fonts" / "wds-filled.ttf"
 
 UNITS_PER_EM = 960
 ASCENT = 1056

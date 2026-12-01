@@ -1,0 +1,23 @@
+[package]
+name = "ui-kit"
+version.workspace = true
+publish = false
+description = "WhatsHeaven UI kit: pure-drawing widgets, icons, doodle, emoji font, motion and the egui theme helpers. Knows core tokens and egui only; never App, state, or the backend."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+core = { path = "../core" }
+egui = { version = "0.37", features = ["default_fonts"] }
+# UAX #29 grapheme boundaries for the ellipsize helpers in
+# widgets::indicators (the cut must never split a grapheme cluster).
+unicode-segmentation = "1.13"
+# PNG/JPEG/GIF/WebP decoding for the brand widget's bundled icon
+# (same feature set the app used for it).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }

@@ -11,20 +11,14 @@
 //! the hovered or selected glyph with [`draw_filled`], the
 //! reference client's two-style language.
 //!
-//! Three glyphs are the exception: Status, ChatPlus and
-//! ChatLines are drawn as vectors, because the reference
-//! client's constructions (a concentric status ring of three
-//! arcs around a hollow centre ring, a filled bubble with a
-//! knocked-out plus, a speech bubble with two lines, outlined
-//! at rest and filled when active) have no counterpart in the
-//! font at any codepoint. Status paints a filled variant of
-//! its own trace when active. Channels and Communities used
-//! to be traces too; the owner found them muddy at rail size
-//! (QC 1 Dec 2026) and they are now the stock font glyphs
-//! whose constructions match the reference: sensors (a centre
-//! dot flanked by broadcast arcs, the reference glyph's
-//! interior) for Channels and groups (three figures) for
-//! Communities, each with real FILL 0 and FILL 1 instances.
+//! Five glyphs are the exception: Status, Channel, Communities,
+//! ChatPlus and ChatLines are drawn as vectors, because the
+//! reference client's constructions (a concentric status ring
+//! of three arcs around a hollow centre ring, a round bubble
+//! carrying one pair of broadcast brackets, a trio of domed
+//! figures, a filled bubble with a knocked-out plus, a speech
+//! bubble with two lines, outlined at rest and filled when
+//! active) have no counterpart in the font at any codepoint.
 //!
 //! The codepoints are private use area values taken from the source
 //! font's own codepoints file; only this font can render them, and
@@ -150,13 +144,13 @@ pub(crate) fn glyph(icon: Icon) -> char {
     match icon {
         Icon::Chat => '\u{e0cb}',      // chat_bubble
         Icon::ChatLines => '\u{e0c9}', // chat
-        // ChatPlus never reaches the font: draw() intercepts
-        // it with a vector construction (see below). This arm
-        // only keeps the table total.
+        // ChatPlus, Channel and Communities never reach the
+        // font: draw() intercepts them with vector constructions
+        // (see below). These arms only keep the table total.
         Icon::ChatPlus => '\u{e0c9}',      // chat (vector in draw)
         Icon::Megaphone => '\u{ef49}',     // campaign
-        Icon::Channel => '\u{e51e}',       // sensors
-        Icon::Communities => '\u{f233}',   // groups
+        Icon::Channel => '\u{ef49}',       // campaign (vector in draw)
+        Icon::Communities => '\u{f233}',   // groups (vector in draw)
         Icon::Blocks => '\u{e87b}',        // extension
         Icon::Settings => '\u{e8b8}',      // settings
         Icon::Attach => '\u{e226}',        // attach_file
@@ -268,6 +262,8 @@ pub(crate) fn draw(
     // knocking out the details that sit inside a filled shape.
     match icon {
         Icon::Status => return draw_status(painter, center, size, color),
+        Icon::Channel => return draw_channel(painter, center, size, color),
+        Icon::Communities => return draw_communities(painter, center, size, color),
         Icon::ChatPlus => return draw_chat_plus(painter, center, size, color, bg),
         Icon::ChatLines => return draw_chat_lines_outline(painter, center, size, color),
         _ => {}
@@ -276,11 +272,12 @@ pub(crate) fn draw(
 }
 
 /// The hovered or selected state of [`draw`]: font glyphs come
-/// from the FILL 1 instance of the same font, ChatLines takes
-/// its filled construction (the knocked-out lines), and Status
-/// paints the filled variant of its trace. Every rail and tab
-/// bar destination is therefore outlined at rest and filled
-/// when active, the owner's two-state rule with no exceptions.
+/// from the FILL 1 instance of the same font, and ChatLines
+/// takes its filled construction (the knocked-out lines). The
+/// remaining vector glyphs are stroke constructions whose
+/// active form the references do not show; they keep their
+/// resting construction and let the surface's indicator carry
+/// the state, as recorded in the icon audit.
 pub(crate) fn draw_filled(
     painter: &egui::Painter,
     icon: Icon,
@@ -290,7 +287,9 @@ pub(crate) fn draw_filled(
     bg: Color32,
 ) {
     match icon {
-        Icon::Status => return draw_status_filled(painter, center, size, color),
+        Icon::Status => return draw_status(painter, center, size, color),
+        Icon::Channel => return draw_channel(painter, center, size, color),
+        Icon::Communities => return draw_communities(painter, center, size, color),
         Icon::ChatPlus => return draw_chat_plus(painter, center, size, color, bg),
         Icon::ChatLines => return draw_chat_lines(painter, center, size, color, bg),
         _ => {}
@@ -346,22 +345,160 @@ fn draw_status(painter: &egui::Painter, center: Pos2, size: f32, color: Color32)
     painter.circle_stroke(center, size * 0.17, egui::Stroke::new(size * 0.08, color));
 }
 
-/// The active status glyph: the resting trace filled in, the
-/// three arcs painted as solid annulus sectors and the centre
-/// ring as a solid disc, so the selected state reads filled
-/// like every other rail destination (owner's two-state rule,
-/// QC 1 Dec 2026). No stock glyph matches the concentric
-/// construction, so the filled state is a variant of the
-/// trace itself rather than a font swap.
-fn draw_status_filled(painter: &egui::Painter, center: Pos2, size: f32, color: Color32) {
-    let ring = size * 0.335;
-    let half = size * 0.075;
-    for (from, to) in [(158.0_f32, 252.0_f32), (278.0, 352.0), (38.0, 132.0)] {
-        let mut pts = arc_points(center, ring + half, from, to);
-        pts.extend(arc_points(center, ring - half, to, from));
-        painter.add(egui::Shape::convex_polygon(pts, color, egui::Stroke::NONE));
+/// A filled vertical lens: an almond shape, widest at its
+/// middle and tapering to points at the top and bottom, the
+/// channels brackets' measured construction.
+fn lens(painter: &egui::Painter, center: Pos2, half_w: f32, half_h: f32, color: Color32) {
+    let mut pts: Vec<Pos2> = Vec::new();
+    let steps = 10;
+    for i in 0..=steps {
+        let t = -1.0 + 2.0 * (i as f32 / steps as f32);
+        let w = half_w * (1.0 - t * t).sqrt();
+        pts.push(Pos2::new(center.x - w, center.y + t * half_h));
     }
-    painter.circle_filled(center, size * 0.17, color);
+    for i in (0..=steps).rev() {
+        let t = -1.0 + 2.0 * (i as f32 / steps as f32);
+        let w = half_w * (1.0 - t * t).sqrt();
+        pts.push(Pos2::new(center.x + w, center.y + t * half_h));
+    }
+    painter.add(egui::Shape::convex_polygon(pts, color, egui::Stroke::NONE));
+}
+
+/// The channels glyph: an outlined speech bubble carrying a
+/// distinct centre dot flanked by one bracket on each side,
+/// the reference client's construction. Measured from the
+/// reference rail crop (threshold scan, 24 px unit): the
+/// bubble spans x28-50, y228-252; its outline is one single
+/// path whose bottom edge is flat (last-row profile y251-252
+/// across the middle) and whose bottom-left corner comes to
+/// one sharp tail point at (28, 252), not a circle with a
+/// glued-on triangle. The brackets are thick filled lenses,
+/// not arc strokes: x33-35 and x44-46, y236-244, one px wide
+/// at the ends and 2-3 px at the middle (max width about
+/// 0.13 of the bubble width); the centre dot is about 4 px
+/// across. Exact bracket taper stays on the UNVERIFIED list
+/// (anti-aliasing at this resolution).
+fn draw_channel(painter: &egui::Painter, center: Pos2, size: f32, color: Color32) {
+    let r = size * 0.34;
+    let width = size * 0.09;
+    // The bubble outline as a single stroked path: arc over
+    // the west, north, east and south, a flat bottom segment
+    // westwards, a line out to the sharp bottom-left tail
+    // point, and the west edge back up to the arc start.
+    let mut pts = arc_points(center, r, 180.0, 450.0);
+    let bottom_west = Pos2::new(center.x - r * 0.55, center.y + r);
+    let tail_tip = Pos2::new(center.x - r * 0.98, center.y + r * 1.14);
+    pts.push(bottom_west);
+    pts.push(tail_tip);
+    if let Some(first) = pts.first().copied() {
+        pts.push(first);
+    }
+    // Filled discs on the joints keep the stroked path
+    // continuous where its direction changes sharply.
+    for joint in [bottom_west, tail_tip] {
+        painter.circle_filled(joint, width / 2.0, color);
+    }
+    if let Some(first) = pts.first().copied() {
+        painter.circle_filled(first, width / 2.0, color);
+    }
+    painter.add(egui::Shape::line(pts, egui::Stroke::new(width, color)));
+    painter.circle_filled(center, size * 0.06, color);
+    // One filled lens bracket per side, clear of the dot:
+    // centres about 5.5 px out on the 24 px unit (converted
+    // at the bubble's radius), 9 px tall, about 3 px wide at
+    // the middle, with about 2 px of dark gap to the dot.
+    // Two renders bracket the width: 0.045 half-width read
+    // as a one-pixel line in the zoom self-check, and 0.07
+    // swelled until the lenses touched the dot and merged
+    // with it in a component scan; 0.055 keeps a real gap.
+    for side in [-1.0_f32, 1.0] {
+        lens(
+            painter,
+            Pos2::new(center.x + side * size * 0.17, center.y),
+            size * 0.055,
+            size * 0.15,
+            color,
+        );
+    }
+}
+
+/// A filled dome (arc through the top, closed by its chord)
+/// truncated by a vertical cut at `inner_x`, the side
+/// shoulders of the communities trio: in the reference the
+/// side figures are cut where the centre figure begins, with
+/// a dark gap left between the two.
+fn clipped_dome(
+    painter: &egui::Painter,
+    c: Pos2,
+    r: f32,
+    inner_x: f32,
+    left: bool,
+    color: Color32,
+) {
+    let dx = (inner_x - c.x).clamp(-r, r);
+    // Angle of the upper arc point at the cut, in degrees.
+    let clip_deg = 360.0 - (dx / r).acos().to_degrees();
+    let (from, to) = if left { (180.0, clip_deg) } else { (clip_deg, 360.0) };
+    let mut pts = arc_points(c, r, from, to);
+    pts.push(Pos2::new(inner_x, c.y));
+    painter.add(egui::Shape::convex_polygon(pts, color, egui::Stroke::NONE));
+}
+
+/// The communities glyph: three figures, heads above domed
+/// shoulders, the centre one larger and in front, the
+/// reference client's trio. Measured from the reference rail
+/// crop (threshold scan): the trio spans 30 px wide and
+/// 18 px tall on the 24 px sibling unit (aspect 0.60, so the
+/// glyph is drawn 1.25 units wide), bbox x25-54, y286-303.
+/// The centre head is a fat ring, bbox x36-43, y286-293
+/// (8 px across, hole about a third of the outer diameter);
+/// the side heads are filled discs about 7 px across centred
+/// at (30, 291.5) and (49, 291.5), with a 2 px dark gap
+/// between each side head and the ring. The centre shoulder
+/// is an outline dome, bbox x32-47, y296-303, walls about
+/// 3 px, with a wide hollow interior (x35-44) and a full
+/// bottom bar; the side shoulders are filled domes centred
+/// (30, 303.5) and (49, 303.5) with radius about 5 px,
+/// clipped at the glyph edges and cut off at x29 and x50,
+/// leaving a 2 px dark gap (x30-31, x48-49) before the
+/// centre dome's walls. All three shoulder elements stay
+/// separate at render size.
+fn draw_communities(painter: &egui::Painter, center: Pos2, size: f32, color: Color32) {
+    // Geometry in fractions of `size` (the 24 px unit):
+    // native px convert at 1.25/30 per px across the trio.
+    let head_y = center.y - size * 0.115;
+    let chord_y = center.y + size * 0.355;
+    for side in [-1.0_f32, 1.0] {
+        let cx = center.x + side * size * 0.405;
+        painter.circle_filled(Pos2::new(cx, head_y), size * 0.15, color);
+        clipped_dome(
+            painter,
+            Pos2::new(cx, chord_y),
+            size * 0.22,
+            center.x + side * size * 0.416,
+            side < 0.0,
+            color,
+        );
+    }
+    // The centre head: a fat ring whose hole is about a
+    // third of its outer diameter (stroke = outer radius *
+    // 2/3 about the centreline radius below).
+    let head = Pos2::new(center.x, center.y - size * 0.208);
+    painter.circle_stroke(head, size * 0.111, egui::Stroke::new(size * 0.111, color));
+    // The centre shoulder: an outline dome with a wide
+    // hollow interior, closed by its bottom chord. The
+    // measured 0.333 is the dome's OUTER radius; the
+    // centreline sits one half-stroke inside it (a first
+    // render with 0.333 as the centreline swelled the walls
+    // into the side domes' gaps and merged the trio).
+    let dome_c = Pos2::new(center.x, chord_y);
+    let r = size * 0.28;
+    let width = size * 0.10;
+    stroke_arc(painter, dome_c, r, 180.0, 360.0, width, color);
+    painter.add(egui::Shape::line(
+        vec![Pos2::new(dome_c.x - r, dome_c.y), Pos2::new(dome_c.x + r, dome_c.y)],
+        egui::Stroke::new(width, color),
+    ));
 }
 
 /// A filled rounded speech bubble with a flat bottom edge

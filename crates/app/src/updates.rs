@@ -168,10 +168,8 @@ impl App {
                                 // (critique pass 3 zoom measure),
                                 // not circles: an ellipse at the
                                 // same aspect and height.
-                                let (rect, resp) = ui.allocate_exact_size(
-                                    Vec2::new(67.0, 56.0),
-                                    Sense::click(),
-                                );
+                                let (rect, resp) =
+                                    ui.allocate_exact_size(Vec2::new(67.0, 56.0), Sense::click());
                                 let ellipse: Vec<Pos2> = (0..24)
                                     .map(|i| {
                                         let a = std::f32::consts::TAU * (i as f32 / 24.0);

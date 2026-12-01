@@ -7,8 +7,9 @@ use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec
 
 /// The one panel-header title: the destination name at
 /// semibold 22, the native panels' title treatment. Every
-/// list panel (Chats, Calls, Status, Channels, Communities)
-/// leads with this so the headers can never drift apart.
+/// list panel (Chats, Calls, Status, Channels, Communities,
+/// Starred, Labels) leads with this so the headers can never
+/// drift apart.
 pub(crate) fn panel_title(ui: &mut egui::Ui, t: Tokens, text: &str) {
     ui.label(
         egui::RichText::new(text).font(crate::theme::semibold(22.0)).color(rgb(t.text_primary)),
@@ -38,7 +39,7 @@ pub(crate) fn green_circle_button(
 }
 
 /// The panel header's outline plus circle (Status, Channels,
-/// Communities): a 40 pt disc on the ladder's top rung with a
+/// Communities, Labels): a 40 pt disc on the ladder's top rung with a
 /// hairline ring and the plus glyph in the primary tone.
 /// Returns true on click.
 pub(crate) fn outline_plus_circle(

@@ -643,14 +643,11 @@ pub(crate) fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefin
     // pair (see icons.rs).
     fonts.font_data.insert(
         "whatshaven-wds".to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
-            "../assets/fonts/wds.ttf"
-        ))),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!("../assets/fonts/wds.ttf"))),
     );
-    fonts.families.insert(
-        egui::FontFamily::Name("whatshaven-wds".into()),
-        vec!["whatshaven-wds".to_owned()],
-    );
+    fonts
+        .families
+        .insert(egui::FontFamily::Name("whatshaven-wds".into()), vec!["whatshaven-wds".to_owned()]);
     fonts.font_data.insert(
         "whatshaven-wds-filled".to_owned(),
         std::sync::Arc::new(egui::FontData::from_static(include_bytes!(

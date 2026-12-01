@@ -263,6 +263,7 @@ impl App {
             return;
         }
         let mut refused: Vec<String> = Vec::new();
+        let mut refused_problems: Vec<String> = Vec::new();
         for path in paths {
             // A file that can never be sent is refused here,
             // named and with the reason, instead of staging it
@@ -272,6 +273,9 @@ impl App {
             if let Ok(meta) = std::fs::metadata(&path) {
                 if meta.is_file() {
                     if let Some(problem) = staged_size_problem(meta.len()) {
+                        if !refused_problems.contains(&problem) {
+                            refused_problems.push(problem.clone());
+                        }
                         refused.push(format!("{} ({problem})", file_display_name(&path)));
                         continue;
                     }
@@ -280,7 +284,18 @@ impl App {
             self.composer.staged.push(staged_from_path(ctx, &path));
         }
         if !refused.is_empty() {
-            self.notice = Some(Notice::error(format!("Not attached: {}.", refused.join(", "))));
+            let mut notice = Notice::error(format!("Not attached: {}.", refused.join(", ")));
+            // The display text names the user's files, and
+            // the error report's privacy note promises it
+            // carries no such names: the report form of this
+            // notice is the count and the refusal reasons
+            // only, both allowlisted text.
+            notice.report_text = Some(format!(
+                "Not attached: {} file(s) refused ({}).",
+                refused.len(),
+                refused_problems.join(", ")
+            ));
+            self.notice = Some(notice);
         }
         // The stage belongs to the chat it was attached in;
         // `send_staged` refuses to send it anywhere else.
@@ -659,7 +674,11 @@ impl App {
         let _ = std::fs::create_dir_all(&dir);
         let path = pasted_image_path_in(&dir);
         if let Err(e) = rgba.save(&path) {
-            self.notice = Some(Notice::error(format!("Could not save the pasted image: {e}")));
+            self.notice = Some(Notice::error_detailed(
+                format!("Could not save the pasted image: {e}"),
+                e.to_string(),
+                "attach: save pasted image",
+            ));
             return;
         }
         self.stage_files(ctx, vec![path.clone()]);

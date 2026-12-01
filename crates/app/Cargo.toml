@@ -4,7 +4,10 @@ version.workspace = true
 publish = false
 description = "ZapRust application: a thin egui shell over core. Ships the zaprust binary."
 edition.workspace = true
-rust-version.workspace = true
+# The app floor is 1.89, above the workspace 1.85:
+# File::try_lock, which the single-instance guard
+# uses, is stable only since 1.89.
+rust-version = "1.89"
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
@@ -17,17 +20,33 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+# build.rs embeds packaging/windows/zaprust.ico into the
+# executable's icon resource on Windows targets. Not target-gated:
+# a build script is compiled for the host, so a target-gated
+# build-dependency is absent whenever the target is not Windows
+# and the script could not name the crate at all. The script
+# itself checks the target at runtime and stays inert elsewhere.
+[build-dependencies]
+winresource = "0.1"
+
 [dependencies]
 core = { path = "../core", features = ["keyring-store"] }
 backend = { path = "../backend", features = ["calls"] }
 store = { path = "../store" }
 export-chat = { path = "../features/export-chat" }
 stickers = { path = "../features/stickers" }
-giphy = { path = "../features/giphy" }
 directories = "6"
 open = "5"
+# The local UTC offset for displayed times (message and
+# chat times are local, like every other client): the
+# system zone name resolved against the compiled-in
+# IANA database. tz-rs supplies the zone type tzdb's
+# lookups return; tzdb does not re-export it.
+tzdb = "0.6"
+tz-rs = "0.6"
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "clipboard"] }
 egui = { version = "0.37", features = ["default_fonts"] }
+unicode-segmentation = "1.13"
 # Bundled monochrome Noto Emoji: without this the emoji picker,
 # reactions and message content render as blank boxes. It stays as
 # the last-resort fallback; `color_fonts` turns on epaint's color
@@ -37,10 +56,6 @@ egui = { version = "0.37", features = ["default_fonts"] }
 epaint = { version = "0.37", features = ["monochrome_emoji_fonts", "color_fonts"] }
 
 serde_json = "1"
-# Pure-Rust Hunspell engine for the composer's spell checker
-# (row 128), over the bundled en_US and id_ID dictionaries in
-# assets/dicts/ (see the NOTICE file there for their licenses).
-spellbook = "0.4.2"
 # Channel live-update counters key poll tallies by the
 # SHA-256 of the option name (the protocol's option hash);
 # the app matches them back to the options it renders.

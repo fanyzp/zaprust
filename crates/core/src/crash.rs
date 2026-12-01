@@ -26,9 +26,9 @@ use serde::{Deserialize, Serialize};
 /// "Report on GitHub" flow.
 ///
 /// This is the project's official public repository
-/// (github.com/fanyzp/zaprust). It stays a single constant so a
+/// (github.com/t3z4/zaprust). It stays a single constant so a
 /// future move or rename touches exactly one place.
-pub const GITHUB_REPO: &str = "fanyzp/zaprust";
+pub const GITHUB_REPO: &str = "t3z4/zaprust";
 
 /// Issue template used for crash reports (`.github/ISSUE_TEMPLATE/`).
 pub const CRASH_TEMPLATE: &str = "crash-report.md";
@@ -709,7 +709,7 @@ mod tests {
             "bt".to_owned(),
         );
         let url = crash_issue_url(&report);
-        assert!(url.starts_with("https://github.com/fanyzp/zaprust/issues/new?"));
+        assert!(url.starts_with("https://github.com/t3z4/zaprust/issues/new?"));
         assert!(url.contains("template=crash-report.md"));
         assert!(url.contains("Crash%3A%20boom"), "title is encoded: {url}");
         assert!(!url.contains(' '), "no raw spaces in a URL");

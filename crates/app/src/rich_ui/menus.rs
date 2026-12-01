@@ -1,5 +1,36 @@
 //! Conversation menus and dialogs: the message context menu, the reaction picker, message info, the rich-message menu, and the create-group dialog.
 
+/// Where the message context menu hangs from its anchor
+/// bubble: the pivot corner for the menu's area and the point
+/// that corner lands on. The menu prefers to hang below the
+/// bubble's top-right corner; when the space below cannot
+/// hold it, it flips above the bubble; when neither side
+/// fits whole, it hangs below with its bottom clamped to the
+/// window. The horizontal edge stays inside the window with
+/// an 8 px margin on both sides.
+fn menu_placement(
+    anchor: egui::Rect,
+    content: egui::Rect,
+    size: egui::Vec2,
+) -> (Align2, egui::Pos2) {
+    let mut x = anchor.right() - 4.0;
+    if x - size.x < content.left() + 8.0 {
+        x = content.left() + 8.0 + size.x;
+    }
+    if x > content.right() - 8.0 {
+        x = content.right() - 8.0;
+    }
+    let below_y = anchor.top() + 4.0;
+    if below_y + size.y <= content.bottom() - 8.0 {
+        (Align2::RIGHT_TOP, egui::pos2(x, below_y))
+    } else if anchor.top() - 4.0 - size.y >= content.top() + 8.0 {
+        (Align2::RIGHT_BOTTOM, egui::pos2(x, anchor.top() - 4.0))
+    } else {
+        let y = (content.bottom() - 8.0 - size.y).max(content.top() + 8.0);
+        (Align2::RIGHT_TOP, egui::pos2(x, y))
+    }
+}
+
 use super::*;
 
 /// One message-info state row: the receipt's glyph from the
@@ -52,6 +83,17 @@ impl App {
         };
         let mine = msg.sender.is_none();
         let is_text = msg.kind == MessageKind::Text;
+        // An edit can only name a message the server already
+        // holds: an echo still Sending has not landed yet and
+        // a Failed one never did, so neither offers Edit (the
+        // edit command is not routed through the chat's send
+        // queue; it would race the queued original or name a
+        // message that does not exist). `start_edit` refuses
+        // the same states as the backstop behind this gate.
+        let edit_settled = !matches!(
+            msg.delivery,
+            Some(core::model::Delivery::Sending | core::model::Delivery::Failed)
+        );
         // An event message carries its own actions (edit and
         // cancel for its creator) below; a canceled event
         // offers neither, it can only be read.
@@ -85,521 +127,643 @@ impl App {
         // A disappearing message (it carries an expiry) can be
         // kept in the chat; a kept one can be released again.
         let keepable = msg.expires_at != 0;
-        // The open submenu group: which grouped
-        // row's flyout is showing, keyed to the message the
-        // menu is for, so a menu opened on another message
-        // starts with no flyout. It lives in temp data beside
-        // the exit snapshot for the same reason: the state
-        // must survive the frames the close animation spans.
-        let submenu_key = egui::Id::unique("bubble_menu_submenu");
-        let submenu_owner_key = egui::Id::unique("bubble_menu_submenu_owner");
-        let submenu_owner: u64 = ctx.data(|d| d.get_temp(submenu_owner_key).unwrap_or(0));
-        let mut submenu: Option<&'static str> = if submenu_owner == msg.id {
-            match ctx.data(|d| d.get_temp::<String>(submenu_key)).as_deref() {
-                Some("pin") => Some("pin"),
-                Some("delete") => Some("delete"),
-                _ => None,
-            }
-        } else {
-            None
-        };
-        let mut submenu_row_rect: Option<egui::Rect> = None;
+        // The menu hangs from its message: the stream stores
+        // the anchor bubble's rect in temp data beside the
+        // snapshot, refreshed every frame the message paints.
+        // A menu whose message has not painted since it opened
+        // (a programmatic open) has no anchor yet and falls
+        // back to the screen centre for that frame.
+        let anchor_rect: Option<egui::Rect> = ctx
+            .data(|d| d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor")))
+            .filter(|(id, _)| *id == msg.id)
+            .map(|(_, rect)| rect);
+        // The menu's last painted rect, its own record from
+        // the previous frame: it sizes the placement (the flip
+        // decision needs the height before this frame paints)
+        // and it is the hit area for click-away dismissal.
+        let menu_rect_key = egui::Id::unique("bubble_menu_rect");
+        let last_rect: Option<egui::Rect> = ctx
+            .data(|d| d.get_temp::<(u64, egui::Rect)>(menu_rect_key))
+            .filter(|(id, _)| *id == msg.id)
+            .map(|(_, rect)| rect);
         let mut close = false;
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            // Escape closes one level at a time: an open
-            // flyout first, the menu itself only once no
-            // flyout is up.
-            if submenu.is_some() {
-                submenu = None;
-            } else {
-                close = true;
+            close = true;
+        }
+        // Click-away dismissal: a primary press anywhere
+        // outside the menu's painted rect closes it, the way
+        // the official client's menus dismiss on an outside
+        // tap. The opening click cannot trip this: it landed
+        // before the menu existed, and presses on the menu
+        // itself are inside the rect.
+        if !exiting {
+            if let Some(rect) = last_rect {
+                let pressed_outside = ctx.input(|i| {
+                    i.pointer.primary_pressed()
+                        && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p))
+                });
+                if pressed_outside {
+                    close = true;
+                }
             }
         }
+        // Placement: below the anchor bubble's top-right
+        // corner, flipped above it when the space below runs
+        // out, clamped inside the window either way. Without
+        // an anchor, the historical centre placement.
+        let content = ctx.content_rect();
+        let menu_size = last_rect.map_or(egui::vec2(244.0, 320.0), |r| r.size());
+        let (pivot, anchor_pt) = match anchor_rect {
+            Some(anchor) => menu_placement(anchor, content, menu_size),
+            None => (Align2::CENTER_CENTER, content.center()),
+        };
         // Fade and scale on the house curve while the menu's
-        // layer grows from the screen center it is anchored to;
+        // layer grows from the anchor point it hangs from;
         // the exit is the same motion, shorter and reversed.
-        egui::Area::new(egui::Id::unique("bubble_menu"))
-            .pivot(Align2::CENTER_CENTER)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                if menu_p < 0.999 {
-                    ui.set_opacity(menu_p);
-                }
-                show_popup(self.popup_frame(), self.tokens, ui, |ui| {
-                    ui.set_width(220.0);
-                    ui.add_enabled_ui(!exiting, |ui| {
-                        // A failed own message whose payload the
-                        // echo retains (text, location, contact)
-                        // can be sent again from here; media and
-                        // interactive echoes retain no reusable
-                        // payload, so they get no Resend row
-                        // instead of one that cannot work.
-                        if mine
-                            && !in_channel
-                            && self.live.is_some()
-                            && msg.delivery == Some(core::model::Delivery::Failed)
-                            && matches!(
-                                msg.kind,
-                                MessageKind::Text
-                                    | MessageKind::Location { .. }
-                                    | MessageKind::Contact { .. }
-                            )
-                            && crate::widgets::menu_item_icon(
+        let mut area = egui::Area::new(egui::Id::unique("bubble_menu"))
+            .pivot(pivot)
+            .order(egui::Order::Foreground);
+        area = match anchor_rect {
+            Some(_) => area.fixed_pos(anchor_pt),
+            None => area.anchor(Align2::CENTER_CENTER, Vec2::ZERO),
+        };
+        let area_out = area.show(ctx, |ui| {
+            if menu_p < 0.999 {
+                ui.set_opacity(menu_p);
+            }
+            show_popup(self.popup_frame(), self.tokens, ui, |ui| {
+                ui.set_width(220.0);
+                ui.add_enabled_ui(!exiting, |ui| {
+                    // A failed own message whose payload the
+                    // echo retains (text, location, contact)
+                    // can be sent again from here; media and
+                    // interactive echoes retain no reusable
+                    // payload, so they get no Resend row
+                    // instead of one that cannot work.
+                    if mine
+                        && !in_channel
+                        && self.live.is_some()
+                        && msg.delivery == Some(core::model::Delivery::Failed)
+                        && matches!(
+                            msg.kind,
+                            MessageKind::Text
+                                | MessageKind::Location { .. }
+                                | MessageKind::Contact { .. }
+                        )
+                        && crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Send),
+                            &crate::i18n::t("menu.resend"),
+                            None,
+                        )
+                        .clicked()
+                    {
+                        self.resend_failed_message(msg.id);
+                        close = true;
+                    }
+                    if !in_channel
+                        && msg.kind != MessageKind::Unavailable
+                        && crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Reply),
+                            &crate::i18n::t("menu.reply"),
+                            None,
+                        )
+                        .clicked()
+                    {
+                        self.composer.reply_to = Some((
+                            msg.id,
+                            msg.sender.clone().unwrap_or_else(|| crate::i18n::t("viewer.you")),
+                            crate::widgets::truncate_chars(&msg.body, 80),
+                        ));
+                        close = true;
+                    }
+                    if crate::widgets::menu_item_icon(
+                        ui,
+                        t,
+                        Some(crate::icons::Icon::React),
+                        &crate::i18n::t("menu.react"),
+                        None,
+                    )
+                    .clicked()
+                    {
+                        self.reaction_picker_id = Some(msg.id);
+                        close = true;
+                    }
+                    if is_text
+                        && crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Copy),
+                            &crate::i18n::t("menu.copy_text"),
+                            None,
+                        )
+                        .clicked()
+                    {
+                        ui.ctx().copy_text(msg.body.clone());
+                        close = true;
+                    }
+                    if mine
+                        && is_text
+                        && edit_settled
+                        && crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Edit),
+                            &crate::i18n::t("common.edit"),
+                            None,
+                        )
+                        .clicked()
+                    {
+                        self.start_edit(msg.id);
+                        close = true;
+                    }
+                    if mine && !in_channel {
+                        if let Some((event_name, false)) = &event_state {
+                            if crate::widgets::menu_item_icon(
                                 ui,
                                 t,
-                                Some(crate::icons::Icon::Send),
-                                &crate::i18n::t("menu.resend"),
+                                Some(crate::icons::Icon::Edit),
+                                &crate::i18n::t("event.edit"),
                                 None,
                             )
                             .clicked()
-                        {
-                            self.resend_failed_message(msg.id);
-                            close = true;
-                        }
-                        if !in_channel
-                            && crate::widgets::menu_item_icon(
+                            {
+                                self.open_event_edit(msg.id);
+                                close = true;
+                            }
+                            if crate::widgets::menu_item_danger(
                                 ui,
                                 t,
-                                Some(crate::icons::Icon::Reply),
-                                &crate::i18n::t("menu.reply"),
-                                None,
+                                crate::icons::Icon::CalendarMonth,
+                                &crate::i18n::t("event.cancel"),
                             )
                             .clicked()
+                            {
+                                self.ui_confirm = Some(crate::state::UiConfirm::CancelEvent {
+                                    chat_id: self.selected_chat,
+                                    msg_id: msg.id,
+                                    name: event_name.clone(),
+                                });
+                                close = true;
+                            }
+                        }
+                    }
+                    // One direct Delete row, the official
+                    // client's shape: when both delete forms
+                    // apply, the row closes the menu and the
+                    // follow-up dialog (draw_menu_choice)
+                    // names each form, and picking one
+                    // performs it. When only one form
+                    // exists, the row names it and ends in
+                    // the house confirmation modal: the row
+                    // asks, the modal's confirm button
+                    // deletes.
+                    let can_delete_everyone = mine || admin_can_delete;
+                    let can_delete_for_me = !in_channel;
+                    if can_delete_everyone && can_delete_for_me {
+                        if crate::widgets::menu_item_danger(
+                            ui,
+                            t,
+                            crate::icons::Icon::Delete,
+                            &crate::i18n::t("common.delete"),
+                        )
+                        .clicked()
                         {
-                            self.composer.reply_to = Some((
-                                msg.id,
-                                msg.sender.clone().unwrap_or_else(|| crate::i18n::t("viewer.you")),
-                                msg.body.chars().take(80).collect(),
-                            ));
+                            self.menu_choice = Some(crate::state::MenuChoice::DeleteForms {
+                                msg_id: msg.id,
+                                chat_id: self.selected_chat,
+                            });
                             close = true;
                         }
+                    } else if can_delete_everyone
+                        && crate::widgets::menu_item_danger(
+                            ui,
+                            t,
+                            crate::icons::Icon::Delete,
+                            &crate::i18n::t("menu.delete_for_everyone"),
+                        )
+                        .clicked()
+                    {
+                        self.request_delete_message(msg.id, true);
+                        close = true;
+                    } else if can_delete_for_me
+                        && crate::widgets::menu_item_danger(
+                            ui,
+                            t,
+                            crate::icons::Icon::Delete,
+                            &crate::i18n::t("menu.delete_for_me"),
+                        )
+                        .clicked()
+                    {
+                        self.request_delete_message(msg.id, false);
+                        close = true;
+                    }
+                    if mine
+                        && !in_channel
+                        && crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Info),
+                            &crate::i18n::t("menu.message_info"),
+                            None,
+                        )
+                        .clicked()
+                    {
+                        self.message_info_id = Some(msg.id);
+                        close = true;
+                    }
+                    let is_media = matches!(
+                        msg.kind,
+                        MessageKind::Image { .. }
+                            | MessageKind::Video { .. }
+                            | MessageKind::Voice { .. }
+                            | MessageKind::Document { .. }
+                    );
+                    // View-once media gets neither Forward nor
+                    // Save: it is viewed once, in place, and the
+                    // client never offers a way to keep or relay
+                    // it (the actions refuse as a backstop). An
+                    // undecryptable placeholder has no content
+                    // to relay either, so it gets no Forward
+                    // (and no Reply above) for the same reason.
+                    let view_once = msg.is_view_once();
+                    if !view_once
+                        && msg.kind != MessageKind::Unavailable
+                        && !in_channel
+                        && crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Forward),
+                            &crate::i18n::t("menu.forward"),
+                            None,
+                        )
+                        .clicked()
+                    {
+                        self.forward_from = Some(msg.id);
+                        close = true;
+                    }
+                    if !in_channel && msg.starred {
+                        if crate::widgets::menu_item_icon_tinted(
+                            ui,
+                            t,
+                            crate::icons::Icon::Star,
+                            t.accent,
+                            &crate::i18n::t("menu.unstar"),
+                        )
+                        .clicked()
+                        {
+                            self.toggle_star_message(msg.id);
+                            close = true;
+                        }
+                    } else if !in_channel
+                        && crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Star),
+                            &crate::i18n::t("menu.star"),
+                            None,
+                        )
+                        .clicked()
+                    {
+                        self.toggle_star_message(msg.id);
+                        close = true;
+                    }
+                    if keepable
+                        && crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Bookmark),
+                            &crate::i18n::t(if msg.kept {
+                                "menu.stop_keeping"
+                            } else {
+                                "menu.keep_in_chat"
+                            }),
+                            None,
+                        )
+                        .clicked()
+                    {
+                        self.toggle_keep_message(msg.id);
+                        close = true;
+                    }
+                    if !in_channel
+                        && self.live.is_some()
+                        && crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Label),
+                            &crate::i18n::t("labels.menu"),
+                            None,
+                        )
+                        .clicked()
+                    {
+                        self.business.label_picker = Some(
+                            crate::state::LabelPickerTarget::Message(self.selected_chat, msg.id),
+                        );
+                        close = true;
+                    }
+                    if !in_channel && msg.pinned {
                         if crate::widgets::menu_item_icon(
                             ui,
                             t,
-                            Some(crate::icons::Icon::React),
-                            &crate::i18n::t("menu.react"),
+                            Some(crate::icons::Icon::Pin),
+                            &crate::i18n::t("menu.unpin_message"),
                             None,
                         )
                         .clicked()
                         {
-                            self.reaction_picker_id = Some(msg.id);
+                            self.toggle_pin_message(msg.id, backend::PinDuration::Days7);
                             close = true;
                         }
-                        if is_text
-                            && crate::widgets::menu_item_icon(
-                                ui,
-                                t,
-                                Some(crate::icons::Icon::Copy),
-                                &crate::i18n::t("menu.copy_text"),
-                                None,
-                            )
-                            .clicked()
+                    } else if !in_channel {
+                        // Pinning takes one direct row here:
+                        // the row closes the menu and the
+                        // follow-up dialog (draw_menu_choice)
+                        // offers the three durations the wire
+                        // carries, chosen there at pin time.
+                        if crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Pin),
+                            &crate::i18n::t("menu.pin_message"),
+                            None,
+                        )
+                        .clicked()
                         {
-                            ui.ctx().copy_text(msg.body.clone());
+                            self.menu_choice = Some(crate::state::MenuChoice::PinDuration {
+                                msg_id: msg.id,
+                                chat_id: self.selected_chat,
+                            });
                             close = true;
                         }
-                        if mine
-                            && is_text
-                            && crate::widgets::menu_item_icon(
-                                ui,
-                                t,
-                                Some(crate::icons::Icon::Edit),
-                                &crate::i18n::t("common.edit"),
-                                None,
-                            )
-                            .clicked()
-                        {
-                            self.start_edit(msg.id);
-                            close = true;
-                        }
-                        if mine && !in_channel {
-                            if let Some((event_name, false)) = &event_state {
-                                if crate::widgets::menu_item_icon(
-                                    ui,
-                                    t,
-                                    Some(crate::icons::Icon::Edit),
-                                    &crate::i18n::t("event.edit"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    self.open_event_edit(msg.id);
-                                    close = true;
-                                }
-                                if crate::widgets::menu_item_danger(
-                                    ui,
-                                    t,
-                                    crate::icons::Icon::CalendarMonth,
-                                    &crate::i18n::t("event.cancel"),
-                                )
-                                .clicked()
-                                {
-                                    self.ui_confirm = Some(crate::state::UiConfirm::CancelEvent {
-                                        chat_id: self.selected_chat,
-                                        msg_id: msg.id,
-                                        name: event_name.clone(),
-                                    });
-                                    close = true;
-                                }
-                            }
-                        }
-                        // The two delete forms group under one
-                        // row when both are offered: the row
-                        // opens the flyout carrying
-                        // each form under its own visibility
-                        // rule. When only one form exists, it
-                        // stays a single direct row; a group of
-                        // one is not a group. Both forms, grouped
-                        // or collapsed, end in the house
-                        // confirmation modal:
-                        // the row asks, the modal's confirm
-                        // button deletes.
-                        let can_delete_everyone = mine || admin_can_delete;
-                        let can_delete_for_me = !in_channel;
-                        if can_delete_everyone && can_delete_for_me {
-                            let row = crate::widgets::menu_item_submenu_danger(
-                                ui,
-                                t,
-                                crate::icons::Icon::Delete,
-                                &crate::i18n::t("common.delete"),
+                    }
+                    if !mine
+                        && !in_channel
+                        && self.live.is_some()
+                        && crate::widgets::menu_item_danger(
+                            ui,
+                            t,
+                            crate::icons::Icon::Shield,
+                            &crate::i18n::t("menu.report"),
+                        )
+                        .clicked()
+                    {
+                        self.ui_confirm = Some(crate::state::UiConfirm::ReportSpam {
+                            chat_id: self.selected_chat,
+                            msg_id: msg.id,
+                            name: msg
+                                .sender
+                                .clone()
+                                .unwrap_or_else(|| crate::i18n::t("menu.this_contact")),
+                        });
+                        close = true;
+                    }
+                    if !mine
+                        && in_group
+                        && self.live.is_some()
+                        && crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Shield),
+                            &crate::i18n::t("menu.report_to_admins"),
+                            None,
+                        )
+                        .clicked()
+                    {
+                        self.ui_confirm = Some(crate::state::UiConfirm::ReportToAdmins {
+                            chat_id: self.selected_chat,
+                            msg_id: msg.id,
+                            name: self
+                                .chats
+                                .iter()
+                                .find(|c| c.id == self.selected_chat)
+                                .map(|c| c.title.clone())
+                                .unwrap_or_default(),
+                        });
+                        close = true;
+                    }
+                    if is_media
+                        && !view_once
+                        && self.live.is_some()
+                        && crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Download),
+                            &crate::i18n::t("menu.save_to_device"),
+                            None,
+                        )
+                        .clicked()
+                    {
+                        self.download_media(msg.id);
+                        close = true;
+                    }
+                    if crate::widgets::menu_item_icon(
+                        ui,
+                        t,
+                        Some(crate::icons::Icon::X),
+                        &crate::i18n::t("common.close"),
+                        None,
+                    )
+                    .clicked()
+                    {
+                        close = true;
+                    }
+                });
+            });
+        });
+        // Record the painted rect for the next frame's
+        // placement and click-away dismissal.
+        ctx.data_mut(|d| d.insert_temp(menu_rect_key, (msg.id, area_out.response.rect)));
+        crate::anim::menu_transform(ctx, egui::Id::unique("bubble_menu"), anchor_pt, menu_p);
+        if close {
+            self.bubble_menu = None;
+        }
+    }
+
+    /// The context menu's follow-up choice dialog: the menu's
+    /// Delete row parks here when both delete forms apply, and
+    /// its Pin row parks here to offer the pin durations. The
+    /// shape follows the official client: the menu row asks,
+    /// this dialog names each option, and picking one performs
+    /// it; Cancel and the dim around the card walk away. It
+    /// wears the confirmation modal's frame language (dim,
+    /// elevated card) because it carries the same weight.
+    pub(crate) fn draw_menu_choice(&mut self, ctx: &egui::Context) {
+        let t = self.tokens;
+        // Snapshot the choice while it is open, like the other
+        // popups: the exit animation outlives the state.
+        if let Some(choice) = self.menu_choice {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::unique("menu_choice_snap"), choice));
+        }
+        let Some(p) =
+            crate::anim::popup_phase(ctx, "menu_choice", self.menu_choice.is_some(), self.motion)
+        else {
+            return;
+        };
+        let exiting = self.menu_choice.is_none();
+        let Some(choice) = ctx
+            .data(|d| d.get_temp::<crate::state::MenuChoice>(egui::Id::unique("menu_choice_snap")))
+        else {
+            return;
+        };
+        let mut cancel = false;
+        let mut delete_pick: Option<bool> = None;
+        let mut pin_pick: Option<backend::PinDuration> = None;
+        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            cancel = true;
+        }
+        egui::Area::new(egui::Id::unique("menu_choice_dim"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::Pos2::ZERO)
+            .show(ctx, |ui| {
+                let screen = ui.ctx().content_rect();
+                let resp = ui.allocate_rect(screen, egui::Sense::click());
+                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(p));
+                if resp.clicked() && !exiting {
+                    cancel = true;
+                }
+            });
+        egui::Area::new(egui::Id::unique("menu_choice"))
+            .pivot(Align2::CENTER_CENTER)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                if p < 0.999 {
+                    ui.set_opacity(p);
+                }
+                let frame = self.popup_frame().fill(rgb(core::theme::elevated_step(t.bg_panel)));
+                show_popup(frame, t, ui, |ui| {
+                    ui.set_width(280.0);
+                    ui.add_enabled_ui(!exiting, |ui| match choice {
+                        crate::state::MenuChoice::DeleteForms { .. } => {
+                            ui.label(
+                                RichText::new(crate::i18n::t("menu.delete_title"))
+                                    .size(15.0)
+                                    .strong(),
                             );
-                            if row.clicked() {
-                                submenu =
-                                    if submenu == Some("delete") { None } else { Some("delete") };
-                            }
-                            if submenu == Some("delete") {
-                                submenu_row_rect = Some(row.rect);
-                            }
-                        } else if can_delete_everyone
-                            && crate::widgets::menu_item_danger(
+                            ui.add_space(SP_2);
+                            if crate::widgets::menu_item_danger(
                                 ui,
                                 t,
                                 crate::icons::Icon::Delete,
                                 &crate::i18n::t("menu.delete_for_everyone"),
                             )
                             .clicked()
-                        {
-                            self.request_delete_message(msg.id, true);
-                            close = true;
-                        } else if can_delete_for_me
-                            && crate::widgets::menu_item_danger(
+                            {
+                                delete_pick = Some(true);
+                            }
+                            if crate::widgets::menu_item_danger(
                                 ui,
                                 t,
                                 crate::icons::Icon::Delete,
                                 &crate::i18n::t("menu.delete_for_me"),
                             )
                             .clicked()
-                        {
-                            self.request_delete_message(msg.id, false);
-                            close = true;
-                        }
-                        if mine
-                            && !in_channel
-                            && crate::widgets::menu_item_icon(
-                                ui,
-                                t,
-                                Some(crate::icons::Icon::Info),
-                                &crate::i18n::t("menu.message_info"),
-                                None,
-                            )
-                            .clicked()
-                        {
-                            self.message_info_id = Some(msg.id);
-                            close = true;
-                        }
-                        let is_media = matches!(
-                            msg.kind,
-                            MessageKind::Image { .. }
-                                | MessageKind::Video { .. }
-                                | MessageKind::Voice { .. }
-                                | MessageKind::Document { .. }
-                        );
-                        // View-once media gets neither Forward nor
-                        // Save: it is viewed once, in place, and the
-                        // client never offers a way to keep or relay
-                        // it (the actions refuse as a backstop).
-                        let view_once = msg.is_view_once();
-                        if !view_once
-                            && !in_channel
-                            && crate::widgets::menu_item_icon(
-                                ui,
-                                t,
-                                Some(crate::icons::Icon::Forward),
-                                &crate::i18n::t("menu.forward"),
-                                None,
-                            )
-                            .clicked()
-                        {
-                            self.forward_from = Some(msg.id);
-                            close = true;
-                        }
-                        if !in_channel && msg.starred {
-                            if crate::widgets::menu_item_icon_tinted(
-                                ui,
-                                t,
-                                crate::icons::Icon::Star,
-                                t.accent,
-                                &crate::i18n::t("menu.unstar"),
-                            )
-                            .clicked()
                             {
-                                self.toggle_star_message(msg.id);
-                                close = true;
+                                delete_pick = Some(false);
                             }
-                        } else if !in_channel
-                            && crate::widgets::menu_item_icon(
-                                ui,
-                                t,
-                                Some(crate::icons::Icon::Star),
-                                &crate::i18n::t("menu.star"),
-                                None,
-                            )
-                            .clicked()
-                        {
-                            self.toggle_star_message(msg.id);
-                            close = true;
                         }
-                        if keepable
-                            && crate::widgets::menu_item_icon(
-                                ui,
-                                t,
-                                Some(crate::icons::Icon::Bookmark),
-                                &crate::i18n::t(if msg.kept {
-                                    "menu.stop_keeping"
-                                } else {
-                                    "menu.keep_in_chat"
-                                }),
-                                None,
-                            )
-                            .clicked()
-                        {
-                            self.toggle_keep_message(msg.id);
-                            close = true;
-                        }
-                        if !in_channel
-                            && self.live.is_some()
-                            && crate::widgets::menu_item_icon(
-                                ui,
-                                t,
-                                Some(crate::icons::Icon::Label),
-                                &crate::i18n::t("labels.menu"),
-                                None,
-                            )
-                            .clicked()
-                        {
-                            self.business.label_picker =
-                                Some(crate::state::LabelPickerTarget::Message(
-                                    self.selected_chat,
-                                    msg.id,
-                                ));
-                            close = true;
-                        }
-                        if !in_channel && msg.pinned {
-                            if crate::widgets::menu_item_icon(
-                                ui,
-                                t,
-                                Some(crate::icons::Icon::Pin),
-                                &crate::i18n::t("menu.unpin_message"),
-                                None,
-                            )
-                            .clicked()
-                            {
-                                self.toggle_pin_message(msg.id, backend::PinDuration::Days7);
-                                close = true;
-                            }
-                        } else if !in_channel {
-                            // Pinning takes one row here: the
-                            // pin duration is part of
-                            // the pin itself (section 24), and the
-                            // three durations the wire offers live
-                            // in the flyout this row opens, chosen
-                            // there at pin time.
-                            let row = crate::widgets::menu_item_submenu(
-                                ui,
-                                t,
-                                crate::icons::Icon::Pin,
-                                &crate::i18n::t("menu.pin_message"),
+                        crate::state::MenuChoice::PinDuration { .. } => {
+                            ui.label(
+                                RichText::new(crate::i18n::t("menu.pin_message"))
+                                    .size(15.0)
+                                    .strong(),
                             );
-                            if row.clicked() {
-                                submenu = if submenu == Some("pin") { None } else { Some("pin") };
+                            ui.add_space(SP_2);
+                            for (label, duration) in [
+                                (crate::i18n::t("menu.pin_24h"), backend::PinDuration::Hours24),
+                                (crate::i18n::t("menu.pin_7d"), backend::PinDuration::Days7),
+                                (crate::i18n::t("menu.pin_30d"), backend::PinDuration::Days30),
+                            ] {
+                                if crate::widgets::menu_item_icon(
+                                    ui,
+                                    t,
+                                    Some(crate::icons::Icon::Pin),
+                                    &label,
+                                    None,
+                                )
+                                .clicked()
+                                {
+                                    pin_pick = Some(duration);
+                                }
                             }
-                            if submenu == Some("pin") {
-                                submenu_row_rect = Some(row.rect);
-                            }
                         }
-                        if !mine
-                            && !in_channel
-                            && self.live.is_some()
-                            && crate::widgets::menu_item_danger(
-                                ui,
-                                t,
-                                crate::icons::Icon::Shield,
-                                &crate::i18n::t("menu.report"),
-                            )
-                            .clicked()
-                        {
-                            self.ui_confirm = Some(crate::state::UiConfirm::ReportSpam {
-                                chat_id: self.selected_chat,
-                                msg_id: msg.id,
-                                name: msg
-                                    .sender
-                                    .clone()
-                                    .unwrap_or_else(|| crate::i18n::t("menu.this_contact")),
-                            });
-                            close = true;
-                        }
-                        if !mine
-                            && in_group
-                            && self.live.is_some()
-                            && crate::widgets::menu_item_icon(
-                                ui,
-                                t,
-                                Some(crate::icons::Icon::Shield),
-                                &crate::i18n::t("menu.report_to_admins"),
-                                None,
-                            )
-                            .clicked()
-                        {
-                            self.ui_confirm = Some(crate::state::UiConfirm::ReportToAdmins {
-                                chat_id: self.selected_chat,
-                                msg_id: msg.id,
-                                name: self
-                                    .chats
-                                    .iter()
-                                    .find(|c| c.id == self.selected_chat)
-                                    .map(|c| c.title.clone())
-                                    .unwrap_or_default(),
-                            });
-                            close = true;
-                        }
-                        if is_media
-                            && !view_once
-                            && self.live.is_some()
-                            && crate::widgets::menu_item_icon(
-                                ui,
-                                t,
-                                Some(crate::icons::Icon::Download),
-                                &crate::i18n::t("menu.save_to_device"),
-                                None,
-                            )
-                            .clicked()
-                        {
-                            self.download_media(msg.id);
-                            close = true;
-                        }
-                        crate::widgets::soft_separator(ui, t);
+                    });
+                    ui.add_space(SP_1);
+                    ui.add_enabled_ui(!exiting, |ui| {
                         if crate::widgets::menu_item_icon(
                             ui,
                             t,
                             Some(crate::icons::Icon::X),
-                            &crate::i18n::t("common.close"),
-                            Some("Esc"),
+                            &crate::i18n::t("common.cancel"),
+                            None,
                         )
                         .clicked()
                         {
-                            close = true;
+                            cancel = true;
                         }
                     });
                 });
             });
-        // The submenu flyout: a second popup
-        // painted beside the grouped row that opened it, in
-        // the same frame language as the parent menu. It is
-        // painted only while the menu is live; the exit
-        // animation runs on the parent alone, and picking a
-        // flyout row closes the whole menu through the same
-        // close path as any other row.
-        if !exiting {
-            if let (Some(group), Some(row_rect)) = (submenu, submenu_row_rect) {
-                let flyout_w = 200.0;
-                let content = ctx.content_rect();
-                let x = if row_rect.right() + 6.0 + flyout_w <= content.right() {
-                    row_rect.right() + 6.0
-                } else {
-                    row_rect.left() - 6.0 - flyout_w
-                };
-                egui::Area::new(egui::Id::unique("bubble_menu_flyout"))
-                    .fixed_pos(egui::pos2(x, row_rect.top()))
-                    .order(egui::Order::Foreground)
-                    .show(ctx, |ui| {
-                        show_popup(self.popup_frame(), self.tokens, ui, |ui| {
-                            ui.set_width(flyout_w);
-                            match group {
-                                "pin" => {
-                                    for (label, duration) in [
-                                        (
-                                            crate::i18n::t("menu.pin_24h"),
-                                            backend::PinDuration::Hours24,
-                                        ),
-                                        (
-                                            crate::i18n::t("menu.pin_7d"),
-                                            backend::PinDuration::Days7,
-                                        ),
-                                        (
-                                            crate::i18n::t("menu.pin_30d"),
-                                            backend::PinDuration::Days30,
-                                        ),
-                                    ] {
-                                        if crate::widgets::menu_item_icon(
-                                            ui,
-                                            t,
-                                            Some(crate::icons::Icon::Pin),
-                                            &label,
-                                            None,
-                                        )
-                                        .clicked()
-                                        {
-                                            self.toggle_pin_message(msg.id, duration);
-                                            close = true;
-                                        }
-                                    }
-                                }
-                                _ => {
-                                    if crate::widgets::menu_item_danger(
-                                        ui,
-                                        t,
-                                        crate::icons::Icon::Delete,
-                                        &crate::i18n::t("menu.delete_for_everyone"),
-                                    )
-                                    .clicked()
-                                    {
-                                        self.request_delete_message(msg.id, true);
-                                        close = true;
-                                    }
-                                    if crate::widgets::menu_item_danger(
-                                        ui,
-                                        t,
-                                        crate::icons::Icon::Delete,
-                                        &crate::i18n::t("menu.delete_for_me"),
-                                    )
-                                    .clicked()
-                                    {
-                                        self.request_delete_message(msg.id, false);
-                                        close = true;
-                                    }
-                                }
+        match choice {
+            crate::state::MenuChoice::DeleteForms { msg_id, chat_id } => {
+                if let Some(everyone) = delete_pick {
+                    self.menu_choice = None;
+                    // Bound to the chat the dialog opened in:
+                    // a pick after a chat switch dispatches
+                    // nothing instead of aiming this message's
+                    // id at the new chat.
+                    if chat_id == self.selected_chat {
+                        if everyone {
+                            // Eligibility is recomputed at pick
+                            // time with the menu's own rule: if
+                            // the account's admin status was
+                            // revoked while the dialog was parked,
+                            // the everyone form dispatches
+                            // nothing instead of a revoke the
+                            // account no longer holds.
+                            let eligible =
+                                self.conversation.iter().find(|m| m.id == msg_id).is_some_and(
+                                    |m| {
+                                        let mine = m.sender.is_none();
+                                        mine || (!mine
+                                            && self
+                                                .live_jid(chat_id)
+                                                .is_some_and(|j| j.ends_with("@g.us"))
+                                            && self.groups.own_admin.get(&chat_id) == Some(&true))
+                                    },
+                                );
+                            if eligible {
+                                self.delete_for_everyone(msg_id);
                             }
-                        });
-                    });
+                        } else {
+                            self.delete_for_me(msg_id);
+                        }
+                    }
+                } else if cancel {
+                    self.menu_choice = None;
+                }
+            }
+            crate::state::MenuChoice::PinDuration { msg_id, chat_id } => {
+                if let Some(duration) = pin_pick {
+                    self.menu_choice = None;
+                    // The intent is pinning, never a blind
+                    // toggle: if the message has been pinned
+                    // meanwhile (another device) or is gone,
+                    // the pick is stale and dispatches nothing
+                    // rather than unpinning it.
+                    if chat_id == self.selected_chat
+                        && self.conversation.iter().any(|m| m.id == msg_id && !m.pinned)
+                    {
+                        self.toggle_pin_message(msg_id, duration);
+                    }
+                } else if cancel {
+                    self.menu_choice = None;
+                }
             }
         }
-        crate::anim::menu_transform(
-            ctx,
-            egui::Id::unique("bubble_menu"),
-            ctx.content_rect().center(),
-            menu_p,
-        );
-        if close {
-            submenu = None;
-            self.bubble_menu = None;
-        }
-        // Persist the submenu state for the next frame,
-        // owned by the message this menu is for.
-        ctx.data_mut(|d| {
-            d.insert_temp(submenu_key, submenu.unwrap_or_default().to_owned());
-            d.insert_temp(submenu_owner_key, msg.id);
-        });
     }
 
     pub(crate) fn draw_reaction_picker(&mut self, ctx: &egui::Context) {
@@ -945,20 +1109,6 @@ impl App {
                             && crate::widgets::menu_item_icon(
                                 ui,
                                 t,
-                                Some(crate::icons::Icon::Blocks),
-                                &crate::i18n::t("attach.interactive"),
-                                None,
-                            )
-                            .clicked()
-                        {
-                            self.composer.interactive_draft =
-                                Some(crate::state::InteractiveDraft::new());
-                            close = true;
-                        }
-                        if !in_channel
-                            && crate::widgets::menu_item_icon(
-                                ui,
-                                t,
                                 Some(crate::icons::Icon::CalendarMonth),
                                 &crate::i18n::t("attach.event"),
                                 None,
@@ -974,18 +1124,6 @@ impl App {
                                 start_time: "19:00".to_owned(),
                                 ..Default::default()
                             });
-                            close = true;
-                        }
-                        crate::widgets::soft_separator(ui, t);
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::X),
-                            &crate::i18n::t("common.close"),
-                            Some("Esc"),
-                        )
-                        .clicked()
-                        {
                             close = true;
                         }
                     });
@@ -1221,15 +1359,23 @@ impl App {
         }
     }
 
-    /// The "New chat" dialog: one phone number field (design
-    /// standard section 23). Checking asks the backend whether
-    /// the number is on WhatsApp; a resolved person opens
-    /// their conversation (the ContactResolved handler), a
-    /// number that is not on WhatsApp gets a plain inline
-    /// answer (not an error), and a failed lookup gets an
-    /// inline error (never reported as not found). Looking up
-    /// needs a session, so demo mode shows the honest note
-    /// instead of a Check button, like the join dialog.
+    /// The unified "New chat" popup: one popup for starting a
+    /// chat, creating a group, and adding a contact (the flows
+    /// the chat list used to split across a by-number dialog, a
+    /// separate create-group entry, and nothing at all for
+    /// contacts). The picker step carries the contact search,
+    /// the New group and Add contact action rows, the self-chat
+    /// entry, and the contact list (the saved contacts merged
+    /// with the roster's direct chats; see
+    /// `App::new_chat_contacts`). New group routes into the
+    /// existing create-group dialog; Add contact opens the
+    /// new-contact form as the popup's second step, whose
+    /// Message action starts a chat with the number without
+    /// saving anything and whose Save contact action writes the
+    /// contact through the backend and then opens the chat.
+    /// Lookups and saves need a session, so in demo mode the
+    /// form shows the honest note instead of its action
+    /// buttons, like the by-number dialog did before it.
     pub(crate) fn draw_new_chat_dialog(&mut self, ctx: &egui::Context) {
         let Some(grp_p) =
             crate::anim::popup_phase(ctx, "new_chat", self.new_chat.open, self.motion)
@@ -1238,8 +1384,23 @@ impl App {
         };
         let exiting = !self.new_chat.open;
         let t = self.tokens;
-        let mut check = false;
         let mut close = false;
+        let mut back = false;
+        let mut open_group = false;
+        let mut open_form = false;
+        let mut open_self = false;
+        let mut picked: Option<crate::state::NewChatContact> = None;
+        let mut message = false;
+        let mut save = false;
+        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            // Escape leaves one level at a time: the form
+            // returns to the picker, the picker closes.
+            if self.new_chat.step == crate::state::NewChatStep::ContactForm {
+                back = true;
+            } else {
+                close = true;
+            }
+        }
         egui::Area::new(egui::Id::unique("new_chat"))
             .pivot(Align2::CENTER_CENTER)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1249,85 +1410,61 @@ impl App {
                     ui.set_opacity(grp_p);
                 }
                 show_popup(self.popup_frame(), self.tokens, ui, |ui| {
-                    ui.set_width(300.0);
+                    // 360 at rest, but never wider than the
+                    // window minus the frame margins and a
+                    // breathing gap: at the app's minimum
+                    // window width the close button must stay
+                    // on screen.
+                    let width = (ctx.content_rect().width() - 48.0).clamp(240.0, 360.0);
+                    ui.set_width(width);
                     ui.add_enabled_ui(!exiting, |ui| {
-                        ui.label(
-                            RichText::new(crate::i18n::t("chats.new_chat_title"))
-                                .size(15.0)
-                                .strong(),
-                        );
-                        ui.add_space(SP_1_5);
-                        ui.label(
-                            RichText::new(crate::i18n::t("chats.phone_label"))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
-                        );
-                        ui.add_enabled_ui(self.new_chat.checking.is_none(), |ui| {
-                            crate::widgets::text_field(
-                                ui,
-                                t,
-                                &mut self.new_chat.phone,
-                                "+62 812 3456 7890",
-                                280.0,
-                            );
-                        });
-                        if !self.live_mode {
-                            ui.label(
-                                RichText::new(crate::i18n::t("chats.new_chat_live_only"))
-                                    .size(10.0)
-                                    .color(rgb(t.text_faint)),
-                            );
-                        }
-                        if self.new_chat.checking.is_some() {
-                            ui.add_space(SP_1);
-                            crate::widgets::loading_row(
-                                ui,
-                                &crate::i18n::t("chats.checking_number"),
-                                14.0,
-                                t.text_secondary,
-                            );
-                        }
-                        if let Some(phone) = &self.new_chat.not_found {
-                            ui.add_space(SP_1);
-                            ui.label(
-                                RichText::new(crate::i18n::tf(
-                                    "chats.not_on_whatsapp",
-                                    "phone",
-                                    phone,
-                                ))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
-                            );
-                        }
-                        if let Some(error) = &self.new_chat.error {
-                            ui.add_space(SP_1);
-                            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-                        }
-                        ui.add_space(SP_2);
+                        let title = match self.new_chat.step {
+                            crate::state::NewChatStep::Picker => {
+                                crate::i18n::t("chats.new_chat_title")
+                            }
+                            crate::state::NewChatStep::ContactForm => {
+                                crate::i18n::t("chats.new_contact_title")
+                            }
+                        };
                         ui.horizontal(|ui| {
-                            if crate::widgets::button(
+                            ui.label(RichText::new(title).size(15.0).strong());
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if crate::widgets::icon_button(
+                                        ui,
+                                        t,
+                                        crate::icons::Icon::X,
+                                        28.0,
+                                        &crate::i18n::t("common.close"),
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        close = true;
+                                    }
+                                },
+                            );
+                        });
+                        ui.add_space(SP_1_5);
+                        match self.new_chat.step {
+                            crate::state::NewChatStep::Picker => self.new_chat_picker_body(
                                 ui,
                                 t,
-                                &crate::i18n::t("common.cancel"),
-                                crate::widgets::Btn::Secondary,
-                            )
-                            .clicked()
-                            {
-                                close = true;
-                            }
-                            if self.live_mode
-                                && self.new_chat.checking.is_none()
-                                && crate::widgets::button(
-                                    ui,
-                                    t,
-                                    &crate::i18n::t("chats.start_chat"),
-                                    crate::widgets::Btn::Primary,
-                                )
-                                .clicked()
-                            {
-                                check = true;
-                            }
-                        });
+                                &mut open_group,
+                                &mut open_form,
+                                &mut open_self,
+                                &mut picked,
+                            ),
+                            crate::state::NewChatStep::ContactForm => self.new_chat_form_body(
+                                ui,
+                                t,
+                                width,
+                                &mut back,
+                                &mut message,
+                                &mut save,
+                            ),
+                        }
                     });
                 });
             });
@@ -1337,20 +1474,466 @@ impl App {
             ctx.content_rect().center(),
             grp_p,
         );
-        if check {
-            self.start_new_chat_lookup();
+        if open_group {
+            self.close_new_chat();
+            self.groups.create_open = true;
         }
-        if close {
-            // Closing abandons any in-flight check: its
-            // outcome events key off the tracked input, which
-            // is cleared here, so a late answer changes
-            // nothing.
-            self.new_chat.open = false;
+        if open_form {
+            // The form's number starts from the picker search
+            // when what was typed there is a number: the user
+            // searched a number that is not a contact yet and
+            // chose Add contact for exactly that number.
+            let digits: String =
+                self.new_chat.search.chars().filter(char::is_ascii_digit).collect();
+            if digits.len() >= 7 {
+                self.new_chat.phone = self.new_chat.search.trim().to_owned();
+            }
+            self.new_chat.step = crate::state::NewChatStep::ContactForm;
+        }
+        if open_self {
+            self.open_new_chat_self();
+        }
+        if let Some(contact) = picked {
+            self.open_new_chat_contact(&contact);
+        }
+        if message {
+            self.do_new_contact_message();
+        }
+        if save {
+            self.do_new_contact_save();
+        }
+        if back {
+            // Back abandons what the form started: an
+            // in-flight check or save loses its claim, so a
+            // late outcome cannot open a chat or move the
+            // picker after the user left the form.
+            self.new_chat.step = crate::state::NewChatStep::Picker;
             self.new_chat.checking = None;
+            self.new_chat.saving = None;
             self.new_chat.not_found = None;
             self.new_chat.error = None;
+            self.new_chat.save_error = None;
+        }
+        if close {
+            self.close_new_chat();
         }
     }
+
+    /// The profile photo for one picker contact row,
+    /// resolved through the same funnels the rest of the app
+    /// paints from: a roster row resolves its chat's photo
+    /// ([`App::chat_avatar_photo`], the chat list's own path),
+    /// and a saved contact with no chat yet resolves by its
+    /// number JID ([`App::member_avatar_photo`]). A contact
+    /// with no photo anywhere resolves to `None`, and its row
+    /// keeps the painted initials fallback.
+    pub(crate) fn new_chat_contact_photo(
+        &mut self,
+        ctx: &egui::Context,
+        contact: &crate::state::NewChatContact,
+    ) -> Option<egui::TextureId> {
+        if let Some(id) = contact.chat_id {
+            let chat = self.chats.iter().find(|c| c.id == id).cloned()?;
+            return self.chat_avatar_photo(ctx, &chat);
+        }
+        if contact.phone.is_empty() {
+            return None;
+        }
+        let jid = format!("{}@s.whatsapp.net", contact.phone);
+        self.member_avatar_photo(ctx, &jid, &contact.name)
+    }
+
+    /// The new-chat popup's picker step: the contact search,
+    /// the New group and Add contact action rows, the
+    /// self-chat entry, and the merged contact list. Clicks
+    /// are reported through the out flags and applied by the
+    /// caller after the popup has painted.
+    fn new_chat_picker_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        open_group: &mut bool,
+        open_form: &mut bool,
+        open_self: &mut bool,
+        picked: &mut Option<crate::state::NewChatContact>,
+    ) {
+        crate::widgets::search_pill(
+            ui,
+            t,
+            egui::Id::unique("new_chat_search"),
+            &crate::i18n::t("chats.search_contacts"),
+            &mut self.new_chat.search,
+        );
+        ui.add_space(SP_1_5);
+        if new_chat_action_row(
+            ui,
+            t,
+            crate::icons::Icon::GroupAdd,
+            &crate::i18n::t("chats.new_group"),
+        ) {
+            *open_group = true;
+        }
+        if new_chat_action_row(
+            ui,
+            t,
+            crate::icons::Icon::Plus,
+            &crate::i18n::t("chats.add_contact"),
+        ) {
+            *open_form = true;
+        }
+        // A lookup in flight for a contact whose chat does
+        // not exist yet runs with the popup open; its answer
+        // (the chat opens, or the number is not on WhatsApp,
+        // or the lookup failed) lands here, above the list.
+        if self.new_chat.checking.is_some() {
+            ui.add_space(SP_1);
+            crate::widgets::loading_row(
+                ui,
+                &crate::i18n::t("chats.checking_number"),
+                14.0,
+                t.text_secondary,
+            );
+        }
+        if let Some(phone) = &self.new_chat.not_found {
+            ui.add_space(SP_1);
+            ui.label(
+                RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
+                    .size(12.0)
+                    .color(rgb(t.text_secondary)),
+            );
+        }
+        if let Some(error) = &self.new_chat.error {
+            ui.add_space(SP_1);
+            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+        }
+        // The self-chat entry: the account's own name with
+        // the (You) suffix, over the message-yourself line.
+        let own_name = self.own_display_name();
+        let own_jids = self.own_jids();
+        if !own_name.is_empty() || !own_jids.is_empty() {
+            let title = if own_name.is_empty() {
+                own_jids
+                    .iter()
+                    .find(|j| j.ends_with("@s.whatsapp.net"))
+                    .map(|j| format!("+{}", j.split('@').next().unwrap_or("")))
+                    .unwrap_or_default()
+            } else {
+                crate::chat_list::self_chat_title("", &own_name, &crate::i18n::t("chat.you_suffix"))
+            };
+            let row = crate::widgets::list_row_std(
+                ui,
+                t,
+                ("new_chat_self", title.clone()),
+                false,
+                egui::Sense::click(),
+            );
+            crate::widgets::paint_own_avatar(ui.painter(), row.avatar_center(), 25.0);
+            crate::widgets::paint_row_title(
+                ui,
+                &row,
+                &title,
+                crate::theme::medium(17.0),
+                rgb(t.text_primary),
+                row.rect.width() - 86.0,
+            );
+            crate::widgets::paint_row_snippet(
+                ui,
+                &row,
+                &crate::i18n::t("chats.message_yourself"),
+                egui::FontId::proportional(14.0),
+                rgb(t.text_secondary),
+                row.rect.right() - 14.0,
+            );
+            if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                *open_self = true;
+            }
+        }
+        let contacts =
+            crate::live::filter_new_chat_contacts(&self.new_chat_contacts(), &self.new_chat.search);
+        if contacts.is_empty() {
+            ui.add_space(SP_2);
+            ui.label(
+                RichText::new(crate::i18n::t("chats.no_contacts"))
+                    .size(13.0)
+                    .color(rgb(t.text_faint)),
+            );
+            ui.add_space(SP_1);
+        } else {
+            ui.add_space(SP_1);
+            // The list takes what the window leaves after the
+            // popup's fixed rows (title, search, the two action
+            // rows, the self row), capped at its resting
+            // height: at the minimum window height the popup
+            // still fits, close button and all.
+            let list_max = (ui.ctx().content_rect().height() - 300.0).clamp(96.0, 290.0);
+            // The rows' photos resolve up front, before the
+            // scroll area paints: the resolver needs the app
+            // mutably (its ensure pass starts fetches and
+            // decodes into the shared texture caches), which
+            // the paint closure cannot give it.
+            let photos: Vec<Option<egui::TextureId>> = contacts
+                .iter()
+                .map(|contact| self.new_chat_contact_photo(ui.ctx(), contact))
+                .collect();
+            egui::ScrollArea::vertical().id_salt("new_chat_contacts").max_height(list_max).show(
+                ui,
+                |ui| {
+                    for (contact, photo) in contacts.iter().zip(photos.iter()) {
+                        if new_chat_contact_row(ui, t, contact, *photo) {
+                            *picked = Some(contact.clone());
+                        }
+                    }
+                },
+            );
+        }
+    }
+
+    /// The new-chat popup's new-contact form step: the phone
+    /// number, the first name and surname, the also-save-to-
+    /// phone switch, and the Cancel / Message / Save contact
+    /// actions with the reference semantics (Message starts
+    /// the chat saving nothing; Save contact writes the
+    /// contact first and then opens the chat). Lookup and
+    /// save outcomes show inline, as the by-number dialog
+    /// showed them.
+    fn new_chat_form_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        width: f32,
+        back: &mut bool,
+        message: &mut bool,
+        save: &mut bool,
+    ) {
+        ui.label(
+            RichText::new(crate::i18n::t("chats.new_contact_intro"))
+                .size(13.0)
+                .color(rgb(t.text_secondary)),
+        );
+        ui.add_space(SP_2);
+        let busy = self.new_chat.checking.is_some() || self.new_chat.saving.is_some();
+        // Field widths follow the popup's (possibly
+        // window-clamped) width: the phone field spans the
+        // content, the name pair splits what remains.
+        let phone_w = width - 20.0;
+        let name_w = (phone_w - 8.0) / 2.0;
+        ui.add_enabled_ui(!busy, |ui| {
+            crate::widgets::text_field(
+                ui,
+                t,
+                &mut self.new_chat.phone,
+                "+62 812 3456 7890",
+                phone_w,
+            );
+            ui.add_space(SP_1_5);
+            ui.horizontal(|ui| {
+                crate::widgets::text_field(
+                    ui,
+                    t,
+                    &mut self.new_chat.first_name,
+                    &crate::i18n::t("chats.first_name"),
+                    name_w,
+                );
+                crate::widgets::text_field(
+                    ui,
+                    t,
+                    &mut self.new_chat.surname,
+                    &crate::i18n::t("chats.surname"),
+                    name_w,
+                );
+            });
+            ui.add_space(SP_1);
+            if crate::widgets::checkbox_row(
+                ui,
+                t,
+                self.new_chat.also_save,
+                &crate::i18n::t("chats.also_save_phone"),
+            ) {
+                self.new_chat.also_save = !self.new_chat.also_save;
+            }
+        });
+        if !self.live_mode {
+            ui.label(
+                RichText::new(crate::i18n::t("chats.new_chat_live_only"))
+                    .size(10.0)
+                    .color(rgb(t.text_faint)),
+            );
+        }
+        if self.new_chat.saving.is_some() {
+            ui.add_space(SP_1);
+            crate::widgets::loading_row(
+                ui,
+                &crate::i18n::t("chats.saving_contact"),
+                14.0,
+                t.text_secondary,
+            );
+        }
+        if self.new_chat.checking.is_some() {
+            ui.add_space(SP_1);
+            crate::widgets::loading_row(
+                ui,
+                &crate::i18n::t("chats.checking_number"),
+                14.0,
+                t.text_secondary,
+            );
+        }
+        if let Some(phone) = &self.new_chat.not_found {
+            ui.add_space(SP_1);
+            ui.label(
+                RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
+                    .size(12.0)
+                    .color(rgb(t.text_secondary)),
+            );
+        }
+        if let Some(error) = &self.new_chat.error {
+            ui.add_space(SP_1);
+            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+        }
+        if let Some(error) = &self.new_chat.save_error {
+            ui.add_space(SP_1);
+            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+        }
+        ui.add_space(SP_2);
+        ui.horizontal(|ui| {
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("common.cancel"),
+                crate::widgets::Btn::Secondary,
+            )
+            .clicked()
+            {
+                *back = true;
+            }
+            if self.live_mode {
+                let can_act = !busy && !self.new_chat.phone.trim().is_empty();
+                ui.add_enabled_ui(can_act, |ui| {
+                    if crate::widgets::button(
+                        ui,
+                        t,
+                        &crate::i18n::t("common.message"),
+                        crate::widgets::Btn::Primary,
+                    )
+                    .clicked()
+                    {
+                        *message = true;
+                    }
+                });
+                let can_save = can_act && !self.new_chat.first_name.trim().is_empty();
+                ui.add_enabled_ui(can_save, |ui| {
+                    if crate::widgets::button(
+                        ui,
+                        t,
+                        &crate::i18n::t("chats.save_contact"),
+                        crate::widgets::Btn::Secondary,
+                    )
+                    .clicked()
+                    {
+                        *save = true;
+                    }
+                });
+            }
+        });
+    }
+}
+
+/// One action row of the new-chat popup's picker step: an
+/// accent disc carrying the action's glyph in the avatar
+/// slot, its label in the text column, on the shared list
+/// row wash. Returns true when clicked.
+fn new_chat_action_row(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    icon: crate::icons::Icon,
+    label: &str,
+) -> bool {
+    let row = crate::widgets::list_row(
+        ui,
+        t,
+        ("new_chat_action", label.to_owned()),
+        56.0,
+        false,
+        egui::Sense::click(),
+    );
+    let center = row.avatar_center();
+    ui.painter().circle_filled(center, 20.0, rgb(t.accent));
+    crate::icons::draw(
+        ui.painter(),
+        icon,
+        center,
+        crate::icons::SIZE_MENU,
+        rgb(t.on_accent()),
+        rgb(t.accent),
+    );
+    ui.painter().text(
+        egui::Pos2::new(row.text_left(), row.rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        crate::theme::medium(15.0),
+        rgb(t.text_primary),
+    );
+    row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// One contact row of the new-chat popup's picker step: the
+/// contact's profile photo when one resolves (see
+/// [`App::new_chat_contact_photo`]), else the initials
+/// avatar, then the name and the number under it, on the
+/// shared standard list row. Returns true when clicked.
+fn new_chat_contact_row(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    contact: &crate::state::NewChatContact,
+    photo: Option<egui::TextureId>,
+) -> bool {
+    let row = crate::widgets::list_row_std(
+        ui,
+        t,
+        ("new_chat_contact", contact.name.clone(), contact.phone.clone()),
+        false,
+        egui::Sense::click(),
+    );
+    if let Some(tex) = photo {
+        crate::widgets::paint_photo_avatar(ui.painter(), row.avatar_center(), 25.0, tex);
+    } else {
+        crate::widgets::paint_avatar(
+            ui.painter(),
+            row.avatar_center(),
+            25.0,
+            false,
+            new_chat_seed(&contact.name, &contact.phone),
+        );
+    }
+    crate::widgets::paint_row_title(
+        ui,
+        &row,
+        &contact.name,
+        crate::theme::medium(17.0),
+        rgb(t.text_primary),
+        row.rect.width() - 86.0,
+    );
+    if !contact.phone.is_empty() {
+        crate::widgets::paint_row_snippet(
+            ui,
+            &row,
+            &format!("+{}", contact.phone),
+            egui::FontId::proportional(14.0),
+            rgb(t.text_secondary),
+            row.rect.right() - 14.0,
+        );
+    }
+    row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// The avatar color seed for a picker row: a stable hash of
+/// the person's name and number, so a contact wears the
+/// same disc color in every frame and session.
+fn new_chat_seed(name: &str, phone: &str) -> u8 {
+    let mut hash: u32 = 0;
+    for byte in name.bytes().chain(phone.bytes()) {
+        hash = hash.wrapping_mul(31).wrapping_add(u32::from(byte));
+    }
+    (hash % 251) as u8
 }
 
 #[cfg(test)]
@@ -1465,6 +2048,357 @@ mod tests {
         assert_eq!(app.forward_from, None, "the click did not land on Forward");
     }
 
+    /// Runs the follow-up choice dialog for a frame, the
+    /// `run_menu` twin for `draw_menu_choice`.
+    fn run_choice(
+        app: &mut App,
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        time: f64,
+    ) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.draw_menu_choice(ctx));
+        out.textures_delta.clear();
+        out
+    }
+
+    /// Presses and releases the primary button at `at` over
+    /// two frames of the given draw pass.
+    fn click(
+        app: &mut App,
+        ctx: &egui::Context,
+        draw: fn(&mut App, &egui::Context, Vec<egui::Event>, f64) -> egui::FullOutput,
+        at: egui::Pos2,
+        time: f64,
+    ) {
+        let press = vec![
+            egui::Event::PointerMoved(at),
+            egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ];
+        draw(app, ctx, press, time);
+        let release = vec![egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }];
+        draw(app, ctx, release, time + 0.05);
+    }
+
+    /// The frame's painted word rows, top to bottom: every
+    /// text shape whose job text starts with a letter (the
+    /// icon glyphs are private-use codepoints and fall out),
+    /// sorted by vertical position.
+    fn rows_in_order(out: &egui::FullOutput) -> Vec<String> {
+        let mut texts: Vec<(f32, String)> = out
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text)
+                    if text.galley.job.text.chars().next().is_some_and(|c| c.is_alphabetic()) =>
+                {
+                    Some((text.pos.y, text.galley.job.text.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        texts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        texts.into_iter().map(|(_, s)| s).collect()
+    }
+
+    /// A received text message's menu is the official menu
+    /// from the owner's reference, row for row in order:
+    /// Reply, React…, Copy text, Delete for me (direct, not
+    /// behind a submenu), Forward…, Star, Pin message
+    /// (direct), Close, with no shortcut chip anywhere. The
+    /// live-only rows (Labels, Report) cannot paint in this
+    /// demo harness; their order in the row sequence is fixed
+    /// by the same draw order this list pins.
+    #[test]
+    fn received_text_menu_rows_match_the_official_menu() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation = vec![Message::theirs(4242, "Alice", "hello there", "09:41")];
+        app.bubble_menu = Some(4242);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        assert_eq!(
+            rows_in_order(&painted),
+            [
+                "Reply",
+                "React\u{2026}",
+                "Copy text",
+                "Delete for me",
+                "Forward\u{2026}",
+                "Star",
+                "Pin message",
+                "Close",
+            ]
+        );
+    }
+
+    /// An own message's menu carries one direct Delete row;
+    /// the two forms live in the follow-up dialog it opens,
+    /// and picking Delete for me there performs it.
+    #[test]
+    fn own_message_delete_row_opens_the_delete_choice_dialog() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation = vec![Message::mine(4244, "my own words", "09:43")];
+        app.bubble_menu = Some(4244);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        assert!(label_centre(&painted, "Delete").is_some(), "one direct Delete row");
+        assert!(label_centre(&painted, "Delete for me").is_none(), "the forms are not menu rows");
+        assert!(label_centre(&painted, "Delete for everyone").is_none());
+
+        let chat_id = app.selected_chat;
+        let at = label_centre(&painted, "Delete").expect("the Delete row painted");
+        click(&mut app, &ctx, run_menu, at, 0.10);
+        assert_eq!(app.bubble_menu, None, "the menu closed");
+        assert_eq!(
+            app.menu_choice,
+            Some(crate::state::MenuChoice::DeleteForms { msg_id: 4244, chat_id }),
+            "the choice dialog is parked"
+        );
+
+        let _ = run_choice(&mut app, &ctx, Vec::new(), 0.20);
+        let dialog = run_choice(&mut app, &ctx, Vec::new(), 0.25);
+        let at = label_centre(&dialog, "Delete for me").expect("the dialog names the form");
+        click(&mut app, &ctx, run_choice, at, 0.30);
+        assert_eq!(app.menu_choice, None, "the dialog closed");
+        assert!(app.conversation.iter().all(|m| m.id != 4244), "delete for me removed the message");
+    }
+
+    /// The Pin row is direct too: it opens the duration
+    /// dialog, and picking a duration pins the message.
+    #[test]
+    fn pin_row_opens_the_duration_choice_and_picking_one_pins() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation = vec![Message::theirs(4245, "Alice", "pin me", "09:44")];
+        app.bubble_menu = Some(4245);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let chat_id = app.selected_chat;
+        let at = label_centre(&painted, "Pin message").expect("the Pin row painted");
+        click(&mut app, &ctx, run_menu, at, 0.10);
+        assert_eq!(
+            app.menu_choice,
+            Some(crate::state::MenuChoice::PinDuration { msg_id: 4245, chat_id })
+        );
+
+        let _ = run_choice(&mut app, &ctx, Vec::new(), 0.20);
+        let dialog = run_choice(&mut app, &ctx, Vec::new(), 0.25);
+        let at = label_centre(&dialog, "Pin for 7 days").expect("the dialog names the durations");
+        click(&mut app, &ctx, run_choice, at, 0.30);
+        assert_eq!(app.menu_choice, None);
+        assert!(app.conversation[0].pinned, "the picked duration pinned the message");
+    }
+
+    /// The delete choice is bound to the chat it opened in:
+    /// if the selected chat changes behind the dialog (the
+    /// next/previous chat shortcuts stay live), picking a
+    /// form closes the dialog and deletes nothing.
+    #[test]
+    fn delete_choice_does_not_apply_after_the_chat_changes() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation = vec![Message::mine(4246, "do not lose me", "09:45")];
+        app.bubble_menu = Some(4246);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let at = label_centre(&painted, "Delete").expect("the Delete row painted");
+        click(&mut app, &ctx, run_menu, at, 0.10);
+        assert!(app.menu_choice.is_some(), "the choice dialog is parked");
+
+        app.selected_chat += 999;
+        let _ = run_choice(&mut app, &ctx, Vec::new(), 0.20);
+        let dialog = run_choice(&mut app, &ctx, Vec::new(), 0.25);
+        let at = label_centre(&dialog, "Delete for me").expect("the dialog names the form");
+        click(&mut app, &ctx, run_choice, at, 0.30);
+        assert_eq!(app.menu_choice, None, "the dialog closed");
+        assert!(
+            app.conversation.iter().any(|m| m.id == 4246),
+            "nothing was deleted in the wrong chat"
+        );
+    }
+
+    /// The everyone form recomputes eligibility at pick
+    /// time (an admin demotion while the dialog is parked
+    /// closes it); the eligible path still performs: an own
+    /// message picked as Delete for everyone tombstones.
+    #[test]
+    fn delete_for_everyone_pick_still_performs_for_an_eligible_message() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation = vec![Message::mine(4248, "revoke me", "09:47")];
+        app.bubble_menu = Some(4248);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let at = label_centre(&painted, "Delete").expect("the Delete row painted");
+        click(&mut app, &ctx, run_menu, at, 0.10);
+        assert!(app.menu_choice.is_some(), "the choice dialog is parked");
+
+        let _ = run_choice(&mut app, &ctx, Vec::new(), 0.20);
+        let dialog = run_choice(&mut app, &ctx, Vec::new(), 0.25);
+        let at = label_centre(&dialog, "Delete for everyone").expect("the dialog names the form");
+        click(&mut app, &ctx, run_choice, at, 0.30);
+        assert_eq!(app.menu_choice, None, "the dialog closed");
+        assert!(app.conversation[0].deleted, "the revoke tombstoned the message");
+    }
+
+    /// The pin choice means pin, never a blind toggle: if
+    /// the message has been pinned while the dialog was
+    /// open (another device), picking a duration leaves it
+    /// pinned instead of unpinning it.
+    #[test]
+    fn pin_choice_does_not_unpin_a_message_pinned_meanwhile() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation = vec![Message::theirs(4247, "Alice", "pin me later", "09:46")];
+        app.bubble_menu = Some(4247);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let at = label_centre(&painted, "Pin message").expect("the Pin row painted");
+        click(&mut app, &ctx, run_menu, at, 0.10);
+        assert!(app.menu_choice.is_some(), "the choice dialog is parked");
+
+        app.conversation[0].pinned = true;
+        let _ = run_choice(&mut app, &ctx, Vec::new(), 0.20);
+        let dialog = run_choice(&mut app, &ctx, Vec::new(), 0.25);
+        let at = label_centre(&dialog, "Pin for 7 days").expect("the dialog names the durations");
+        click(&mut app, &ctx, run_choice, at, 0.30);
+        assert_eq!(app.menu_choice, None, "the dialog closed");
+        assert!(app.conversation[0].pinned, "the message stayed pinned");
+    }
+
+    /// With an anchor bubble stored by the stream, the menu
+    /// hangs from the bubble's top-right corner instead of
+    /// the screen centre, and flips above the bubble when
+    /// the space below runs out.
+    #[test]
+    fn menu_hangs_from_the_anchor_bubble_and_flips_at_the_bottom() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation = vec![Message::theirs(4242, "Alice", "hello there", "09:41")];
+        app.bubble_menu = Some(4242);
+        let anchor = egui::Rect::from_min_max(egui::pos2(600.0, 200.0), egui::pos2(760.0, 260.0));
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::unique("bubble_menu_anchor"), (4242u64, anchor));
+        });
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let at = label_centre(&painted, "Reply").expect("the menu painted");
+        assert!(
+            at.x > 520.0 && (205.0..280.0).contains(&at.y),
+            "the menu hangs below the anchor's top-right corner, got {at:?}"
+        );
+
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation = vec![Message::theirs(4242, "Alice", "hello there", "09:41")];
+        app.bubble_menu = Some(4242);
+        let anchor = egui::Rect::from_min_max(egui::pos2(600.0, 600.0), egui::pos2(760.0, 660.0));
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::unique("bubble_menu_anchor"), (4242u64, anchor));
+        });
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let at = label_centre(&painted, "Reply").expect("the menu painted");
+        assert!(
+            at.x > 520.0 && (280.0..420.0).contains(&at.y),
+            "the menu flipped above the anchor bubble, got {at:?}"
+        );
+    }
+
+    /// A press outside the menu's painted rect dismisses
+    /// it; a press on the menu itself does not.
+    #[test]
+    fn clicking_away_dismisses_the_menu() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation = vec![Message::theirs(4242, "Alice", "hello there", "09:41")];
+        app.bubble_menu = Some(4242);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let at = label_centre(&painted, "Reply").expect("the menu painted");
+        let press_on_menu = vec![
+            egui::Event::PointerMoved(at),
+            egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ];
+        let _ = run_menu(&mut app, &ctx, press_on_menu, 0.10);
+        assert_eq!(app.bubble_menu, Some(4242), "a press on the menu keeps it open");
+
+        let away = egui::pos2(850.0, 650.0);
+        let press_away = vec![
+            egui::Event::PointerMoved(away),
+            egui::Event::PointerButton {
+                pos: away,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ];
+        let _ = run_menu(&mut app, &ctx, press_away, 0.15);
+        assert_eq!(app.bubble_menu, None, "a press outside dismisses the menu");
+    }
+
+    /// The placement rule itself: below preferred, above
+    /// when below cannot fit, clamped inside the window.
+    #[test]
+    fn placement_prefers_below_then_flips_then_clamps() {
+        let content = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0));
+        let size = egui::vec2(244.0, 300.0);
+        let (pivot, pt) = menu_placement(
+            egui::Rect::from_min_max(egui::pos2(600.0, 200.0), egui::pos2(760.0, 260.0)),
+            content,
+            size,
+        );
+        assert_eq!(pivot, egui::Align2::RIGHT_TOP);
+        assert_eq!(pt, egui::pos2(756.0, 204.0));
+
+        let (pivot, pt) = menu_placement(
+            egui::Rect::from_min_max(egui::pos2(600.0, 600.0), egui::pos2(760.0, 660.0)),
+            content,
+            size,
+        );
+        assert_eq!(pivot, egui::Align2::RIGHT_BOTTOM);
+        assert_eq!(pt, egui::pos2(756.0, 596.0));
+
+        let (_, pt) = menu_placement(
+            egui::Rect::from_min_max(egui::pos2(10.0, 200.0), egui::pos2(120.0, 260.0)),
+            content,
+            size,
+        );
+        assert_eq!(pt.x, 252.0, "the menu's left edge clamps to the 8 px margin");
+    }
+
     /// Copy text is a text-message action: a media message's
     /// menu paints its other rows but no Copy text row.
     #[test]
@@ -1480,5 +2414,171 @@ mod tests {
         let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
         assert!(label_centre(&painted, "Star").is_some(), "the menu itself painted");
         assert!(label_centre(&painted, "Copy text").is_none(), "no copy row for media");
+    }
+
+    /// A demo-mode app carrying the demo dataset's chats, in
+    /// the state a `--demo` launch builds: `App::new` under a
+    /// plain launch starts live and discards the dataset, so
+    /// the test installs it the same way the demo branch of
+    /// `App::new` does.
+    fn picker_app(ctx: &egui::Context) -> App {
+        let mut app = menu_app(ctx);
+        app.chats = core::model::demo_chats();
+        app
+    }
+
+    fn picker_contact(app: &App, name: &str) -> crate::state::NewChatContact {
+        app.new_chat_contacts()
+            .into_iter()
+            .find(|c| c.name == name)
+            .unwrap_or_else(|| panic!("the demo picker lists {name}"))
+    }
+
+    /// A demo chat retitled to a name no portrait table
+    /// knows: a roster contact with no photo anywhere.
+    fn photo_less_chat(app: &App) -> core::model::Chat {
+        let mut chat =
+            app.chats.iter().find(|c| c.title == "Mom").expect("the demo set has Mom").clone();
+        chat.id = 900;
+        chat.title = "Aaron Novak".to_owned();
+        chat
+    }
+
+    /// The owner's screenshot: Dexter Morgan's picker row
+    /// painted his initials while the chat list behind the
+    /// popup painted his portrait. The picker must resolve
+    /// the same texture the chat list resolves for the same
+    /// chat, for every roster row that has one (David Kim,
+    /// the other row in that screenshot, included).
+    #[test]
+    fn picker_rows_resolve_the_chat_list_photo() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        for name in ["Dexter Morgan", "David Kim"] {
+            let contact = picker_contact(&app, name);
+            let chat = app
+                .chats
+                .iter()
+                .find(|c| Some(c.id) == contact.chat_id)
+                .unwrap_or_else(|| panic!("{name} is a roster row"))
+                .clone();
+            let list_photo = app.chat_avatar_photo(&ctx, &chat);
+            assert!(list_photo.is_some(), "the chat list paints {name}'s portrait");
+            assert_eq!(
+                app.new_chat_contact_photo(&ctx, &contact),
+                list_photo,
+                "the picker row resolves the same photo as the chat list for {name}"
+            );
+        }
+    }
+
+    /// A roster contact with no photo anywhere keeps the
+    /// fallback: the picker resolver invents nothing for a
+    /// chat the chat list itself paints without a photo.
+    #[test]
+    fn picker_photos_invent_nothing_the_list_lacks() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        let chat = photo_less_chat(&app);
+        app.chats.push(chat.clone());
+        assert!(app.chat_avatar_photo(&ctx, &chat).is_none());
+        let contact = picker_contact(&app, "Aaron Novak");
+        assert_eq!(app.new_chat_contact_photo(&ctx, &contact), None);
+    }
+
+    /// A saved contact with no chat resolves by its number
+    /// JID through the member funnel: in demo mode that
+    /// funnel serves the name-keyed portrait table, so a
+    /// persona's saved row resolves her portrait, a
+    /// stranger's resolves nothing, and a row with no number
+    /// has no JID to resolve at all.
+    #[test]
+    fn picker_saved_rows_resolve_by_number_jid() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        let mom = crate::state::NewChatContact {
+            name: "Mom".to_owned(),
+            phone: "15550101010".to_owned(),
+            chat_id: None,
+        };
+        assert_eq!(
+            app.new_chat_contact_photo(&ctx, &mom),
+            app.demo_avatar(&ctx, "Mom"),
+            "a saved row resolves the portrait the member funnel serves"
+        );
+        assert!(app.new_chat_contact_photo(&ctx, &mom).is_some());
+        let stranger = crate::state::NewChatContact {
+            name: "Aaron Novak".to_owned(),
+            phone: "15559999999".to_owned(),
+            chat_id: None,
+        };
+        assert_eq!(app.new_chat_contact_photo(&ctx, &stranger), None);
+        let no_number = crate::state::NewChatContact {
+            name: "Mom".to_owned(),
+            phone: String::new(),
+            chat_id: None,
+        };
+        assert_eq!(app.new_chat_contact_photo(&ctx, &no_number), None);
+    }
+
+    fn run_new_chat(app: &mut App, ctx: &egui::Context, time: f64) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            time: Some(time),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.draw_new_chat_dialog(ctx));
+        // No renderer will ever apply this frame's texture
+        // deltas; clear them so dropping the output is quiet.
+        out.textures_delta.clear();
+        out
+    }
+
+    fn frame_has_text(out: &egui::FullOutput, text: &str) -> bool {
+        out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) => shape.galley.job.text == text,
+            _ => false,
+        })
+    }
+
+    fn frame_photo_textures(out: &egui::FullOutput) -> Vec<egui::TextureId> {
+        out.shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Mesh(mesh) => Some(mesh.texture_id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The painted picker itself, over the demo roster:
+    /// Dexter Morgan's row paints his portrait mesh (the
+    /// chat list's texture), not the "DM" initials, David
+    /// Kim's row paints no "DK" either, and a roster contact
+    /// with no portrait paints the silhouette fallback.
+    #[test]
+    fn picker_paints_photos_and_keeps_the_silhouette_fallback() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        let extra = photo_less_chat(&app);
+        app.chats.push(extra);
+        app.new_chat.open = true;
+        let dexter_tex =
+            app.demo_avatar(&ctx, "Dexter Morgan").expect("Dexter has a demo portrait");
+        // The first frames size the popup area and lay the
+        // scroll area out; the third paints the settled rows.
+        let _ = run_new_chat(&mut app, &ctx, 0.0);
+        let _ = run_new_chat(&mut app, &ctx, 0.05);
+        let painted = run_new_chat(&mut app, &ctx, 0.10);
+        assert!(
+            frame_photo_textures(&painted).contains(&dexter_tex),
+            "Dexter's row paints his portrait"
+        );
+        assert!(!frame_has_text(&painted, "DM"), "no initials disc for Dexter");
+        assert!(!frame_has_text(&painted, "DK"), "no initials disc for David Kim");
+        assert!(!frame_has_text(&painted, "AN"), "the photo-less row paints no initials");
     }
 }

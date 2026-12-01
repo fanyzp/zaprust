@@ -29,7 +29,15 @@ workspace = true
 [build-dependencies]
 winresource = "0.1"
 
+[features]
+# Dev-only profiling (PRO-PERF Stage 0): puffin scopes plus a
+# puffin_http viewer server. Never a default feature and never
+# enabled by release builds; see src/profiling.rs.
+profiling = ["dep:puffin", "dep:puffin_http"]
+
 [dependencies]
+puffin = { version = "0.19", optional = true }
+puffin_http = { version = "0.19", optional = true }
 core = { path = "../core", features = ["keyring-store"] }
 ui-kit = { path = "../ui-kit" }
 backend = { path = "../backend", features = ["calls"] }

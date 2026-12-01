@@ -52,6 +52,9 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let _frame_guard = crate::profiling::FrameGuard::new();
+        #[cfg(feature = "profiling")]
+        puffin::profile_scope!("frame_ui");
         let ctx = ui.ctx().clone();
         // The titlebar and the resize borders come first, so
         // they exist in every shell state below, including
@@ -325,6 +328,7 @@ impl App {
             || started.elapsed() > RESTORE_GATE_TIMEOUT;
         if yielded {
             self.session.restore_gate = None;
+            crate::profiling::mark("session_restored");
         }
     }
 }

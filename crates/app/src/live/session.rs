@@ -122,6 +122,9 @@ impl crate::state::App {
             Ok(key) => store::Store::open(&data_dir.join("archive.db"), key),
             Err(e) => Err(store::StoreError::Io(std::io::Error::other(e.to_string()))),
         };
+        if archive.is_ok() {
+            crate::profiling::mark("live_store_open");
+        }
         // The archive holds the user's chat history; keep it
         // owner-only.
         #[cfg(unix)]

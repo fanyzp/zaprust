@@ -168,7 +168,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "app"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "backend",
  "core",
@@ -482,7 +482,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "backend"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "camera",
  "core",
@@ -858,7 +858,7 @@ dependencies = [
 
 [[package]]
 name = "camera"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "libc",
 ]
@@ -1081,7 +1081,7 @@ checksum = "413d67b29ef1021b4d60f4aa1e925ca031751e213832b4b1d588fae623c05c60"
 
 [[package]]
 name = "core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -1913,7 +1913,7 @@ dependencies = [
 
 [[package]]
 name = "export-chat"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "core",
 ]
@@ -5220,14 +5220,14 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stickers"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "image",
 ]
 
 [[package]]
 name = "store"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "backend",
  "core",

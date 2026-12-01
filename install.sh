@@ -49,6 +49,18 @@ fi
 command -v openssl >/dev/null 2>&1 || die "openssl not found: it is required to verify the release signature."
 command -v base64 >/dev/null 2>&1 || die "base64 not found: it is required to verify the release signature."
 
+# The signature check below verifies Ed25519 through
+# `openssl pkeyutl -rawin`, which OpenSSL only supports
+# from 3.0 on: the 1.1.1 pkeyutl (the RHEL 8 default) has
+# no Ed25519 support at all, so on such a system a valid
+# release would fail the check and be blamed on the
+# signature. Name the floor here, before any download.
+openssl_major=$(openssl version | awk '{ split($2, v, "."); print v[1] }')
+case $openssl_major in
+    ''|*[!0-9]*) die "could not read the openssl version: OpenSSL 3.0 or newer is required to verify the release signature." ;;
+esac
+[ "$openssl_major" -ge 3 ] || die "openssl $(openssl version | awk '{ print $2 }') is too old to verify the release signature: OpenSSL 3.0 or newer is required (its pkeyutl verifies Ed25519)."
+
 SUDO=""
 if [ "$(id -u)" -ne 0 ]; then
     command -v sudo >/dev/null 2>&1 || die "root or sudo is required to install the package."

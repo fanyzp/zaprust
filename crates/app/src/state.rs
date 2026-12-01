@@ -87,6 +87,9 @@ pub(crate) struct Args {
     /// QA hook (--gallery media|links|docs): open the profile
     /// dock on a gallery section (screenshots).
     gallery: Option<String>,
+    /// QA hook (--disappearing): open the profile dock on the
+    /// disappearing-messages panel (screenshots).
+    disappearing: bool,
     /// QA hook (--catalog): open the profile dock on the
     /// selected business chat's catalog (screenshots).
     catalog: bool,
@@ -171,6 +174,7 @@ impl Args {
             search: None,
             chat_search: None,
             gallery: None,
+            disappearing: false,
             catalog: false,
             stage: None,
             editor: false,
@@ -415,6 +419,10 @@ impl Args {
                 }
                 "--header-menu" => {
                     args.header_menu = true;
+                }
+                "--disappearing" => {
+                    args.disappearing = true;
+                    args.profile = true;
                 }
                 "--picker" => {
                     // Open the media picker on a tab (screenshots).
@@ -3100,6 +3108,9 @@ pub(crate) struct App {
     /// The profile dock's gallery section, when the dock is
     /// showing the gallery instead of the profile (section 25).
     pub(crate) gallery_section: Option<GallerySection>,
+    /// The disappearing-messages panel is showing in the
+    /// profile dock instead of the profile body.
+    pub(crate) disappearing_open: bool,
     /// The photo editor session (section 25), when open.
     pub(crate) photo_editor: Option<PhotoEditor>,
     /// The ZIP export's attachment collection in flight
@@ -3839,6 +3850,7 @@ impl App {
             global_search: GlobalSearch::default(),
             chat_search: ChatSearch::default(),
             gallery_section: None,
+            disappearing_open: false,
             photo_editor: None,
             zip_gather: None,
             zip_export_rx: None,
@@ -3997,6 +4009,12 @@ impl App {
                 "docs" => GallerySection::Docs,
                 _ => GallerySection::Media,
             });
+            app.profile_open = true;
+        }
+        if args.disappearing {
+            // QA hook: open the profile dock on the
+            // disappearing-messages panel.
+            app.disappearing_open = true;
             app.profile_open = true;
         }
         if let Some(path) = &args.stage {

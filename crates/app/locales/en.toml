@@ -117,6 +117,7 @@
 
 # ---- channels ----
 "channels.find_by_link" = "Find by invite link"
+"channels.search_hint" = "Search"
 "channels.find_hint" = "Paste a channel invite link or code"
 "channels.find_action" = "Find channel"
 "channels.create" = "New channel"

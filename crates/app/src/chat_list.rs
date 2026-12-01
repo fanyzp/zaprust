@@ -448,46 +448,21 @@ impl App {
                     ui.horizontal(|ui| {
                         // The brand is the title, not a localized
                         // string: the reference client's panel
-                        // leads with the product name, large.
-                        ui.label(
-                            RichText::new("WhatsHaven")
-                                .font(crate::theme::semibold(22.0))
-                                .color(rgb(t.text_primary)),
-                        );
+                        // leads with the product name, in the
+                        // shared panel-title treatment.
+                        crate::widgets::panel_title(ui, t, "WhatsHaven");
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            // The new-chat action: a full green
-                            // circle, the FAB's fill language at
-                            // header size, flat on the panel.
-                            let (rect, resp) =
-                                ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
-                            let hov =
-                                crate::anim::hover_factor(ui, "header_new_chat", resp.hovered());
-                            let press = crate::anim::press_factor(
+                            // The new-chat action: the shared
+                            // full green circle, the FAB's fill
+                            // language at header size, flat on
+                            // the panel.
+                            if crate::widgets::green_circle_button(
                                 ui,
+                                t,
                                 "header_new_chat",
-                                resp.is_pointer_button_down_on(),
-                            );
-                            let hovered =
-                                core::theme::mix(t.accent, core::theme::hover_step(t.accent), hov);
-                            let fill = rgb(core::theme::mix(
-                                hovered,
-                                core::theme::pressed_step(t.accent),
-                                press,
-                            ));
-                            ui.painter().circle_filled(rect.center(), 20.0, fill);
-                            crate::icons::draw(
-                                ui.painter(),
                                 crate::icons::Icon::ChatPlus,
-                                rect.center(),
-                                22.0,
-                                rgb(t.on_accent()),
-                                fill,
-                            );
-                            if resp
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text(crate::i18n::t("chats.new_chat"))
-                                .clicked()
-                            {
+                                &crate::i18n::t("chats.new_chat"),
+                            ) {
                                 self.new_chat.open = true;
                             }
                             ui.add_space(SP_1);
@@ -495,13 +470,10 @@ impl App {
                             // list destinations the rail does not
                             // carry, in the portrait header's menu
                             // construction.
-                            let kebab = crate::widgets::icon_button(
+                            let kebab = crate::widgets::panel_kebab(
                                 ui,
                                 t,
-                                crate::icons::Icon::MoreVert,
-                                32.0,
                                 &crate::i18n::t("conversation.more_options"),
-                                None,
                             );
                             egui::Popup::menu(&kebab)
                                 .frame(crate::theme::glass_panel_frame(

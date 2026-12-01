@@ -19,7 +19,7 @@
 //! follow action for a channel the user has not joined),
 //! while admins and owners keep the normal composer.
 
-use crate::state::{App, Notice, Screen, UiConfirm};
+use crate::state::{App, Notice, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
 use backend::BackendCommand;
 use core::model::{Chat, ChatKind};
@@ -91,40 +91,23 @@ impl App {
                     .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
             .show(root, |ui| {
-                // Header: back to the plain Chats list, the
-                // destination's title, and (live only) the
-                // find and create actions.
-                let mut back = false;
+                // Header: the shared panel treatment, the
+                // destination's title at semibold 22 and (live
+                // only) the outline plus circle that opens the
+                // create form, with the find-by-link action
+                // beside it, the reference panel's construction.
+                // Navigation between destinations is the rail's
+                // job, so no back chevron rides here.
                 ui.horizontal(|ui| {
-                    if crate::widgets::icon_button(
-                        ui,
-                        t,
-                        crate::icons::Icon::ChevronLeft,
-                        28.0,
-                        &crate::i18n::t("common.back"),
-                        None,
-                    )
-                    .clicked()
-                    {
-                        back = true;
-                    }
-                    ui.label(
-                        RichText::new(crate::i18n::t("nav.channels"))
-                            .font(crate::theme::semibold(19.0))
-                            .color(rgb(t.text_primary)),
-                    );
+                    crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.channels"));
                     if live {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if crate::widgets::icon_button(
+                            if crate::widgets::outline_plus_circle(
                                 ui,
                                 t,
-                                crate::icons::Icon::Plus,
-                                28.0,
+                                "channels_header_plus",
                                 &crate::i18n::t("channels.create"),
-                                None,
-                            )
-                            .clicked()
-                            {
+                            ) {
                                 self.channel_create_open = !self.channel_create_open;
                                 self.channel_find_open = false;
                             }
@@ -144,10 +127,6 @@ impl App {
                         });
                     }
                 });
-                if back {
-                    self.screen = Screen::Chats;
-                    self.filter = core::filter::ChatFilter::All;
-                }
                 if live && self.channel_find_open {
                     ui.add_space(SP_2);
                     self.draw_channel_find_form(ui, t);
@@ -167,15 +146,27 @@ impl App {
                     }
                 }
                 ui.add_space(SP_2);
+                // Search pill, the shared list-panel component:
+                // filters the followed rows by name.
+                crate::widgets::search_pill(
+                    ui,
+                    t,
+                    egui::Id::unique("channels_search"),
+                    &crate::i18n::t("channels.search_hint"),
+                    &mut self.channel_search,
+                );
+                ui.add_space(SP_2);
                 crate::widgets::soft_separator(ui, t);
                 // Rows: the roster's channel chats, newest
                 // first like the chat list. The row is the
                 // shared chat row; its context menu carries
                 // the channel actions.
+                let query = self.channel_search.trim().to_lowercase();
                 let rows: Vec<Chat> = self
                     .chats
                     .iter()
                     .filter(|c| c.kind == ChatKind::Channel && !c.archived)
+                    .filter(|c| query.is_empty() || c.title.to_lowercase().contains(&query))
                     .cloned()
                     .collect();
                 if rows.is_empty() {

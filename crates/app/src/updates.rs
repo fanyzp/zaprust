@@ -111,11 +111,75 @@ impl App {
         let t = self.tokens();
         let now = self.status_now();
         self.prune_statuses();
-        ui.label(
-            RichText::new(crate::i18n::t("nav.updates"))
-                .font(crate::theme::semibold(19.0))
-                .color(rgb(t.text_primary)),
-        );
+        // Header: the shared panel treatment (destination
+        // title at semibold 22), the kebab, and the outline
+        // plus circle that opens the status composer, the
+        // reference panel's construction. The kebab carries
+        // the composer's door again plus Status privacy, which
+        // lives on the Settings privacy page.
+        let mut header_composer = false;
+        let mut header_privacy = false;
+        ui.horizontal(|ui| {
+            crate::widgets::panel_title(ui, t, &crate::i18n::t("updates.title"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if crate::widgets::outline_plus_circle(
+                    ui,
+                    t,
+                    "status_header_plus",
+                    &crate::i18n::t("updates.composer_title"),
+                ) {
+                    header_composer = true;
+                }
+                ui.add_space(SP_1);
+                let kebab = crate::widgets::panel_kebab(
+                    ui,
+                    t,
+                    &crate::i18n::t("conversation.more_options"),
+                );
+                egui::Popup::menu(&kebab)
+                    .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
+                    .width(220.0)
+                    .show(|ui| {
+                        if crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Plus),
+                            &crate::i18n::t("updates.composer_title"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            header_composer = true;
+                            ui.close();
+                        }
+                        if crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Lock),
+                            &crate::i18n::t("updates.status_privacy"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            header_privacy = true;
+                            ui.close();
+                        }
+                    });
+                crate::anim::stock_popup_enter(
+                    ui.ctx(),
+                    egui::Popup::default_response_id(&kebab),
+                    kebab.rect.center(),
+                );
+            });
+        });
+        if header_composer {
+            self.updates.composer_open = true;
+            self.updates.error = None;
+        }
+        if header_privacy {
+            self.screen = crate::state::Screen::Settings;
+            self.conversation_open = false;
+        }
         ui.add_space(SP_2);
         // The My Status row: my avatar with the add badge, the
         // title, and the state subtitle. The badge zone opens

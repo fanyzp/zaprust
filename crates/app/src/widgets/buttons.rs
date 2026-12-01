@@ -5,6 +5,71 @@ use crate::theme::rgb;
 use core::theme::{Rgb, Tokens};
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
+/// The one panel-header title: the destination name at
+/// semibold 22, the native panels' title treatment. Every
+/// list panel (Chats, Calls, Status, Channels, Communities)
+/// leads with this so the headers can never drift apart.
+pub(crate) fn panel_title(ui: &mut egui::Ui, t: Tokens, text: &str) {
+    ui.label(
+        egui::RichText::new(text).font(crate::theme::semibold(22.0)).color(rgb(t.text_primary)),
+    );
+}
+
+/// The panel header's full green circle action (Chats' new
+/// chat, Calls' new call): a 40 pt accent disc, flat on the
+/// panel, its fill crossfading through the shared hover and
+/// press factors. Returns true on click.
+pub(crate) fn green_circle_button(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    key: &'static str,
+    icon: crate::icons::Icon,
+    tooltip: &str,
+) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+    let hov = crate::anim::hover_factor(ui, ("green_circle", key), resp.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("green_circle", key), resp.is_pointer_button_down_on());
+    let hovered = core::theme::mix(t.accent, core::theme::hover_step(t.accent), hov);
+    let fill = rgb(core::theme::mix(hovered, core::theme::pressed_step(t.accent), press));
+    ui.painter().circle_filled(rect.center(), 20.0, fill);
+    crate::icons::draw(ui.painter(), icon, rect.center(), 22.0, rgb(t.on_accent()), fill);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip).clicked()
+}
+
+/// The panel header's outline plus circle (Status, Channels,
+/// Communities): a 40 pt disc on the ladder's top rung with a
+/// hairline ring and the plus glyph in the primary tone.
+/// Returns true on click.
+pub(crate) fn outline_plus_circle(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    key: &'static str,
+    tooltip: &str,
+) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+    let hov = crate::anim::hover_factor(ui, ("outline_plus", key), resp.hovered());
+    let base = core::theme::mix(t.bg_search, core::theme::hover_step(t.bg_search), hov);
+    ui.painter().circle_filled(rect.center(), 20.0, rgb(base));
+    ui.painter().circle_stroke(rect.center(), 20.0, Stroke::new(1.0, rgb(t.border)));
+    crate::icons::draw(
+        ui.painter(),
+        crate::icons::Icon::Plus,
+        rect.center(),
+        20.0,
+        rgb(t.text_primary),
+        rgb(base),
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip).clicked()
+}
+
+/// The panel header's kebab: the shared icon button at header
+/// size, returned so the caller can hang its popup menu on it
+/// in the chat list header's construction.
+pub(crate) fn panel_kebab(ui: &mut egui::Ui, t: Tokens, tooltip: &str) -> egui::Response {
+    icon_button(ui, t, crate::icons::Icon::MoreVert, 32.0, tooltip, None)
+}
+
 /// Button variants for the one app button component.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Btn {

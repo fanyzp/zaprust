@@ -2,10 +2,12 @@
 """Build the Material icon font bundled with the app.
 
 Downloads Google's Material Symbols Rounded variable font from the
-google/material-design-icons GitHub repo, pins one static instance
-(FILL 0, GRAD 0, opsz 24, wght 500, the friendly outline look at a
-medium weight), then subsets it to just the codepoints the app uses
-and writes the result to crates/app/assets/fonts/material-symbols.ttf.
+google/material-design-icons GitHub repo, pins two static instances
+that differ only on the FILL axis (0 and 1; GRAD 0, opsz 24, wght 500,
+the friendly outline look at a medium weight), subsets both to just
+the codepoints the app uses and writes the results to
+crates/app/assets/fonts/material-symbols.ttf (resting glyphs) and
+material-symbols-filled.ttf (hovered and selected glyphs).
 
 Every codepoint is resolved at run time from the font's own
 .codepoints file shipped in the same repo, never from a hand written
@@ -29,6 +31,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OUT_PATH = REPO_ROOT / "crates" / "app" / "assets" / "fonts" / "material-symbols.ttf"
+OUT_PATH_FILLED = (
+    REPO_ROOT / "crates" / "app" / "assets" / "fonts" / "material-symbols-filled.ttf"
+)
 
 RAW = "https://raw.githubusercontent.com/google/material-design-icons/master"
 ROUNDED_BASE = RAW + "/variablefont/MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D"
@@ -43,7 +48,8 @@ WANTED = [
     ("Megaphone", ["campaign"]),
     ("Users", ["group"]),
     ("Blocks", ["extension", "widgets"]),
-    ("Sliders", ["tune"]),
+    ("Settings", ["settings"]),
+    ("Attach", ["attach_file"]),
     ("Search", ["search"]),
     ("Plus", ["add"]),
     ("Minus", ["remove"]),
@@ -117,8 +123,10 @@ WANTED = [
     ("Eye", ["visibility"]),
 ]
 
-# Variable font axes pinned for the Rounded route.
-AXES = {"FILL": 0, "GRAD": 0, "opsz": 24, "wght": 500}
+# Variable font axes pinned for the Rounded route; the two
+# instances differ only on the FILL axis.
+def axes(fill):
+    return {"FILL": fill, "GRAD": 0, "opsz": 24, "wght": 500}
 
 
 def fetch(url):
@@ -172,23 +180,27 @@ def subset_font(font, codepoints):
 
 
 def build_rounded(workdir):
-    """Preferred route: Material Symbols Rounded, one pinned instance."""
+    """Preferred route: Material Symbols Rounded, two pinned instances."""
     from fontTools import ttLib
     from fontTools.varLib import instancer
 
     table = parse_codepoints(fetch(ROUNDED_BASE + ".codepoints").decode("utf-8"))
     resolved = resolve(table)
     raw = fetch(ROUNDED_BASE + ".ttf")
-    font = ttLib.TTFont(io.BytesIO(raw))
-    instancer.instantiateVariableFont(font, AXES, inplace=True)
-    subset_font(font, [cp for _, cp in resolved.values()])
-    tmp = workdir / "rounded.ttf"
-    font.save(tmp)
-    return tmp, resolved, "Material Symbols Rounded (variable, pinned FILL=0 GRAD=0 opsz=24 wght=500)"
+    tmps = []
+    for fill in (0, 1):
+        font = ttLib.TTFont(io.BytesIO(raw))
+        instancer.instantiateVariableFont(font, axes(fill), inplace=True)
+        subset_font(font, [cp for _, cp in resolved.values()])
+        tmp = workdir / f"rounded-{fill}.ttf"
+        font.save(tmp)
+        tmps.append(tmp)
+    return tmps, resolved, "Material Symbols Rounded (variable, pinned FILL=0/1 GRAD=0 opsz=24 wght=500)"
 
 
 def build_classic(workdir):
-    """Fallback route: classic MaterialIcons-Regular.ttf."""
+    """Fallback route: classic MaterialIcons-Regular.ttf (no FILL axis,
+    so both state fonts carry the same classic glyphs)."""
     from fontTools import ttLib
 
     table = parse_codepoints(fetch(CLASSIC_BASE + ".codepoints").decode("utf-8"))
@@ -198,7 +210,7 @@ def build_classic(workdir):
     subset_font(font, [cp for _, cp in resolved.values()])
     tmp = workdir / "classic.ttf"
     font.save(tmp)
-    return tmp, resolved, "Material Icons classic (MaterialIcons-Regular.ttf)"
+    return [tmp, tmp], resolved, "Material Icons classic (MaterialIcons-Regular.ttf)"
 
 
 def verify(path, resolved):
@@ -229,14 +241,17 @@ def main():
         except Exception as exc:
             print(f"Rounded route failed ({exc}); falling back to classic icons")
             built, resolved, source = build_classic(workdir)
-        data = built.read_bytes()
+        datas = [path.read_bytes() for path in built]
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PATH.write_bytes(data)
+    OUT_PATH.write_bytes(datas[0])
+    OUT_PATH_FILLED.write_bytes(datas[1])
     verify(OUT_PATH, resolved)
+    verify(OUT_PATH_FILLED, resolved)
 
     print(f"source font: {source}")
-    print(f"output: {OUT_PATH} ({len(data)} bytes)")
+    print(f"output: {OUT_PATH} ({len(datas[0])} bytes)")
+    print(f"output: {OUT_PATH_FILLED} ({len(datas[1])} bytes)")
     print("variant -> material name -> codepoint:")
     for variant, _ in WANTED:
         name, cp = resolved[variant]

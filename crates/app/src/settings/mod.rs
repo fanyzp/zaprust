@@ -819,6 +819,13 @@ impl App {
                     if self.settings_tab != "Data & Storage" {
                         self.storage_sizes = None;
                     }
+                    // The Shortcuts visit ends the same way:
+                    // showing any other page re-arms the page's
+                    // once-per-visit raise of the shortcuts
+                    // dialog.
+                    if self.settings_tab != "Shortcuts" {
+                        self.shortcuts_page_seen = false;
+                    }
                     // The own business profile's failed-fetch
                     // latch releases the same way:
                     // showing any other page ends the Business

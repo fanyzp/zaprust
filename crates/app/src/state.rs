@@ -2494,6 +2494,14 @@ pub(crate) struct App {
     /// the two-pane layout, where nav and page sit side by side.
     pub(crate) settings_page_open: bool,
     pub(crate) settings_tab: &'static str,
+    /// The Keyboard shortcuts modal is standing (opened from
+    /// the Settings Shortcuts page, dismissed by its OK button
+    /// or Escape).
+    pub(crate) shortcuts_open: bool,
+    /// The Shortcuts page has been shown for the current
+    /// visit: the page raises the modal once per visit, and
+    /// showing any other page ends the visit.
+    pub(crate) shortcuts_page_seen: bool,
     /// The cumulative frame number of the most recent
     /// settings paint. A settings paint that does not
     /// directly follow the previous one is a reopen (the
@@ -3548,6 +3556,8 @@ impl App {
             conversation_open: false,
             settings_page_open: false,
             settings_painted_frame: None,
+            shortcuts_open: false,
+            shortcuts_page_seen: false,
             settings_tab: match std::env::args()
                 .collect::<Vec<_>>()
                 .windows(2)

@@ -234,12 +234,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "keyboard shortcut ctrl k search",
     },
     SettingEntry {
-        id: "shortcut_sidebar",
-        tab: "Shortcuts",
-        title_en: "Collapse or expand sidebar",
-        keywords: "keyboard shortcut ctrl b sidebar",
-    },
-    SettingEntry {
         id: "shortcut_open_settings",
         tab: "Shortcuts",
         title_en: "Open settings",
@@ -889,9 +883,9 @@ impl App {
 
     /// The settings home's profile header: the own avatar,
     /// name and about line on one flat 64 px row at the top
-    /// of the navigation column. The whole row is the My
-    /// Profile editor's entry point, like the reference
-    /// client's settings home.
+    /// of the navigation column. The whole row is the account
+    /// surface's entry point, like the reference client's
+    /// settings home.
     fn settings_profile_header(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
@@ -933,7 +927,15 @@ impl App {
             );
         }
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            self.my_profile_open = true;
+            // The header is the account surface: it opens the
+            // account modal (My Profile, connection, log out,
+            // quit), whose first row leads into the editor.
+            // The rail avatar opens Settings itself now, so the
+            // modal's door lives here. The opening frame is
+            // recorded so the modal's outside-click check does
+            // not read this click as a dismissal.
+            self.account_menu_open = true;
+            self.account_menu_open_frame = Some(ui.ctx().cumulative_frame_nr());
         }
     }
 }

@@ -203,25 +203,32 @@ pub(crate) fn loading_row(ui: &mut egui::Ui, label: &str, size: f32, color: Rgb)
     });
 }
 
-/// A single soft hairline on a panel's right edge, the smooth seam
-/// between regions. (A full frame outline around every panel stacks
-/// into a hard black bar at the seams, especially at 125–150% UI
-/// scaling; one translucent line reads as a shadow gap instead.)
+/// The hairline on a panel's right edge, the seam between
+/// columns. (A full frame outline around every panel stacks
+/// into a hard black bar at the seams, especially at 125–150%
+/// UI scaling; one line on the shared edge is the deliberate
+/// divider.)
 pub(crate) fn soft_right_edge(ui: &egui::Ui, rect: egui::Rect, t: Tokens) {
+    // The column separator: a full-strength 1 px line in the
+    // border tone. The reference client's columns are divided
+    // by deliberate hairlines; at partial alpha the line
+    // dissolved into the surfaces and the columns read as one
+    // undifferentiated field.
     let c = rgb(t.border);
     ui.painter().line_segment(
         [
             egui::Pos2::new(rect.right() - 0.5, rect.top()),
             egui::Pos2::new(rect.right() - 0.5, rect.bottom()),
         ],
-        Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100)),
+        Stroke::new(1.0_f32, c),
     );
 }
 
 /// A softened, inset horizontal separator for the rare split
 /// that survives inside one surface (a menu's action groups, a
-/// list against its dismiss action): the border token at the
-/// soft_right_edge alpha, inset by the shared list inset on
+/// list against its dismiss action): the border token at a
+/// quiet partial alpha (unlike the full-strength column edge),
+/// inset by the shared list inset on
 /// both sides, with breathing space above and below. Flat
 /// same-surface content is separated by spacing alone (design
 /// standard, hairline discipline); this helper exists so the

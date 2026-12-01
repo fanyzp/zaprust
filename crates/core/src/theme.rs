@@ -480,7 +480,11 @@ impl Tokens {
             bubble_out: Rgb(0x14, 0x4D, 0x37),
             badge_bg: accent,
             badge_text: on_color(accent),
-            border: Rgb(0x1D, 0x1F, 0x1F),
+            // The divider rung is the measured tile tone, one
+            // step above the app ground: the column hairlines
+            // must read as deliberate lines against the panel
+            // floor, not blend into it.
+            border: Rgb(0x26, 0x28, 0x28),
             system_chip: Rgb(0x24, 0x26, 0x26),
             doodle: Rgb(0x1D, 0x1F, 0x1F),
             danger: Rgb(0xEA, 0x5A, 0x5A),

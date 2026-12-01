@@ -62,7 +62,6 @@ fn resolve_tokens(
 pub(crate) struct Args {
     theme: ThemeId,
     screen: Screen,
-    sidebar_collapsed: bool,
     open_viewonce: bool,
     demo_draft: bool,
     settings_search: Option<String>,
@@ -160,7 +159,6 @@ impl Args {
         let mut args = Self {
             theme: ThemeId::Dark,
             screen: Screen::Chats,
-            sidebar_collapsed: false,
             open_viewonce: false,
             demo_draft: false,
             settings_search: None,
@@ -442,9 +440,6 @@ impl Args {
                         i += 1;
                     }
                 }
-                "--collapsed" => {
-                    args.sidebar_collapsed = true;
-                }
                 _ => {}
             }
             i += 1;
@@ -570,7 +565,10 @@ pub(crate) enum LayoutMode {
 /// then the list shrinks toward its minimum, and only when
 /// list-minimum plus chat-minimum cannot fit does the shell
 /// switch to single-pane.
-pub(crate) const RAIL_WIDTH: f32 = 60.0;
+/// The rail width follows the reference client's proportion
+/// (about 4 percent of its desktop window): room for the
+/// native selected circle and the count badges.
+pub(crate) const RAIL_WIDTH: f32 = 76.0;
 /// The list panel's minimum width: the narrowest list that
 /// still carries a row's avatar, title and preview.
 pub(crate) const LIST_PANEL_MIN: f32 = 300.0;
@@ -2465,7 +2463,6 @@ pub(crate) struct App {
     pub(crate) zoom_percent: u32,
     pub(crate) enter_sends: bool,
     pub(crate) keep_archived: bool,
-    pub(crate) sidebar_collapsed: bool,
     /// The current frame's layout mode, refreshed by the shell
     /// from the window width on every frame: true below
     /// [`SINGLE_PANE_BREAKPOINT`], where the list and the
@@ -3545,7 +3542,6 @@ impl App {
             zoom_percent: 100,
             enter_sends: true,
             keep_archived: true,
-            sidebar_collapsed: args.sidebar_collapsed,
             single_pane: false,
             portrait: false,
             list_panel_pref: None,
@@ -5565,7 +5561,7 @@ mod tests {
         use super::{layout_mode_for_size, LayoutMode, SINGLE_PANE_BREAKPOINT};
         // The breakpoint is the width budget's floor: rail +
         // list at its minimum + conversation at its minimum.
-        assert_eq!(SINGLE_PANE_BREAKPOINT, 60.0 + 300.0 + 550.0);
+        assert_eq!(SINGLE_PANE_BREAKPOINT, 76.0 + 300.0 + 550.0);
         // The graded set, as (width, height) pairs.
         for (w, h) in [(360.0, 800.0), (390.0, 844.0)] {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::Portrait, "{w}x{h}");
@@ -5655,8 +5651,8 @@ mod tests {
         // two-pane (947 x 0.95 = 900, still under).
         assert_eq!(layout_mode_for_content(Vec2::new(947.0, 700.0), 0.95), LayoutMode::SinglePane);
         // Just past the breakpoint in budget space it does
-        // switch (958 x 0.95 = 910.1).
-        assert_eq!(layout_mode_for_content(Vec2::new(958.0, 700.0), 0.95), LayoutMode::TwoPane);
+        // switch (976 x 0.95 = 927.2).
+        assert_eq!(layout_mode_for_content(Vec2::new(976.0, 700.0), 0.95), LayoutMode::TwoPane);
         // At 1.0 the content size is the budget size.
         assert_eq!(layout_mode_for_content(Vec2::new(844.0, 390.0), 1.0), LayoutMode::SinglePane);
     }
@@ -5673,7 +5669,7 @@ mod tests {
         };
         // No stored position: the automatic budget, unchanged.
         assert_eq!(effective_list_width(1440.0, None), LIST_PANEL_MAX);
-        assert_eq!(effective_list_width(1024.0, None), 414.0);
+        assert_eq!(effective_list_width(1024.0, None), 398.0);
         // A stored position inside the bounds is respected.
         assert_eq!(effective_list_width(1440.0, Some(320.0)), 320.0);
         // A stored position outside the bounds is clamped.

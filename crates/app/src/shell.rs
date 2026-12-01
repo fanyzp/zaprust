@@ -5,10 +5,10 @@ use crate::state::{
     effective_list_width, effective_pixels_per_point, layout_mode_for_content, App, LayoutMode,
     Screen, RAIL_WIDTH,
 };
-use crate::theme::{apply_visuals, rgb, SP_1, SP_2, SP_2_5, SP_4, TEXT_DISPLAY};
+use crate::theme::{apply_visuals, rgb, SP_1, SP_2, SP_4, TEXT_DISPLAY};
 use crate::widgets::rail_button;
 use core::filter::total_unread;
-use eframe::egui::{self, Align, Layout, Margin, RichText, Sense, Vec2};
+use eframe::egui::{self, Align, Layout, RichText, Sense, Vec2};
 
 /// How long the session-restore gate may hold the first paint
 /// before it yields to the connect flow. A
@@ -41,9 +41,6 @@ impl eframe::App for App {
         self.draw_titlebar(ui);
         self.paint_resize_borders(&ctx);
         self.step_restore_gate();
-        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::B)) {
-            self.sidebar_collapsed = !self.sidebar_collapsed;
-        }
         self.step_theme_fade(&ctx);
         apply_visuals(&ctx, self.tokens);
         // The shared wash helpers read the Motion setting from
@@ -164,12 +161,6 @@ impl eframe::App for App {
             // full-width.
         } else {
             self.draw_rail(ui);
-            if self.sidebar_collapsed && self.screen.is_list_screen() {
-                self.draw_collapsed_strip(ui);
-                self.draw_content(ui);
-                self.paint_screen_fade(&ctx);
-                return;
-            }
         }
         // The two-pane splitter rides the list panel's edge;
         // it resolves before the panes so a drag moves the
@@ -620,11 +611,10 @@ impl App {
     /// panel's own separator line is the only mark. Shown only
     /// where the list panel is on screen beside a conversation:
     /// two-pane list screens and Updates, never in single-pane
-    /// or portrait mode, and never over the collapsed strip.
+    /// or portrait mode.
     pub(crate) fn draw_list_splitter(&mut self, root: &egui::Ui) {
         if self.single_pane
             || self.portrait
-            || self.sidebar_collapsed
             || !(self.screen.is_list_screen() || self.screen == Screen::Updates)
         {
             return;
@@ -840,54 +830,56 @@ impl App {
 }
 
 impl App {
-    // Rail. WhatsHaven's layout signature: the navigation rail
-    // stands on the right edge of the window, so the chat list
-    // owns the left edge where reading starts. Single-pane mode
-    // has no rail at all (the bottom bar takes its place).
+    // Rail: the reference client's left-edge navigation
+    // column. Single-pane mode has no rail at all (the bottom
+    // bar takes its place).
     pub(crate) fn draw_rail(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let unread = total_unread(&self.chats);
-        let archived_unread = core::filter::archived_unread_count(&self.chats);
-        egui::Panel::right("rail")
+        let status_unviewed = self.updates_has_unviewed();
+        let panel = egui::Panel::left("rail")
             .exact_size(RAIL_WIDTH)
-            .frame(egui::Frame::new().fill(rgb(t.bg_panel)))
+            .frame(egui::Frame::new().fill(rgb(t.bg_app)))
             .show(root, |ui| {
                 ui.vertical_centered(|ui| {
                     // No app logo, the rail starts straight with navigation.
                     ui.add_space(SP_2);
+                    // The reference client's rail set, in its
+                    // order: Chats, Calls, Status, Channels,
+                    // Communities. Starred, Archived and the
+                    // group filter live in the chat list's own
+                    // surfaces, not on the rail.
                     let rail_labels = [
                         (Screen::Chats, crate::icons::Icon::Chat, crate::i18n::t("nav.chats")),
                         (Screen::Calls, crate::icons::Icon::Phone, crate::i18n::t("nav.calls")),
+                        (
+                            Screen::Updates,
+                            crate::icons::Icon::Status,
+                            crate::i18n::t("nav.updates"),
+                        ),
                         (
                             Screen::Channels,
                             crate::icons::Icon::Megaphone,
                             crate::i18n::t("nav.channels"),
                         ),
-                        (Screen::Groups, crate::icons::Icon::Users, crate::i18n::t("nav.groups")),
                         (
                             Screen::Communities,
                             crate::icons::Icon::Group,
                             crate::i18n::t("nav.communities"),
                         ),
-                        (Screen::Starred, crate::icons::Icon::Star, crate::i18n::t("nav.starred")),
-                        (
-                            Screen::Archived,
-                            crate::icons::Icon::Archive,
-                            crate::i18n::t("nav.archived"),
-                        ),
                     ];
                     for (screen, icon, label) in &rail_labels {
                         let screen = *screen;
-                        // One badge language: a numeric pill
-                        // wherever a count is known (Chats carries
-                        // the total unread, Archived its own unread
-                        // count), no marker anywhere else.
+                        // The badge language: Chats carries the
+                        // total unread count pill; Status carries
+                        // the plain accent dot while an unviewed
+                        // update exists; no marker anywhere else.
                         let count = match screen {
                             Screen::Chats => unread,
-                            Screen::Archived => archived_unread,
                             _ => 0,
                         };
-                        if rail_button(ui, *icon, label, self.screen == screen, count, t) {
+                        let dot = screen == Screen::Updates && status_unviewed;
+                        if rail_button(ui, *icon, label, self.screen == screen, count, dot, t) {
                             self.screen = screen;
                             // Rail navigation lands on the new
                             // screen's list: in single-pane mode
@@ -898,12 +890,6 @@ impl App {
                             self.open_community = None;
                             self.community_home_from_overview = false;
                             self.community_origin = None;
-                            // Entering the Archived view only
-                            // switches the list filter above: the
-                            // open conversation is left exactly as
-                            // it was (owner's ruling; the selection
-                            // sync an earlier version ran here was
-                            // removed on purpose).
                         }
                         ui.add_space(SP_1);
                     }
@@ -958,73 +944,25 @@ impl App {
                                 t,
                             );
                             if resp.clicked() {
-                                self.account_menu_open = !self.account_menu_open;
-                                if self.account_menu_open {
-                                    // Record the opening frame:
-                                    // the account menu is drawn
-                                    // later in this same frame and
-                                    // its outside-click check must
-                                    // not read this click as a
-                                    // dismissal.
-                                    self.account_menu_open_frame =
-                                        Some(ui.ctx().cumulative_frame_nr());
-                                }
+                                // The avatar is the Settings
+                                // door, the reference client's
+                                // pattern: there is no separate
+                                // Settings rail entry. The account
+                                // modal (profile, connection, log
+                                // out, quit) opens from the
+                                // Settings home's profile header.
+                                self.screen = Screen::Settings;
+                                self.conversation_open = false;
                             }
                             resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text(crate::i18n::t("nav.accounts"));
+                                .on_hover_text(crate::i18n::t("nav.settings"));
                         }
-                        ui.add_space(SP_1);
-                        let settings_label = crate::i18n::t("nav.settings");
-                        if rail_button(
-                            ui,
-                            crate::icons::Icon::Sliders,
-                            &settings_label,
-                            self.screen == Screen::Settings,
-                            0,
-                            t,
-                        ) {
-                            self.screen = Screen::Settings;
-                        }
-                        ui.add_space(SP_1);
                     });
                 });
             });
-    }
-
-    pub(crate) fn draw_collapsed_strip(&mut self, root: &mut egui::Ui) {
-        let t = self.tokens();
-        let panel = egui::Panel::left("collapsed_strip")
-            .exact_size(42.0)
-            .frame(egui::Frame::new().fill(rgb(t.bg_panel)).inner_margin(Margin::symmetric(4, 8)))
-            .show(root, |ui| {
-                ui.vertical_centered(|ui| {
-                    if crate::widgets::icon_button(
-                        ui,
-                        t,
-                        crate::icons::Icon::ChevronRight,
-                        30.0,
-                        "Expand chat list (Ctrl+B)",
-                        None,
-                    )
-                    .clicked()
-                    {
-                        self.sidebar_collapsed = false;
-                    }
-                    ui.add_space(SP_2_5);
-                    // The list marker under the expand button:
-                    // the bundled menu glyph, not a text
-                    // hamburger character.
-                    let (mrect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::Menu,
-                        mrect.center(),
-                        crate::icons::SIZE_ROW,
-                        rgb(t.text_secondary),
-                        rgb(t.bg_panel),
-                    );
-                });
-            });
+        // The rail sits one ladder step above the panel; the
+        // crisp column line closes the step so the boundary
+        // reads as a deliberate line.
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
     }
 }
@@ -2079,41 +2017,52 @@ mod tests {
         );
     }
 
-    /// Opens the account menu by clicking the rail avatar for
-    /// real and returns the avatar position the rail recorded.
-    fn open_via_avatar(app: &mut App, ctx: &egui::Context, time: &mut f64) -> egui::Pos2 {
+    /// Clicks the rail avatar for real and returns the avatar
+    /// position the rail recorded.
+    fn click_avatar(app: &mut App, ctx: &egui::Context, time: &mut f64) -> egui::Pos2 {
         run_empty(app, ctx, 3, time);
         let avatar = app.profile_anchor.expect("the rail records the avatar centre");
         click_at(app, ctx, avatar, time);
         avatar
     }
 
-    /// Clicking the rail avatar opened the
-    /// account menu and closed it again in the same frame,
-    /// because the rail toggle runs before `draw_account_menu`
-    /// in the frame and the menu's outside-click check read
-    /// that same opening click (the avatar sits outside the
-    /// centred modal) as a dismissal.
+    /// Opens the account menu in the state its remaining door
+    /// leaves it in: the Settings home's profile header sets
+    /// the open flag (with the opening frame recorded; here the
+    /// marker is cleared so the dismissal checks below read
+    /// the test's clicks, not an opening one).
+    fn open_account_menu(app: &mut App, ctx: &egui::Context, time: &mut f64) {
+        app.account_menu_open = true;
+        app.account_menu_open_frame = None;
+        run_empty(app, ctx, 2, time);
+        assert!(app.account_menu_open, "precondition: the menu is open");
+    }
+
+    /// The rail avatar is the Settings door, the reference
+    /// client's pattern: the click lands on the Settings
+    /// screen, and no account menu opens with it (the menu's
+    /// door is the Settings home's profile header).
     #[test]
-    fn avatar_click_opens_account_menu_and_it_stays_open() {
+    fn avatar_click_opens_settings_not_the_account_menu() {
         let ctx = egui::Context::default();
         let mut app = shell_app(&ctx);
         let mut time = 0.0;
-        open_via_avatar(&mut app, &ctx, &mut time);
-        assert!(app.account_menu_open, "the avatar click opens the account menu");
+        click_avatar(&mut app, &ctx, &mut time);
+        assert_eq!(app.screen, Screen::Settings, "the avatar click opens Settings");
+        assert!(!app.account_menu_open, "the account menu does not open");
         run_empty(&mut app, &ctx, 3, &mut time);
-        assert!(app.account_menu_open, "the account menu stays open on later frames");
+        assert_eq!(app.screen, Screen::Settings, "Settings stays up on later frames");
+        assert!(!app.account_menu_open, "the account menu stays closed");
     }
 
-    /// A genuine outside click (well away from both the avatar
-    /// and the centred modal) still dismisses the menu.
+    /// A genuine outside click (well away from the centred
+    /// modal) still dismisses the account menu.
     #[test]
     fn outside_click_closes_the_account_menu() {
         let ctx = egui::Context::default();
         let mut app = shell_app(&ctx);
         let mut time = 0.0;
-        open_via_avatar(&mut app, &ctx, &mut time);
-        assert!(app.account_menu_open, "precondition: the menu is open");
+        open_account_menu(&mut app, &ctx, &mut time);
         click_at(&mut app, &ctx, egui::pos2(1000.0, 650.0), &mut time);
         assert!(!app.account_menu_open, "an outside click closes the account menu");
     }
@@ -2124,8 +2073,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = shell_app(&ctx);
         let mut time = 0.0;
-        open_via_avatar(&mut app, &ctx, &mut time);
-        assert!(app.account_menu_open, "precondition: the menu is open");
+        open_account_menu(&mut app, &ctx, &mut time);
         time += 0.05;
         run_frame(
             &mut app,
@@ -2169,15 +2117,17 @@ mod tests {
         assert_eq!(app.selected_chat, 5);
     }
 
-    /// Clicking the avatar again toggles the menu closed.
+    /// A second avatar click is no toggle: Settings simply
+    /// stays open and the account menu never appears.
     #[test]
-    fn avatar_click_again_toggles_the_account_menu_closed() {
+    fn avatar_click_again_keeps_settings_open() {
         let ctx = egui::Context::default();
         let mut app = shell_app(&ctx);
         let mut time = 0.0;
-        let avatar = open_via_avatar(&mut app, &ctx, &mut time);
-        assert!(app.account_menu_open, "precondition: the menu is open");
+        let avatar = click_avatar(&mut app, &ctx, &mut time);
+        assert_eq!(app.screen, Screen::Settings, "precondition: Settings is open");
         click_at(&mut app, &ctx, avatar, &mut time);
-        assert!(!app.account_menu_open, "a second avatar click toggles the menu closed");
+        assert_eq!(app.screen, Screen::Settings, "a second avatar click keeps Settings open");
+        assert!(!app.account_menu_open, "the account menu never opens");
     }
 }

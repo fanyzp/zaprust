@@ -464,18 +464,6 @@ impl App {
                             {
                                 self.new_chat.open = true;
                             }
-                            if crate::widgets::icon_button(
-                                ui,
-                                t,
-                                crate::icons::Icon::ChevronLeft,
-                                28.0,
-                                &crate::i18n::t("chats.collapse"),
-                                None,
-                            )
-                            .clicked()
-                            {
-                                self.sidebar_collapsed = true;
-                            }
                         });
                     });
                 }

@@ -16,7 +16,6 @@ pub(crate) enum Icon {
     Chat,
     ChatLines,
     Megaphone,
-    Users,
     Blocks,
     Sliders,
     Search,
@@ -59,7 +58,6 @@ pub(crate) enum Icon {
     Person,
     Archive,
     MoreVert,
-    Menu,
     Image,
     Document,
     LocationOn,
@@ -129,7 +127,6 @@ pub(crate) fn glyph(icon: Icon) -> char {
         Icon::Chat => '\u{e0cb}',          // chat_bubble
         Icon::ChatLines => '\u{e0c9}',     // chat
         Icon::Megaphone => '\u{ef49}',     // campaign
-        Icon::Users => '\u{ea21}',         // group
         Icon::Blocks => '\u{e87b}',        // extension
         Icon::Sliders => '\u{e429}',       // tune
         Icon::Search => '\u{ef7a}',        // search
@@ -172,7 +169,6 @@ pub(crate) fn glyph(icon: Icon) -> char {
         Icon::Person => '\u{f0d3}',        // person
         Icon::Archive => '\u{e149}',       // archive
         Icon::MoreVert => '\u{e5d4}',      // more_vert
-        Icon::Menu => '\u{e5d2}',          // menu
         Icon::Image => '\u{e3f4}',         // image
         Icon::Document => '\u{e873}',      // description
         Icon::LocationOn => '\u{f1db}',    // location_on

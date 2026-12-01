@@ -1,11 +1,10 @@
 //! Keyboard shortcuts: one static table is
 //! the single source of truth for the handler here and for
 //! the Settings > Shortcuts reference page, so what the page
-//! lists is exactly what the app answers. Two entries are
-//! reference-only: their handlers predate this table and live
-//! where they always did (Ctrl+B in the shell, Ctrl+F in the
-//! conversation); the table still lists them so the reference
-//! surface is complete.
+//! lists is exactly what the app answers. One entry is
+//! reference-only: its handler predates this table and lives
+//! where it always did (Ctrl+F in the conversation); the table
+//! still lists it so the reference surface is complete.
 //!
 //! Chords follow the house pattern of the two pre-existing
 //! ones: they are global to the window. None of them types
@@ -148,15 +147,6 @@ pub(crate) const SHORTCUTS: &[Shortcut] = &[
         chord: "Ctrl+K",
         action: ShortcutAction::FocusSearch,
         key: Some(egui::Key::K),
-        alt: false,
-        shift: false,
-    },
-    Shortcut {
-        id: "shortcut_sidebar",
-        label_key: "shortcuts.toggle_sidebar",
-        chord: "Ctrl+B",
-        action: ShortcutAction::ReferenceOnly,
-        key: None,
         alt: false,
         shift: false,
     },

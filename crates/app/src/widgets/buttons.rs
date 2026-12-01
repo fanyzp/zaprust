@@ -242,7 +242,7 @@ pub(crate) fn paint_mention_badge(painter: &egui::Painter, center: Pos2, t: Toke
 /// so its right edge stops 2 px short of the rail's right edge
 /// instead of painting past it. A one-digit pill (20 px wide)
 /// never moves; a "2K+" pill is about 33 px wide, wider than
-/// the anchor's slack in the 60 px rail, and used to cross the
+/// the anchor's slack in the 76 px rail, and used to cross the
 /// edge, where the list panel painted over the overflow and
 /// the count read as cropped.
 pub(crate) fn rail_badge_center(button: egui::Rect, size: Vec2, rail_right: f32) -> Pos2 {
@@ -252,30 +252,30 @@ pub(crate) fn rail_badge_center(button: egui::Rect, size: Vec2, rail_right: f32)
 }
 
 /// A navigation rail button: icon in a 46 px square with the
-/// selected wash, plus the one badge language every surface
+/// reference client's selected treatment (a filled circle
+/// behind the icon), plus the one badge language every surface
 /// shares: a numeric count pill at the top-right anchor when
-/// `badge_count > 0`, and no marker at all when there is no
-/// count to show.
+/// `badge_count > 0`, a plain accent dot at the same anchor
+/// when `dot` is set, and no marker at all otherwise.
 pub(crate) fn rail_button(
     ui: &mut egui::Ui,
     icon: crate::icons::Icon,
     label: &str,
     selected: bool,
     badge_count: u32,
+    dot: bool,
     t: Tokens,
 ) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(46.0, 46.0), Sense::click());
     let accent = rgb(t.accent);
     if selected {
-        // The glass tint wash as the selected pill: the panel-alt
-        // base leaned toward the accent, translucent over the
-        // rail. The icon itself carries the accent, so the state
-        // stays unmistakable.
-        ui.painter().rect_filled(
-            rect,
-            CornerRadius::same(crate::theme::RADIUS_SMALL),
-            crate::theme::glass_wash(t, t.bg_panel_alt, 150),
-        );
+        // The selected circle: the measured circle-button rung
+        // of the native ladder (the tone its search pill and
+        // round buttons rest on), expressed from the panel-alt
+        // step so both schemes land on their own rung. The icon
+        // takes the primary text tone, as the reference's does.
+        let fill = core::theme::mix(t.bg_panel_alt, t.text_primary, 0.06);
+        ui.painter().circle_filled(rect.center(), 23.0, rgb(fill));
     } else {
         // Unselected hover and pressed washes run through the
         // shared factors, crossfading on HOVER and PRESS like
@@ -295,7 +295,7 @@ pub(crate) fn rail_button(
                 rgb(fill),
             );
         } else if hov > 0.001 {
-            let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+            let fill = core::theme::mix(t.bg_app, t.bg_panel_alt, hov);
             ui.painter().rect_filled(
                 rect,
                 CornerRadius::same(crate::theme::RADIUS_SMALL),
@@ -303,14 +303,14 @@ pub(crate) fn rail_button(
             );
         }
     }
-    let color = if selected { accent } else { rgb(t.text_secondary) };
+    let color = if selected { rgb(t.text_primary) } else { rgb(t.text_secondary) };
     crate::icons::draw(
         ui.painter(),
         icon,
         rect.center(),
         crate::icons::SIZE_TAB,
         color,
-        rgb(t.bg_panel),
+        rgb(t.bg_app),
     );
     if badge_count > 0 {
         // A count badge at the button's top-right, painted by
@@ -320,6 +320,13 @@ pub(crate) fn rail_button(
         let size = badge_size(ui, &label, 1.0);
         let center = rail_badge_center(rect, size, ui.max_rect().right());
         paint_badge(ui.painter(), center, &label, size, t, false, 1.0);
+    } else if dot {
+        // The plain presence dot (Status with an unviewed
+        // update): the accent disc at the same top-right
+        // anchor the count pill uses.
+        let size = Vec2::splat(10.0);
+        let center = rail_badge_center(rect, size, ui.max_rect().right());
+        ui.painter().circle_filled(center, 5.0, accent);
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label).clicked()
 }
@@ -495,28 +502,28 @@ mod tests {
     use std::cell::RefCell;
 
     /// The rail geometry the badge math is stated against: a
-    /// 46 px button centred in the 60 px rail, so its rect
-    /// starts 7 px in from the rail's left edge.
+    /// 46 px button centred in the 76 px rail, so its rect
+    /// starts 15 px in from the rail's left edge.
     fn rail_button_rect() -> egui::Rect {
-        egui::Rect::from_min_size(Pos2::new(7.0, 14.0), Vec2::splat(46.0))
+        egui::Rect::from_min_size(Pos2::new(15.0, 14.0), Vec2::splat(46.0))
     }
 
     #[test]
     fn rail_badge_center_keeps_a_one_digit_pill_on_the_anchor() {
         // The historical anchor: 7 px in from the button's
-        // top-right corner. A 20 px pill ends at 56, inside the
+        // top-right corner. A 20 px pill ends at 64, inside the
         // rail, so the clamp must not move it at all.
-        let center = rail_badge_center(rail_button_rect(), Vec2::new(20.0, 20.0), 60.0);
-        assert_eq!(center, Pos2::new(46.0, 21.0));
+        let center = rail_badge_center(rail_button_rect(), Vec2::new(20.0, 20.0), 76.0);
+        assert_eq!(center, Pos2::new(54.0, 21.0));
     }
 
     #[test]
     fn rail_badge_center_pulls_a_wide_pill_inside_the_rail() {
         for width in [25.0, 33.0, 40.0, 52.0] {
             let size = Vec2::new(width, BADGE_HEIGHT);
-            let center = rail_badge_center(rail_button_rect(), size, 60.0);
+            let center = rail_badge_center(rail_button_rect(), size, 76.0);
             assert!(
-                center.x + size.x / 2.0 <= 58.0 + f32::EPSILON,
+                center.x + size.x / 2.0 <= 74.0 + f32::EPSILON,
                 "a {width} px pill ends at {}",
                 center.x + size.x / 2.0
             );

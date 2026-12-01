@@ -546,6 +546,16 @@ impl App {
         let source_empty = source.is_empty();
         let mut open: Option<(u64, CallKind)> = None;
         let mut new_call = false;
+        // The panel footer's placement (gap 9): native S10 puts
+        // the encryption line directly under the panel content
+        // with a divider above it, not pinned to the window's
+        // bottom edge. The closure records where its content
+        // actually ends and whether the under-content footer
+        // was painted there; the bottom-pinned form below is
+        // only the fallback for content too tall to leave room
+        // (native's long-list placement is UNVERIFIED).
+        let mut content_bottom: Option<f32> = None;
+        let mut footer_under_content = false;
         let panel = self
             .list_panel(root)
             .frame(
@@ -706,8 +716,10 @@ impl App {
                     |ui| {
                         if source_empty {
                             calls_empty_state(ui, t);
+                            content_bottom = Some(ui.cursor().bottom());
                         } else if rows.is_empty() {
                             crate::widgets::empty_state(ui, t, &crate::i18n::t("calls.no_match"));
+                            content_bottom = Some(ui.cursor().bottom());
                         } else {
                             ui.label(
                                 RichText::new(crate::i18n::t("calls.recent"))
@@ -715,7 +727,7 @@ impl App {
                                     .color(rgb(t.text_faint)),
                             );
                             ui.add_space(SP_1);
-                            crate::widgets::show_scroll_area(
+                            let scroll_out = crate::widgets::show_scroll_area(
                                 ui,
                                 "calls_recent_panel",
                                 egui::ScrollArea::vertical()
@@ -742,14 +754,39 @@ impl App {
                                     }
                                 },
                             );
+                            content_bottom =
+                                Some(scroll_out.inner_rect.top() + scroll_out.content_size.y);
                         }
                     },
                 );
+                // The encryption note directly under the
+                // content, divider above it, when the content
+                // leaves room for it (native S10 placement).
+                if !self.single_pane {
+                    if let Some(bottom) = content_bottom {
+                        let inner = ui.max_rect();
+                        let strip = egui::Rect::from_min_size(
+                            Pos2::new(inner.left(), bottom + SP_2),
+                            Vec2::new(inner.width(), 30.0),
+                        );
+                        if strip.bottom() <= inner.bottom() {
+                            crate::empty_states::paint_panel_e2ee_footer_under(
+                                ui.painter(),
+                                strip,
+                                t,
+                                &crate::i18n::t("e2ee.calls_prefix"),
+                            );
+                            footer_under_content = true;
+                        }
+                    }
+                }
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         // The encryption note at the foot of the Calls panel,
-        // in its calls variant (NUI-9).
-        if !self.single_pane {
+        // in its calls variant (NUI-9): the bottom-pinned form
+        // remains only for content too tall to carry the
+        // under-content placement above.
+        if !self.single_pane && !footer_under_content {
             crate::empty_states::paint_panel_e2ee_footer(
                 root,
                 panel.response.rect,

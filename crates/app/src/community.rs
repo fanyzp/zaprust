@@ -734,6 +734,7 @@ pub fn community_home(
                         None,
                         false,
                         &[],
+                        false,
                     )
                     .clicked()
                     {
@@ -771,6 +772,7 @@ pub fn community_home(
                             group_photos.get(&group.id).copied(),
                             false,
                             &[],
+                            false,
                         )
                         .clicked()
                         {

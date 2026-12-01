@@ -203,6 +203,7 @@ impl App {
                                 photo,
                                 false,
                                 &[],
+                                true,
                             );
                             if resp.clicked() {
                                 clicked = Some(chat.id);

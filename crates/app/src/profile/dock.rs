@@ -5,7 +5,7 @@
 
 use super::ProfileIntents;
 use crate::icons::Icon;
-use crate::theme::{medium, rgb, SP_1, SP_2, SP_3, SP_SECTION, TEXT_BODY, TEXT_LABEL};
+use crate::theme::{medium, rgb, SP_1, SP_2, SP_3, SP_SECTION, TEXT_BODY};
 use crate::widgets::{chip, paint_chat_avatar_photo, verified_badge};
 use core::model::Chat;
 use core::theme::Tokens;
@@ -209,12 +209,6 @@ pub(super) const DOCK_MEMBER_NAME_MIN: f32 = 72.0;
 
 /// Glyph size for row icons.
 pub(super) const DOCK_ICON_SIZE: f32 = 20.0;
-
-/// Height of one cell in the identity action row.
-pub(super) const DOCK_ACTION_H: f32 = 66.0;
-
-/// Diameter of the disc behind an action cell's icon.
-pub(super) const DOCK_ACTION_DISC: f32 = 44.0;
 
 /// The resting fill rows paint their hover and pressed states
 /// from: the dock panel itself. Sections are flat, in the
@@ -434,79 +428,209 @@ pub(super) fn dock_stat_row(
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// The identity action row: equal-width cells spanning the dock,
-/// each cell's icon disc and caption centred on the cell's own
-/// axis as one unit (the structure Telegram's info panel uses,
-/// in this app's tokens). Painting the cell directly is what
-/// guarantees the centring: the previous implementation nested
-/// two sub-layouts with different alignment rules, so the icon
-/// and its caption were centred by different maths and never
-/// shared an axis. Returns the clicked cell's index, if any.
-pub(super) fn dock_action_row(
+/// One native info row: an optional icon on the shared icon
+/// axis, the label on the label line, and an optional subtitle
+/// under the label (the state line the native info panels put
+/// under rows like Disappearing messages, Chat lock and
+/// Encryption), with an optional right-aligned value. Two-line
+/// rows are taller than [`dock_row`]; the geometry otherwise
+/// matches it, hover and press fills included.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn dock_info_row(
     ui: &mut egui::Ui,
     t: Tokens,
-    actions: &[(Icon, &str)],
-) -> Option<usize> {
-    if actions.is_empty() {
-        return None;
+    icon: Option<(Icon, core::theme::Rgb)>,
+    label: &str,
+    subtitle: Option<&str>,
+    value: Option<&str>,
+    label_color: core::theme::Rgb,
+) -> egui::Response {
+    let height = if subtitle.is_some() { 56.0 } else { DOCK_ROW_H };
+    let width = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+    let base = dock_card_fill(t);
+    let hov = crate::anim::hover_factor(ui, ("dock_info_row", label), resp.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("dock_info_row", label), resp.is_pointer_button_down_on());
+    if press > 0.001 {
+        let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
+        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+    } else if hov > 0.001 {
+        let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
+        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
     }
-    ui.spacing_mut().item_spacing.x = SP_2;
-    let n = actions.len() as f32;
-    let cell_w = ((ui.available_width() - SP_2 * (n - 1.0)) / n).max(0.0);
-    let mut clicked = None;
-    ui.horizontal(|ui| {
-        for (i, (icon, label)) in actions.iter().enumerate() {
-            let (rect, resp) =
-                ui.allocate_exact_size(egui::vec2(cell_w, DOCK_ACTION_H), egui::Sense::click());
-            let hov = crate::anim::hover_factor(ui, ("dock_action_cell", *label), resp.hovered());
-            let press = crate::anim::press_factor(
-                ui,
-                ("dock_action_cell", *label),
-                resp.is_pointer_button_down_on(),
-            );
-            // Endpoints unchanged: rest is the card's own fill
-            // (no visible fill), hover the panel-alt fill, press
-            // its pressed step; the factors only crossfade
-            // between them.
-            let base = dock_card_fill(t);
-            if press > 0.001 {
-                let fill = core::theme::mix(base, core::theme::pressed_step(t.bg_panel_alt), press);
-                ui.painter().rect_filled(
-                    rect,
-                    CornerRadius::same(crate::theme::RADIUS_SMALL),
-                    rgb(fill),
-                );
-            } else if hov > 0.001 {
-                let fill = core::theme::mix(base, t.bg_panel_alt, hov);
-                ui.painter().rect_filled(
-                    rect,
-                    CornerRadius::same(crate::theme::RADIUS_SMALL),
-                    rgb(fill),
-                );
+    if let Some((icon, color)) = icon {
+        crate::icons::draw(
+            ui.painter(),
+            icon,
+            egui::pos2(rect.left() + DOCK_ICON_X, rect.center().y),
+            DOCK_ICON_SIZE,
+            rgb(color),
+            rgb(t.bg_panel),
+        );
+    }
+    let label_x = rect.left() + DOCK_LABEL_X;
+    let text_max = (rect.right() - 40.0 - label_x).max(0.0);
+    let label_y = if subtitle.is_some() { rect.top() + 10.0 } else { rect.center().y - 9.0 };
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat {
+            font_id: crate::theme::medium(TEXT_BODY),
+            color: rgb(label_color),
+            ..Default::default()
+        },
+    );
+    job.wrap =
+        egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Truncate, text_max);
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(egui::pos2(label_x, label_y), galley, rgb(label_color));
+    if let Some(subtitle) = subtitle {
+        let mut job = egui::text::LayoutJob::single_section(
+            subtitle.to_owned(),
+            egui::TextFormat {
+                font_id: egui::FontId::proportional(12.0),
+                color: rgb(t.text_secondary),
+                ..Default::default()
+            },
+        );
+        job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+            egui::TextWrapMode::Truncate,
+            text_max,
+        );
+        let galley = ui.painter().layout_job(job);
+        ui.painter().galley(egui::pos2(label_x, label_y + 22.0), galley, rgb(t.text_secondary));
+    }
+    if let Some(value) = value {
+        ui.painter().text(
+            egui::pos2(rect.right() - 26.0, rect.center().y),
+            egui::Align2::RIGHT_CENTER,
+            value,
+            crate::theme::medium(TEXT_BODY),
+            rgb(t.text_secondary),
+        );
+        crate::icons::draw(
+            ui.painter(),
+            Icon::ChevronRight,
+            egui::pos2(rect.right() - 14.0, rect.center().y),
+            crate::icons::SIZE_ROW,
+            rgb(t.text_faint),
+            rgb(t.bg_panel),
+        );
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The on/off word a native info row shows for a boolean
+/// state (disappearing messages, chat lock).
+pub(super) fn on_off(on: bool) -> String {
+    crate::i18n::t(if on { "profile.on" } else { "profile.off" })
+}
+
+/// The duration word under the Disappearing messages row:
+/// Off, or the picked duration in the picker's own words.
+pub(super) fn ephemeral_value(secs: u32) -> String {
+    if secs == 0 {
+        crate::i18n::t("profile.off")
+    } else {
+        crate::extras::ephemeral_duration_label(secs)
+    }
+}
+
+/// The duration picker the native Disappearing row opens,
+/// anchored to the row's response: one menu item per duration
+/// the wire carries, the current one checked. A pick lands in
+/// `intents.ephemeral_pick`, applied by the panel like the old
+/// radio section's picks.
+pub(super) fn ephemeral_menu(
+    t: Tokens,
+    resp: &egui::Response,
+    current: u32,
+    intents: &mut ProfileIntents,
+) {
+    egui::Popup::menu(resp)
+        .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
+        .width(208.0)
+        .show(|ui| {
+            for secs in core::model::EPHEMERAL_OPTIONS {
+                let label = crate::extras::ephemeral_duration_label(secs);
+                let check = if secs == current { Some("✓") } else { None };
+                if crate::widgets::menu_item_icon(ui, t, None, &label, check).clicked() {
+                    intents.ephemeral_pick = Some(secs);
+                    ui.close();
+                }
             }
-            let disc_c = egui::pos2(rect.center().x, rect.top() + DOCK_ACTION_DISC / 2.0 + 2.0);
-            ui.painter().circle_filled(disc_c, DOCK_ACTION_DISC / 2.0, rgb(t.bg_panel_alt));
-            crate::icons::draw(
-                ui.painter(),
-                *icon,
-                disc_c,
-                crate::icons::SIZE_CONTROL,
-                rgb(t.text_primary),
-                rgb(t.bg_panel_alt),
-            );
-            ui.painter().text(
-                egui::pos2(rect.center().x, rect.bottom() - 2.0),
-                egui::Align2::CENTER_BOTTOM,
-                label,
-                medium(TEXT_LABEL),
-                rgb(t.text_secondary),
-            );
-            if resp.clicked() {
-                clicked = Some(i);
-            }
+        });
+}
+
+/// The verify-security-code panel body. It paints only real
+/// safety-number material: the backend exposes no safety
+/// number for any chat in demo or live mode today, so the
+/// caller passes `None` and the panel carries the honest
+/// empty state below instead of an invented code or QR. When
+/// the backend learns to report a safety number, pass its 60
+/// digits here and the panel renders the native layout: the
+/// code in three lines of four five-digit groups under a
+/// white disc carrying the QR of the same material (the QR
+/// paint lands with the material, never before it).
+pub(crate) fn verify_body(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    chat_title: &str,
+    own_chat: bool,
+    code: Option<&[String; 12]>,
+) {
+    ui.add_space(SP_SECTION);
+    match code {
+        Some(groups) => {
+            // The white disc the QR sits in on the native panel.
+            ui.vertical_centered(|ui| {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(208.0, 208.0), egui::Sense::hover());
+                ui.painter().circle_filled(rect.center(), 104.0, egui::Color32::WHITE);
+            });
+            ui.add_space(SP_3);
+            ui.vertical_centered(|ui| {
+                for line in 0..3 {
+                    let text = groups[line * 4..line * 4 + 4].join("  ");
+                    ui.label(RichText::new(text).size(15.0).color(rgb(t.text_primary)));
+                }
+            });
         }
+        None => {
+            ui.vertical_centered(|ui| {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(96.0, 96.0), egui::Sense::hover());
+                ui.painter().circle_filled(rect.center(), 48.0, rgb(t.bg_panel_alt));
+                crate::icons::draw(
+                    ui.painter(),
+                    Icon::Lock,
+                    rect.center(),
+                    32.0,
+                    rgb(t.text_secondary),
+                    rgb(t.bg_panel_alt),
+                );
+            });
+        }
+    }
+    ui.add_space(SP_3);
+    let text = if own_chat {
+        crate::i18n::t("profile.verify_self")
+    } else {
+        crate::i18n::tf("profile.verify_other", "name", chat_title)
+    };
+    dock_prose(ui, |ui| {
+        ui.label(RichText::new(text).size(12.0).color(rgb(t.text_secondary)));
     });
-    clicked
+    if code.is_none() {
+        ui.add_space(SP_2);
+        dock_prose(ui, |ui| {
+            ui.label(
+                RichText::new(crate::i18n::t("profile.verify_unavailable"))
+                    .size(12.0)
+                    .color(rgb(t.text_faint)),
+            );
+        });
+    }
 }
 
 /// One member row: the avatar centred on the shared icon axis,
@@ -742,123 +866,201 @@ pub(super) fn profile_counts_section(
     });
 }
 
-/// One radio row on the dock grid: the shared row geometry
-/// with a radio dot at the right edge instead of a chevron.
-pub(super) fn ephemeral_option_row(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    label: &str,
-    selected: bool,
-) -> bool {
-    let width = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, DOCK_ROW_H), egui::Sense::click());
-    let base = dock_card_fill(t);
-    let hov = crate::anim::hover_factor(ui, ("dock_ephemeral_row", label), resp.hovered());
-    let press = crate::anim::press_factor(
-        ui,
-        ("dock_ephemeral_row", label),
-        resp.is_pointer_button_down_on(),
+/// The phone-number block under a contact's name: the small
+/// "Phone number" caption and the number itself, at the dock's
+/// left edge the way the native contact info panel prints it.
+/// The number is the user part of the chat's live JID; demo
+/// chats carry no address, so the block is absent there rather
+/// than invented.
+pub(super) fn phone_block(ui: &mut egui::Ui, t: Tokens, jid: &str) {
+    let number = jid.split(['@', ':']).next().unwrap_or(jid);
+    let formatted = if number.starts_with('+') || !number.chars().all(|c| c.is_ascii_digit()) {
+        number.to_owned()
+    } else {
+        format!("+{number}")
+    };
+    ui.add_space(SP_3);
+    ui.label(
+        RichText::new(crate::i18n::t("profile.phone_number"))
+            .size(12.0)
+            .color(rgb(t.text_secondary)),
     );
-    if press > 0.001 {
-        let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
-    }
-    ui.painter().text(
-        egui::pos2(rect.left() + DOCK_LABEL_X, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        crate::theme::medium(TEXT_BODY),
-        rgb(t.text_primary),
-    );
-    // The radio geometry matches the shared radio_row (ring
-    // r8, stroke 1.6, dot r4.5); it sits at the row's right
-    // edge because dock rows carry their affordance there,
-    // where the shared row's radio leads at the left.
-    let dot_c = egui::pos2(rect.right() - 14.0, rect.center().y);
-    let ring = if selected { t.accent } else { t.text_faint };
-    ui.painter().circle_stroke(dot_c, 8.0, Stroke::new(1.6, rgb(ring)));
-    if selected {
-        ui.painter().circle_filled(dot_c, 4.5, rgb(t.accent));
-    }
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    ui.add_space(SP_1);
+    ui.label(RichText::new(formatted).size(14.0).color(rgb(t.text_primary)));
 }
 
-/// The encryption row: the end-to-end notice the reference's
-/// info panels carry, stated once in the dock as well as in
-/// the stream. It is informational only (no click target, no
-/// hover wash): the lock glyph sits on the row icon axis at
-/// the dock icon size and the line reads on the label line at
-/// the body step, like every other dock row. Channels never
-/// get this row: a newsletter is not an end-to-end chat.
-pub(super) fn encryption_row(ui: &mut egui::Ui, t: Tokens) {
-    ui.add_space(SP_SECTION);
-    dock_card(ui, t, |ui| {
-        let width = ui.available_width();
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, DOCK_ROW_H), egui::Sense::hover());
-        crate::icons::draw(
-            ui.painter(),
-            Icon::Lock,
-            egui::pos2(rect.left() + DOCK_ICON_X, rect.center().y),
-            DOCK_ICON_SIZE,
-            rgb(t.text_secondary),
-            rgb(t.bg_panel),
-        );
-        // The notice is laid out as a truncating galley
-        // bounded by the row's right edge: at the
-        // minimum window the
-        // unbounded line measures wider than the dock row
-        // and clips, in both locales.
-        let label_x = rect.left() + DOCK_LABEL_X;
-        let mut job = egui::text::LayoutJob::single_section(
-            crate::i18n::t("conversation.encryption_notice"),
-            egui::TextFormat {
-                font_id: crate::theme::medium(TEXT_BODY),
-                color: rgb(t.text_primary),
-                ..Default::default()
-            },
-        );
-        job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-            egui::TextWrapMode::Truncate,
-            (rect.right() - label_x).max(0.0),
-        );
-        let galley = ui.painter().layout_job(job);
-        let origin = egui::pos2(label_x, rect.center().y - galley.size().y / 2.0);
-        ui.painter().galley(origin, galley, rgb(t.text_primary));
-    });
-}
-
-/// The disappearing-messages section of the info dock: a
-/// heading and one radio row per duration, separated by
-/// hairlines. The explanation of the feature lives in Settings;
-/// the dock only carries the choice. Shared by the user and
-/// group bodies; channels do not carry the feature (a
-/// newsletter is not an end-to-end chat).
-pub(super) fn disappearing_section(
+/// The shared settings rows of the native info panels, in
+/// native order: Starred messages, Disappearing messages
+/// (value under the label, picker on click), Chat lock (state
+/// under the label, click flips it), Encryption (subtitle
+/// variant picked by the caller, click opens the verify
+/// panel). Used by the contact body; the group body composes
+/// the same rows around its own Notification settings row.
+pub(super) fn info_settings_rows(
     ui: &mut egui::Ui,
     t: Tokens,
-    current: u32,
+    ephemeral_secs: u32,
+    locked: bool,
+    encryption_key: &'static str,
     intents: &mut ProfileIntents,
 ) {
-    dock_card_section(ui, t, &crate::i18n::t("profile.disappearing"), None, |ui| {
-        for (i, secs) in core::model::EPHEMERAL_OPTIONS.iter().enumerate() {
-            if i > 0 {
-                dock_separator(ui, t);
-            }
-            let label = crate::extras::ephemeral_duration_label(*secs);
-            if ephemeral_option_row(ui, t, &label, *secs == current) {
-                intents.ephemeral_pick = Some(*secs);
-            }
-        }
-    });
+    if dock_info_row(
+        ui,
+        t,
+        Some((Icon::Star, t.text_secondary)),
+        &crate::i18n::t("profile.starred_messages"),
+        None,
+        None,
+        t.text_primary,
+    )
+    .clicked()
+    {
+        intents.open_starred = true;
+    }
+    let resp = dock_info_row(
+        ui,
+        t,
+        Some((Icon::Schedule, t.text_secondary)),
+        &crate::i18n::t("profile.disappearing"),
+        Some(&ephemeral_value(ephemeral_secs)),
+        None,
+        t.text_primary,
+    );
+    ephemeral_menu(t, &resp, ephemeral_secs, intents);
+    if dock_info_row(
+        ui,
+        t,
+        Some((Icon::Shield, t.text_secondary)),
+        &crate::i18n::t("profile.chat_lock"),
+        Some(&on_off(locked)),
+        None,
+        t.text_primary,
+    )
+    .clicked()
+    {
+        intents.toggle_lock = true;
+    }
+    if dock_info_row(
+        ui,
+        t,
+        Some((Icon::Lock, t.text_secondary)),
+        &crate::i18n::t("profile.encryption"),
+        Some(&crate::i18n::t(encryption_key)),
+        None,
+        t.text_primary,
+    )
+    .clicked()
+    {
+        intents.open_verify = true;
+    }
 }
 
-/// The user (DM contact) body: the action row, an identifier
-/// line (the live JID, when there is one), an About section
-/// when the contact carries a non-presence status line, the
-/// media counts, and the block / report rows at the bottom.
+/// The bottom action group of the native info panels:
+/// favorites, export, then the danger rows the caller picks
+/// (Delete chat for a contact, Exit group for a group). The
+/// native Add to list row is absent: this client has no chat
+/// lists to add a chat to, and a row that does nothing is
+/// worse than no row.
+pub(super) fn info_bottom_rows(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    favorite: bool,
+    danger: InfoDanger,
+    intents: &mut ProfileIntents,
+) {
+    ui.add_space(SP_2);
+    let fav_label =
+        crate::i18n::t(if favorite { "profile.remove_favorite" } else { "profile.add_favorite" });
+    if dock_info_row(
+        ui,
+        t,
+        Some((Icon::Bookmark, t.text_secondary)),
+        &fav_label,
+        None,
+        None,
+        t.text_primary,
+    )
+    .clicked()
+    {
+        intents.toggle_favorite = true;
+    }
+    if dock_info_row(
+        ui,
+        t,
+        Some((Icon::Download, t.text_secondary)),
+        &crate::i18n::t("common.export_chat"),
+        None,
+        None,
+        t.text_primary,
+    )
+    .clicked()
+    {
+        intents.export = true;
+    }
+    if dock_info_row(
+        ui,
+        t,
+        Some((Icon::Minus, t.danger)),
+        &crate::i18n::t("profile.clear_chat"),
+        None,
+        None,
+        t.danger,
+    )
+    .clicked()
+    {
+        intents.clear_chat = true;
+    }
+    match danger {
+        InfoDanger::DeleteChat => {
+            if dock_info_row(
+                ui,
+                t,
+                Some((Icon::Delete, t.danger)),
+                &crate::i18n::t("profile.delete_chat"),
+                None,
+                None,
+                t.danger,
+            )
+            .clicked()
+            {
+                intents.delete_chat = true;
+            }
+        }
+        InfoDanger::ExitGroup => {
+            if dock_info_row(
+                ui,
+                t,
+                Some((Icon::LogOut, t.danger)),
+                &crate::i18n::t("profile.exit_group"),
+                None,
+                None,
+                t.danger,
+            )
+            .clicked()
+            {
+                intents.exit_group = true;
+            }
+        }
+    }
+}
+
+/// Which trailing danger row an info panel carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum InfoDanger {
+    /// A contact panel: Delete chat under Clear chat.
+    DeleteChat,
+    /// A group panel: Exit group under Clear chat. (The
+    /// native Report group row is absent: reports in this
+    /// client are per message, there is no group report.)
+    ExitGroup,
+}
+
+/// The user (DM contact) body in the native contact-info
+/// structure: the phone-number block, the About text when the
+/// contact carries one, the single Media, links, and docs row
+/// with its total count, the settings rows, and the bottom
+/// action group. (The native Chat theme row is deferred in
+/// this program and absent, like every unbacked row.)
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn profile_user_body(
     ui: &mut egui::Ui,
@@ -866,34 +1068,13 @@ pub(crate) fn profile_user_body(
     id_line: Option<&str>,
     about: Option<&str>,
     counts: (usize, usize, usize),
-    blocked: bool,
+    favorite: bool,
+    locked: bool,
     ephemeral_secs: u32,
     intents: &mut ProfileIntents,
 ) {
-    // Action row: audio call (the same live-call path the chat
-    // header uses), search, and export, as equal-width cells.
-    // There is no video-call feature, so there is no video cell.
-    ui.add_space(SP_3);
-    let audio = crate::i18n::t("profile.audio_call");
-    let search = crate::i18n::t("profile.search");
-    let export = crate::i18n::t("common.export_chat");
-    let actions: Vec<(Icon, &str)> = vec![
-        (Icon::Phone, audio.as_str()),
-        (Icon::Search, search.as_str()),
-        (Icon::Download, export.as_str()),
-    ];
-    if let Some(i) = dock_action_row(ui, t, &actions) {
-        match actions[i].0 {
-            Icon::Phone => intents.start_call = true,
-            Icon::Search => intents.focus_search = true,
-            _ => intents.export = true,
-        }
-    }
     if let Some(line) = id_line {
-        ui.add_space(SP_2);
-        ui.vertical_centered(|ui| {
-            ui.label(RichText::new(line).size(12.0).color(rgb(t.text_faint)));
-        });
+        phone_block(ui, t, line);
     }
     if let Some(about) = about {
         dock_card_section(ui, t, &crate::i18n::t("profile.about"), None, |ui| {
@@ -902,23 +1083,25 @@ pub(crate) fn profile_user_body(
             });
         });
     }
-    profile_counts_section(ui, t, counts.0, counts.1, counts.2, intents);
-    encryption_row(ui, t);
-    disappearing_section(ui, t, ephemeral_secs, intents);
     ui.add_space(SP_SECTION);
-    // Block / report rows in their own section: danger text on
-    // the shared row grid, no chevron (they act immediately,
-    // they do not navigate).
-    dock_card(ui, t, |ui| {
-        let block_label = crate::i18n::t(if blocked { "profile.unblock" } else { "profile.block" });
-        if dock_row(ui, t, None, &block_label, t.danger, false).clicked() {
-            intents.toggle_block = true;
-        }
-        dock_separator(ui, t);
-        if dock_row(ui, t, None, &crate::i18n::t("profile.report"), t.danger, false).clicked() {
-            intents.report = true;
-        }
-    });
+    let total = counts.0 + counts.1 + counts.2;
+    if dock_info_row(
+        ui,
+        t,
+        Some((Icon::Image, t.text_secondary)),
+        &crate::i18n::t("profile.media"),
+        None,
+        Some(&total.to_string()),
+        t.text_primary,
+    )
+    .clicked()
+    {
+        intents.gallery = Some(crate::state::GallerySection::Media);
+    }
+    dock_separator(ui, t);
+    info_settings_rows(ui, t, ephemeral_secs, locked, "profile.encryption_verify", intents);
+    dock_separator(ui, t);
+    info_bottom_rows(ui, t, favorite, InfoDanger::DeleteChat, intents);
 }
 
 /// The AI profile body, in the style of Meta AI's profile: a short

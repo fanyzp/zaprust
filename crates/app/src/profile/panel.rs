@@ -4,14 +4,15 @@
 //! dock gathers (group edits, participant ops, block toggles).
 
 use super::dock::{
-    disappearing_section, dock_card, dock_card_section, dock_member_row, dock_member_row_labeled,
-    dock_prose, dock_row, dock_separator, encryption_row, profile_ai_body, profile_counts_section,
-    profile_header, profile_user_body, DOCK_LABEL_X,
+    dock_card_section, dock_info_row, dock_member_row, dock_member_row_labeled, dock_prose,
+    dock_row, dock_separator, ephemeral_menu, ephemeral_value, info_bottom_rows, on_off,
+    profile_ai_body, profile_counts_section, profile_header, profile_user_body, InfoDanger,
+    DOCK_LABEL_X,
 };
 use super::{profile_kind, MemberAction, ProfileIntents, ProfileKind};
 use crate::icons::Icon;
 use crate::state::{App, Notice, UiConfirm};
-use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_SECTION};
+use crate::theme::{rgb, SP_1, SP_2, SP_3};
 use crate::widgets::{button, text_field, Btn};
 use core::model::ChatKind;
 use eframe::egui::{self, RichText};
@@ -310,7 +311,6 @@ impl App {
         .iter()
         .map(|k| crate::i18n::t(k))
         .collect();
-        let blocked = self.blocked_chats.contains(&chat.id);
 
         // Dock header: the info title for this kind of chat and
         // the close button only. Mute is a row in the body
@@ -327,30 +327,50 @@ impl App {
         // horizontal row in the dock (name row, member rows, the
         // add forms): all go through `allocate_ui_with_layout`
         // with an explicit height.
+        // Native header anatomy: the close (or, on the verify
+        // panel, back) button sits at the left edge and the
+        // title follows it. The verify panel's header is two
+        // lines: its title and the chat's display name under it.
+        let verify = self.profile_verify;
         ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), 28.0),
+            egui::vec2(ui.available_width(), if verify { 40.0 } else { 28.0 }),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-                ui.label(
-                    RichText::new(info_title)
-                        .font(crate::theme::semibold(15.0))
-                        .color(rgb(t.text_primary)),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if crate::widgets::icon_button(
-                        ui,
-                        t,
-                        Icon::X,
-                        28.0,
-                        &crate::i18n::t("common.close"),
-                        None,
-                    )
-                    .clicked()
-                        && !exiting
-                    {
+                let (btn_icon, btn_tip) = if verify {
+                    (Icon::ChevronLeft, crate::i18n::t("common.back"))
+                } else {
+                    (Icon::X, crate::i18n::t("common.close"))
+                };
+                if crate::widgets::icon_button(ui, t, btn_icon, 28.0, &btn_tip, None).clicked()
+                    && !exiting
+                {
+                    if verify {
+                        self.profile_verify = false;
+                    } else {
                         close = true;
                     }
-                });
+                }
+                ui.add_space(SP_2);
+                if verify {
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(crate::i18n::t("profile.verify_title"))
+                                .font(crate::theme::semibold(15.0))
+                                .color(rgb(t.text_primary)),
+                        );
+                        ui.label(
+                            RichText::new(self.display_chat_title(&chat))
+                                .size(12.0)
+                                .color(rgb(t.text_secondary)),
+                        );
+                    });
+                } else {
+                    ui.label(
+                        RichText::new(info_title)
+                            .font(crate::theme::semibold(15.0))
+                            .color(rgb(t.text_primary)),
+                    );
+                }
             },
         );
         ui.add_space(SP_2);
@@ -369,6 +389,8 @@ impl App {
                 self.disappearing_open = false;
             } else if self.gallery_section.is_some() {
                 self.gallery_section = None;
+            } else if self.profile_verify {
+                self.profile_verify = false;
             } else {
                 close = true;
             }
@@ -412,6 +434,16 @@ impl App {
                     );
                     return;
                 }
+                if self.profile_verify {
+                    // The verify panel takes the dock body over
+                    // from the Encryption row that opened it. No
+                    // safety-number material exists in the
+                    // backend today, so it renders its honest
+                    // empty state (see verify_body).
+                    let title = self.display_chat_title(&chat);
+                    super::dock::verify_body(ui, t, &title, self.is_own_chat(&chat), None);
+                    return;
+                }
                 if let Some(section) = self.gallery_section {
                     // The gallery (section 25) takes the dock body
                     // over from the counts rows that opened it; the
@@ -442,28 +474,33 @@ impl App {
                     header_photo,
                     self.is_own_chat(&chat),
                 );
-                // Mute as a body row, in the same place for every
-                // variant: the bell icon shows the action, the label
-                // names it, and the click routes through the same
-                // apply_chat_action path as the header menu.
-                ui.add_space(SP_3);
-                let (mute_icon, mute_key) = if chat.muted {
-                    (Icon::Bell, "conversation.unmute_notifications")
-                } else {
-                    (Icon::BellOff, "conversation.mute_notifications")
-                };
-                if dock_row(
-                    ui,
-                    t,
-                    Some((mute_icon, t.text_secondary)),
-                    &crate::i18n::t(mute_key),
-                    t.text_primary,
-                    false,
-                )
-                .clicked()
-                    && !exiting
-                {
-                    toggle_mute = true;
+                // Mute as a body row for the channel and AI
+                // variants only: the native contact panel has no
+                // mute row (its settings rows carry the state),
+                // and the native group panel carries it as its
+                // Notification settings row, composed in the
+                // group arm below. The click routes through the
+                // same apply_chat_action path as the header menu.
+                if matches!(kind, ProfileKind::Channel | ProfileKind::Ai) {
+                    ui.add_space(SP_3);
+                    let (mute_icon, mute_key) = if chat.muted {
+                        (Icon::Bell, "conversation.unmute_notifications")
+                    } else {
+                        (Icon::BellOff, "conversation.mute_notifications")
+                    };
+                    if dock_row(
+                        ui,
+                        t,
+                        Some((mute_icon, t.text_secondary)),
+                        &crate::i18n::t(mute_key),
+                        t.text_primary,
+                        false,
+                    )
+                    .clicked()
+                        && !exiting
+                    {
+                        toggle_mute = true;
+                    }
                 }
                 match kind {
                     ProfileKind::Ai => {
@@ -476,7 +513,8 @@ impl App {
                             user_id_line.as_deref(),
                             user_about.as_deref(),
                             (media_count, link_count, doc_count),
-                            blocked,
+                            chat.favorite,
+                            chat.locked,
                             chat.ephemeral_secs,
                             &mut intents,
                         );
@@ -492,61 +530,151 @@ impl App {
                         }
                     }
                     ProfileKind::Group | ProfileKind::Channel => {
-                        // Export is a row on the shared grid
-                        // (groups only); the feature is built in
-                        // and always available.
+                        // The native group info structure, top to
+                        // bottom: description with its edit pencil,
+                        // the single Media row, the settings rows,
+                        // then this client's group management and
+                        // member sections, then the bottom action
+                        // group. (The native media thumbnail strip
+                        // is not painted here: the dock has no
+                        // thumbnail paint path of its own, and the
+                        // Media row opens the gallery where the
+                        // real thumbnails live.)
                         if chat.kind == ChatKind::Group {
                             ui.add_space(SP_3);
-                            let clicked = dock_card(ui, t, |ui| {
-                                dock_row(
-                                    ui,
-                                    t,
-                                    Some((Icon::Download, t.text_secondary)),
-                                    &crate::i18n::t("common.export_chat"),
-                                    t.text_primary,
-                                    false,
-                                )
-                                .clicked()
-                            })
-                            .inner;
-                            if clicked {
-                                export = true;
-                            }
-                        }
-
-                        // Group description (standard layout slot;
-                        // demo groups carry no description, live groups
-                        // edit theirs in the settings section below).
-                        if chat.kind == ChatKind::Group {
                             let desc = if self.group_desc_edit.is_empty() {
                                 crate::i18n::t("profile.no_description")
                             } else {
                                 self.group_desc_edit.clone()
                             };
-                            dock_card_section(
-                                ui,
-                                t,
-                                &crate::i18n::t("profile.description"),
-                                None,
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(ui.available_width(), 28.0),
+                                egui::Layout::left_to_right(egui::Align::Min),
                                 |ui| {
-                                    dock_prose(ui, |ui| {
-                                        ui.label(
-                                            RichText::new(desc)
-                                                .size(12.0)
-                                                .color(rgb(t.text_secondary)),
+                                    ui.label(
+                                        RichText::new(desc).size(13.0).color(rgb(t.text_primary)),
+                                    );
+                                    if self.live.is_some() {
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Min),
+                                            |ui| {
+                                                if crate::widgets::icon_button(
+                                                    ui,
+                                                    t,
+                                                    Icon::Edit,
+                                                    28.0,
+                                                    &crate::i18n::t("profile.description"),
+                                                    None,
+                                                )
+                                                .clicked()
+                                                {
+                                                    self.group_desc_edit_open =
+                                                        !self.group_desc_edit_open;
+                                                }
+                                            },
                                         );
-                                    });
+                                    }
                                 },
                             );
-                        }
-
-                        // Disappearing messages (groups only; a
-                        // channel is not an end-to-end chat). Available
-                        // in both modes: demo applies it to the demo
-                        // state, live sends the group timer command.
-                        if chat.kind == ChatKind::Group {
-                            disappearing_section(ui, t, chat.ephemeral_secs, &mut intents);
-                            encryption_row(ui, t);
+                            if self.group_desc_edit_open && self.live.is_some() {
+                                ui.add_space(SP_1);
+                                let w = ui.available_width();
+                                text_field(ui, t, &mut self.group_desc_edit, "", w);
+                                if button(
+                                    ui,
+                                    t,
+                                    &crate::i18n::t("profile.save_group_info"),
+                                    Btn::Secondary,
+                                )
+                                .clicked()
+                                {
+                                    self.save_group_info(chat.id);
+                                    self.group_desc_edit_open = false;
+                                }
+                            }
+                            ui.add_space(SP_2);
+                            dock_separator(ui, t);
+                            let total = media_count + link_count + doc_count;
+                            if dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Image, t.text_secondary)),
+                                &crate::i18n::t("profile.media"),
+                                None,
+                                Some(&total.to_string()),
+                                t.text_primary,
+                            )
+                            .clicked()
+                            {
+                                intents.gallery = Some(crate::state::GallerySection::Media);
+                            }
+                            dock_separator(ui, t);
+                            if dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Star, t.text_secondary)),
+                                &crate::i18n::t("profile.starred_messages"),
+                                None,
+                                None,
+                                t.text_primary,
+                            )
+                            .clicked()
+                            {
+                                intents.open_starred = true;
+                            }
+                            let (bell_icon, _) =
+                                if chat.muted { (Icon::BellOff, ()) } else { (Icon::Bell, ()) };
+                            if dock_info_row(
+                                ui,
+                                t,
+                                Some((bell_icon, t.text_secondary)),
+                                &crate::i18n::t("profile.notification_settings"),
+                                None,
+                                None,
+                                t.text_primary,
+                            )
+                            .clicked()
+                                && !exiting
+                            {
+                                toggle_mute = true;
+                            }
+                            if dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Lock, t.text_secondary)),
+                                &crate::i18n::t("profile.encryption"),
+                                Some(&crate::i18n::t("profile.encryption_more")),
+                                None,
+                                t.text_primary,
+                            )
+                            .clicked()
+                            {
+                                intents.open_verify = true;
+                            }
+                            let resp = dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Schedule, t.text_secondary)),
+                                &crate::i18n::t("profile.disappearing"),
+                                Some(&ephemeral_value(chat.ephemeral_secs)),
+                                None,
+                                t.text_primary,
+                            );
+                            ephemeral_menu(t, &resp, chat.ephemeral_secs, &mut intents);
+                            if dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Shield, t.text_secondary)),
+                                &crate::i18n::t("profile.chat_lock"),
+                                Some(&on_off(chat.locked)),
+                                None,
+                                t.text_primary,
+                            )
+                            .clicked()
+                            {
+                                intents.toggle_lock = true;
+                            }
+                            dock_separator(ui, t);
                         }
 
                         // Community + sibling groups.
@@ -1237,28 +1365,10 @@ impl App {
                                         },
                                     );
                                 }
-                                // Leave group: a danger row in its
-                                // own section; the confirmation is the
-                                // house modal, never an inline strip.
-                                ui.add_space(SP_SECTION);
-                                let leave_clicked = dock_card(ui, t, |ui| {
-                                    dock_row(
-                                        ui,
-                                        t,
-                                        None,
-                                        &crate::i18n::t("profile.leave_group"),
-                                        t.danger,
-                                        false,
-                                    )
-                                    .clicked()
-                                })
-                                .inner;
-                                if leave_clicked {
-                                    self.ui_confirm = Some(UiConfirm::LeaveGroup {
-                                        chat_id: chat.id,
-                                        name: chat.title.clone(),
-                                    });
-                                }
+                                // Leaving the group lives in the
+                                // bottom action group below (the
+                                // native Exit group row), confirmed
+                                // by the house modal there.
                             } else {
                                 ui.add_space(SP_3);
                                 ui.label(
@@ -1296,10 +1406,10 @@ impl App {
                                 dock_card_section(
                                     ui,
                                     t,
-                                    &format!(
-                                        "{} ({})",
-                                        crate::i18n::t("profile.members"),
-                                        live_list.len()
+                                    &crate::i18n::tf(
+                                        "profile.members_count",
+                                        "count",
+                                        &live_list.len().to_string(),
                                     ),
                                     None,
                                     |ui| {
@@ -1472,10 +1582,10 @@ impl App {
                             dock_card_section(
                                 ui,
                                 t,
-                                &format!(
-                                    "{} ({})",
-                                    crate::i18n::t("profile.members"),
-                                    members.len() + extra_members
+                                &crate::i18n::tf(
+                                    "profile.members_count",
+                                    "count",
+                                    &(members.len() + extra_members).to_string(),
                                 ),
                                 None,
                                 |ui| {
@@ -1542,47 +1652,40 @@ impl App {
                                             ui.add_space(DOCK_LABEL_X);
                                             ui.label(
                                                 RichText::new(format!(
-                                                    "… and {extra_members} more"
+                                                    "See all ({extra_members} more)"
                                                 ))
                                                 .size(12.0)
-                                                .color(rgb(t.text_faint)),
+                                                .color(rgb(t.accent)),
                                             );
                                         });
                                     }
                                 },
                             );
-                            // Leave group row (demo: archives the
-                            // row locally, like live leave), in its
-                            // own section, confirmed by the house modal.
-                            ui.add_space(SP_SECTION);
-                            let leave_clicked = dock_card(ui, t, |ui| {
-                                dock_row(
-                                    ui,
-                                    t,
-                                    None,
-                                    &crate::i18n::t("profile.leave_group"),
-                                    t.danger,
-                                    false,
-                                )
-                                .clicked()
-                            })
-                            .inner;
-                            if leave_clicked {
-                                self.ui_confirm = Some(UiConfirm::LeaveGroup {
-                                    chat_id: chat.id,
-                                    name: chat.title.clone(),
-                                });
-                            }
                         }
 
-                        profile_counts_section(
-                            ui,
-                            t,
-                            media_count,
-                            link_count,
-                            doc_count,
-                            &mut intents,
-                        );
+                        // Channels keep the counts section (their
+                        // info surface is out of this program's
+                        // scope); groups close with the native
+                        // bottom action group instead.
+                        if chat.kind == ChatKind::Group {
+                            dock_separator(ui, t);
+                            info_bottom_rows(
+                                ui,
+                                t,
+                                chat.favorite,
+                                InfoDanger::ExitGroup,
+                                &mut intents,
+                            );
+                        } else {
+                            profile_counts_section(
+                                ui,
+                                t,
+                                media_count,
+                                link_count,
+                                doc_count,
+                                &mut intents,
+                            );
+                        }
                     }
                 }
             },
@@ -1633,6 +1736,31 @@ impl App {
         }
         if intents.report {
             self.report_chat(chat.id);
+        }
+        if intents.open_verify {
+            self.profile_verify = true;
+        }
+        if intents.open_starred {
+            self.screen = crate::state::Screen::Starred;
+            close = true;
+        }
+        if intents.toggle_favorite {
+            self.apply_favorite(chat.id, !chat.favorite);
+        }
+        if intents.toggle_lock {
+            self.request_lock_chat(chat.id, !chat.locked);
+        }
+        if intents.clear_chat {
+            self.ui_confirm =
+                Some(UiConfirm::ClearChat { chat_id: chat.id, name: chat.title.clone() });
+        }
+        if intents.delete_chat {
+            self.ui_confirm =
+                Some(UiConfirm::DeleteChat { chat_id: chat.id, name: chat.title.clone() });
+        }
+        if intents.exit_group {
+            self.ui_confirm =
+                Some(UiConfirm::LeaveGroup { chat_id: chat.id, name: chat.title.clone() });
         }
         if let Some(secs) = intents.ephemeral_pick {
             self.set_disappearing_timer(chat.id, secs);

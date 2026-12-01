@@ -313,10 +313,30 @@ fn spawn_host_monitor(
             if ask_tx.send(seq).is_err() {
                 return;
             }
-            let registered = match tell_rx.recv_timeout(HOST_READ_TIMEOUT) {
-                Ok((answered, value)) if answered == seq => value,
-                _ => false,
-            };
+            // One deadline per read. A late answer to an
+            // older read is dropped and the wait continues
+            // for this read's own answer: taking the stale
+            // answer as this cycle's result and moving on
+            // would leave every later cycle one reply
+            // behind, reading the previous answer, rejecting
+            // it on its number, and recording no host
+            // forever after a single slow read.
+            let deadline = std::time::Instant::now() + HOST_READ_TIMEOUT;
+            let mut registered = false;
+            loop {
+                let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now())
+                else {
+                    break;
+                };
+                match tell_rx.recv_timeout(remaining) {
+                    Ok((answered, value)) if answered == seq => {
+                        registered = value;
+                        break;
+                    }
+                    Ok(_) => continue,
+                    Err(_) => break,
+                }
+            }
             if registered != host.load(Ordering::Relaxed) {
                 host.store(registered, Ordering::Relaxed);
                 if !registered

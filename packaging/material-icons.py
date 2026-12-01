@@ -140,7 +140,7 @@ def axes(fill):
 
 
 def fetch(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "whatshaven-icon-build"})
+    req = urllib.request.Request(url, headers={"User-Agent": "whatsheaven-icon-build"})
     with urllib.request.urlopen(req, timeout=300) as resp:
         return resp.read()
 

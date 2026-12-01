@@ -1,4 +1,4 @@
-//! Store, WhatsHaven's own chat archive.
+//! Store, WhatsHeaven's own chat archive.
 //!
 //! The protocol library's session store holds device keys and
 //! protocol state only; it is not a chat database. This crate is the
@@ -4002,7 +4002,7 @@ mod tests {
 
     fn temp_db_path(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir()
-            .join(format!("whatshaven-store-test-{tag}-{}", std::process::id()));
+            .join(format!("whatsheaven-store-test-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("archive.db")
     }
@@ -5717,7 +5717,7 @@ mod tests {
     #[test]
     fn file_backed_store_survives_reopen() {
         let dir =
-            std::env::temp_dir().join(format!("whatshaven-store-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("whatsheaven-store-test-{}", std::process::id()));
         let path = dir.join("archive.db");
         {
             let store = Store::open(&path, &[1u8; 32]).unwrap();

@@ -1,4 +1,4 @@
-# WhatsHaven, workspace root
+# WhatsHeaven, workspace root
 # A modern WhatsApp client, crafted in Rust. Every feature is native.
 # An original project by t3z4.
 
@@ -20,7 +20,7 @@ version = "1.0.0"
 rust-version = "1.85"
 license = "MIT"
 authors = ["t3z4"]
-repository = "https://github.com/t3z4/whatshaven"
+repository = "https://github.com/t3z4/whatsheaven"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

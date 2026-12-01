@@ -2,7 +2,7 @@
 
 Exports the open conversation to a Markdown file.
 
-- Native feature of WhatsHaven. Always present; find its switch in Settings (Features or AI category).
+- Native feature of WhatsHeaven. Always present; find its switch in Settings (Features or AI category).
 
 
 

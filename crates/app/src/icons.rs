@@ -1,6 +1,6 @@
 //! Google Material icons, drawn as text from the bundled subset
-//! icon fonts (families `whatshaven-material` and
-//! `whatshaven-material-filled`, registered in theme.rs).
+//! icon fonts (families `whatsheaven-material` and
+//! `whatsheaven-material-filled`, registered in theme.rs).
 //! The fonts are built by `packaging/material-icons.py` from
 //! Material Symbols Rounded, pinned to two instances that differ
 //! only on the FILL axis (0 for [`draw`], 1 for [`draw_filled`];
@@ -286,7 +286,7 @@ pub(crate) fn draw(
         Icon::ChatLines => return draw_chat_lines_outline(painter, center, size, color),
         _ => {}
     }
-    text_glyph(painter, icon, center, size, color, "whatshaven-material");
+    text_glyph(painter, icon, center, size, color, "whatsheaven-material");
 }
 
 /// The hovered or selected state of [`draw`]: font glyphs come
@@ -312,7 +312,7 @@ pub(crate) fn draw_filled(
         Icon::ChatLines => return draw_chat_lines(painter, center, size, color, bg),
         _ => {}
     }
-    text_glyph(painter, icon, center, size, color, "whatshaven-material-filled");
+    text_glyph(painter, icon, center, size, color, "whatsheaven-material-filled");
 }
 
 /// Points along a circular arc, angles in degrees in screen

@@ -40,7 +40,7 @@ impl crate::state::App {
             }
             Err(e) => {
                 self.notice = Some(Notice::info(format!(
-                    "WhatsHaven could not set the old data aside, so nothing was changed. {e}"
+                    "WhatsHeaven could not set the old data aside, so nothing was changed. {e}"
                 )));
             }
         }
@@ -276,7 +276,7 @@ impl crate::state::App {
         self.logged_out = false;
         if let Some(e) = conversion_error {
             self.notice = Some(Notice::error(format!(
-                "WhatsHaven could not convert the stored session to its encrypted form: {e}"
+                "WhatsHeaven could not convert the stored session to its encrypted form: {e}"
             )));
         }
         if let Some(note) = archive_note {
@@ -321,7 +321,7 @@ impl crate::state::App {
                 started: std::time::Instant::now(),
             });
             let spawned = std::thread::Builder::new()
-                .name("whatshaven-archive-load".to_owned())
+                .name("whatsheaven-archive-load".to_owned())
                 .spawn(move || {
                     let _ = tx.send(load_archive_snapshot(store));
                     // Wake the UI so the snapshot applies on the
@@ -2443,7 +2443,7 @@ mod logout_tests {
     ) -> (App, std::path::PathBuf, std::sync::mpsc::Sender<ArchiveLoad>) {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let dir = std::env::temp_dir().join(format!(
-            "whatshaven-qc1642-{}-{}",
+            "whatsheaven-qc1642-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -2671,7 +2671,7 @@ mod start_fresh_tests {
 
     pub(super) fn temp_data_dir(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir()
-            .join(format!("whatshaven-start-fresh-{tag}-{}", std::process::id()));
+            .join(format!("whatsheaven-start-fresh-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("data dir");
         dir

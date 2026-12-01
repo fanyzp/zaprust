@@ -244,11 +244,12 @@ impl crate::state::App {
         let dir = backend::data_dir().join("exports");
         let base = gather.file_base.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let spawned =
-            std::thread::Builder::new().name("whatshaven-export-zip".to_owned()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("whatsheaven-export-zip".to_owned()).spawn(
+            move || {
                 let result = crate::conversation::write_zip_export(&dir, &base, &gather);
                 let _ = tx.send(result);
-            });
+            },
+        );
         match spawned {
             Ok(_) => {
                 self.zip_export_rx = Some(rx);

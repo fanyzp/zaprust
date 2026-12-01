@@ -599,7 +599,7 @@ impl App {
         }
         let queued = paths.clone();
         let spawned = std::thread::Builder::new()
-            .name("whatshaven-sticker-previews".to_owned())
+            .name("whatsheaven-sticker-previews".to_owned())
             .spawn(move || {
                 for path in paths {
                     let stamp = StickerFileStamp::of(&path);
@@ -1320,7 +1320,7 @@ mod tests {
     /// A fresh temp path for one failure-cache test (parallel
     /// tests use distinct names).
     fn sticker_test_path(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join("whatshaven-sticker-failure-test");
+        let dir = std::env::temp_dir().join("whatsheaven-sticker-failure-test");
         std::fs::create_dir_all(&dir).expect("temp dir");
         let path = dir.join(name);
         let _ = std::fs::remove_file(&path);

@@ -344,7 +344,7 @@ fn run_sync_replay(
 #[test]
 #[ignore = "benchmark harness; run explicitly with --ignored --nocapture"]
 fn sync_replay() {
-    let dir = std::env::temp_dir().join(format!("whatshaven-replay-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatsheaven-replay-{}", std::process::id()));
 
     // The chat mix: 700 phone DMs, 250 groups, 50 LID DMs.
     let mut chat_jids: Vec<(String, LiveChatKind, usize)> = Vec::new();
@@ -366,7 +366,7 @@ fn sync_replay() {
 #[test]
 #[ignore = "benchmark harness; run explicitly with --ignored --nocapture"]
 fn sync_replay_owner_scale() {
-    let dir = std::env::temp_dir().join(format!("whatshaven-replay-owner-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatsheaven-replay-owner-{}", std::process::id()));
 
     // The chat mix: 800 phone DMs, 350 groups, 50 LID DMs.
     let mut chat_jids: Vec<(String, LiveChatKind, usize)> = Vec::new();
@@ -403,7 +403,7 @@ fn sync_replay_owner_scale() {
 #[ignore = "benchmark harness; run explicitly with --ignored --nocapture"]
 fn archive_load_replay() {
     let dir =
-        std::env::temp_dir().join(format!("whatshaven-archive-replay-{}", std::process::id()));
+        std::env::temp_dir().join(format!("whatsheaven-archive-replay-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let archive_path = dir.join("archive.db");

@@ -1,8 +1,18 @@
 # Changelog
 
-All notable changes to WhatsHaven are recorded here. The format
+All notable changes to WhatsHeaven are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
+
+## [Unreleased]
+
+### Changed
+
+- The product is renamed from WhatsHaven to WhatsHeaven: the
+  repository, the application name, and the technical identifiers
+  (binary, data directory, keyring services) all carry the new
+  name. WhatsHeaven starts from a fresh data directory and does
+  not import WhatsHaven data; existing users re-link.
 
 ## [1.0.0] - 2026-12-01
 

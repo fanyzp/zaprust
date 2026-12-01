@@ -44,7 +44,7 @@ mod tests {
 
     #[test]
     fn matrix_has_finder_patterns() {
-        let m = qr_matrix("whatshaven-test-payload").unwrap();
+        let m = qr_matrix("whatsheaven-test-payload").unwrap();
         assert!(m.size >= 21, "smallest QR version is 21x21, got {}", m.size);
         assert_eq!(m.modules.len(), m.size * m.size);
         // The three finder patterns start with a dark module and a

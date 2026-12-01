@@ -1589,7 +1589,7 @@ impl crate::state::App {
                         self.pair_code_shown = false;
                         session.status = LinkStatus::Failed(
                             "The QR code expired before it was scanned. \
-                             Restart WhatsHaven to link."
+                             Restart WhatsHeaven to link."
                                 .to_owned(),
                         );
                     }
@@ -4557,7 +4557,7 @@ impl crate::state::App {
                                 },
                             )
                         } else {
-                            ("WhatsHaven".to_owned(), "Incoming call".to_owned())
+                            ("WhatsHeaven".to_owned(), "Incoming call".to_owned())
                         };
                         crate::notify::fire_os_notification(summary, body, settings.sound);
                     }
@@ -8270,7 +8270,7 @@ mod burst_drain_tests {
     #[test]
     pub(super) fn call_history_is_reloaded_from_the_archive_by_a_new_session() {
         let dir = std::env::temp_dir()
-            .join(format!("whatshaven-app-calls-restart-{}", std::process::id()));
+            .join(format!("whatsheaven-app-calls-restart-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("archive.db");
         let _ = std::fs::remove_file(&path);
@@ -8932,14 +8932,14 @@ mod burst_drain_tests {
         tx.send(BackendEvent::VideoReady {
             chat_jid: CHAT_JID.to_owned(),
             message_id: "vid-1".to_owned(),
-            path: "/tmp/whatshaven-test-video.mp4".to_owned(),
+            path: "/tmp/whatsheaven-test-video.mp4".to_owned(),
         })
         .unwrap();
         drain_all(&mut app, &ctx);
         assert_eq!(app.video_play_route(mid), crate::media::VideoPlayRoute::Ready);
         assert_eq!(
             app.media.video_files.get(&mid).map(String::as_str),
-            Some("/tmp/whatshaven-test-video.mp4")
+            Some("/tmp/whatsheaven-test-video.mp4")
         );
     }
 
@@ -13273,7 +13273,7 @@ mod chat_state_routing_tests {
         app.zip_gather = Some(ZipGather {
             chat_id,
             chat_title: "Ana".to_owned(),
-            file_base: "whatshaven-chat-ana.md".to_owned(),
+            file_base: "whatsheaven-chat-ana.md".to_owned(),
             transcript: "# Ana\n".to_owned(),
             message_count: 2,
             items: vec![
@@ -13338,7 +13338,7 @@ mod chat_state_routing_tests {
         app.zip_gather = Some(ZipGather {
             chat_id,
             chat_title: "Ana".to_owned(),
-            file_base: "whatshaven-chat-ana.md".to_owned(),
+            file_base: "whatsheaven-chat-ana.md".to_owned(),
             transcript: "# Ana\n".to_owned(),
             message_count: 1,
             items: vec![ZipItem {
@@ -13375,7 +13375,7 @@ mod chat_state_routing_tests {
         let gather = |chat_id: u64, mid: u64| ZipGather {
             chat_id,
             chat_title: "Ana".to_owned(),
-            file_base: "whatshaven-chat-ana.md".to_owned(),
+            file_base: "whatsheaven-chat-ana.md".to_owned(),
             transcript: "# Ana\n".to_owned(),
             message_count: 1,
             items: vec![ZipItem {
@@ -13976,7 +13976,7 @@ mod chat_state_routing_tests {
     #[test]
     pub(super) fn favorite_survives_into_a_new_session_from_the_same_archive() {
         let dir = std::env::temp_dir()
-            .join(format!("whatshaven-app-favorites-restart-{}", std::process::id()));
+            .join(format!("whatsheaven-app-favorites-restart-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("archive.db");
         let _ = std::fs::remove_file(&path);
@@ -18458,7 +18458,7 @@ mod chat_state_routing_tests {
         seed_chat(&mut app, &tx, &ctx);
         let chat_id = jid_id(CHAT_JID);
         let dir = std::env::temp_dir()
-            .join(format!("whatshaven-call-logout-record-{}", std::process::id()));
+            .join(format!("whatsheaven-call-logout-record-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("archive.db");
         let _ = std::fs::remove_file(&path);

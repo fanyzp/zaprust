@@ -903,7 +903,7 @@ pub struct Chat {
     /// The chat is Meta's AI assistant contact (in live data this
     /// is recognized by the exact chat title "Meta AI", the
     /// library surfaces no dedicated AI-contact flag; see
-    /// docs/ARCHITECTURE.md). Distinct from WhatsHaven's own
+    /// docs/ARCHITECTURE.md). Distinct from WhatsHeaven's own
     /// user-provider "AI Assistant" chat.
     pub meta_ai: bool,
     /// Community this group belongs to, if any (group profile

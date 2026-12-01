@@ -2,7 +2,7 @@
 
 Sticker packs for the media picker: bundled procedural stickers plus your own text stickers, stored locally.
 
-- Native feature of WhatsHaven. Always present; find its switch in Settings (Features or AI category).
+- Native feature of WhatsHeaven. Always present; find its switch in Settings (Features or AI category).
 
 
 

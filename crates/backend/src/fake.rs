@@ -46,14 +46,14 @@ pub const FAKE_OWN_LID: &str = "10000000000@lid";
 pub const FAKE_DM_JID: &str = "10000000001@s.whatsapp.net";
 /// JID of the scripted marathon chat: 600 generated messages
 /// for exercising the conversation stream's windowing. Only
-/// present when the WHATSHAVEN_FAKE_MARATHON environment variable
+/// present when the WHATSHEAVEN_FAKE_MARATHON environment variable
 /// is set, so the standard scripted roster (and every
 /// screenshot pair built on it) is unchanged by default.
 pub const FAKE_MARATHON_JID: &str = "10000000005@s.whatsapp.net";
 
 /// Whether the marathon fixture joins the scripted roster.
 fn marathon_enabled() -> bool {
-    std::env::var_os("WHATSHAVEN_FAKE_MARATHON").is_some()
+    std::env::var_os("WHATSHEAVEN_FAKE_MARATHON").is_some()
 }
 
 /// Whether the lock-fixture chats are scripted: a locked DM
@@ -62,7 +62,7 @@ fn marathon_enabled() -> bool {
 /// so the standard fixtures (and every screenshot pair built
 /// on them) are unchanged unless a capture asks for them.
 fn lock_fixture_enabled() -> bool {
-    std::env::var_os("WHATSHAVEN_FAKE_LOCKED").is_some()
+    std::env::var_os("WHATSHEAVEN_FAKE_LOCKED").is_some()
 }
 
 /// Whether the status-views fixture is scripted: view
@@ -75,7 +75,7 @@ fn lock_fixture_enabled() -> bool {
 /// fixtures (and every screenshot pair built on them) are
 /// unchanged unless a capture asks for them.
 fn status_views_fixture_enabled() -> bool {
-    std::env::var_os("WHATSHAVEN_FAKE_STATUS_VIEWS").is_some()
+    std::env::var_os("WHATSHEAVEN_FAKE_STATUS_VIEWS").is_some()
 }
 
 /// JID of the scripted locked DM (lock-fixture gate only).
@@ -89,7 +89,7 @@ pub const FAKE_PROMO_JID: &str = "10000000032@s.whatsapp.net";
 /// the lock fixture so the standard fixtures are unchanged
 /// unless a capture asks for them.
 fn bidi_fixture_enabled() -> bool {
-    std::env::var_os("WHATSHAVEN_FAKE_BIDI").is_some()
+    std::env::var_os("WHATSHEAVEN_FAKE_BIDI").is_some()
 }
 
 /// JID of the scripted Arabic DM (bidi-fixture gate only).
@@ -104,7 +104,7 @@ pub const FAKE_BIDI_HE_JID: &str = "10000000034@s.whatsapp.net";
 /// (and every screenshot pair built on them) are unchanged
 /// unless a capture asks for them.
 fn business_fixture_enabled() -> bool {
-    std::env::var_os("WHATSHAVEN_FAKE_BUSINESS").is_some()
+    std::env::var_os("WHATSHEAVEN_FAKE_BUSINESS").is_some()
 }
 
 /// JID of the scripted business DM (business-fixture gate
@@ -122,14 +122,14 @@ pub const FAKE_ORDER_ID: &str = "fake-order-1";
 pub const FAKE_ORDER_TOKEN: &str = "fake-order-token";
 
 /// Which scripted incoming call the linked script rings with,
-/// from `WHATSHAVEN_FAKE_CALL`: "video" rings a 1:1 video call
+/// from `WHATSHEAVEN_FAKE_CALL`: "video" rings a 1:1 video call
 /// from the DM contact, "group" a group voice call, and
 /// "group-video" a group video call. Unset (the default) rings
 /// the plain 1:1 voice call every existing capture is built
 /// on. Gated like the other fixture families so the standard
 /// fixtures are unchanged unless a capture asks for them.
 fn call_fixture() -> Option<&'static str> {
-    match std::env::var("WHATSHAVEN_FAKE_CALL").ok().as_deref() {
+    match std::env::var("WHATSHEAVEN_FAKE_CALL").ok().as_deref() {
         Some("video") => Some("video"),
         Some("group") => Some("group"),
         Some("group-video") => Some("group-video"),
@@ -140,10 +140,10 @@ fn call_fixture() -> Option<&'static str> {
 /// Whether the waiting-room fixture is scripted: during any
 /// active call, a guest arrives in the waiting room (the fake
 /// hosts every call it is asked about) and Admit/Deny answer.
-/// From `WHATSHAVEN_FAKE_WAITING`, gated like the other fixture
+/// From `WHATSHEAVEN_FAKE_WAITING`, gated like the other fixture
 /// families.
 fn waiting_fixture_enabled() -> bool {
-    std::env::var_os("WHATSHAVEN_FAKE_WAITING").is_some()
+    std::env::var_os("WHATSHEAVEN_FAKE_WAITING").is_some()
 }
 
 /// Whether the stress fixture is scripted: one DM whose
@@ -151,12 +151,12 @@ fn waiting_fixture_enabled() -> bool {
 /// multi-paragraph text, long quotes, RTL runs, long media
 /// captions, long interactive labels) plus a few long-sender
 /// group messages, for visual QA of the conversation stream.
-/// From `WHATSHAVEN_FAKE_STRESS`, gated like the other fixture
+/// From `WHATSHEAVEN_FAKE_STRESS`, gated like the other fixture
 /// families so the standard fixtures (and every screenshot
 /// pair built on them) are unchanged unless a capture asks
 /// for them.
 fn stress_fixture_enabled() -> bool {
-    std::env::var_os("WHATSHAVEN_FAKE_STRESS").is_some()
+    std::env::var_os("WHATSHEAVEN_FAKE_STRESS").is_some()
 }
 
 /// JID of the scripted stress DM (stress-fixture gate only).
@@ -216,7 +216,7 @@ pub struct FakeBackend {
     /// is consumed. This is what makes the app's rollback paths
     /// rehearsable at all: without it the fake could only ever
     /// succeed. The app demo seeds the list from the
-    /// `WHATSHAVEN_FAKE_FAIL` environment variable (comma-separated
+    /// `WHATSHEAVEN_FAKE_FAIL` environment variable (comma-separated
     /// kind names) so failure states are reachable in QA captures.
     pub fail_next: Vec<&'static str>,
     /// Whether the fake account is a WhatsApp Business account:
@@ -240,11 +240,11 @@ pub struct FakeBackend {
 }
 
 /// The failure-injection list the app demo starts with, from
-/// `WHATSHAVEN_FAKE_FAIL` (comma-separated command kind names).
+/// `WHATSHEAVEN_FAKE_FAIL` (comma-separated command kind names).
 /// Names are leaked to `&'static str`: the list is built once at
 /// startup and lives as long as the process.
 fn env_failures() -> Vec<&'static str> {
-    std::env::var("WHATSHAVEN_FAKE_FAIL")
+    std::env::var("WHATSHEAVEN_FAKE_FAIL")
         .unwrap_or_default()
         .split(',')
         .map(str::trim)
@@ -3029,7 +3029,7 @@ impl Backend for FakeBackend {
             let alive = call_alive.clone();
             let tick_events = events.clone();
             std::thread::Builder::new()
-                .name("whatshaven-fake-call-ticker".to_owned())
+                .name("whatsheaven-fake-call-ticker".to_owned())
                 .spawn(move || fake_call_ticker(state, alive, tick_events))
                 .ok();
         }
@@ -3073,7 +3073,7 @@ impl Backend for FakeBackend {
                             let alive = call_alive.clone();
                             let rate = self.script_rate;
                             std::thread::Builder::new()
-                                .name("whatshaven-fake-demo-script".to_owned())
+                                .name("whatsheaven-fake-demo-script".to_owned())
                                 .spawn(move || demo_script_ticker(tick_events, alive, rate))
                                 .ok();
                         }
@@ -3094,7 +3094,7 @@ impl Backend for FakeBackend {
                             let alive = call_alive.clone();
                             let rate = self.script_rate;
                             std::thread::Builder::new()
-                                .name("whatshaven-fake-demo-script".to_owned())
+                                .name("whatsheaven-fake-demo-script".to_owned())
                                 .spawn(move || demo_script_ticker(tick_events, alive, rate))
                                 .ok();
                         }
@@ -6377,7 +6377,7 @@ impl Backend for FakeBackend {
                     let alive = call_alive.clone();
                     let page_delay = self.history_page_delay;
                     std::thread::Builder::new()
-                        .name("whatshaven-fake-history-page".to_owned())
+                        .name("whatsheaven-fake-history-page".to_owned())
                         .spawn(move || {
                             std::thread::sleep(page_delay);
                             if !alive.load(std::sync::atomic::Ordering::Relaxed) {
@@ -6799,7 +6799,7 @@ fn fake_call_ticker(
             let stream_alive = alive.clone();
             let stream_events = events.clone();
             std::thread::Builder::new()
-                .name("whatshaven-fake-video".to_owned())
+                .name("whatsheaven-fake-video".to_owned())
                 .spawn(move || {
                     fake_video_stream(stream_state, stream_alive, stream_events, call_id);
                 })
@@ -7205,7 +7205,7 @@ fn emit_linked_script(
     // the whole call surface (ring, accept, talk, end, log entry)
     // is exercised in test mode without a phone. Registered in
     // the call state first so AcceptCall finds it. The call
-    // fixture gate (WHATSHAVEN_FAKE_CALL) swaps in a video call or
+    // fixture gate (WHATSHEAVEN_FAKE_CALL) swaps in a video call or
     // a group invitation for the call captures.
     {
         let mut state = call_state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

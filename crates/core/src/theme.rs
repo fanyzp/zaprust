@@ -207,7 +207,7 @@ pub const DEFAULT_SEED: Rgb = Rgb(0x00, 0xA8, 0x84);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Warmth {
     /// Surfaces carry a fixed indigo-slate hue (about 234
-    /// degrees, the WhatsHaven dark family), seed-independent.
+    /// degrees, the WhatsHeaven dark family), seed-independent.
     Cool,
     /// Surfaces are true neutrals (zero saturation).
     Neutral,
@@ -568,13 +568,13 @@ impl Tokens {
     ///   panels read as calm tinted greys and the seed speaks
     ///   through the accent family instead of washing every
     ///   surface. Cool surfaces carry a fixed 20% tint instead:
-    ///   the dark ladder stands on the WhatsHaven dark values,
+    ///   the dark ladder stands on the WhatsHeaven dark values,
     ///   which are tinted, not grey. The
     ///   surface lightness steps are wide enough that adjacent
     ///   layers separate at a glance (the value ladder the eye
     ///   reads first): dark surfaces step 7% to 28% lightness
     ///   (chat at the floor, then app, panel, panel alt, on
-    ///   stops widened from the WhatsHaven dark ladder), light
+    ///   stops widened from the WhatsHeaven dark ladder), light
     ///   surfaces step 74% to 99%. One step above panel alt, the
     ///   elevated-card step is a derivation, not a token: see
     ///   [`elevated_step`].
@@ -611,7 +611,7 @@ impl Tokens {
     /// Generates a complete token set from one seed color under
     /// an explicit [`Treatment`]: the treatment's
     /// warmth picks the surface hue (the shipped dark scheme
-    /// runs cool, a fixed indigo-slate hue at the WhatsHaven
+    /// runs cool, a fixed indigo-slate hue at the WhatsHeaven
     /// dark tint; the shipped light scheme runs warm, about 35
     /// degrees, at the clamped 2-6% whisper), and its ladder separation
     /// widens the inter-surface lightness deltas around the
@@ -630,7 +630,7 @@ impl Tokens {
         /// mean "read" whatever color the user picked.
         const READ_HUE: f32 = 199.0 / 360.0;
         /// Fixed hue for cool surfaces (indigo-slate family,
-        /// about 234 degrees, the WhatsHaven dark range), in HSL
+        /// about 234 degrees, the WhatsHeaven dark range), in HSL
         /// turns. Seed-independent like the warm hue: every
         /// generated cool scheme shares the same surface hue.
         const COOL_HUE: f32 = 234.0 / 360.0;
@@ -648,7 +648,7 @@ impl Tokens {
             Warmth::Warm => (35.0 / 360.0, s_surf),
         };
         // Cool surfaces carry the full indigo-slate tint of
-        // the WhatsHaven dark ladder (a fixed 20% saturation at
+        // the WhatsHeaven dark ladder (a fixed 20% saturation at
         // the cool hue), not the whisper: at the ladder's
         // lightness stops that tint is what gives the surfaces
         // their dusk blue-violet read. Text keeps
@@ -663,7 +663,7 @@ impl Tokens {
         // surface stop's distance from the anchor scales by
         // the separation, so adjacent deltas widen together
         // and the ladder's order cannot invert. The dark
-        // ladder's floor is the WhatsHaven chat surface value
+        // ladder's floor is the WhatsHeaven chat surface value
         // (lightness 0.073): a deep indigo-slate, not the
         // retired near-black 0.04 floor. The authored
         // stops keep their offsets above the old base,
@@ -688,7 +688,7 @@ impl Tokens {
 
         if dark {
             // The dark surface stops are authored so the
-            // widened ladder lands on the WhatsHaven dark
+            // widened ladder lands on the WhatsHeaven dark
             // values: app (lightness 0.098), panel (0.163),
             // panel alt (0.212), with the chat at the floor
             // itself.

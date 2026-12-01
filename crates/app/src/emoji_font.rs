@@ -120,12 +120,12 @@ pub(crate) fn load_system_color_emoji() -> Option<Vec<u8>> {
             Ok(bytes) if looks_like_font(&bytes) => return Some(bytes),
             Ok(_) => {
                 eprintln!(
-                    "whatshaven: {} exists but is not a readable font, ignoring it",
+                    "whatsheaven: {} exists but is not a readable font, ignoring it",
                     path.display()
                 );
             }
             Err(e) => {
-                eprintln!("whatshaven: could not read {}: {e}", path.display());
+                eprintln!("whatsheaven: could not read {}: {e}", path.display());
             }
         }
     }
@@ -161,7 +161,7 @@ pub(crate) fn poll_lazy_install(ctx: &egui::Context) {
         LazyEmoji::NotStarted => {
             let (tx, rx) = std::sync::mpsc::channel();
             let spawned = std::thread::Builder::new()
-                .name("whatshaven-emoji-font".to_owned())
+                .name("whatsheaven-emoji-font".to_owned())
                 .spawn(move || {
                     let _ = tx.send(load_system_color_emoji());
                 });

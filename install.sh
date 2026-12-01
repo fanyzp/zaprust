@@ -1,5 +1,5 @@
 #!/bin/sh
-# WhatsHaven installer for rpm-based Linux distributions.
+# WhatsHeaven installer for rpm-based Linux distributions.
 #
 # Idempotent: running it again installs nothing twice.
 #   not installed        -> installs the latest release
@@ -19,8 +19,8 @@
 
 set -eu
 
-REPO="t3z4/whatshaven"
-RPM_NAME="whatshaven-linux-x86_64.rpm"
+REPO="t3z4/whatsheaven"
+RPM_NAME="whatsheaven-linux-x86_64.rpm"
 DOWNLOAD_BASE="https://github.com/$REPO/releases/latest/download"
 
 say() { printf '%s\n' "$*"; }
@@ -70,8 +70,8 @@ fi
 # --- current state ----------------------------------------------------
 
 installed_version=""
-if rpm -q whatshaven >/dev/null 2>&1; then
-    installed_version=$(rpm -q --qf '%{VERSION}' whatshaven)
+if rpm -q whatsheaven >/dev/null 2>&1; then
+    installed_version=$(rpm -q --qf '%{VERSION}' whatsheaven)
 fi
 
 # --- download and verify ----------------------------------------------
@@ -79,7 +79,7 @@ fi
 workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT INT TERM
 
-say "Downloading the latest WhatsHaven release..."
+say "Downloading the latest WhatsHeaven release..."
 fetch "$DOWNLOAD_BASE/$RPM_NAME" "$workdir/$RPM_NAME"
 fetch "$DOWNLOAD_BASE/SHA256SUMS" "$workdir/SHA256SUMS"
 fetch "$DOWNLOAD_BASE/SHA256SUMS.sig" "$workdir/SHA256SUMS.sig"
@@ -96,7 +96,7 @@ base64 -d "$workdir/SHA256SUMS.sig" > "$workdir/SHA256SUMS.sig.bin" 2>/dev/null 
     || die "SHA256SUMS.sig is not valid base64; refusing to install."
 openssl pkeyutl -verify -pubin -inkey "$workdir/release.pub.pem" -rawin \
     -in "$workdir/SHA256SUMS" -sigfile "$workdir/SHA256SUMS.sig.bin" >/dev/null 2>&1 \
-    || die "SHA256SUMS signature does not verify against the WhatsHaven release key; refusing to install."
+    || die "SHA256SUMS signature does not verify against the WhatsHeaven release key; refusing to install."
 say "Release signature verified."
 
 # Tolerate the full sha256sum format the core parser accepts:
@@ -120,7 +120,7 @@ release_version=$(rpm -qp --qf '%{VERSION}' "$workdir/$RPM_NAME")
 if [ -n "$installed_version" ] && [ "$installed_version" != "$release_version" ]; then
     newest=$(printf '%s\n%s\n' "$installed_version" "$release_version" | sort -V | tail -n 1)
     [ "$newest" != "$installed_version" ] \
-        || die "WhatsHaven $installed_version is installed, which is newer than the latest release $release_version. Refusing to downgrade."
+        || die "WhatsHeaven $installed_version is installed, which is newer than the latest release $release_version. Refusing to downgrade."
 fi
 
 install_pkg() {
@@ -134,24 +134,24 @@ install_pkg() {
 # --- act on the state ---------------------------------------------------
 
 if [ -z "$installed_version" ]; then
-    say "WhatsHaven is not installed. Installing $release_version..."
+    say "WhatsHeaven is not installed. Installing $release_version..."
     install_pkg
-    say "Installed WhatsHaven $release_version."
+    say "Installed WhatsHeaven $release_version."
 elif [ "$installed_version" = "$release_version" ]; then
-    say "WhatsHaven $release_version is already installed. Verifying installed files..."
-    if rpm -V whatshaven >/dev/null 2>&1; then
+    say "WhatsHeaven $release_version is already installed. Verifying installed files..."
+    if rpm -V whatsheaven >/dev/null 2>&1; then
         say "All installed files match the package. Nothing to do."
     else
         say "Some installed files differ from the package. Repairing..."
         if [ -n "$PKG_MGR" ]; then
-            $SUDO "$PKG_MGR" reinstall -y whatshaven || install_pkg
+            $SUDO "$PKG_MGR" reinstall -y whatsheaven || install_pkg
         else
             $SUDO rpm -Uvh --force "$workdir/$RPM_NAME"
         fi
-        say "Repaired WhatsHaven $release_version."
+        say "Repaired WhatsHeaven $release_version."
     fi
 else
-    say "Updating WhatsHaven $installed_version to $release_version..."
+    say "Updating WhatsHeaven $installed_version to $release_version..."
     install_pkg
-    say "Updated WhatsHaven to $release_version."
+    say "Updated WhatsHeaven to $release_version."
 fi

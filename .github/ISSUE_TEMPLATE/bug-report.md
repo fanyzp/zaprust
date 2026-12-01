@@ -1,10 +1,10 @@
 ---
 name: Bug report
-about: Something in WhatsHaven does not work as expected
+about: Something in WhatsHeaven does not work as expected
 labels: bug
 ---
 
-## WhatsHaven version
+## WhatsHeaven version
 
 <!-- The version or commit shown in Settings > About. -->
 

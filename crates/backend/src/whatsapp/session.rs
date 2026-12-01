@@ -1362,7 +1362,7 @@ pub(super) async fn run_async(
         // only, which is the library's contract.
         .with_device_props(
             whatsapp_rust::wacore::store::DevicePropsOverride::new()
-                .with_os("WhatsHaven".to_owned()),
+                .with_os("WhatsHeaven".to_owned()),
         )
         // Arrival order matters here: the callbacks below upsert
         // messages and apply their receipts, and a receipt that
@@ -1876,7 +1876,7 @@ pub(super) async fn run_async(
     // Bridge std commands into the async loop.
     let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<BackendCommand>(64);
     std::thread::Builder::new()
-        .name("whatshaven-command-bridge".to_owned())
+        .name("whatsheaven-command-bridge".to_owned())
         .spawn(move || {
             while let Ok(cmd) = commands.recv() {
                 if cmd_tx.blocking_send(cmd).is_err() {
@@ -2649,10 +2649,10 @@ pub(super) async fn run_async(
                             }
                         }
                         (None, _) => fail(
-                            "This poll cannot be voted on from WhatsHaven: its \
+                            "This poll cannot be voted on from WhatsHeaven: its \
                                           creation secret is not available. The secret \
                                           travels with the poll when it is created or \
-                                          received, and WhatsHaven keeps it with the archived \
+                                          received, and WhatsHeaven keeps it with the archived \
                                           poll; this poll's secret never reached this \
                                           device, so the poll predates the archive or the \
                                           sender's client did not include it."
@@ -2843,10 +2843,10 @@ pub(super) async fn run_async(
                             }
                         },
                         (None, _) => fail(
-                            "This event cannot be answered from WhatsHaven: its \
+                            "This event cannot be answered from WhatsHeaven: its \
                                           creation secret is not available. The secret \
                                           travels with the event when it is created or \
-                                          received, and WhatsHaven keeps it with the archived \
+                                          received, and WhatsHeaven keeps it with the archived \
                                           event; this event's secret never reached this \
                                           device, so the event predates the archive or the \
                                           sender's client did not include it."
@@ -2892,10 +2892,10 @@ pub(super) async fn run_async(
                         .cloned();
                     match cached {
                         None => fail(
-                            "This event cannot be edited from WhatsHaven: its \
+                            "This event cannot be edited from WhatsHeaven: its \
                                           creation secret is not available. The secret \
                                           travels with the event when it is created or \
-                                          received, and WhatsHaven keeps it with the archived \
+                                          received, and WhatsHeaven keeps it with the archived \
                                           event; this event's secret never reached this \
                                           device, so the event predates the archive or the \
                                           sender's client did not include it."
@@ -6048,7 +6048,7 @@ mod tests {
     #[test]
     fn logout_wipe_removes_the_session_dir_and_keeps_the_archive() {
         let root = std::env::temp_dir()
-            .join(format!("whatshaven-logout-wipe-test-{}", std::process::id()));
+            .join(format!("whatsheaven-logout-wipe-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let account = root.join("accounts").join("default");
         std::fs::create_dir_all(&account).expect("account dir");

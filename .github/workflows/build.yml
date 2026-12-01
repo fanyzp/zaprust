@@ -71,28 +71,28 @@ jobs:
           # stamps with the tilde spelling instead.
           rpm_version="${version//-/"~"}"
           mkdir -p dist
-          install -m 0755 target/release/whatshaven dist/whatshaven-linux-x86_64
+          install -m 0755 target/release/whatsheaven dist/whatsheaven-linux-x86_64
           stage="$PWD/pkgstage"
           mkdir -p "$stage/usr/bin" "$stage/usr/share/applications" \
             "$stage/usr/share/icons/hicolor/512x512/apps"
-          install -m 0755 target/release/whatshaven "$stage/usr/bin/whatshaven"
-          install -m 0644 packaging/whatshaven.desktop "$stage/usr/share/applications/whatshaven.desktop"
-          install -m 0644 packaging/icons/whatshaven-plate-512.png "$stage/usr/share/icons/hicolor/512x512/apps/whatshaven.png"
+          install -m 0755 target/release/whatsheaven "$stage/usr/bin/whatsheaven"
+          install -m 0644 packaging/whatsheaven.desktop "$stage/usr/share/applications/whatsheaven.desktop"
+          install -m 0644 packaging/icons/whatsheaven-plate-512.png "$stage/usr/share/icons/hicolor/512x512/apps/whatsheaven.png"
           mkdir -p "$PWD/rpmbuild/SPECS" "$PWD/rpmbuild/RPMS"
           sed -e "s/@VERSION@/$rpm_version/" -e "s/@ARCH@/x86_64/" \
-            -e "s|@STAGE@|$stage|" packaging/whatshaven.spec > "$PWD/rpmbuild/SPECS/whatshaven.spec"
+            -e "s|@STAGE@|$stage|" packaging/whatsheaven.spec > "$PWD/rpmbuild/SPECS/whatsheaven.spec"
           rpmbuild -bb --define "_topdir $PWD/rpmbuild" \
-            --target x86_64 "$PWD/rpmbuild/SPECS/whatshaven.spec"
-          cp "$PWD/rpmbuild/RPMS/x86_64/"*.rpm dist/whatshaven-linux-x86_64.rpm
+            --target x86_64 "$PWD/rpmbuild/SPECS/whatsheaven.spec"
+          cp "$PWD/rpmbuild/RPMS/x86_64/"*.rpm dist/whatsheaven-linux-x86_64.rpm
           ls -la dist
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: whatshaven-linux-x86_64
+          name: whatsheaven-linux-x86_64
           path: |
-            dist/whatshaven-linux-x86_64
-            dist/whatshaven-linux-x86_64.rpm
+            dist/whatsheaven-linux-x86_64
+            dist/whatsheaven-linux-x86_64.rpm
 
   windows-x86_64:
     name: windows-x86_64
@@ -129,25 +129,25 @@ jobs:
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = ' | Select-Object -First 1).Line -replace '.*"(.*)".*', '$1'
           New-Item -ItemType Directory -Force dist, setup | Out-Null
-          Copy-Item target/release/whatshaven.exe dist/whatshaven-windows-x86_64.exe
-          Copy-Item target/release/whatshaven.exe setup/whatshaven.exe
-          Copy-Item packaging/windows/whatshaven.ico setup/whatshaven.ico
-          Copy-Item packaging/windows/whatshaven.iss setup/whatshaven.iss
+          Copy-Item target/release/whatsheaven.exe dist/whatsheaven-windows-x86_64.exe
+          Copy-Item target/release/whatsheaven.exe setup/whatsheaven.exe
+          Copy-Item packaging/windows/whatsheaven.ico setup/whatsheaven.ico
+          Copy-Item packaging/windows/whatsheaven.iss setup/whatsheaven.iss
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y --no-progress
           }
-          & $iscc "/DAppVersion=$version" "/O$PWD\dist" setup/whatshaven.iss
+          & $iscc "/DAppVersion=$version" "/O$PWD\dist" setup/whatsheaven.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem dist
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: whatshaven-windows-x86_64
+          name: whatsheaven-windows-x86_64
           path: |
-            dist/whatshaven-windows-x86_64.exe
-            dist/WhatsHaven-Setup.exe
+            dist/whatsheaven-windows-x86_64.exe
+            dist/WhatsHeaven-Setup.exe
 
   release:
     name: release
@@ -208,13 +208,13 @@ jobs:
       - name: Download Linux artifact
         uses: actions/download-artifact@v4
         with:
-          name: whatshaven-linux-x86_64
+          name: whatsheaven-linux-x86_64
           path: artifacts/linux
 
       - name: Download Windows artifact
         uses: actions/download-artifact@v4
         with:
-          name: whatshaven-windows-x86_64
+          name: whatsheaven-windows-x86_64
           path: artifacts/windows
 
       - name: Stage assets, sign checksums, publish release
@@ -231,17 +231,17 @@ jobs:
           fi
           find artifacts -type f -print
           mkdir -p release
-          for f in whatshaven-linux-x86_64 whatshaven-linux-x86_64.rpm \
-              whatshaven-windows-x86_64.exe WhatsHaven-Setup.exe; do
+          for f in whatsheaven-linux-x86_64 whatsheaven-linux-x86_64.rpm \
+              whatsheaven-windows-x86_64.exe WhatsHeaven-Setup.exe; do
             src="$(find artifacts -name "$f" -type f | head -n 1)"
             test -n "$src"
             cp "$src" "release/$f"
           done
           cp install.sh release/install.sh
           ls -la release
-          (cd release && sha256sum install.sh whatshaven-linux-x86_64 \
-            whatshaven-linux-x86_64.rpm whatshaven-windows-x86_64.exe \
-            WhatsHaven-Setup.exe > SHA256SUMS)
+          (cd release && sha256sum install.sh whatsheaven-linux-x86_64 \
+            whatsheaven-linux-x86_64.rpm whatsheaven-windows-x86_64.exe \
+            WhatsHeaven-Setup.exe > SHA256SUMS)
           cat release/SHA256SUMS
           key_file="$(mktemp)"
           pub_file="$(mktemp)"
@@ -325,7 +325,7 @@ jobs:
           fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
             --title "$TAG" "${latest_args[@]}" "${notes_args[@]}" \
-            release/install.sh release/whatshaven-linux-x86_64 \
-            release/whatshaven-linux-x86_64.rpm \
-            release/whatshaven-windows-x86_64.exe release/WhatsHaven-Setup.exe \
+            release/install.sh release/whatsheaven-linux-x86_64 \
+            release/whatsheaven-linux-x86_64.rpm \
+            release/whatsheaven-windows-x86_64.exe release/WhatsHeaven-Setup.exe \
             release/SHA256SUMS release/SHA256SUMS.sig

@@ -312,7 +312,7 @@ impl App {
                     RichText::new(
                         "Last seen & online, profile photo, About, and group adds are \
                          managed on your phone in WhatsApp > Settings > Privacy. When \
-                         WhatsHaven is linked, this page shows and edits them here for real.",
+                         WhatsHeaven is linked, this page shows and edits them here for real.",
                     )
                     .size(14.0)
                     .color(rgb(t.text_secondary)),

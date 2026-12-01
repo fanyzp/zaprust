@@ -27,7 +27,7 @@ pub(crate) const TITLEBAR_H: f32 = 36.0;
 /// The bundled plate mark the titlebar paints beside the
 /// title, the same PNG the OS window icon uses.
 const TITLEBAR_ICON_BYTES: &[u8] =
-    include_bytes!("../../../packaging/icons/whatshaven-plate-256.png");
+    include_bytes!("../../../packaging/icons/whatsheaven-plate-256.png");
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -344,7 +344,7 @@ impl App {
                 painter.text(
                     egui::pos2(strip.left() + 38.0, strip.center().y),
                     egui::Align2::LEFT_CENTER,
-                    "WhatsHaven",
+                    "WhatsHeaven",
                     crate::theme::medium(12.0),
                     rgb(t.text_secondary),
                 );

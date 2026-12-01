@@ -1,4 +1,4 @@
-//! Crash-safety UI: the "WhatsHaven crashed last time" banner, the
+//! Crash-safety UI: the "WhatsHeaven crashed last time" banner, the
 //! full-report viewer, and the shared open-a-URL helper (cross-platform
 //! via the `open` crate; falls back to copying the URL + a note).
 
@@ -553,7 +553,7 @@ mod tests {
     use super::*;
     use crate::state::Args;
 
-    const URL: &str = "https://example.invalid/whatshaven-test-link";
+    const URL: &str = "https://example.invalid/whatsheaven-test-link";
 
     fn demo_app(ctx: &egui::Context) -> App {
         let mut app = App::new(Args::parse(), ctx);
@@ -637,7 +637,7 @@ mod tests {
         assert!(text.contains(&format!("App version: {}", env!("CARGO_PKG_VERSION"))), "{text}");
         assert!(text.contains("Session: mode=demo, connected=no, sync=not applicable"), "{text}");
         let url = report.issue_url();
-        assert!(url.starts_with("https://github.com/t3z4/whatshaven/issues/new?title="), "{url}");
+        assert!(url.starts_with("https://github.com/t3z4/whatsheaven/issues/new?title="), "{url}");
     }
 
     /// When the opener succeeds, nothing is copied and no

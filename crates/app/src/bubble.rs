@@ -3086,7 +3086,7 @@ pub(crate) fn message_bubble(
                 let wave_resp = ui
                     .interact(
                         wave,
-                        egui::Id::unique(("whatshaven_voice_wave", msg.id)),
+                        egui::Id::unique(("whatsheaven_voice_wave", msg.id)),
                         egui::Sense::click_and_drag(),
                     )
                     .on_hover_cursor(egui::CursorIcon::PointingHand);

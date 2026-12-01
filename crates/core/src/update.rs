@@ -161,7 +161,7 @@ fn cmp_numeric_id(a: &str, b: &str) -> Ordering {
 /// One downloadable file attached to a GitHub release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseAsset {
-    /// File name, exactly as published, e.g. `whatshaven-linux-x86_64`.
+    /// File name, exactly as published, e.g. `whatsheaven-linux-x86_64`.
     pub name: String,
     /// Direct download URL.
     pub url: String,
@@ -288,11 +288,11 @@ struct RawAsset {
 #[must_use]
 pub(crate) fn asset_name_for(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
-        ("linux", "x86_64") => Some("whatshaven-linux-x86_64"),
-        ("linux", "aarch64") => Some("whatshaven-linux-arm64"),
-        ("windows", "x86_64") => Some("whatshaven-windows-x86_64.exe"),
-        ("windows", "aarch64") => Some("whatshaven-windows-arm64.exe"),
-        ("macos", "aarch64") => Some("whatshaven-macos-arm64"),
+        ("linux", "x86_64") => Some("whatsheaven-linux-x86_64"),
+        ("linux", "aarch64") => Some("whatsheaven-linux-arm64"),
+        ("windows", "x86_64") => Some("whatsheaven-windows-x86_64.exe"),
+        ("windows", "aarch64") => Some("whatsheaven-windows-arm64.exe"),
+        ("macos", "aarch64") => Some("whatsheaven-macos-arm64"),
         _ => None,
     }
 }
@@ -450,13 +450,13 @@ pub fn classify_install_path(path: &Path) -> InstallKind {
 }
 
 /// The sibling path a replaced binary is kept at during a swap
-/// (`whatshaven` becomes `whatshaven.old`, `whatshaven.exe` becomes
-/// `whatshaven.exe.old`).
+/// (`whatsheaven` becomes `whatsheaven.old`, `whatsheaven.exe` becomes
+/// `whatsheaven.exe.old`).
 #[must_use]
 pub fn backup_path_for(current: &Path) -> PathBuf {
     let mut name = current
         .file_name()
-        .map_or_else(|| "whatshaven".to_owned(), |n| n.to_string_lossy().into_owned());
+        .map_or_else(|| "whatsheaven".to_owned(), |n| n.to_string_lossy().into_owned());
     name.push_str(".old");
     current.with_file_name(name)
 }
@@ -591,18 +591,18 @@ mod tests {
     /// the checksum file as distractors for asset selection.
     const RELEASE_FIXTURE: &str = r###"{
         "tag_name": "v0.22.0",
-        "name": "Whatshaven v0.22.0",
+        "name": "Whatsheaven v0.22.0",
         "body": "## feat:\n- One-click updates from inside the app.\n",
         "assets": [
-            { "name": "whatshaven-linux-x86_64", "browser_download_url": "https://github.com/t3z4/whatshaven/releases/download/v0.22.0/whatshaven-linux-x86_64", "size": 45952768 },
-            { "name": "whatshaven-linux-arm64", "browser_download_url": "https://github.com/t3z4/whatshaven/releases/download/v0.22.0/whatshaven-linux-arm64", "size": 44201088 },
-            { "name": "whatshaven-windows-x86_64.exe", "browser_download_url": "https://github.com/t3z4/whatshaven/releases/download/v0.22.0/whatshaven-windows-x86_64.exe", "size": 39752704 },
-            { "name": "whatshaven-windows-arm64.exe", "browser_download_url": "https://github.com/t3z4/whatshaven/releases/download/v0.22.0/whatshaven-windows-arm64.exe", "size": 34813440 },
-            { "name": "whatshaven-macos-arm64", "browser_download_url": "https://github.com/t3z4/whatshaven/releases/download/v0.22.0/whatshaven-macos-arm64", "size": 36900272 },
-            { "name": "whatshaven-linux-x86_64.deb", "browser_download_url": "https://github.com/t3z4/whatshaven/releases/download/v0.22.0/whatshaven-linux-x86_64.deb", "size": 21000000 },
-            { "name": "whatshaven-linux-x86_64.rpm", "browser_download_url": "https://github.com/t3z4/whatshaven/releases/download/v0.22.0/whatshaven-linux-x86_64.rpm", "size": 21000001 },
-            { "name": "whatshaven-linux-x86_64.AppImage", "browser_download_url": "https://github.com/t3z4/whatshaven/releases/download/v0.22.0/whatshaven-linux-x86_64.AppImage", "size": 51000000 },
-            { "name": "SHA256SUMS", "browser_download_url": "https://github.com/t3z4/whatshaven/releases/download/v0.22.0/SHA256SUMS", "size": 700 }
+            { "name": "whatsheaven-linux-x86_64", "browser_download_url": "https://github.com/t3z4/whatsheaven/releases/download/v0.22.0/whatsheaven-linux-x86_64", "size": 45952768 },
+            { "name": "whatsheaven-linux-arm64", "browser_download_url": "https://github.com/t3z4/whatsheaven/releases/download/v0.22.0/whatsheaven-linux-arm64", "size": 44201088 },
+            { "name": "whatsheaven-windows-x86_64.exe", "browser_download_url": "https://github.com/t3z4/whatsheaven/releases/download/v0.22.0/whatsheaven-windows-x86_64.exe", "size": 39752704 },
+            { "name": "whatsheaven-windows-arm64.exe", "browser_download_url": "https://github.com/t3z4/whatsheaven/releases/download/v0.22.0/whatsheaven-windows-arm64.exe", "size": 34813440 },
+            { "name": "whatsheaven-macos-arm64", "browser_download_url": "https://github.com/t3z4/whatsheaven/releases/download/v0.22.0/whatsheaven-macos-arm64", "size": 36900272 },
+            { "name": "whatsheaven-linux-x86_64.deb", "browser_download_url": "https://github.com/t3z4/whatsheaven/releases/download/v0.22.0/whatsheaven-linux-x86_64.deb", "size": 21000000 },
+            { "name": "whatsheaven-linux-x86_64.rpm", "browser_download_url": "https://github.com/t3z4/whatsheaven/releases/download/v0.22.0/whatsheaven-linux-x86_64.rpm", "size": 21000001 },
+            { "name": "whatsheaven-linux-x86_64.AppImage", "browser_download_url": "https://github.com/t3z4/whatsheaven/releases/download/v0.22.0/whatsheaven-linux-x86_64.AppImage", "size": 51000000 },
+            { "name": "SHA256SUMS", "browser_download_url": "https://github.com/t3z4/whatsheaven/releases/download/v0.22.0/SHA256SUMS", "size": 700 }
         ]
     }"###;
 
@@ -687,11 +687,11 @@ mod tests {
         assert!(mid_char.len() >= 66);
         assert!(parse_sha256sums(&mid_char).is_empty());
         // Short and garbage lines are skipped; a valid line parses.
-        let good = format!("{}  whatshaven-linux-x86_64", "b".repeat(64));
+        let good = format!("{}  whatsheaven-linux-x86_64", "b".repeat(64));
         let parsed = parse_sha256sums(&format!("short\n{mid_char}\n{good}\n"));
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].0, "b".repeat(64));
-        assert_eq!(parsed[0].1, "whatshaven-linux-x86_64");
+        assert_eq!(parsed[0].1, "whatsheaven-linux-x86_64");
     }
 
     #[test]
@@ -704,23 +704,23 @@ mod tests {
         // package file where a raw binary is wanted.
         assert_eq!(
             rel.asset_for("linux", "x86_64").map(|a| a.name.as_str()),
-            Some("whatshaven-linux-x86_64")
+            Some("whatsheaven-linux-x86_64")
         );
         assert_eq!(
             rel.asset_for("linux", "aarch64").map(|a| a.name.as_str()),
-            Some("whatshaven-linux-arm64")
+            Some("whatsheaven-linux-arm64")
         );
         assert_eq!(
             rel.asset_for("windows", "x86_64").map(|a| a.name.as_str()),
-            Some("whatshaven-windows-x86_64.exe")
+            Some("whatsheaven-windows-x86_64.exe")
         );
         assert_eq!(
             rel.asset_for("windows", "aarch64").map(|a| a.name.as_str()),
-            Some("whatshaven-windows-arm64.exe")
+            Some("whatsheaven-windows-arm64.exe")
         );
         assert_eq!(
             rel.asset_for("macos", "aarch64").map(|a| a.name.as_str()),
-            Some("whatshaven-macos-arm64")
+            Some("whatsheaven-macos-arm64")
         );
         assert!(rel.asset_for("macos", "x86_64").is_none());
         assert!(rel.asset(SHA256SUMS_ASSET).is_some());
@@ -732,15 +732,15 @@ mod tests {
     #[test]
     fn asset_url_trust_rules() {
         // The hosts GitHub actually serves releases and assets from.
-        assert!(is_trusted_download_url("https://github.com/t3z4/whatshaven/releases"));
-        assert!(is_trusted_download_url("https://api.github.com/repos/t3z4/whatshaven"));
+        assert!(is_trusted_download_url("https://github.com/t3z4/whatsheaven/releases"));
+        assert!(is_trusted_download_url("https://api.github.com/repos/t3z4/whatsheaven"));
         assert!(is_trusted_download_url("https://objects.githubusercontent.com/x"));
         assert!(is_trusted_download_url("https://release-assets.githubusercontent.com/x"));
-        assert!(is_trusted_download_url("https://github.com:443/t3z4/whatshaven"));
+        assert!(is_trusted_download_url("https://github.com:443/t3z4/whatsheaven"));
         // Plain HTTP, foreign hosts, and lookalikes are all refused.
-        assert!(!is_trusted_download_url("http://github.com/t3z4/whatshaven"));
-        assert!(!is_trusted_download_url("https://example.com/whatshaven"));
-        assert!(!is_trusted_download_url("https://github.com.evil.example/whatshaven"));
+        assert!(!is_trusted_download_url("http://github.com/t3z4/whatsheaven"));
+        assert!(!is_trusted_download_url("https://example.com/whatsheaven"));
+        assert!(!is_trusted_download_url("https://github.com.evil.example/whatsheaven"));
         assert!(!is_trusted_download_url("https://evilgithubusercontent.com/x"));
         assert!(!is_trusted_download_url("https://githubusercontent.com.evil.example/x"));
         assert!(!is_trusted_download_url("https://user@evil.example/x"));
@@ -755,7 +755,7 @@ mod tests {
         // fetch validator in `crate::net`, shared helper included.
         assert!(!is_trusted_download_url("https://evil.example\\@objects.githubusercontent.com/x"));
         assert!(!is_trusted_download_url("https://github.com\\@evil.example/x"));
-        assert!(!is_trusted_download_url("https://github.com/t3z4\\whatshaven"));
+        assert!(!is_trusted_download_url("https://github.com/t3z4\\whatsheaven"));
         // A backslash inside the fragment is never sent to a
         // server and cannot move the authority; the shared rule
         // exempts it, exactly as in `crate::net`.
@@ -765,7 +765,7 @@ mod tests {
     #[test]
     fn release_with_untrusted_asset_url_is_rejected() {
         let poisoned = RELEASE_FIXTURE.replace(
-            "https://github.com/t3z4/whatshaven/releases/download/v0.22.0/SHA256SUMS",
+            "https://github.com/t3z4/whatsheaven/releases/download/v0.22.0/SHA256SUMS",
             "http://attacker.example/SHA256SUMS",
         );
         assert!(matches!(ReleaseInfo::parse(&poisoned), Err(UpdateError::UntrustedAssetUrl)));
@@ -776,13 +776,13 @@ mod tests {
         // Signed with the release key over these exact bytes (the
         // maintainer's signing flow, packaging/RELEASE-SIGNING.md).
         const SUMS: &[u8] =
-            b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  whatshaven-linux-x86_64\n";
+            b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  whatsheaven-linux-x86_64\n";
         const SIG: &str =
-            "nCaPJ8dioVpvv7u/UFpIR/RgaEvCwS0Ei6ssr2jxfrxY0yibk8koGWks4XH7uBrVJtxrlhq5Qt0EVIGnfAm0DQ==";
+            "wSVEEfFRw6kNUueNbx1a9jxGmUTn79NNrpfq/QMVlw1CF8UXI+iEdenzhpgJM0JGpNOt84HAwcgCxZ55Pxk8Dg==";
         assert!(verify_sums_signature(SUMS, SIG));
         // Any change to the signed bytes, or a malformed signature,
         // fails closed.
-        assert!(!verify_sums_signature(b"e3b0  whatshaven-linux-x86_64\n", SIG));
+        assert!(!verify_sums_signature(b"e3b0  whatsheaven-linux-x86_64\n", SIG));
         assert!(!verify_sums_signature(SUMS, "not base64"));
         assert!(!verify_sums_signature(SUMS, ""));
     }
@@ -796,60 +796,60 @@ mod tests {
         assert!(verify_sha256(b"abc", &ABC_HASH.to_uppercase()));
         assert!(!verify_sha256(b"abd", ABC_HASH));
         let sums = format!(
-            "{ABC_HASH}  whatshaven-linux-x86_64\n\
-             e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *whatshaven-windows-x86_64.exe\n\
+            "{ABC_HASH}  whatsheaven-linux-x86_64\n\
+             e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *whatsheaven-windows-x86_64.exe\n\
              garbage line\n"
         );
         let parsed = parse_sha256sums(&sums);
         assert_eq!(parsed.len(), 2);
-        assert_eq!(expected_hash(&parsed, "whatshaven-linux-x86_64"), Some(ABC_HASH));
+        assert_eq!(expected_hash(&parsed, "whatsheaven-linux-x86_64"), Some(ABC_HASH));
         assert_eq!(
-            expected_hash(&parsed, "whatshaven-windows-x86_64.exe"),
+            expected_hash(&parsed, "whatsheaven-windows-x86_64.exe"),
             Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
         );
-        assert!(expected_hash(&parsed, "whatshaven-macos-arm64").is_none());
+        assert!(expected_hash(&parsed, "whatsheaven-macos-arm64").is_none());
     }
 
     #[test]
     fn classify_install_paths() {
         // System package locations: the app must not swap these.
         assert_eq!(
-            classify_install_path(Path::new("/usr/bin/whatshaven")),
+            classify_install_path(Path::new("/usr/bin/whatsheaven")),
             InstallKind::SystemPackage
         );
         assert_eq!(
-            classify_install_path(Path::new("/usr/local/bin/whatshaven")),
+            classify_install_path(Path::new("/usr/local/bin/whatsheaven")),
             InstallKind::SystemPackage
         );
         assert_eq!(
-            classify_install_path(Path::new("/opt/whatshaven/whatshaven")),
+            classify_install_path(Path::new("/opt/whatsheaven/whatsheaven")),
             InstallKind::SystemPackage
         );
         assert_eq!(
             classify_install_path(Path::new(
-                "/Applications/Whatshaven.app/Contents/MacOS/whatshaven"
+                "/Applications/Whatsheaven.app/Contents/MacOS/whatsheaven"
             )),
             InstallKind::SystemPackage
         );
         assert_eq!(
-            classify_install_path(Path::new(r"C:\Program Files\Whatshaven\whatshaven.exe")),
+            classify_install_path(Path::new(r"C:\Program Files\Whatsheaven\whatsheaven.exe")),
             InstallKind::SystemPackage
         );
         // User space: portable copies and AppImages keep one-click.
         assert_eq!(
-            classify_install_path(Path::new("/home/user/whatshaven")),
+            classify_install_path(Path::new("/home/user/whatsheaven")),
             InstallKind::Portable
         );
         assert_eq!(
-            classify_install_path(Path::new("/home/user/.local/bin/whatshaven")),
+            classify_install_path(Path::new("/home/user/.local/bin/whatsheaven")),
             InstallKind::Portable
         );
         assert_eq!(
-            classify_install_path(Path::new("/home/user/Apps/Whatshaven.AppImage")),
+            classify_install_path(Path::new("/home/user/Apps/Whatsheaven.AppImage")),
             InstallKind::Portable
         );
         assert_eq!(
-            classify_install_path(Path::new(r"C:\Users\user\Downloads\whatshaven.exe")),
+            classify_install_path(Path::new(r"C:\Users\user\Downloads\whatsheaven.exe")),
             InstallKind::Portable
         );
     }
@@ -857,15 +857,15 @@ mod tests {
     #[test]
     fn swap_binary_in_temp_dir() {
         let dir = std::env::temp_dir().join(format!(
-            "whatshaven-update-test-{}-{}",
+            "whatsheaven-update-test-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_nanos())
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let current = dir.join("whatshaven");
-        let staged = dir.join("download").join("whatshaven-linux-x86_64");
+        let current = dir.join("whatsheaven");
+        let staged = dir.join("download").join("whatsheaven-linux-x86_64");
         std::fs::create_dir_all(staged.parent().unwrap()).unwrap();
         std::fs::write(&current, b"old binary").unwrap();
         std::fs::write(&staged, b"new binary").unwrap();

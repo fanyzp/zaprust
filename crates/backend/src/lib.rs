@@ -1,8 +1,8 @@
-//! Backend, the WhatsApp protocol boundary of WhatsHaven.
+//! Backend, the WhatsApp protocol boundary of WhatsHeaven.
 //!
 //! The app never talks to a protocol library directly. It talks to
 //! this crate through two channels and a small vocabulary of
-//! [`BackendCommand`]s and [`BackendEvent`]s expressed in WhatsHaven's
+//! [`BackendCommand`]s and [`BackendEvent`]s expressed in WhatsHeaven's
 //! own terms (JIDs as strings, unix timestamps, plain text). No
 //! protocol-library type appears in this crate's public API, so the
 //! library can be upgraded, or replaced, behind the [`Backend`]
@@ -105,14 +105,14 @@ pub fn stored_session_exists(config: &BackendConfig) -> bool {
     std::fs::metadata(config.session_db_path()).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
-/// The platform data directory for WhatsHaven, via the `directories`
+/// The platform data directory for WhatsHeaven, via the `directories`
 /// crate (XDG on Linux, AppData on Windows, Application Support on
-/// macOS). Falls back to a `.whatshaven` folder under the current
+/// macOS). Falls back to a `.whatsheaven` folder under the current
 /// directory if the platform reports no data dir.
 #[must_use]
 pub fn data_dir() -> PathBuf {
-    let dir = directories::ProjectDirs::from("", "", "Whatshaven")
-        .map_or_else(|| PathBuf::from(".whatshaven"), |d| d.data_dir().to_path_buf());
+    let dir = directories::ProjectDirs::from("", "", "Whatsheaven")
+        .map_or_else(|| PathBuf::from(".whatsheaven"), |d| d.data_dir().to_path_buf());
     dir
 }
 
@@ -5868,7 +5868,7 @@ where
     let (evt_tx, evt_rx) = std::sync::mpsc::sync_channel::<BackendEvent>(EVENT_CHANNEL_CAPACITY);
     let sink = EventSink { tx: evt_tx, wake };
     std::thread::Builder::new()
-        .name("whatshaven-backend".to_owned())
+        .name("whatsheaven-backend".to_owned())
         .spawn(move || supervise(factory, &config, cmd_rx, sink))
         .expect("spawning the backend thread cannot fail in practice");
     BackendChannels { commands: cmd_tx, events: evt_rx }
@@ -5914,7 +5914,7 @@ fn supervise<F>(
     let pump_shared = shared.clone();
     let pump_dead = queue_dead.clone();
     let pump =
-        std::thread::Builder::new().name("whatshaven-backend-pump".to_owned()).spawn(move || {
+        std::thread::Builder::new().name("whatsheaven-backend-pump".to_owned()).spawn(move || {
             // recv_timeout, not recv: the pump must notice the dead
             // flag even while no command is arriving, so it can drop
             // the outer receiver and close the channel.
@@ -5946,7 +5946,7 @@ fn supervise<F>(
         });
     if pump.is_err() {
         sink.emit(BackendEvent::Error {
-            message: "The connection could not start. Restart WhatsHaven.".to_owned(),
+            message: "The connection could not start. Restart WhatsHeaven.".to_owned(),
         });
         return;
     }
@@ -5959,7 +5959,7 @@ fn supervise<F>(
     let drain_shared = shared.clone();
     let drain_dead = queue_dead.clone();
     let _drainer =
-        std::thread::Builder::new().name("whatshaven-backend-drain".to_owned()).spawn(move || {
+        std::thread::Builder::new().name("whatsheaven-backend-drain".to_owned()).spawn(move || {
             loop {
                 if drain_dead.load(Ordering::SeqCst) {
                     // The supervisor gave up; nothing will register a
@@ -6064,7 +6064,7 @@ fn supervise<F>(
             sink.emit(BackendEvent::Crashed { summary, restarted: false });
             sink.emit(BackendEvent::Error {
                 message: "The connection failed twice and stopped. \
-                          Restart WhatsHaven to reconnect."
+                          Restart WhatsHeaven to reconnect."
                     .to_owned(),
             });
             return;
@@ -6186,7 +6186,7 @@ mod tests {
     #[test]
     fn stored_session_probe_needs_a_nonempty_store_file() {
         let dir =
-            std::env::temp_dir().join(format!("whatshaven-probe-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("whatsheaven-probe-test-{}", std::process::id()));
         let cfg = BackendConfig {
             data_dir: dir.clone(),
             account_id: "default".to_owned(),
@@ -6266,7 +6266,7 @@ mod tests {
             let home = std::env::var("HOME").unwrap_or_default();
             panic!(
                 "auth failed: Bearer <redacted> key sk-proj-0123456789abcdef \
-                 for +62 812-3456-7890 at {home}/whatshaven/session.db"
+                 for +62 812-3456-7890 at {home}/whatsheaven/session.db"
             );
         }
     }
@@ -6289,7 +6289,7 @@ mod tests {
             if !home.is_empty() && home != "/" {
                 assert!(!summary.contains(&home), "home path leaked into the summary: {summary}");
                 assert!(
-                    summary.contains("~/whatshaven/session.db"),
+                    summary.contains("~/whatsheaven/session.db"),
                     "the home prefix should be replaced with ~: {summary}"
                 );
             }
@@ -6693,7 +6693,7 @@ mod tests {
         fn new(tag: &str) -> Self {
             static COUNTER: AtomicUsize = AtomicUsize::new(0);
             let dir = std::env::temp_dir().join(format!(
-                "whatshaven-backend-test-{tag}-{}-{}",
+                "whatsheaven-backend-test-{tag}-{}-{}",
                 std::process::id(),
                 COUNTER.fetch_add(1, Ordering::SeqCst)
             ));

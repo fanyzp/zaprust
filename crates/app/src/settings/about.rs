@@ -30,7 +30,7 @@ impl App {
                 },
                 UpdatePhase::Downloading => "Downloading the update...".to_owned(),
                 UpdatePhase::Ready => {
-                    "The update is installed. Restart WhatsHaven to finish.".to_owned()
+                    "The update is installed. Restart WhatsHeaven to finish.".to_owned()
                 }
                 UpdatePhase::Failed(e) => e.user_message(),
             };
@@ -181,7 +181,7 @@ impl App {
                             ui,
                             t,
                             "Installed by your system",
-                            "This copy came from a system package, so WhatsHaven \
+                            "This copy came from a system package, so WhatsHeaven \
                              cannot replace it by itself. Get the new version \
                              from the release page instead.",
                             control,
@@ -191,7 +191,7 @@ impl App {
                             ui,
                             t,
                             "Installed by your system",
-                            "This copy came from a system package, so WhatsHaven \
+                            "This copy came from a system package, so WhatsHeaven \
                              cannot replace it by itself. Get the new version \
                              from the release page instead.",
                             control,
@@ -250,7 +250,7 @@ impl App {
             } else {
                 "Demo mode"
             };
-            let title_w = text_w(ui, "WhatsHaven", 15.0);
+            let title_w = text_w(ui, "WhatsHeaven", 15.0);
             let control_w =
                 crate::icons::SIZE_ROW + ui.spacing().item_spacing.x + text_w(ui, mode_label, 15.0);
             let control = |ui: &mut egui::Ui| {
@@ -260,9 +260,9 @@ impl App {
                 ui.label(RichText::new(mode_label).color(rgb(t.text_secondary)));
             };
             if super::single_control_row_stacks(ui.available_width(), title_w, control_w) {
-                row_with_stacked(ui, t, "WhatsHaven", "", control);
+                row_with_stacked(ui, t, "WhatsHeaven", "", control);
             } else {
-                row_with_text_control(ui, t, "WhatsHaven", "", control);
+                row_with_text_control(ui, t, "WhatsHeaven", "", control);
             }
             divider(ui, t);
             row_hl(
@@ -369,7 +369,7 @@ impl App {
         ui.add_space(SP_4);
         group_label(ui, t, "Built with");
         settings_card(ui, t, |ui| {
-            // The main libraries WhatsHaven stands on, named
+            // The main libraries WhatsHeaven stands on, named
             // plainly: the protocol library does the WhatsApp
             // wire work, everything on screen is the app's own.
             let built_with: [(&str, &str); 7] = [
@@ -396,7 +396,7 @@ impl App {
                 ui,
                 t,
                 "Unofficial client",
-                "WhatsHaven is an unofficial client. It is not affiliated with, \
+                "WhatsHeaven is an unofficial client. It is not affiliated with, \
                  endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. \
                  \"WhatsApp\" is a trademark of its respective owner.",
                 |_| {},

@@ -78,7 +78,7 @@ impl CallAudio {
         let frames_played = Arc::new(AtomicU64::new(0));
         let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
         std::thread::Builder::new()
-            .name("whatshaven-audio-fake-in".to_owned())
+            .name("whatsheaven-audio-fake-in".to_owned())
             .spawn(move || loop {
                 if stop_rx.try_recv().is_ok() {
                     return;
@@ -90,7 +90,7 @@ impl CallAudio {
         {
             let played = frames_played.clone();
             std::thread::Builder::new()
-                .name("whatshaven-audio-fake-out".to_owned())
+                .name("whatsheaven-audio-fake-out".to_owned())
                 .spawn(move || {
                     while play_rx.recv_blocking().is_ok() {
                         played.fetch_add(1, Ordering::Relaxed);
@@ -126,7 +126,7 @@ impl CallAudio {
             let played = frames_played.clone();
             let speaker_flag = speaker.clone();
             std::thread::Builder::new()
-                .name("whatshaven-audio".to_owned())
+                .name("whatsheaven-audio".to_owned())
                 .spawn(move || {
                     audio_thread(frame_tx, play_rx, stop_rx, ready_tx, played, speaker_flag);
                 })
@@ -181,7 +181,7 @@ async fn await_ready(
 ) -> Result<(), String> {
     let (report_tx, report_rx) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
-        .name("whatshaven-audio-ready".to_owned())
+        .name("whatsheaven-audio-ready".to_owned())
         .spawn(move || {
             let report = ready_rx.recv().unwrap_or_else(|_| {
                 Err("The audio thread stopped before opening the devices.".to_owned())
@@ -300,7 +300,7 @@ fn audio_thread(
         let ring = ring.clone();
         let played = played.clone();
         std::thread::Builder::new()
-            .name("whatshaven-audio-out".to_owned())
+            .name("whatsheaven-audio-out".to_owned())
             .spawn(move || {
                 while let Ok(frame) = play_rx.recv_blocking() {
                     played.fetch_add(1, Ordering::Relaxed);
@@ -445,7 +445,7 @@ fn build_input_stream(
         cpal::SampleFormat::U16 => build!(u16, |data: &[u16], ch: usize| {
             downmix(data.iter().map(|s| (i32::from(*s) - 32_768) as i16), ch)
         }),
-        _ => return Err("The microphone uses a sample format WhatsHaven cannot read.".to_owned()),
+        _ => return Err("The microphone uses a sample format WhatsHeaven cannot read.".to_owned()),
     };
     stream.map_err(|e| format!("Microphone unavailable or permission denied: {e}"))
 }
@@ -524,7 +524,9 @@ fn build_output_stream(
         cpal::SampleFormat::I16 => build!(i16, |v: i16| v),
         cpal::SampleFormat::U16 => build!(u16, |v: i16| (i32::from(v) + 32_768) as u16),
         _ => {
-            return Err("The output device uses a sample format WhatsHaven cannot write.".to_owned())
+            return Err(
+                "The output device uses a sample format WhatsHeaven cannot write.".to_owned()
+            )
         }
     };
     stream.map_err(|e| format!("No working output device: {e}"))

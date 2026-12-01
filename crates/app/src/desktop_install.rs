@@ -3,7 +3,7 @@
 //! On Wayland the compositor cannot use the window icon the app
 //! sets at runtime: it resolves the icon from the app_id through
 //! an installed `.desktop` file and the icon theme. A packaged
-//! install ships both (see `packaging/whatshaven.spec`), but the
+//! install ships both (see `packaging/whatsheaven.spec`), but the
 //! bare release binary installs nothing, and on KDE Plasma the
 //! window then wears the compositor's generic Wayland fallback
 //! mark instead of its own icon.
@@ -17,20 +17,20 @@
 //! app from starting.
 
 /// The desktop entry for the running executable, in the exact
-/// shape `packaging/whatshaven.desktop` ships: the Icon name and
-/// the window class must stay `whatshaven` so the entry matches the
+/// shape `packaging/whatsheaven.desktop` ships: the Icon name and
+/// the window class must stay `whatsheaven` so the entry matches the
 /// app_id the window reports.
 pub(crate) fn desktop_entry(exec_path: &std::path::Path) -> String {
     format!(
         "[Desktop Entry]\n\
          Type=Application\n\
-         Name=WhatsHaven\n\
+         Name=WhatsHeaven\n\
          Comment=A fast, native WhatsApp client\n\
          Exec={}\n\
-         Icon=whatshaven\n\
+         Icon=whatsheaven\n\
          Terminal=false\n\
          Categories=Network;InstantMessaging;Chat;\n\
-         StartupWMClass=whatshaven\n",
+         StartupWMClass=whatsheaven\n",
         exec_path.display()
     )
 }
@@ -51,14 +51,14 @@ const ICON_SET_VERSION: &str = "2";
 /// marks remain the in-app assets.
 fn icon_payloads() -> [(u32, &'static [u8]); 8] {
     [
-        (16, include_bytes!("../../../packaging/icons/whatshaven-plate-16.png")),
-        (24, include_bytes!("../../../packaging/icons/whatshaven-plate-24.png")),
-        (32, include_bytes!("../../../packaging/icons/whatshaven-plate-32.png")),
-        (48, include_bytes!("../../../packaging/icons/whatshaven-plate-48.png")),
-        (64, include_bytes!("../../../packaging/icons/whatshaven-plate-64.png")),
-        (128, include_bytes!("../../../packaging/icons/whatshaven-plate-128.png")),
-        (256, include_bytes!("../../../packaging/icons/whatshaven-plate-256.png")),
-        (512, include_bytes!("../../../packaging/icons/whatshaven-plate-512.png")),
+        (16, include_bytes!("../../../packaging/icons/whatsheaven-plate-16.png")),
+        (24, include_bytes!("../../../packaging/icons/whatsheaven-plate-24.png")),
+        (32, include_bytes!("../../../packaging/icons/whatsheaven-plate-32.png")),
+        (48, include_bytes!("../../../packaging/icons/whatsheaven-plate-48.png")),
+        (64, include_bytes!("../../../packaging/icons/whatsheaven-plate-64.png")),
+        (128, include_bytes!("../../../packaging/icons/whatsheaven-plate-128.png")),
+        (256, include_bytes!("../../../packaging/icons/whatsheaven-plate-256.png")),
+        (512, include_bytes!("../../../packaging/icons/whatsheaven-plate-512.png")),
     ]
 }
 
@@ -82,13 +82,13 @@ pub(crate) fn ensure_desktop_integration() {
     let data = dirs.data_dir();
     let Ok(exec_path) = std::env::current_exe() else { return };
     let entry = desktop_entry(&exec_path);
-    let _ = write_if_changed(&data.join("applications/whatshaven.desktop"), entry.as_bytes());
+    let _ = write_if_changed(&data.join("applications/whatsheaven.desktop"), entry.as_bytes());
     for (size, bytes) in icon_payloads() {
-        let path = data.join(format!("icons/hicolor/{size}x{size}/apps/whatshaven.png"));
+        let path = data.join(format!("icons/hicolor/{size}x{size}/apps/whatsheaven.png"));
         let _ = write_if_changed(&path, bytes);
     }
     let _ = write_if_changed(
-        &data.join("icons/hicolor/.whatshaven-icon-set"),
+        &data.join("icons/hicolor/.whatsheaven-icon-set"),
         format!("{ICON_SET_VERSION}\n").as_bytes(),
     );
 }
@@ -103,11 +103,11 @@ mod tests {
     /// matches the app_id, with Exec at the running binary.
     #[test]
     fn desktop_entry_carries_the_resolution_chain() {
-        let entry = desktop_entry(Path::new("/home/user/whatshaven-linux-x86_64"));
-        assert!(entry.contains("Icon=whatshaven\n"));
-        assert!(entry.contains("StartupWMClass=whatshaven\n"));
-        assert!(entry.contains("Exec=/home/user/whatshaven-linux-x86_64\n"));
-        assert!(entry.contains("Name=WhatsHaven\n"));
+        let entry = desktop_entry(Path::new("/home/user/whatsheaven-linux-x86_64"));
+        assert!(entry.contains("Icon=whatsheaven\n"));
+        assert!(entry.contains("StartupWMClass=whatsheaven\n"));
+        assert!(entry.contains("Exec=/home/user/whatsheaven-linux-x86_64\n"));
+        assert!(entry.contains("Name=WhatsHeaven\n"));
     }
 
     /// The embedded icon payloads are the shipped rasters: PNG

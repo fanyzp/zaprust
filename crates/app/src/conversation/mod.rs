@@ -1247,7 +1247,7 @@ impl App {
         let base = export_chat::export_filename(&chat);
         let (tx, rx) = std::sync::mpsc::channel();
         let spawned =
-            std::thread::Builder::new().name("whatshaven-export".to_owned()).spawn(move || {
+            std::thread::Builder::new().name("whatsheaven-export".to_owned()).spawn(move || {
                 let result = write_export_file(&dir, &base, &markdown);
                 let _ = tx.send(result);
             });
@@ -1378,7 +1378,7 @@ fn exportable_messages(
 }
 
 /// Picks a fresh export path for `base` (e.g.
-/// "whatshaven-chat-foo.md") inside `dir`: the name gains a
+/// "whatsheaven-chat-foo.md") inside `dir`: the name gains a
 /// Unix-timestamp suffix, and if that file already exists (two
 /// exports of the same chat within one second) a counter is
 /// appended until the name is free. An earlier export is never
@@ -1705,29 +1705,29 @@ mod tests {
     fn export_paths_are_timestamped_and_never_reused() {
         // A second export of the same chat
         // must not overwrite the first.
-        let dir = export_test_dir("whatshaven-export-path-test");
+        let dir = export_test_dir("whatsheaven-export-path-test");
         std::fs::create_dir_all(&dir).unwrap();
-        let first = unique_export_path(&dir, "whatshaven-chat-foo.md", 1_700_000_000);
+        let first = unique_export_path(&dir, "whatsheaven-chat-foo.md", 1_700_000_000);
         assert_eq!(
             first.file_name().unwrap().to_string_lossy(),
-            "whatshaven-chat-foo-1700000000.md"
+            "whatsheaven-chat-foo-1700000000.md"
         );
         // The name is only taken once the file exists; a second
         // export within the same second must move on to a
         // counter suffix instead of reusing it.
         std::fs::write(&first, "one").unwrap();
-        let second = unique_export_path(&dir, "whatshaven-chat-foo.md", 1_700_000_000);
+        let second = unique_export_path(&dir, "whatsheaven-chat-foo.md", 1_700_000_000);
         assert_eq!(
             second.file_name().unwrap().to_string_lossy(),
-            "whatshaven-chat-foo-1700000000-2.md"
+            "whatsheaven-chat-foo-1700000000-2.md"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn write_export_file_lands_the_full_markdown() {
-        let dir = export_test_dir("whatshaven-export-write-test");
-        let path = write_export_file(&dir, "whatshaven-chat-foo.md", "# Chat\nhello").unwrap();
+        let dir = export_test_dir("whatsheaven-export-write-test");
+        let path = write_export_file(&dir, "whatsheaven-chat-foo.md", "# Chat\nhello").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "# Chat\nhello");
         // The temp file was renamed into place, not left behind.
         let leftovers: Vec<_> = std::fs::read_dir(&dir)

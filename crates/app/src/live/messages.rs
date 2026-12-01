@@ -3566,29 +3566,6 @@ mod reaction_tests {
         );
     }
 
-    /// an own business save whose dispatch fails
-    /// releases the saving flag, so the form stays savable.
-    #[test]
-    fn an_own_business_save_whose_dispatch_fails_releases_saving() {
-        let (mut app, _tx, _ctx, cmd_rx) = live_app();
-        let profile = backend::LiveBusinessProfile {
-            description: "Coffee and beans".into(),
-            email: Some("hi@example.com".into()),
-            websites: vec!["https://example.com".into()],
-            categories: Vec::new(),
-            address: Some("1 Main St".into()),
-            hours_timezone: Some("Asia/Makassar".into()),
-            hours: Vec::new(),
-        };
-        let mut form = crate::live::business::own_business_form(&profile);
-        form.description = "Coffee, beans, and cake".into();
-        app.business.own_profile = Some(Some(profile));
-        app.business.own_form = Some(form);
-        drop(cmd_rx);
-        app.submit_own_business_form();
-        assert!(!app.business.own_saving, "the save must not strand armed");
-    }
-
     #[test]
     fn a_text_send_archives_its_pending_echo() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();

@@ -1126,12 +1126,9 @@ impl crate::state::App {
         // member list the same way.
         self.groups.create_pending = false;
         self.groups.participant_add_awaiting = None;
-        // An own business profile save in flight and an
-        // open order dialog belonged to the ended run:
-        // their answers can never arrive now, the saving
-        // flag gates the editor's save, and the dialog's
+        // An open order dialog belonged to the ended run:
+        // its answer can never arrive now, and the dialog's
         // Loading state has no other way out.
-        self.business.own_saving = false;
         self.business.order_dialog = None;
         // Media downloads in flight belonged to the ended
         // run: their MediaSaved answers can never arrive
@@ -1269,8 +1266,6 @@ impl crate::state::App {
         // and suppress its fetch for good.
         self.business.own_profile = None;
         self.business.own_profile_failed = None;
-        self.business.own_form = None;
-        self.business.own_error = None;
         self.app_locked_now = false;
         self.lock_logout_armed = false;
         self.screen = crate::state::Screen::Connect;

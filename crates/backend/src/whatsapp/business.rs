@@ -96,6 +96,20 @@ pub(super) async fn fetch_business_profile(
         .map_err(|e| format!("Could not load the business profile: {}", error_words(&e)))
 }
 
+/// Whether the signed-in account itself is a business
+/// account: it has a business profile where a consumer
+/// account has none. An unreadable answer counts as not
+/// business, so a consumer account is never refused on a
+/// failed query.
+pub(super) async fn own_account_is_business(client: &Client) -> bool {
+    match client.pn() {
+        Some(jid) => {
+            fetch_business_profile(client, &jid).await.map(|found| found.is_some()).unwrap_or(false)
+        }
+        None => false,
+    }
+}
+
 /// Reads one page of a business's catalog.
 pub(super) async fn fetch_catalog(
     client: &Client,

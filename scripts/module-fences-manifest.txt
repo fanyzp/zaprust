@@ -1,0 +1,487 @@
+# Legacy manifest for scripts/check_modules.py.
+# RATCHET RULE: entries may only shrink or disappear. Adding an
+# entry, or raising a ceiling, requires the repository owner's
+# explicit approval. Generated once at modularization step 0;
+# afterwards edited by hand as split steps shrink the debt.
+
+# Oversize files: path, current line count (its ceiling).
+file crates/app/src/attach.rs 1563
+file crates/app/src/bubble.rs 4764
+file crates/app/src/call_ui.rs 3412
+file crates/app/src/calls.rs 1957
+file crates/app/src/channels.rs 1020
+file crates/app/src/chat_list.rs 3135
+file crates/app/src/community.rs 2174
+file crates/app/src/connect.rs 1780
+file crates/app/src/conversation/composer.rs 1844
+file crates/app/src/conversation/mod.rs 1777
+file crates/app/src/conversation/stream.rs 2559
+file crates/app/src/doodle.rs 2355
+file crates/app/src/extras.rs 1372
+file crates/app/src/live/actions.rs 2121
+file crates/app/src/live/business.rs 1621
+file crates/app/src/live/changed.rs 2491
+file crates/app/src/live/events.rs 26491
+file crates/app/src/live/media.rs 1041
+file crates/app/src/live/messages.rs 3631
+file crates/app/src/live/mod.rs 3558
+file crates/app/src/live/session.rs 3376
+file crates/app/src/markdown.rs 1118
+file crates/app/src/profile/dock.rs 1293
+file crates/app/src/profile/panel.rs 2308
+file crates/app/src/rich_ui/menus.rs 2866
+file crates/app/src/rich_ui/mod.rs 1618
+file crates/app/src/rich_ui/pickers.rs 1414
+file crates/app/src/settings/mod.rs 2342
+file crates/app/src/shell.rs 2094
+file crates/app/src/state.rs 5952
+file crates/app/src/updates.rs 2900
+file crates/app/src/video.rs 2483
+file crates/backend/src/fake.rs 9228
+file crates/backend/src/lib.rs 6853
+file crates/backend/src/whatsapp/calls.rs 1768
+file crates/backend/src/whatsapp/send.rs 1189
+file crates/backend/src/whatsapp/session.rs 6425
+file crates/backend/src/whatsapp/translate.rs 7272
+file crates/backend/src/whatsapp/util.rs 2909
+file crates/core/src/credentials.rs 1095
+file crates/core/src/model.rs 2218
+file crates/core/src/theme.rs 1881
+file crates/store/src/lib.rs 6856
+
+# Files allowed to contain `impl App` (frozen set).
+implapp crates/app/src/attach.rs
+implapp crates/app/src/business.rs
+implapp crates/app/src/call_ui.rs
+implapp crates/app/src/calls.rs
+implapp crates/app/src/channels.rs
+implapp crates/app/src/chat_list.rs
+implapp crates/app/src/community.rs
+implapp crates/app/src/connect.rs
+implapp crates/app/src/conversation/composer.rs
+implapp crates/app/src/conversation/mod.rs
+implapp crates/app/src/conversation/stream.rs
+implapp crates/app/src/crash_ui.rs
+implapp crates/app/src/debug_ui.rs
+implapp crates/app/src/demo_avatars.rs
+implapp crates/app/src/empty_states.rs
+implapp crates/app/src/extras.rs
+implapp crates/app/src/labels.rs
+implapp crates/app/src/live/actions.rs
+implapp crates/app/src/live/business.rs
+implapp crates/app/src/live/changed.rs
+implapp crates/app/src/live/events.rs
+implapp crates/app/src/live/media.rs
+implapp crates/app/src/live/messages.rs
+implapp crates/app/src/live/mod.rs
+implapp crates/app/src/live/profile.rs
+implapp crates/app/src/live/session.rs
+implapp crates/app/src/live/zip.rs
+implapp crates/app/src/lock_ui.rs
+implapp crates/app/src/motion.rs
+implapp crates/app/src/notify.rs
+implapp crates/app/src/portrait.rs
+implapp crates/app/src/profile/panel.rs
+implapp crates/app/src/rich_ui/event.rs
+implapp crates/app/src/rich_ui/interactive.rs
+implapp crates/app/src/rich_ui/menus.rs
+implapp crates/app/src/rich_ui/mod.rs
+implapp crates/app/src/rich_ui/pickers.rs
+implapp crates/app/src/rich_ui/poll.rs
+implapp crates/app/src/settings/about.rs
+implapp crates/app/src/settings/account.rs
+implapp crates/app/src/settings/appearance.rs
+implapp crates/app/src/settings/blocked.rs
+implapp crates/app/src/settings/chats.rs
+implapp crates/app/src/settings/help.rs
+implapp crates/app/src/settings/mod.rs
+implapp crates/app/src/settings/notifications.rs
+implapp crates/app/src/settings/privacy.rs
+implapp crates/app/src/settings/shortcuts.rs
+implapp crates/app/src/shell.rs
+implapp crates/app/src/shortcuts.rs
+implapp crates/app/src/spell.rs
+implapp crates/app/src/starred.rs
+implapp crates/app/src/state.rs
+implapp crates/app/src/tray.rs
+implapp crates/app/src/update.rs
+implapp crates/app/src/updates.rs
+
+# Root App struct fields (frozen set; new state goes to
+# the owning domain partition, never to root App).
+appfield screen
+appfield theme_choice
+appfield tokens
+appfield theme_fade_from
+appfield theme_fade_target
+appfield theme_fade_start
+appfield chats
+appfield preview_sources
+appfield fallback_chat
+appfield conversation
+appfield selected_chat
+appfield pending_select_chat
+appfield pending_community
+appfield filter
+appfield search
+appfield starred_search
+appfield calls
+appfield updates
+appfield composer
+appfield settings_search
+appfield qa_scroll_top
+appfield qa_scroll_to
+appfield qa_community_scroll
+appfield settings_highlight
+appfield zoom_percent
+appfield enter_sends
+appfield spell_check
+appfield spell_personal
+appfield spell_personal_text
+appfield spell_checker
+appfield spell_names_chat
+appfield replace_emoticons
+appfield animated_autoplay
+appfield keep_archived
+appfield single_pane
+appfield portrait
+appfield list_panel_pref
+appfield conversation_open
+appfield settings_page_open
+appfield settings_dest_open
+appfield settings_tab
+appfield shortcuts_open
+appfield shortcuts_page_seen
+appfield settings_painted_frame
+appfield pair_mode
+appfield pair_phone
+appfield pair_country_iso
+appfield pair_national
+appfield country_picker_open
+appfield country_search
+appfield country_anchor
+appfield connect_card_rect
+appfield pair_code_shown
+appfield account_menu_open
+appfield account_menu_open_frame
+appfield profile_anchor
+appfield notify_messages
+appfield notify_groups
+appfield notify_sound
+appfield notify_preview
+appfield read_receipts
+appfield default_ephemeral_secs
+appfield chat_doodle
+appfield media
+appfield unread_divider
+appfield scroll_bottom_requested
+appfield sent_counter
+appfield last_expiry_scan
+appfield last_expiry_reconcile
+appfield expiry_anchor
+appfield live_mode
+appfield live
+appfield live_start_error
+appfield logged_out
+appfield stored_session
+appfield restore_gate
+appfield archive_load
+appfield archive_load_gen
+appfield archive_reopen
+appfield notice
+appfield error_copied_at
+appfield crash_report
+appfield crash_details_open
+appfield crash_copied
+appfield egui_ctx
+appfield saturation
+appfield contrast
+appfield treatment_override
+appfield link_previews
+appfield link_previews_synced
+appfield privacy_state
+appfield contact_about
+appfield contact_about_requested
+appfield privacy_exception_lists
+appfield privacy_exceptions_open
+appfield protocol_ids
+appfield sender_jids
+appfield sender_msgs
+appfield unread_live
+appfield self_read_adopted
+appfield receipt_log
+appfield receipt_log_order
+appfield live_typing
+appfield live_presence
+appfield presence_watch
+appfield typing_names
+appfield groups
+appfield new_chat
+appfield business
+appfield blocked_chats
+appfield lock_code
+appfield app_lock_enabled
+appfield app_locked_now
+appfield lock_logout_armed
+appfield folder_unlocked
+appfield code_prompt
+appfield code_entry
+appfield code_entry_repeat
+appfield code_error
+appfield lock_current_entry
+appfield lock_new_entry
+appfield lock_form_error
+appfield settings_blocked_open
+appfield block_picker_open
+appfield tray_residence
+appfield quit_requested
+appfield tray_hide_notice_shown
+appfield tray
+appfield tray_last_unread
+appfield profile_form_for
+appfield ui_confirm
+appfield clear_keep_starred
+appfield contact_picker_open
+appfield add_participant_input
+appfield group_subject_edit
+appfield group_desc_edit
+appfield group_desc_edit_open
+appfield motion
+appfield anim
+appfield reaction_actors
+appfield my_reactions
+appfield pending_reactions
+appfield pending_channel_reactions
+appfield pending_stars
+appfield pending_pins
+appfield pending_keeps
+appfield pending_poll_votes
+appfield pending_event_rsvps
+appfield pending_event_edits
+appfield event_edit_draft
+appfield event_guests
+appfield pending_chat_actions
+appfield pending_lock_actions
+appfield pending_unread
+appfield pending_blocks
+appfield pending_group_info
+appfield pending_leave
+appfield pending_timers
+appfield pending_edits
+appfield pending_revokes
+appfield pending_delete_for_me
+appfield pending_clears
+appfield pending_chat_deletes
+appfield picker
+appfield recorder
+appfield add_member_open
+appfield message_info_id
+appfield reaction_picker_id
+appfield profile_open
+appfield profile_verify
+appfield my_profile
+appfield my_profile_open
+appfield joined_community_groups
+appfield synced_sticker_favorites
+appfield synced_recent_sticker_removals
+appfield community_desc_expanded
+appfield open_community
+appfield community_home_from_overview
+appfield scroll_to_message
+appfield highlight_message
+appfield highlight_started
+appfield stream_heights
+appfield stream_anchor
+appfield stream_anchor_offset
+appfield stream_anchor_chat
+appfield stream_last_offset
+appfield stream_last_viewport
+appfield stream_was_bottom
+appfield global_search
+appfield chat_search
+appfield gallery_section
+appfield disappearing_open
+appfield photo_editor
+appfield zip_gather
+appfield zip_export_rx
+appfield detached_chat
+appfield community_origin
+appfield channel_find_open
+appfield channel_search
+appfield channel_find_text
+appfield channel_found
+appfield channel_panel_notice
+appfield channel_create_open
+appfield channel_create_name
+appfield channel_create_desc
+appfield channel_create_error
+appfield channel_create_error_reportable
+appfield channel_info_for
+appfield channel_poll_for
+appfield channel_poll_question
+appfield channel_poll_options
+appfield channel_poll_multiple
+appfield community_create_open
+appfield community_create_name
+appfield community_create_error
+appfield community_link_picker_open
+appfield community_subgroup_name
+appfield session_communities
+appfield chat_parents
+appfield filter_memo
+appfield starred_memo
+appfield session_announcements
+appfield header_menu_open
+appfield pending_notifications
+appfield event_queue
+appfield event_batch
+appfield export_rx
+appfield staged_send
+appfield bubble_menu
+appfield menu_choice
+appfield text_selection
+appfield selection_chat
+appfield selection_drag
+appfield forward_from
+appfield typing_sent_for
+appfield debug
+appfield notify_snapshot
+appfield update
+
+# Oversize functions: path, name, current line count.
+bigfn crates/app/src/attach.rs draw_photo_editor 142
+bigfn crates/app/src/attach.rs editor_preview 184
+bigfn crates/app/src/business.rs draw_order_dialog 160
+bigfn crates/app/src/call_ui.rs draw_call_overlay 860
+bigfn crates/app/src/call_ui.rs draw_invite_picker 140
+bigfn crates/app/src/calls.rs draw_call_picker 214
+bigfn crates/app/src/calls.rs draw_calls_panel 240
+bigfn crates/app/src/calls.rs draw_calls_panel_portrait 123
+bigfn crates/app/src/calls.rs draw_link_create_dialog 139
+bigfn crates/app/src/calls.rs draw_link_join_dialog 118
+bigfn crates/app/src/channels.rs draw_channel_info_dialog 162
+bigfn crates/app/src/channels.rs draw_channel_poll_composer 121
+bigfn crates/app/src/channels.rs draw_channels_panel 229
+bigfn crates/app/src/chat_list.rs draw_chat_list 1163
+bigfn crates/app/src/chat_list.rs draw_global_search_results 111
+bigfn crates/app/src/chat_list.rs refresh_global_search 102
+bigfn crates/app/src/community.rs draw_communities_panel 246
+bigfn crates/app/src/community.rs draw_community_home 304
+bigfn crates/app/src/connect.rs connect_code_panel 162
+bigfn crates/app/src/connect.rs connect_status_line 111
+bigfn crates/app/src/connect.rs draw_account_menu 297
+bigfn crates/app/src/connect.rs draw_connect 106
+bigfn crates/app/src/connect.rs draw_country_picker 147
+bigfn crates/app/src/conversation/mod.rs draw_chat_search_strip 179
+bigfn crates/app/src/conversation/mod.rs draw_conversation 433
+bigfn crates/app/src/conversation/mod.rs draw_header_menu 347
+bigfn crates/app/src/conversation/stream.rs build_stream_prepass 132
+bigfn crates/app/src/crash_ui.rs draw_banners_impl 204
+bigfn crates/app/src/crash_ui.rs draw_crash_details 119
+bigfn crates/app/src/debug_ui.rs trace_event 214
+bigfn crates/app/src/doodle.rs build_stamps 199
+bigfn crates/app/src/doodle.rs draw_glyph 1222
+bigfn crates/app/src/empty_states.rs draw_conversation_placeholder 274
+bigfn crates/app/src/extras.rs apply_settings_document 151
+bigfn crates/app/src/extras.rs expire_disappearing_messages 253
+bigfn crates/app/src/extras.rs poll_workers 113
+bigfn crates/app/src/labels.rs draw_label_editor 112
+bigfn crates/app/src/labels.rs draw_label_picker 142
+bigfn crates/app/src/labels.rs draw_labels_panel 227
+bigfn crates/app/src/live/actions.rs new_chat_contacts 113
+bigfn crates/app/src/live/events.rs a_poll_vote_snapshot_from_an_ended_session_cannot_roll_back_the_next_session 161
+bigfn crates/app/src/live/events.rs a_receipt_after_an_archive_refresh_and_a_paging_refill_advances_the_preview_ticks 101
+bigfn crates/app/src/live/events.rs a_second_event_edit_whose_predecessor_confirmed_keeps_its_rollback 138
+bigfn crates/app/src/live/events.rs an_event_edit_beyond_the_mirror_inside_a_batch_moves_the_preview 133
+bigfn crates/app/src/live/events.rs an_event_edit_followed_in_the_same_batch_by_an_older_upsert_keeps_the_edited_preview 120
+bigfn crates/app/src/live/events.rs an_event_edit_followed_in_the_same_batch_by_an_upsert_of_the_edited_message_keeps_the_edited_preview 126
+bigfn crates/app/src/live/events.rs an_event_edit_of_the_newest_message_moves_the_preview 117
+bigfn crates/app/src/live/events.rs an_event_edit_snapshot_from_a_crashed_run_cannot_roll_back_the_restarted_run 161
+bigfn crates/app/src/live/events.rs an_event_edit_snapshot_from_an_ended_session_cannot_roll_back_the_next_session 165
+bigfn crates/app/src/live/events.rs an_event_rsvp_snapshot_from_an_ended_session_cannot_roll_back_the_next_session 182
+bigfn crates/app/src/live/events.rs apply_chat_upsert 387
+bigfn crates/app/src/live/events.rs apply_event 3145
+bigfn crates/app/src/live/events.rs apply_sender_named 135
+bigfn crates/app/src/live/events.rs catalog_and_product_image_loads_in_flight_at_session_end_are_released 143
+bigfn crates/app/src/live/events.rs channel_info_dialog_keeps_the_follower_sample_on_screen 125
+bigfn crates/app/src/live/events.rs finish_event_batch 890
+bigfn crates/app/src/live/events.rs media_fetches_in_flight_at_a_crash_are_released_and_refetchable 108
+bigfn crates/app/src/live/events.rs media_fetches_in_flight_at_session_end_are_released_and_refetchable 124
+bigfn crates/app/src/live/events.rs participant_add_refresh_dispatch_failure_strands_nothing 125
+bigfn crates/app/src/live/events.rs poll_backend 207
+bigfn crates/app/src/live/events.rs two_failed_event_edits_restore_the_original_event_fields 134
+bigfn crates/app/src/live/events.rs verified_badge_requires_the_top_tier 122
+bigfn crates/app/src/live/messages.rs apply_message_upsert 795
+bigfn crates/app/src/live/mod.rs to_kind 176
+bigfn crates/app/src/live/profile.rs mark_selected_chat_read 102
+bigfn crates/app/src/live/replay.rs archive_load_replay 134
+bigfn crates/app/src/live/session.rs finish_purges_stranded_expired_rows_from_the_archive 102
+bigfn crates/app/src/live/session.rs send_backend_outcome 1021
+bigfn crates/app/src/live/session.rs start_live 285
+bigfn crates/app/src/lock_ui.rs draw_code_prompt 152
+bigfn crates/app/src/lock_ui.rs draw_lock_screen 118
+bigfn crates/app/src/markdown.rs parse_mentions 101
+bigfn crates/app/src/profile/panel.rs draw_profile_dock 1809
+bigfn crates/app/src/recorder.rs start 191
+bigfn crates/app/src/rich_ui/event.rs draw_event_form_popup 112
+bigfn crates/app/src/rich_ui/menus.rs draw_context_menu 523
+bigfn crates/app/src/rich_ui/menus.rs draw_create_group_dialog 106
+bigfn crates/app/src/rich_ui/menus.rs draw_menu_choice 175
+bigfn crates/app/src/rich_ui/menus.rs draw_message_info 125
+bigfn crates/app/src/rich_ui/menus.rs draw_new_chat_panel 184
+bigfn crates/app/src/rich_ui/menus.rs draw_rich_menu 172
+bigfn crates/app/src/rich_ui/mod.rs apply_reaction 164
+bigfn crates/app/src/rich_ui/mod.rs draw_ui_confirm 217
+bigfn crates/app/src/rich_ui/pickers.rs draw_forward_picker 166
+bigfn crates/app/src/rich_ui/pickers.rs draw_picker 102
+bigfn crates/app/src/rich_ui/pickers.rs picker_stickers_tab 192
+bigfn crates/app/src/settings/about.rs page_about 178
+bigfn crates/app/src/settings/about.rs updates_section 220
+bigfn crates/app/src/settings/appearance.rs page_appearance 135
+bigfn crates/app/src/settings/blocked.rs page_blocked 231
+bigfn crates/app/src/settings/chats.rs page_chats 139
+bigfn crates/app/src/settings/help.rs page_help 117
+bigfn crates/app/src/settings/mod.rs settings_panel_body 103
+bigfn crates/app/src/settings/notifications.rs page_notifications 102
+bigfn crates/app/src/settings/privacy.rs lock_code_section 147
+bigfn crates/app/src/settings/privacy.rs page_privacy 376
+bigfn crates/app/src/shell.rs draw_photo_viewer 557
+bigfn crates/app/src/shell.rs draw_rail 137
+bigfn crates/app/src/shell.rs draw_titlebar 155
+bigfn crates/app/src/shell.rs ui 208
+bigfn crates/app/src/shortcuts.rs handle_shortcuts 178
+bigfn crates/app/src/starred.rs draw_starred_panel 279
+bigfn crates/app/src/state.rs new 660
+bigfn crates/app/src/state.rs parse 302
+bigfn crates/app/src/theme.rs apply_visuals 112
+bigfn crates/app/src/theme.rs font_definitions 135
+bigfn crates/app/src/updates.rs draw_status_composer 174
+bigfn crates/app/src/updates.rs draw_status_viewer 563
+bigfn crates/app/src/updates.rs updates_content 273
+bigfn crates/backend/examples/pair_harness.rs main 142
+bigfn crates/backend/examples/pair_harness.rs summarize 104
+bigfn crates/backend/src/fake.rs community_management_round_trip 110
+bigfn crates/backend/src/fake.rs demo_script 153
+bigfn crates/backend/src/fake.rs group_long_tail_surface_is_scripted 179
+bigfn crates/backend/src/fake.rs scripted_chats 302
+bigfn crates/backend/src/fake.rs scripted_easter_egg_messages 168
+bigfn crates/backend/src/fake.rs scripted_group_messages 133
+bigfn crates/backend/src/fake.rs scripted_messages 231
+bigfn crates/backend/src/fake.rs scripted_stress_messages 530
+bigfn crates/backend/src/whatsapp/calls.rs handle_call_event 111
+bigfn crates/backend/src/whatsapp/translate.rs structured_text 5333
+bigfn crates/backend/src/whatsapp/translate.rs translate_special 172
+bigfn crates/backend/tests/contract.rs invite_link_approval_and_join_requests_flow_through_the_fake 160
+bigfn crates/camera/src/lib.rs negotiate 110
+bigfn crates/core/src/model.rs demo_chats 119
+bigfn crates/core/src/model.rs demo_conversation 131
+bigfn crates/core/src/model.rs demo_messages_for 238
+bigfn crates/core/src/theme.rs dynamic_treated 169
+bigfn crates/store/src/lib.rs corrupt_payload_rows_degrade_per_row_and_fail_loudly_on_write 1693
+bigfn crates/store/src/lib.rs migrate 414
+bigfn crates/store/src/lib.rs write_message 275
+
+# Legacy ui-kit seed dependency references: path, pattern.
+# Removed at step 4 (ui-kit extraction).
+uidep crates/app/src/motion.rs crate::state
+uidep crates/app/src/widgets/buttons.rs crate::state

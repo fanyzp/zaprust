@@ -1,0 +1,136 @@
+# MODULES.md: module map, ownership, and boundary rules
+
+This document is the ownership contract for the WhatsHaven codebase.
+One feature = one module = one owner. A change names its owning
+module; a module's files are the only files its owner edits, plus
+the small shared registries listed below, by appending at the
+marked points only.
+
+The boundaries are enforced mechanically by
+`scripts/check-modules.sh` (see "Fences" below) and, from
+modularization step 10, by CI. Rules here are not conventions: if a
+rule has a fence, the fence failing means the change does not land.
+
+## Layers and dependency direction
+
+Imports flow downward only. A module may use `core`, `ui-kit`,
+`backend::contract`, and the shared `Effect` type. A feature module
+never imports another feature module.
+
+| Layer | Crate / area | May depend on |
+|---|---|---|
+| 0 | `crates/core` (model, theme tokens + generator, filter, crash, update) | nothing in the workspace |
+| 1 | `crates/store` (schema, messages, chats, search, media, settings_kv) | `core` |
+| 2 | `crates/backend` contract (`contract/`) | `core` |
+| 2 | `crates/backend` whatsapp + fake implementations | contract, `core`, the vendored library |
+| 3 | `crates/ui-kit` (widgets, icons, doodle, emoji font, motion) | `core`, egui only |
+| 4 | `crates/app` feature modules (below) | all of the above, via contract |
+| 5 | `crates/features/*` (export-chat, stickers) | `core` |
+
+`ui-kit` is pure drawing: functions take a painter/ui, the theme
+tokens, and plain view data, and return an optional action. It never
+sees `App`, session state, or the backend.
+
+## App feature modules (layer 4)
+
+| Module | Owns (surface) | State partition | Gate command |
+|---|---|---|---|
+| `shell/` | rail, titlebar, layout (fixed list width, mobile mode), destination router, effect execution | `ShellState` | `cargo test -p app shell::` |
+| `chatlist/` | list header, filter chips, rows, archived row | `ChatListState` | `cargo test -p app chatlist::` |
+| `conversation/` | message stream, `bubble/` (text, media, poll, voice, system), composer | `ConversationState` | `cargo test -p app conversation::` |
+| `panels/status.rs` | Status panel | `PanelState` | `cargo test -p app panels::` |
+| `panels/channels.rs` | Channels panel | `PanelState` | `cargo test -p app panels::` |
+| `panels/communities.rs` | Communities panel | `PanelState` | `cargo test -p app panels::` |
+| `panels/calls.rs` | Calls panel | `PanelState` (view), `CallState` (live call) | `cargo test -p app panels::` |
+| `panels/starred.rs` | Starred panel | `PanelState` | `cargo test -p app panels::` |
+| `panels/gallery.rs` | Media gallery overlay | `PanelState`, `MediaState` | `cargo test -p app panels::` |
+| `settings/` | one file per settings section; `mod.rs` is registry + panel shell only | `SettingsState` | `cargo test -p app settings::` |
+| `profile/` | profile panel, contact dock, disappearing messages, business card | `PanelState` | `cargo test -p app profile::` |
+| `live/` | session lifecycle, event handlers per domain in `live/events/`, actions, message model | `SessionState` | `cargo test -p app live::` |
+| `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray.rs`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
+
+Until the split steps land, several modules still live in their
+pre-split files (`chat_list.rs`, `shell.rs`, `bubble.rs`,
+`updates.rs`, `live/events.rs`, `state.rs`); the migration sequence
+in the modularization spec moves them step by step. Ownership above
+already applies to those files by surface.
+
+Shared registries (the only intended meeting points; append-only,
+at the marked location, never restructure another owner's entries):
+the settings section registry in `settings/mod.rs`, the destination
+router in `shell/router.rs`, and the `Effect` enum in
+`shell/effects.rs`.
+
+## Interface rules
+
+1. A feature module mutates only its own domain state partition.
+   Reading another domain's state goes through a query method the
+   owning domain exposes; writing another domain's fields is
+   forbidden.
+2. Cross-domain effects travel as typed `Effect` values returned to
+   the shell, which executes them. Feature code never calls another
+   feature module's functions directly. (The `Effect` enum arrives
+   at modularization step 2; from that step the fence checks that
+   feature modules do not import each other.)
+3. No new `impl App` blocks. Feature logic is free functions or
+   `impl` on the domain state struct:
+   `fn draw(state: &mut ChatListState, svc: &Services, t: &Tokens, ui) -> Vec<Effect>`.
+4. `ui-kit` knows nothing about `App`, `Services`, or the backend.
+5. Locale strings are per domain: `crates/app/locales/<domain>.toml`
+   (from step 1). Adding a key edits the domain's own file only.
+6. New `.rs` files over 1,000 lines (production) or 2,500 lines
+   (dedicated test files) cannot land; see the fences. A file over
+   1,500 lines must carry a split plan in this document.
+
+## Fences (scripts/check-modules.sh)
+
+Run locally and in CI. Exit code 1 with named violations when any
+fence fails.
+
+| Fence | Rule | Number |
+|---|---|---|
+| File length | production `.rs` ceiling | 1,000 lines |
+| File length | dedicated test file ceiling | 2,500 lines |
+| Function length | new function ceiling (brace count; clippy is the backstop) | 100 lines |
+| Function length | clippy `too_many_lines`, denied via workspace lints | threshold in `clippy.toml` |
+| Function complexity | clippy `cognitive_complexity`, denied via workspace lints | threshold in `clippy.toml` |
+| `impl App` | allowed only in the frozen legacy manifest set | shrink-only |
+| Root `App` fields | allowed only in the frozen baseline field list; new state goes to the owning domain partition | shrink-only |
+| Oversize legacy files/functions | per-entry ceilings in `scripts/module-fences-manifest.txt` | shrink-only |
+| Dependency direction | ui-kit seed files (widgets, icons, doodle, emoji_font, anim, motion) must not reference state, live, shell, or feature modules; once `crates/ui-kit` exists, its dependencies are restricted to the allowlist in `scripts/module-fences.conf` | allowlist |
+
+RATCHET RULE (owner directive): every number above, every
+threshold in `clippy.toml`, and every ceiling in the manifest may
+only ever decrease. `scripts/check-modules.sh --ratchet <base-ref>`
+verifies this against a base commit and runs in CI from step 10.
+Loosening any limit requires the repository owner's explicit
+approval.
+
+Tightening schedule: each modularization split step lowers the
+clippy thresholds to the new measured maximum of the tree and
+removes or lowers the manifest entries for the files it split. By
+step 10 the legacy manifest is expected to hold only entries for
+code no step owned, each with a named split plan here.
+
+## Legacy debt at step 0 (measured on the nui base)
+
+- 43 production/test files over their ceiling, the largest
+  `crates/app/src/live/events.rs` at 26,491 lines (split: step 2),
+  `crates/app/src/state.rs` at 5,952 (step 3), `crates/app/src/bubble.rs`
+  at 4,764 (step 5), `crates/backend/src/lib.rs` at 6,853,
+  `crates/backend/src/whatsapp/translate.rs` at 7,272, and
+  `crates/backend/src/fake.rs` at 9,228 (step 8),
+  `crates/store/src/lib.rs` at 6,856 (step 9).
+- 56 files contain `impl App` blocks (frozen set in the manifest;
+  the count includes the path-qualified `impl crate::state::App`
+  form used across `live/` and `motion.rs`, which a plain text
+  search undercounts).
+- The root `App` struct carries 238 fields (frozen set in the
+  manifest; partitioned at step 3).
+- Functions over 100 lines: 131 by the fence's brace-count measure,
+  the largest `draw_profile_dock` at about 1,809 lines (frozen
+  per-function ceilings in the manifest; split with their owning
+  steps).
+- Two legacy ui-kit seed dependency references (manifest `uidep`
+  entries): `widgets/buttons.rs` test code and `motion.rs` read
+  `crate::state`; both are removed at step 4.

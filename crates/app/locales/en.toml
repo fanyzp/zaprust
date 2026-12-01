@@ -32,6 +32,7 @@
 "nav.updates" = "Updates"
 
 # ---- updates (status) ----
+"updates.title" = "Status"
 "updates.empty" = "No status updates yet"
 "updates.my_status" = "My status"
 "updates.add_prompt" = "Add a status"
@@ -46,6 +47,14 @@
 "updates.demo_note" = "Test mode: the status is kept on this device only."
 "updates.viewed" = "Viewed updates"
 "updates.muted" = "Muted updates"
+"updates.hidden" = "Hidden"
+"updates.show" = "Show"
+"updates.hide" = "Hide"
+"updates.share_title" = "Share status"
+"updates.share_subtitle" = "Share updates with your contacts"
+"updates.text_status" = "Text status"
+"updates.photo_video" = "Photo and video"
+"updates.status_privacy" = "Status privacy"
 "updates.mute" = "Mute status updates"
 "updates.unmute" = "Unmute status updates"
 "updates.count" = "{count} updates"

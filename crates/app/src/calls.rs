@@ -1,8 +1,9 @@
 //! Calls panel: the call history as a LEFT panel (the WhatsApp
 //! / Telegram pattern for secondary lists), while the
 //! conversation stays on the right. One row paradigm serves
-//! the panel and portrait alike: a header with a back chevron,
-//! the title and a labelled New call primary button; the All /
+//! the panel and portrait alike: a header with the shared
+//! panel title, its kebab and the full green circle for a new
+//! call; the All /
 //! Missed chip strip; the panel's search; a "Recent"
 //! section label; and rows with the contact's avatar and name
 //! (missed calls in the danger color), a direction glyph with
@@ -29,9 +30,8 @@
 //! calls complete), the scripted demo log in demo mode. The
 //! two never mix.
 
-use crate::state::{App, Screen};
+use crate::state::App;
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_SECTION};
-use core::filter::ChatFilter;
 use core::model::{CallDirection, CallEntry, CallKind, Chat, ChatKind};
 use eframe::egui::{self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
@@ -545,7 +545,6 @@ impl App {
         let nav_inset = self.nav_scroll_inset();
         let source_empty = source.is_empty();
         let mut open: Option<(u64, CallKind)> = None;
-        let mut back = false;
         let mut new_call = false;
         let panel = self
             .list_panel(root)
@@ -555,45 +554,96 @@ impl App {
                     .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
             .show(root, |ui| {
-                // Header: back to the chat list, the title, and
-                // the New call primary button at the right edge:
-                // the screen's primary action takes the house
-                // primary button language with its label showing,
-                // not a bare glyph. In portrait mode the back
-                // chevron goes away: the bottom navigation bar
-                // is the way between tabs.
+                // Header: the shared panel treatment, the
+                // destination title at semibold 22, the kebab,
+                // and the full green circle for a new call, the
+                // reference panel's construction. The kebab
+                // carries the new call door again plus the call
+                // link actions in live mode. Navigation between
+                // destinations is the rail's job, so no back
+                // chevron rides here.
+                let mut kebab_new_call = false;
+                let mut kebab_create_link = false;
+                let mut kebab_join_link = false;
                 ui.horizontal(|ui| {
-                    if !self.portrait
-                        && crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::ChevronLeft,
-                            28.0,
-                            &crate::i18n::t("common.back"),
-                            None,
-                        )
-                        .clicked()
-                    {
-                        back = true;
-                    }
-                    ui.label(
-                        RichText::new(crate::i18n::t("nav.calls"))
-                            .font(crate::theme::medium(15.0))
-                            .color(rgb(t.text_primary)),
-                    );
+                    crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.calls"));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::widgets::button(
+                        if crate::widgets::green_circle_button(
                             ui,
                             t,
+                            "calls_header_new",
+                            crate::icons::Icon::AddCall,
                             &crate::i18n::t("calls.new_call"),
-                            crate::widgets::Btn::Primary,
-                        )
-                        .clicked()
-                        {
+                        ) {
                             new_call = true;
                         }
+                        ui.add_space(SP_1);
+                        let kebab = crate::widgets::panel_kebab(
+                            ui,
+                            t,
+                            &crate::i18n::t("conversation.more_options"),
+                        );
+                        egui::Popup::menu(&kebab)
+                            .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
+                            .width(220.0)
+                            .show(|ui| {
+                                if crate::widgets::menu_item_icon(
+                                    ui,
+                                    t,
+                                    Some(crate::icons::Icon::Phone),
+                                    &crate::i18n::t("calls.new_call"),
+                                    None,
+                                )
+                                .clicked()
+                                {
+                                    kebab_new_call = true;
+                                    ui.close();
+                                }
+                                if self.live_mode {
+                                    if crate::widgets::menu_item_icon(
+                                        ui,
+                                        t,
+                                        Some(crate::icons::Icon::Link),
+                                        &crate::i18n::t("call.create_link"),
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        kebab_create_link = true;
+                                        ui.close();
+                                    }
+                                    if crate::widgets::menu_item_icon(
+                                        ui,
+                                        t,
+                                        Some(crate::icons::Icon::Link),
+                                        &crate::i18n::t("call.join_link"),
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        kebab_join_link = true;
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        crate::anim::stock_popup_enter(
+                            ui.ctx(),
+                            egui::Popup::default_response_id(&kebab),
+                            kebab.rect.center(),
+                        );
                     });
                 });
+                if kebab_new_call {
+                    new_call = true;
+                }
+                if kebab_create_link {
+                    self.calls.link_create_open = true;
+                    self.calls.link_created = None;
+                }
+                if kebab_join_link {
+                    self.calls.link_join_open = true;
+                    self.calls.link_preview = None;
+                }
                 ui.add_space(SP_2);
                 // The All / Missed filter as a chip row, the
                 // same strip portrait uses.
@@ -697,10 +747,6 @@ impl App {
                 );
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
-        if back {
-            self.screen = Screen::Chats;
-            self.filter = ChatFilter::All;
-        }
         if new_call {
             self.calls.picker_search.clear();
             self.calls.picker_open = true;

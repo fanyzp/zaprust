@@ -32,6 +32,7 @@
 "nav.updates" = "Updates"
 
 # ---- updates (status) ----
+"updates.title" = "Status"
 "updates.empty" = "No status updates yet"
 "updates.my_status" = "My status"
 "updates.add_prompt" = "Add a status"
@@ -46,6 +47,14 @@
 "updates.demo_note" = "Test mode: the status is kept on this device only."
 "updates.viewed" = "Viewed updates"
 "updates.muted" = "Muted updates"
+"updates.hidden" = "Hidden"
+"updates.show" = "Show"
+"updates.hide" = "Hide"
+"updates.share_title" = "Share status"
+"updates.share_subtitle" = "Share updates with your contacts"
+"updates.text_status" = "Text status"
+"updates.photo_video" = "Photo and video"
+"updates.status_privacy" = "Status privacy"
 "updates.mute" = "Mute status updates"
 "updates.unmute" = "Unmute status updates"
 "updates.count" = "{count} updates"
@@ -122,6 +131,7 @@
 
 # ---- channels ----
 "channels.find_by_link" = "Find by invite link"
+"channels.search_hint" = "Search"
 "channels.find_hint" = "Paste a channel invite link or code"
 "channels.find_action" = "Find channel"
 "channels.create" = "New channel"

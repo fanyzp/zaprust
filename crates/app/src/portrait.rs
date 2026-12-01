@@ -162,7 +162,7 @@ impl App {
     /// pill itself is the only surface and the screens render
     /// full-height underneath it. The pill is a content-hugging
     /// capsule (width capped and centered, full-round ends)
-    /// filled a full ladder rung above the ground, carried by
+    /// filled with the rail's surface token, carried by
     /// its soft shadow and the specular top edge alone. No
     /// hairline ring: the design standard gives floating
     /// surfaces their edge from value and shadow, not from an
@@ -376,7 +376,8 @@ struct BottomTab<'a> {
 
 /// One bottom navigation tab, painted inside its slot of the
 /// floating bar: the icon on a filled pill while selected
-/// (the reference bar's dark accent lozenge), the label under
+/// (the rail's selected treatment: the top ladder rung with
+/// the glyph in the primary tone), the label under
 /// it (semibold while selected), an unread count pill at the
 /// icon's top right in the chat row badge's language, or the
 /// unviewed dot where the tab's state is a marker, not a
@@ -415,10 +416,15 @@ fn bottom_tab(
     // the hover or pressed wash while those run.
     let mut glyph_bg = crate::theme::glass_bar_fill(t);
     if selected {
-        // The selected pill: the accent pulled most of the way
-        // toward the panel, the reference bar's filled dark
-        // lozenge, with the bright accent glyph on it.
-        glyph_bg = rgb(core::theme::mix(t.accent, t.bg_panel, 0.70));
+        // The selected pill: the rail's selected language, a
+        // filled pill on the ladder's top rung (the bg_search
+        // token stepped a touch toward the ink, the rail
+        // button's exact fill), with the glyph in the primary
+        // text tone. The accent survives only in the tab's
+        // badge and dot markers, the rail's semantics. The
+        // glyph background follows the same fill so knocked-out
+        // details open onto the pill the user sees.
+        glyph_bg = rgb(core::theme::mix(t.bg_search, t.text_primary, 0.03));
         ui.painter().rect_filled(
             pill,
             CornerRadius::same((pill.height() / 2.0).round() as u8),
@@ -453,7 +459,7 @@ fn bottom_tab(
             );
         }
     }
-    let color = if selected { rgb(t.accent) } else { rgb(t.text_secondary) };
+    let color = if selected { rgb(t.text_primary) } else { rgb(t.text_secondary) };
     crate::icons::draw(
         ui.painter(),
         icon,

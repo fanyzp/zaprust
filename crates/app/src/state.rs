@@ -1037,6 +1037,12 @@ pub(crate) struct UpdatesState {
     /// `BackendCommand::SetStatusMute`; this set is the session
     /// mirror the feed groups by, kept like `viewed` beside it.
     pub(crate) status_muted: std::collections::HashSet<String>,
+    /// The muted authors' rows are expanded under the feed's
+    /// Hidden row: the reference panel files muted authors
+    /// behind that one row with a Show action, and the rows
+    /// themselves appear only once it is used. Session-only,
+    /// like the mute mirror beside it.
+    pub(crate) muted_expanded: bool,
     /// My status privacy audience mode: `contacts`, `except`
     /// or `share_with`, adopted from the account's synced
     /// status-privacy record (see `App::apply_privacy_state`)
@@ -3153,6 +3159,10 @@ pub(crate) struct App {
     pub(crate) community_origin: Option<u64>,
     /// The Channels panel's find-by-invite form is open.
     pub(crate) channel_find_open: bool,
+    /// The Channels panel's search pill text: filters the
+    /// followed channel rows by name, the native panel's
+    /// search construction.
+    pub(crate) channel_search: String,
     /// The find-by-invite form's input (a link or a bare code).
     pub(crate) channel_find_text: String,
     /// The channel the last invite lookup found, shown as a
@@ -3531,6 +3541,7 @@ impl App {
                 mine: Vec::new(),
                 viewed: std::collections::HashSet::new(),
                 status_muted: std::collections::HashSet::new(),
+                muted_expanded: false,
                 status_privacy_mode: "contacts".to_owned(),
                 status_privacy_list: Vec::new(),
                 status_privacy_synced: false,
@@ -3883,6 +3894,7 @@ impl App {
             detached_chat: None,
             community_origin: None,
             channel_find_open: false,
+            channel_search: String::new(),
             channel_find_text: String::new(),
             channel_found: None,
             channel_panel_notice: None,

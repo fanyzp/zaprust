@@ -1,9 +1,14 @@
 //! Updates screen: the status surface. Its structure follows
-//! the reference layout in every mode: the title, a My Status
-//! row (my avatar with an add badge, the row title, and a
-//! subtitle that reflects the real state), a "Recent updates"
-//! section, and the feed of other people's statuses under it,
-//! split into recent and viewed like the reference client.
+//! the reference layout in every mode: the title with its
+//! kebab and outline plus circle, a My Status row (my avatar
+//! with an add badge, the row title, and a subtitle that
+//! reflects the real state), a "Recent updates" section, and
+//! the feed of other people's statuses under it, split into
+//! recent and viewed like the reference client, with muted
+//! authors filed behind the one Hidden row and its Show
+//! action. In two-pane mode the right side is the Status
+//! destination's own share placeholder, not the generic
+//! conversation placeholder.
 //!
 //! What is real here is dictated by how statuses move: the
 //! pinned protocol library posts text, photo and video
@@ -26,7 +31,7 @@
 //! family, opened from a feed row or from My Status.
 
 use crate::state::{App, Notice, PhotoFetchState, StagedStatusMedia, StatusEntry, StatusViewer};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_4};
 use eframe::egui::{self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
 /// A status's lifetime: it leaves the feed 24 hours after it
@@ -98,7 +103,97 @@ impl App {
             )
             .show(root, |ui| self.updates_content(ui, true));
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
-        self.draw_conversation_placeholder(root);
+        self.draw_status_placeholder(root);
+    }
+
+    /// The Status destination's own right side, per the native
+    /// catalogue: the grey status glyph, the "Share status"
+    /// title and one subtitle line, then two dark circular
+    /// actions (text status, photo and video). Both actions are
+    /// real: text opens the composer, photo and video runs the
+    /// composer's media picker and opens the composer on the
+    /// staged file. The surface is the right side's ladder rung
+    /// (the rail token), not the chat ground.
+    fn draw_status_placeholder(&mut self, root: &mut egui::Ui) {
+        let t = self.tokens();
+        let mut text_status = false;
+        let mut media_status = false;
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
+            root,
+            |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space((ui.available_height() * 0.30).max(0.0));
+                    let (glyph_rect, _) = ui.allocate_exact_size(Vec2::splat(72.0), Sense::hover());
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::Status,
+                        glyph_rect.center(),
+                        72.0,
+                        rgb(t.text_faint),
+                        rgb(t.bg_app),
+                    );
+                    ui.add_space(SP_3);
+                    ui.label(
+                        RichText::new(crate::i18n::t("updates.share_title"))
+                            .size(28.0)
+                            .color(rgb(t.text_primary)),
+                    );
+                    ui.add_space(SP_1);
+                    ui.label(
+                        RichText::new(crate::i18n::t("updates.share_subtitle"))
+                            .size(14.0)
+                            .color(rgb(t.text_secondary)),
+                    );
+                    ui.add_space(SP_4);
+                    ui.horizontal(|ui| {
+                        ui.add_space((ui.available_width() / 2.0 - 76.0).max(0.0));
+                        for (icon, key) in [
+                            (crate::icons::Icon::Edit, "updates.text_status"),
+                            (crate::icons::Icon::Image, "updates.photo_video"),
+                        ] {
+                            ui.vertical(|ui| {
+                                let (rect, resp) =
+                                    ui.allocate_exact_size(Vec2::splat(56.0), Sense::click());
+                                ui.painter().circle_filled(rect.center(), 28.0, rgb(t.bg_search));
+                                crate::icons::draw(
+                                    ui.painter(),
+                                    icon,
+                                    rect.center(),
+                                    24.0,
+                                    rgb(t.text_primary),
+                                    rgb(t.bg_search),
+                                );
+                                ui.add_space(SP_1);
+                                ui.label(
+                                    RichText::new(crate::i18n::t(key))
+                                        .size(12.0)
+                                        .color(rgb(t.text_secondary)),
+                                );
+                                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                    if key == "updates.text_status" {
+                                        text_status = true;
+                                    } else {
+                                        media_status = true;
+                                    }
+                                }
+                            });
+                            ui.add_space(SP_3);
+                        }
+                    });
+                });
+            },
+        );
+        if text_status {
+            self.updates.composer_open = true;
+            self.updates.error = None;
+        }
+        if media_status {
+            self.pick_status_media();
+            if self.updates.staged.is_some() {
+                self.updates.composer_open = true;
+                self.updates.error = None;
+            }
+        }
     }
 
     /// The Updates content, shared by the panel and the
@@ -111,11 +206,75 @@ impl App {
         let t = self.tokens();
         let now = self.status_now();
         self.prune_statuses();
-        ui.label(
-            RichText::new(crate::i18n::t("nav.updates"))
-                .font(crate::theme::semibold(19.0))
-                .color(rgb(t.text_primary)),
-        );
+        // Header: the shared panel treatment (destination
+        // title at semibold 22), the kebab, and the outline
+        // plus circle that opens the status composer, the
+        // reference panel's construction. The kebab carries
+        // the composer's door again plus Status privacy, which
+        // lives on the Settings privacy page.
+        let mut header_composer = false;
+        let mut header_privacy = false;
+        ui.horizontal(|ui| {
+            crate::widgets::panel_title(ui, t, &crate::i18n::t("updates.title"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if crate::widgets::outline_plus_circle(
+                    ui,
+                    t,
+                    "status_header_plus",
+                    &crate::i18n::t("updates.composer_title"),
+                ) {
+                    header_composer = true;
+                }
+                ui.add_space(SP_1);
+                let kebab = crate::widgets::panel_kebab(
+                    ui,
+                    t,
+                    &crate::i18n::t("conversation.more_options"),
+                );
+                egui::Popup::menu(&kebab)
+                    .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
+                    .width(220.0)
+                    .show(|ui| {
+                        if crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Plus),
+                            &crate::i18n::t("updates.composer_title"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            header_composer = true;
+                            ui.close();
+                        }
+                        if crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Lock),
+                            &crate::i18n::t("updates.status_privacy"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            header_privacy = true;
+                            ui.close();
+                        }
+                    });
+                crate::anim::stock_popup_enter(
+                    ui.ctx(),
+                    egui::Popup::default_response_id(&kebab),
+                    kebab.rect.center(),
+                );
+            });
+        });
+        if header_composer {
+            self.updates.composer_open = true;
+            self.updates.error = None;
+        }
+        if header_privacy {
+            self.screen = crate::state::Screen::Settings;
+            self.conversation_open = false;
+        }
         ui.add_space(SP_2);
         // The My Status row: my avatar with the add badge, the
         // title, and the state subtitle. The badge zone opens
@@ -254,25 +413,59 @@ impl App {
                 FeedRowAction::None => {}
             }
         }
-        // Muted authors file under their own section, like the
-        // reference client: their updates stay reachable, but
-        // they never surface as recent or carry the unviewed
-        // ring there.
-        let mut muted_header_shown = false;
-        for row in rows.iter().filter(|r| r.muted) {
-            if !muted_header_shown {
-                ui.add_space(SP_3);
+        // Muted authors file behind the one Hidden row, like
+        // the reference client: the row carries the green Show
+        // action, and the muted rows themselves appear only
+        // once it is used (Show becomes Hide while expanded).
+        // Muted updates never surface as recent or carry the
+        // unviewed ring there.
+        let muted_rows: Vec<&FeedRow> = rows.iter().filter(|r| r.muted).collect();
+        if !muted_rows.is_empty() {
+            ui.add_space(SP_3);
+            let mut toggle_muted = false;
+            ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(crate::i18n::t("updates.muted"))
+                    RichText::new(crate::i18n::t("updates.hidden"))
                         .font(crate::theme::medium(14.0))
                         .color(rgb(t.text_secondary)),
                 );
-                muted_header_shown = true;
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let action = crate::i18n::t(if self.updates.muted_expanded {
+                        "updates.hide"
+                    } else {
+                        "updates.show"
+                    });
+                    if ui
+                        .add(
+                            egui::Label::new(
+                                RichText::new(action.to_uppercase())
+                                    .font(crate::theme::medium(13.0))
+                                    .color(rgb(t.accent)),
+                            )
+                            .sense(Sense::click()),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        toggle_muted = true;
+                    }
+                });
+            });
+            if toggle_muted {
+                self.updates.muted_expanded = !self.updates.muted_expanded;
             }
-            match self.feed_row(ui, row, now) {
-                FeedRowAction::Open => open = Some((row.author_jid.clone(), row.open_index)),
-                FeedRowAction::ToggleMute => mute_toggle = Some(row.author_jid.clone()),
-                FeedRowAction::None => {}
+            if self.updates.muted_expanded {
+                for row in muted_rows {
+                    match self.feed_row(ui, row, now) {
+                        FeedRowAction::Open => {
+                            open = Some((row.author_jid.clone(), row.open_index));
+                        }
+                        FeedRowAction::ToggleMute => {
+                            mute_toggle = Some(row.author_jid.clone());
+                        }
+                        FeedRowAction::None => {}
+                    }
+                }
             }
         }
         if let Some(author) = mute_toggle {

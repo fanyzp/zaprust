@@ -1251,7 +1251,6 @@ impl App {
             }
         }
         let mut open: Option<u64> = None;
-        let mut back = false;
         let mut create_new = false;
         let panel = self
             .list_panel(root)
@@ -1261,28 +1260,26 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
             .show(root, |ui| {
+                // Header: the shared panel treatment, the
+                // destination's title at semibold 22 and the
+                // outline plus circle that opens the create
+                // flow (the same flow the New community lead row
+                // opens), the reference panel's construction.
+                // Navigation between destinations is the rail's
+                // (or the bottom bar's) job, so no back chevron
+                // rides here.
                 ui.horizontal(|ui| {
-                    // In portrait mode the back chevron goes
-                    // away: the bottom navigation bar is the way
-                    // between tabs.
-                    if !self.portrait
-                        && icon_button(
+                    crate::widgets::panel_title(ui, t, &crate::i18n::t("communities.title"));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if crate::widgets::outline_plus_circle(
                             ui,
                             t,
-                            crate::icons::Icon::ChevronLeft,
-                            28.0,
-                            &crate::i18n::t("common.back"),
-                            None,
-                        )
-                        .clicked()
-                    {
-                        back = true;
-                    }
-                    ui.label(
-                        RichText::new(crate::i18n::t("communities.title"))
-                            .font(crate::theme::semibold(19.0))
-                            .color(rgb(t.text_primary)),
-                    );
+                            "communities_header_plus",
+                            &crate::i18n::t("community.new"),
+                        ) {
+                            create_new = true;
+                        }
+                    });
                 });
                 ui.add_space(SP_3);
                 crate::widgets::show_scroll_area(
@@ -1456,10 +1453,6 @@ impl App {
             self.community_create_open = true;
         }
         self.draw_create_community_dialog(root.ctx());
-        if back {
-            self.screen = crate::state::Screen::Chats;
-            self.filter = core::filter::ChatFilter::All;
-        }
         if let Some(id) = open {
             // The panel stays; the home opens in the content
             // area and its back affordance returns the content

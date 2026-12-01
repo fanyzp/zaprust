@@ -267,13 +267,13 @@ pub(crate) fn glass_panel_fill(t: Tokens) -> Color32 {
     popup_fill(t)
 }
 
-/// The portrait pill bar's fill: a full ladder rung above the
-/// panel ground it floats over (bg_panel_alt, not the half step
-/// the stacked panels use), so the pill reads as a bright
-/// capsule hovering over the screen instead of a wide slab of
-/// the panel itself. Same near-opaque alpha as the panels.
+/// The portrait pill bar's fill: the rail's surface token
+/// (bg_app), the ladder rung the rail and the right side rest
+/// on, one step above the panel ground the bar floats over.
+/// The bar is the rail's portrait form, so it wears the rail's
+/// surface, not the card rung the stacked panels use.
 pub(crate) fn glass_bar_fill(t: Tokens) -> Color32 {
-    card_fill(t)
+    rgb(t.bg_app)
 }
 
 /// The one horizontal inset for left list panels (Chats and its

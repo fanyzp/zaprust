@@ -199,10 +199,22 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "keyboard shortcut ctrl alt shift u unread",
     },
     SettingEntry {
+        id: "shortcut_mute",
+        tab: "Shortcuts",
+        title_en: "Mute",
+        keywords: "keyboard shortcut ctrl alt shift m mute",
+    },
+    SettingEntry {
         id: "shortcut_archive",
         tab: "Shortcuts",
         title_en: "Archive chat",
         keywords: "keyboard shortcut ctrl alt shift e archive",
+    },
+    SettingEntry {
+        id: "shortcut_pin",
+        tab: "Shortcuts",
+        title_en: "Pin chat",
+        keywords: "keyboard shortcut ctrl alt shift p pin",
     },
     SettingEntry {
         id: "shortcut_search",
@@ -211,10 +223,22 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "keyboard shortcut ctrl alt slash search",
     },
     SettingEntry {
+        id: "shortcut_search_chat",
+        tab: "Shortcuts",
+        title_en: "Search chat",
+        keywords: "keyboard shortcut ctrl shift f search chat",
+    },
+    SettingEntry {
         id: "shortcut_new_chat",
         tab: "Shortcuts",
         title_en: "New chat",
         keywords: "keyboard shortcut ctrl alt n",
+    },
+    SettingEntry {
+        id: "shortcut_next_chat",
+        tab: "Shortcuts",
+        title_en: "Next chat",
+        keywords: "keyboard shortcut ctrl alt shift bracket",
     },
     SettingEntry {
         id: "shortcut_prev_chat",
@@ -229,16 +253,34 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "keyboard shortcut escape close",
     },
     SettingEntry {
+        id: "shortcut_new_group",
+        tab: "Shortcuts",
+        title_en: "New group",
+        keywords: "keyboard shortcut ctrl alt shift n group",
+    },
+    SettingEntry {
         id: "shortcut_profile_about",
         tab: "Shortcuts",
         title_en: "Profile and About",
         keywords: "keyboard shortcut ctrl alt p profile about",
     },
     SettingEntry {
+        id: "shortcut_voice_speed_up",
+        tab: "Shortcuts",
+        title_en: "Increase voice speed",
+        keywords: "keyboard shortcut shift period voice speed",
+    },
+    SettingEntry {
         id: "shortcut_voice_speed_down",
         tab: "Shortcuts",
         title_en: "Decrease voice speed",
         keywords: "keyboard shortcut shift comma voice speed",
+    },
+    SettingEntry {
+        id: "shortcut_open_settings",
+        tab: "Shortcuts",
+        title_en: "Settings",
+        keywords: "keyboard shortcut ctrl alt comma settings",
     },
     SettingEntry {
         id: "shortcut_emoji_panel",
@@ -253,70 +295,10 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "keyboard shortcut ctrl alt s sticker",
     },
     SettingEntry {
-        id: "shortcut_mute",
-        tab: "Shortcuts",
-        title_en: "Mute",
-        keywords: "keyboard shortcut ctrl alt shift m mute",
-    },
-    SettingEntry {
-        id: "shortcut_pin",
-        tab: "Shortcuts",
-        title_en: "Pin chat",
-        keywords: "keyboard shortcut ctrl alt shift p pin",
-    },
-    SettingEntry {
-        id: "shortcut_search_chat",
-        tab: "Shortcuts",
-        title_en: "Search chat",
-        keywords: "keyboard shortcut ctrl shift f search chat",
-    },
-    SettingEntry {
-        id: "shortcut_next_chat",
-        tab: "Shortcuts",
-        title_en: "Next chat",
-        keywords: "keyboard shortcut ctrl alt shift bracket",
-    },
-    SettingEntry {
-        id: "shortcut_new_group",
-        tab: "Shortcuts",
-        title_en: "New group",
-        keywords: "keyboard shortcut ctrl alt shift n group",
-    },
-    SettingEntry {
-        id: "shortcut_voice_speed_up",
-        tab: "Shortcuts",
-        title_en: "Increase voice speed",
-        keywords: "keyboard shortcut shift period voice speed",
-    },
-    SettingEntry {
-        id: "shortcut_open_settings",
-        tab: "Shortcuts",
-        title_en: "Settings",
-        keywords: "keyboard shortcut ctrl alt comma settings",
-    },
-    SettingEntry {
-        id: "shortcut_extended_search",
-        tab: "Shortcuts",
-        title_en: "Extended search",
-        keywords: "keyboard shortcut alt k extended search",
-    },
-    SettingEntry {
         id: "shortcut_lock_app",
         tab: "Shortcuts",
         title_en: "Lock app",
         keywords: "keyboard shortcut ctrl alt l lock",
-    },
-    SettingEntry {
-        id: "shortcut_block",
-        tab: "Shortcuts",
-        title_en: "Block chat",
-        keywords: "keyboard shortcut ctrl shift b block",
-    },
-    SettingEntry {
-        id: "shortcut_send_ptt",
-        tab: "Shortcuts",
-        title_en: "Send PTT",
-        keywords: "keyboard shortcut ctrl enter ptt voice",
     },
     SettingEntry {
         id: "shortcut_chat_info",
@@ -325,10 +307,22 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "keyboard shortcut alt i info",
     },
     SettingEntry {
+        id: "shortcut_block",
+        tab: "Shortcuts",
+        title_en: "Block chat",
+        keywords: "keyboard shortcut ctrl shift b block",
+    },
+    SettingEntry {
         id: "shortcut_attach_options",
         tab: "Shortcuts",
         title_en: "Open attachment options",
         keywords: "keyboard shortcut alt a attachment",
+    },
+    SettingEntry {
+        id: "shortcut_send_ptt",
+        tab: "Shortcuts",
+        title_en: "Send PTT",
+        keywords: "keyboard shortcut ctrl enter ptt voice",
     },
     SettingEntry {
         id: "shortcut_edit_last",

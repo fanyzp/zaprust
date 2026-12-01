@@ -53,10 +53,6 @@ impl App {
                 self.shortcuts_open = true;
             }
         });
-        ui.add_space(SP_2);
-        ui.label(
-            RichText::new(crate::i18n::t("shortcuts.note")).size(12.0).color(rgb(t.text_faint)),
-        );
     }
 
     /// The Keyboard shortcuts modal: a dim over the app, a
@@ -160,9 +156,12 @@ impl App {
     }
 }
 
-/// The dialog's two-column row block: the first half of the
-/// rows fills the left column, the rest the right, the
-/// reference dialog's reading order.
+/// The dialog's two-column row block. The table is in the
+/// reference dialog's row-major order, so the rows deal out
+/// across the columns one row at a time: even rows down the
+/// left column, odd rows down the right, and each visual row
+/// pairs a left entry with the right entry native puts next
+/// to it.
 fn shortcut_columns(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -170,12 +169,9 @@ fn shortcut_columns(
     motion: crate::motion::MotionSetting,
     rows: &[&Shortcut],
 ) {
-    let half = rows.len().div_ceil(2);
     ui.columns(2, |cols| {
-        for (col, chunk) in cols.iter_mut().zip([&rows[..half], &rows[half..]]) {
-            for shortcut in chunk {
-                shortcut_row(col, t, hl, motion, shortcut);
-            }
+        for (i, shortcut) in rows.iter().enumerate() {
+            shortcut_row(&mut cols[i % 2], t, hl, motion, shortcut);
         }
     });
 }
@@ -194,7 +190,7 @@ fn shortcut_row(
     // dialog's scroll bar, which floats over the content's
     // right edge.
     let (rect, _) = ui.allocate_exact_size(
-        Vec2::new((ui.available_width() - 12.0).max(0.0), 40.0),
+        Vec2::new((ui.available_width() - 12.0).max(0.0), 45.0),
         Sense::hover(),
     );
     paint_highlight(ui, hl, motion, shortcut.id, rect, t);

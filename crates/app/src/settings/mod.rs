@@ -917,8 +917,13 @@ impl App {
     /// bubble over a large own avatar. The bubble carries
     /// the profile's about line (the existing status text)
     /// when one is set, and the native placeholder line
-    /// otherwise. The whole block is the profile editor's
-    /// entry point, like the native avatar tap.
+    /// otherwise. The whole block is the account surface's
+    /// entry point: it opens the account modal (My Profile,
+    /// connection, log out, quit), the door the old profile
+    /// header row carried, so every account action stays
+    /// reachable from the panel. The opening frame is
+    /// recorded so the modal's outside-click check does not
+    /// read this click as a dismissal.
     fn settings_avatar_block(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let about = self.my_profile.about.trim();
         let bubble_text = if about.is_empty() {
@@ -971,7 +976,8 @@ impl App {
             t,
         );
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            self.open_my_profile();
+            self.account_menu_open = true;
+            self.account_menu_open_frame = Some(ui.ctx().cumulative_frame_nr());
         }
     }
 

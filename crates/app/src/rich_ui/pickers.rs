@@ -1218,10 +1218,11 @@ mod tests {
     /// tests in menus.rs).
     fn picker_app(ctx: &egui::Context) -> App {
         crate::theme::install_fonts(ctx);
-        let mut app = App::new(Args::parse(), ctx);
-        // App::new may have attempted a real live start
-        // against this machine's data dir; the test owns the
-        // state from here and wants the plain demo roster.
+        // The test constructor keeps App::new out of live
+        // mode, so no real session starts against this
+        // machine's data dir; the test owns the state from
+        // here and wants the plain demo roster.
+        let mut app = App::new(Args::for_test(), ctx);
         app.live = None;
         app.live_mode = false;
         app.motion = crate::motion::MotionSetting::Off;

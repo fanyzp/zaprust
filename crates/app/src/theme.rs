@@ -635,5 +635,31 @@ pub(crate) fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefin
         egui::FontFamily::Name("whatshaven-material-filled".into()),
         vec!["whatshaven-material-filled".to_owned()],
     );
+    // WhatsApp's own WDS icons for the five glyphs Material does
+    // not carry (Status, Channels, Communities, new chat, chats),
+    // compiled from the verbatim WDS SVGs in packaging/wds/ by
+    // packaging/wds-icons.py: the resting (outline) instance
+    // here, the filled instance below, mirroring the Material
+    // pair (see icons.rs).
+    fonts.font_data.insert(
+        "whatshaven-wds".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/wds.ttf"
+        ))),
+    );
+    fonts.families.insert(
+        egui::FontFamily::Name("whatshaven-wds".into()),
+        vec!["whatshaven-wds".to_owned()],
+    );
+    fonts.font_data.insert(
+        "whatshaven-wds-filled".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/wds-filled.ttf"
+        ))),
+    );
+    fonts.families.insert(
+        egui::FontFamily::Name("whatshaven-wds-filled".into()),
+        vec!["whatshaven-wds-filled".to_owned()],
+    );
     fonts
 }

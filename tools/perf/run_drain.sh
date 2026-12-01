@@ -9,7 +9,7 @@
 set -eu
 export CARGO_TARGET_DIR="${1:-$PWD/target-properf}"
 cargo test -p store --release --test perf_drain_bench --no-run
-BIN=$(ls "$CARGO_TARGET_DIR"/release/deps/perf_drain_bench-* | grep -v '\.d$' | head -1)
+BIN=$(find "$CARGO_TARGET_DIR/release" -name 'perf_drain_bench-*' -type f ! -name '*.d' | head -1)
 echo "bench binary: $BIN"
 for n in 20000 100000; do
     for variant in disk tmpfs; do

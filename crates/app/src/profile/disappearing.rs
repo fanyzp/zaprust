@@ -16,7 +16,7 @@
 use crate::icons::Icon;
 use crate::theme::{rgb, SP_2, SP_3, SP_4};
 use core::theme::Tokens;
-use eframe::egui::{self, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Vec2};
 
 /// Clicks gathered while the panel renders, applied by the
 /// dock after the draw.
@@ -30,43 +30,60 @@ pub(super) struct DisappearingActions {
     pub open_settings: bool,
 }
 
-/// The clock-and-bubbles illustration: a green clock disc
-/// with two hands, pale bubbles drifting off its left, and a
-/// pale speech bubble on its right, painted flat like the
-/// native artwork.
-fn illustration(ui: &mut egui::Ui, t: Tokens) {
+/// The native clock-and-bubbles artwork, as a raster asset.
+/// Pictorial artwork ships as a raster derived from the
+/// native reference (owner ruling, 1 Dec 2026): this PNG was
+/// extracted from the native disappearing-messages panel
+/// screenshot, its panel background removed by edge flood
+/// fill with the edge pixels decontaminated, tightly trimmed,
+/// and stored at twice the size it is displayed at below.
+/// Hand-drawn shape reconstructions of the artwork are not
+/// an acceptable substitute. The native light treatment of
+/// this artwork is not evidenced anywhere, so the same asset
+/// is shown on light tokens too (UNVERIFIED).
+const ILLUSTRATION_BYTES: &[u8] = include_bytes!("../../assets/disappearing-messages.png");
+
+/// The size the illustration is displayed at, in points: the
+/// stored asset is exactly twice this in each dimension.
+const ILLUSTRATION_SIZE: Vec2 = Vec2::new(208.0, 90.0);
+
+/// The illustration texture, decoded once and kept for the
+/// life of the app, through the same include-bytes plus
+/// load-texture path as the brand mark. A decode failure
+/// yields no artwork rather than an improvised substitute.
+fn illustration_texture(ctx: &egui::Context) -> Option<egui::TextureId> {
+    thread_local! {
+        static ILLUSTRATION: std::cell::RefCell<Option<Option<egui::TextureHandle>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    ILLUSTRATION.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(image::load_from_memory(ILLUSTRATION_BYTES).ok().map(|img| {
+                let rgba = img.to_rgba8();
+                let size = [rgba.width() as usize, rgba.height() as usize];
+                let color = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                ctx.load_texture("disappearing-messages", color, egui::TextureOptions::LINEAR)
+            }));
+        }
+        slot.as_ref().and_then(|inner| inner.as_ref().map(|h| h.id()))
+    })
+}
+
+/// The clock-and-bubbles illustration, centred in the same
+/// slot the panel has always given it.
+fn illustration(ui: &mut egui::Ui, _t: Tokens) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 108.0), Sense::hover());
-    let painter = ui.painter();
-    let accent = rgb(t.accent);
-    let pale = rgb(core::theme::mix(t.accent, core::theme::Rgb(0xFF, 0xFF, 0xFF), 0.78));
-    let cx = rect.center().x;
-    let cy = rect.center().y;
-    // Speech bubble behind the clock's right side.
-    let bubble =
-        Rect::from_min_max(Pos2::new(cx + 18.0, cy - 26.0), Pos2::new(cx + 88.0, cy + 18.0));
-    painter.rect_filled(bubble, CornerRadius::same(10), pale);
-    painter.rect_filled(
-        Rect::from_min_max(Pos2::new(cx + 18.0, cy + 8.0), Pos2::new(cx + 34.0, cy + 30.0)),
-        CornerRadius::same(3),
-        pale,
-    );
-    // Bubbles drifting off the left.
-    painter.circle_filled(Pos2::new(cx - 78.0, cy - 18.0), 5.0, pale);
-    painter.circle_filled(Pos2::new(cx - 64.0, cy - 30.0), 8.0, pale);
-    painter.circle_filled(Pos2::new(cx - 52.0, cy + 16.0), 13.0, pale);
-    painter.circle_filled(Pos2::new(cx - 34.0, cy + 28.0), 9.0, pale);
-    // The clock disc.
-    let clock = Pos2::new(cx, cy);
-    painter.circle_filled(clock, 34.0, accent);
-    // Hour dots at the quarter points.
-    for (dx, dy) in [(0.0, -26.0), (26.0, 0.0), (0.0, 26.0), (-26.0, 0.0)] {
-        painter.circle_filled(Pos2::new(clock.x + dx, clock.y + dy), 2.2, rgb(t.bg_panel));
+    if let Some(tex) = illustration_texture(ui.ctx()) {
+        let art = Rect::from_center_size(rect.center(), ILLUSTRATION_SIZE);
+        ui.painter().image(
+            tex,
+            art,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
     }
-    // Hands: up and to the right, in the panel colour.
-    let hand = Stroke::new(3.5_f32, rgb(t.bg_panel));
-    painter.line_segment([clock, Pos2::new(clock.x, clock.y - 19.0)], hand);
-    painter.line_segment([clock, Pos2::new(clock.x + 13.0, clock.y + 9.0)], hand);
 }
 
 /// The panel body: back row and title, illustration,
@@ -147,4 +164,35 @@ pub(super) fn disappearing_panel_body(
                 .color(rgb(t.text_secondary)),
         );
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ILLUSTRATION_BYTES, ILLUSTRATION_SIZE};
+
+    /// The shipped asset is the extracted native artwork: it
+    /// decodes, it is stored at exactly twice its display
+    /// size, and its corners are fully transparent, which is
+    /// what proves the panel background was removed rather
+    /// than baked in as a dark rectangle.
+    #[test]
+    fn illustration_asset_is_a_trimmed_transparent_raster_at_twice_display_size() {
+        let img = image::load_from_memory(ILLUSTRATION_BYTES)
+            .expect("the illustration asset decodes")
+            .to_rgba8();
+        assert_eq!(
+            (img.width(), img.height()),
+            ((ILLUSTRATION_SIZE.x * 2.0) as u32, (ILLUSTRATION_SIZE.y * 2.0) as u32),
+            "the asset is stored at twice its display size"
+        );
+        for (x, y) in [
+            (0, 0),
+            (img.width() - 1, 0),
+            (0, img.height() - 1),
+            (img.width() - 1, img.height() - 1),
+        ] {
+            assert_eq!(img.get_pixel(x, y).0[3], 0, "corner ({x}, {y}) is transparent");
+        }
+        assert!(img.pixels().any(|p| p.0[3] == 255), "the artwork itself is opaque somewhere");
+    }
 }

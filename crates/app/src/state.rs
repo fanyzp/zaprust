@@ -1499,8 +1499,9 @@ pub(crate) enum NewChatStep {
 /// when the roster already holds the person's chat (a click
 /// selects it directly); otherwise the click resolves the
 /// number through the lookup path. `phone` carries the
-/// number's digits when known (the row's subtitle and the
-/// lookup input); it is empty for a roster chat whose address
+/// number's digits when known (the search's number match
+/// and the lookup input; the row itself shows the name
+/// only); it is empty for a roster chat whose address
 /// the session has not reported.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct NewChatContact {
@@ -1508,10 +1509,13 @@ pub(crate) struct NewChatContact {
     pub(crate) name: String,
     /// The person's phone number digits, when known.
     pub(crate) phone: String,
-    /// The person's @username, when the model carries one
-    /// (the app model currently has no username source, so
-    /// this is empty in practice; the picker search matches
-    /// it whenever a future source fills it).
+    /// The person's @username, when the model carries one.
+    /// No source exists in the backend model today: a saved
+    /// contact is carried as JID, name and alternate JIDs
+    /// only (`backend::SavedContact`), and the session keeps
+    /// them as a JID-to-name map, so every constructor leaves
+    /// this empty; the picker search matches it whenever a
+    /// future source fills it.
     pub(crate) username: String,
     /// The roster chat to select on click, when one exists.
     pub(crate) chat_id: Option<u64>,

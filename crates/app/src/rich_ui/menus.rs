@@ -1613,6 +1613,7 @@ impl App {
             ui,
             t,
             crate::icons::Icon::GroupAdd,
+            crate::icons::SIZE_MENU,
             &crate::i18n::t("chats.new_group"),
         ) {
             *open_group = true;
@@ -1620,15 +1621,23 @@ impl App {
         if new_chat_action_row(
             ui,
             t,
-            crate::icons::Icon::Person,
+            crate::icons::Icon::PersonAdd,
+            crate::icons::SIZE_MENU,
             &crate::i18n::t("chats.new_contact_row"),
         ) {
             *open_form = true;
         }
+        // The communities trio fills its disc in the native
+        // panel: measured on the native frame, the trio's ink
+        // spans 35 px of the 58 px disc (0.60), and the vector
+        // construction spans 0.87 of its draw size, so the trio
+        // draws at 28 (ink 24.4 of the 40 px disc, 0.61) where
+        // the font glyphs draw at SIZE_MENU.
         if new_chat_action_row(
             ui,
             t,
             crate::icons::Icon::Communities,
+            28.0,
             &crate::i18n::t("community.new"),
         ) {
             *open_community = true;
@@ -2091,6 +2100,7 @@ fn new_chat_action_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     icon: crate::icons::Icon,
+    glyph_size: f32,
     label: &str,
 ) -> bool {
     let row = crate::widgets::list_row(
@@ -2103,14 +2113,7 @@ fn new_chat_action_row(
     );
     let center = row.avatar_center();
     ui.painter().circle_filled(center, 20.0, rgb(t.accent));
-    crate::icons::draw(
-        ui.painter(),
-        icon,
-        center,
-        crate::icons::SIZE_MENU,
-        rgb(t.on_accent()),
-        rgb(t.accent),
-    );
+    crate::icons::draw(ui.painter(), icon, center, glyph_size, rgb(t.on_accent()), rgb(t.accent));
     ui.painter().text(
         egui::Pos2::new(row.text_left(), row.rect.center().y),
         Align2::LEFT_CENTER,
@@ -2124,8 +2127,9 @@ fn new_chat_action_row(
 /// One contact row of the new-chat popup's picker step: the
 /// contact's profile photo when one resolves (see
 /// [`App::new_chat_contact_photo`]), else the initials
-/// avatar, then the name and the number under it, on the
-/// shared standard list row. Returns true when clicked.
+/// avatar, then the name alone (the native row carries no
+/// number under it; the number still searches and dials),
+/// on the shared standard list row. Returns true when clicked.
 fn new_chat_contact_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -2158,16 +2162,6 @@ fn new_chat_contact_row(
         rgb(t.text_primary),
         row.rect.width() - 86.0,
     );
-    if !contact.phone.is_empty() {
-        crate::widgets::paint_row_snippet(
-            ui,
-            &row,
-            &format!("+{}", contact.phone),
-            egui::FontId::proportional(14.0),
-            rgb(t.text_secondary),
-            row.rect.right() - 14.0,
-        );
-    }
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 

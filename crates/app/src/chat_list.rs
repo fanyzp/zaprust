@@ -396,20 +396,18 @@ impl App {
                     .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
             .show(root, |ui| {
-                // Header row: the "Chats" title, then the list
-                // actions on the right (collapse, new group).
-                // Settings is not here: the rail's Settings entry
-                // is the single entry point, and a second sliders
-                // button in this header duplicated it. No profile
-                // avatar here either: the rail's bottom avatar is
-                // the single profile entry and the account menu's
-                // only anchor (owner's ruling: a second one above
-                // the search was redundant).
+                // Header row: the product name as the big
+                // title, then the header actions on the right
+                // (kebab, new chat), the reference client's
+                // construction. The kebab carries the list
+                // destinations that have no rail entry (Starred,
+                // Locked, Labels) plus Settings. No profile
+                // avatar here: the rail's bottom avatar is the
+                // single profile entry (owner's ruling: a second
+                // one above the search was redundant).
                 // Single-pane mode swaps the whole row for the
                 // phone header (app name + kebab, or the archived
-                // page's back header); see the helper below. The
-                // kebab is also how Starred and Settings stay
-                // reachable where the rail is gone.
+                // page's back header); see the helper below.
                 if self.single_pane {
                     self.draw_chat_list_header_portrait(ui, t);
                 } else if filtered {
@@ -445,27 +443,138 @@ impl App {
                         self.filter = ChatFilter::All;
                     }
                 } else {
+                    let mut go: Option<crate::state::Screen> = None;
+                    let mut open_locked = false;
                     ui.horizontal(|ui| {
+                        // The brand is the title, not a localized
+                        // string: the reference client's panel
+                        // leads with the product name, large.
                         ui.label(
-                            RichText::new(crate::i18n::t("nav.chats"))
-                                .font(crate::theme::medium(15.0))
+                            RichText::new("WhatsHaven")
+                                .font(crate::theme::semibold(22.0))
                                 .color(rgb(t.text_primary)),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if crate::widgets::icon_button(
+                            // The new-chat action: a full green
+                            // circle, the FAB's fill language at
+                            // header size, flat on the panel.
+                            let (rect, resp) =
+                                ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+                            let hov =
+                                crate::anim::hover_factor(ui, "header_new_chat", resp.hovered());
+                            let press = crate::anim::press_factor(
                                 ui,
-                                t,
-                                crate::icons::Icon::Chat,
-                                28.0,
-                                &crate::i18n::t("chats.new_chat"),
-                                None,
-                            )
-                            .clicked()
+                                "header_new_chat",
+                                resp.is_pointer_button_down_on(),
+                            );
+                            let hovered =
+                                core::theme::mix(t.accent, core::theme::hover_step(t.accent), hov);
+                            let fill = rgb(core::theme::mix(
+                                hovered,
+                                core::theme::pressed_step(t.accent),
+                                press,
+                            ));
+                            ui.painter().circle_filled(rect.center(), 20.0, fill);
+                            crate::icons::draw(
+                                ui.painter(),
+                                crate::icons::Icon::Edit,
+                                rect.center(),
+                                20.0,
+                                rgb(t.on_accent()),
+                                fill,
+                            );
+                            if resp
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(crate::i18n::t("chats.new_chat"))
+                                .clicked()
                             {
                                 self.new_chat.open = true;
                             }
+                            ui.add_space(SP_1);
+                            // The header kebab: the doors to the
+                            // list destinations the rail does not
+                            // carry, in the portrait header's menu
+                            // construction.
+                            let kebab = crate::widgets::icon_button(
+                                ui,
+                                t,
+                                crate::icons::Icon::MoreVert,
+                                32.0,
+                                &crate::i18n::t("conversation.more_options"),
+                                None,
+                            );
+                            egui::Popup::menu(&kebab)
+                                .frame(crate::theme::glass_panel_frame(
+                                    t,
+                                    crate::theme::RADIUS_PANEL,
+                                ))
+                                .width(220.0)
+                                .show(|ui| {
+                                    if crate::widgets::menu_item_icon(
+                                        ui,
+                                        t,
+                                        Some(crate::icons::Icon::Star),
+                                        &crate::i18n::t("nav.starred"),
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        go = Some(crate::state::Screen::Starred);
+                                        ui.close();
+                                    }
+                                    if crate::widgets::menu_item_icon(
+                                        ui,
+                                        t,
+                                        Some(crate::icons::Icon::Lock),
+                                        &crate::i18n::t("nav.locked"),
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        open_locked = true;
+                                        ui.close();
+                                    }
+                                    if crate::widgets::menu_item_icon(
+                                        ui,
+                                        t,
+                                        Some(crate::icons::Icon::Label),
+                                        &crate::i18n::t("nav.labels"),
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        go = Some(crate::state::Screen::Labels);
+                                        ui.close();
+                                    }
+                                    if crate::widgets::menu_item_icon(
+                                        ui,
+                                        t,
+                                        Some(crate::icons::Icon::Sliders),
+                                        &crate::i18n::t("nav.settings"),
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        go = Some(crate::state::Screen::Settings);
+                                        ui.close();
+                                    }
+                                });
+                            crate::anim::stock_popup_enter(
+                                ui.ctx(),
+                                egui::Popup::default_response_id(&kebab),
+                                kebab.rect.center(),
+                            );
                         });
                     });
+                    if open_locked {
+                        self.request_locked_folder();
+                    }
+                    if let Some(screen) = go {
+                        self.screen = screen;
+                        if screen.is_list_screen() {
+                            self.filter = screen.filter();
+                        }
+                    }
                 }
                 ui.add_space(SP_2);
                 // Search owns its own row below the title: the

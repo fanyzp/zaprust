@@ -123,15 +123,21 @@ impl App {
             |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space((ui.available_height() * 0.30).max(0.0));
-                    let (glyph_rect, _) = ui.allocate_exact_size(Vec2::splat(72.0), Sense::hover());
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::Status,
-                        glyph_rect.center(),
-                        72.0,
-                        rgb(t.text_faint),
-                        rgb(t.bg_app),
-                    );
+                    // The bare extracted raster pictogram, no disc,
+                    // at its native display size (NUI-9 ruling 1).
+                    let glyph_size = Vec2::new(83.0, 78.0);
+                    let (glyph_rect, _) = ui.allocate_exact_size(glyph_size, Sense::hover());
+                    if let Some(tex) = crate::empty_states::pictogram_texture(
+                        ui.ctx(),
+                        crate::empty_states::Pictogram::Status,
+                    ) {
+                        ui.painter().image(
+                            tex,
+                            glyph_rect,
+                            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                            egui::Color32::WHITE,
+                        );
+                    }
                     ui.add_space(SP_3);
                     ui.label(
                         RichText::new(crate::i18n::t("updates.share_title"))
@@ -149,7 +155,7 @@ impl App {
                         ui.add_space((ui.available_width() / 2.0 - 76.0).max(0.0));
                         for (icon, key) in [
                             (crate::icons::Icon::Edit, "updates.text_status"),
-                            (crate::icons::Icon::Image, "updates.photo_video"),
+                            (crate::icons::Icon::Camera, "updates.photo_video"),
                         ] {
                             ui.vertical(|ui| {
                                 let (rect, resp) =

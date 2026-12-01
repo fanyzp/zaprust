@@ -69,7 +69,7 @@ enum EmptyAction {
 /// the tiles alone. The assets ship at twice the display size
 /// recorded here, so the draw downscales cleanly.
 #[derive(Clone, Copy)]
-enum Pictogram {
+pub(crate) enum Pictogram {
     Status,
     Channels,
     Communities,
@@ -109,7 +109,10 @@ impl Pictogram {
 /// the life of the app (the brand texture's caching pattern).
 /// A decode failure yields no pictogram rather than a
 /// substitute glyph: the artwork is never improvised.
-fn pictogram_texture(ctx: &egui::Context, pictogram: Pictogram) -> Option<egui::TextureId> {
+pub(crate) fn pictogram_texture(
+    ctx: &egui::Context,
+    pictogram: Pictogram,
+) -> Option<egui::TextureId> {
     thread_local! {
         static CACHE: std::cell::RefCell<[Option<Option<egui::TextureHandle>>; 3]> =
             const { std::cell::RefCell::new([None, None, None]) };

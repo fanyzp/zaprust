@@ -315,7 +315,11 @@ impl App {
         // event's exact instant: in the repeated hour of
         // a fall-back transition the wall reading names
         // two instants, and re-converting it would move
-        // the event to the other one.
+        // the event to the other one. The end is retained
+        // only while the draft still names the original
+        // end's own date too: after a date move the clock
+        // alone matching proves nothing, and the restored
+        // end would land before the new start.
         if let Some(msg) = self.conversation.iter().find(|m| m.id == msg_id) {
             if let MessageKind::Event { start_time, end_time, .. } = &msg.kind {
                 let (date, start) = crate::live::fmt_event_form_fields(*start_time);
@@ -325,10 +329,26 @@ impl App {
                 if *end_time > 0
                     && !draft.end_time.trim().is_empty()
                     && crate::live::local_day(*end_time) == crate::live::local_day(*start_time)
+                    && draft.date.trim() == crate::live::fmt_event_form_fields(*end_time).0
                     && draft.end_time.trim() == crate::live::fmt_event_form_fields(*end_time).1
                 {
                     fields.end_time = Some(*end_time);
                 }
+            }
+        }
+        // Restoration can pair a kept instant with a
+        // re-converted one the validation never compared
+        // (a kept fold-hour start restored past a changed
+        // end that converted to the fold's first pass), so
+        // the final pair is checked once more: a reversed
+        // interval is rejected with the end error and the
+        // draft stays open, like any other rejection.
+        if let Some(end) = fields.end_time {
+            if end <= fields.start_time {
+                let mut draft = draft;
+                draft.error = Some(crate::i18n::t("event.error_end"));
+                self.event_edit_draft = Some((chat_id, msg_id, draft));
+                return;
             }
         }
         self.apply_event_fields(chat_id, msg_id, &fields, false);

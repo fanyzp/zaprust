@@ -220,6 +220,7 @@ impl eframe::App for App {
         crate::profile::my_profile_sync_photo(&ctx, &mut self.my_profile, profile_mode);
         self.draw_account_menu(ui);
         self.draw_label_picker(&ctx);
+        self.draw_shortcuts_dialog(&ctx);
         self.draw_order_dialog(&ctx);
         self.draw_my_profile(&ctx);
         self.draw_status_composer(&ctx);

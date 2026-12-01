@@ -1,16 +1,16 @@
-//! Keyboard shortcuts: one static table is
-//! the single source of truth for the handler here and for
-//! the Settings > Shortcuts reference page, so what the page
-//! lists is exactly what the app answers. One entry is
-//! reference-only: its handler predates this table and lives
-//! where it always did (Ctrl+F in the conversation); the table
-//! still lists it so the reference surface is complete.
+//! Keyboard shortcuts: one static table is the single source
+//! of truth for the handler here and for the Settings >
+//! Keyboard shortcuts dialog, so what the dialog lists is
+//! exactly what the app answers.
 //!
-//! Chords follow the house pattern of the two pre-existing
-//! ones: they are global to the window. None of them types
-//! text (every chord carries Ctrl, most carry Alt or Shift
-//! as well), and the handler stands down while a modal is
-//! open or the app is locked.
+//! The set mirrors the reference client's published set.
+//! A native chord is listed and bound only where the action
+//! behind it exists in this app; native chords with no backed
+//! action here (the GIF panel, reply and forward on a focused
+//! message, PTT pause/star, in-call reaction and screen share,
+//! add-to-list) are deliberately absent rather than bound to
+//! nothing. Chords are global to the window, and the handler
+//! stands down while a modal is open or the app is locked.
 
 use crate::state::App;
 use eframe::egui;
@@ -20,143 +20,293 @@ use eframe::egui;
 pub(crate) enum ShortcutAction {
     /// Open the new-chat dialog.
     NewChat,
+    /// Open the new-group dialog.
+    NewGroup,
     /// Select the next chat in the current list.
     NextChat,
     /// Select the previous chat in the current list.
     PrevChat,
+    /// Close the open chat, back to the chat list.
+    CloseChat,
     /// Archive or unarchive the open chat.
     ToggleArchive,
+    /// Pin or unpin the open chat.
+    TogglePin,
     /// Mute or unmute the open chat.
     ToggleMute,
     /// Mark the open chat as unread.
     MarkUnread,
+    /// Block or unblock the open direct chat's contact.
+    BlockChat,
     /// Lock the app now (needs a lock code).
     LockApp,
     /// Move keyboard focus to the chat-list search field.
     FocusSearch,
+    /// Open the in-chat search strip on the open chat.
+    SearchChat,
     /// Open the Settings screen.
     OpenSettings,
-    /// Handled elsewhere (the shell / the conversation); the
-    /// table lists it for the reference page only.
-    ReferenceOnly,
+    /// Open the My Profile editor (Profile and About).
+    ProfileAbout,
+    /// Open the open chat's info dock.
+    ChatInfo,
+    /// Open the composer's attachment options menu.
+    AttachOptions,
+    /// Open the media picker on its Emoji tab.
+    EmojiPanel,
+    /// Open the media picker on its Stickers tab.
+    StickerPanel,
+    /// Raise the playing voice message's playback speed a step.
+    VoiceSpeedUp,
+    /// Lower the playing voice message's playback speed a step.
+    VoiceSpeedDown,
+    /// Send the voice recording in progress.
+    SendPtt,
+    /// Edit the last own message in the open chat.
+    EditLastMessage,
+    /// Toggle the active call's camera.
+    CallCamera,
+    /// Toggle the active call's mute.
+    CallMute,
+    /// Raise or lower the hand in the active call.
+    CallHand,
+    /// End the active call.
+    CallEnd,
+}
+
+/// Which dialog section a row belongs to: the main list or
+/// the Calls block under its own heading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShortcutSection {
+    Main,
+    Calls,
 }
 
 /// One shortcut: its settings-page row id, its label key, its
-/// chord in display form, and its action. Each entry carries
-/// its own key and modifier shape, because one action can
-/// sit behind more than one chord (new chat answers both
-/// Ctrl+N and Ctrl+Alt+N).
+/// chord in display form, and its action. The chord's keys are
+/// matched exactly: every modifier flag must agree, so a plain
+/// key press never fires a chorded action by accident.
 pub(crate) struct Shortcut {
     /// The settings registry row id.
     pub id: &'static str,
     /// The i18n key of the action's name.
     pub label_key: &'static str,
-    /// The chord as the reference page prints it.
+    /// The chord as the dialog prints it, one key cap per
+    /// `+`-separated part.
     pub chord: &'static str,
     /// What the chord does.
     pub action: ShortcutAction,
-    /// The egui key the chord ends in; `None` for
-    /// reference-only entries, which this handler never fires.
-    pub key: Option<egui::Key>,
-    /// Whether the chord needs Alt on top of the command
-    /// modifier (Ctrl, or Cmd on macOS), which every chord
-    /// requires.
+    /// The dialog section the row renders in.
+    pub section: ShortcutSection,
+    /// The egui key the chord ends in.
+    pub key: egui::Key,
+    /// Whether the chord needs the command modifier (Ctrl,
+    /// or Cmd on macOS).
+    pub command: bool,
+    /// Whether the chord needs Alt.
     pub alt: bool,
-    /// Whether the chord needs Shift on top of the command
-    /// modifier.
+    /// Whether the chord needs Shift.
     pub shift: bool,
 }
 
-/// The shortcut table, in the reference page's order.
+/// The shortcut table, in the reference dialog's order.
 pub(crate) const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
-        id: "shortcut_new_chat",
-        label_key: "shortcuts.new_chat",
-        chord: "Ctrl+Alt+N",
-        action: ShortcutAction::NewChat,
-        key: Some(egui::Key::N),
+        id: "shortcut_mark_unread",
+        label_key: "shortcuts.mark_unread",
+        chord: "Ctrl+Alt+Shift+U",
+        action: ShortcutAction::MarkUnread,
+        section: ShortcutSection::Main,
+        key: egui::Key::U,
+        command: true,
         alt: true,
-        shift: false,
-    },
-    Shortcut {
-        id: "shortcut_new_chat_plain",
-        label_key: "shortcuts.new_chat",
-        chord: "Ctrl+N",
-        action: ShortcutAction::NewChat,
-        key: Some(egui::Key::N),
-        alt: false,
-        shift: false,
-    },
-    Shortcut {
-        id: "shortcut_next_chat",
-        label_key: "shortcuts.next_chat",
-        chord: "Ctrl+Shift+]",
-        action: ShortcutAction::NextChat,
-        key: Some(egui::Key::CloseBracket),
-        alt: false,
-        shift: true,
-    },
-    Shortcut {
-        id: "shortcut_prev_chat",
-        label_key: "shortcuts.prev_chat",
-        chord: "Ctrl+Shift+[",
-        action: ShortcutAction::PrevChat,
-        key: Some(egui::Key::OpenBracket),
-        alt: false,
         shift: true,
     },
     Shortcut {
         id: "shortcut_archive",
         label_key: "shortcuts.archive",
-        chord: "Ctrl+E",
+        chord: "Ctrl+Alt+Shift+E",
         action: ShortcutAction::ToggleArchive,
-        key: Some(egui::Key::E),
+        section: ShortcutSection::Main,
+        key: egui::Key::E,
+        command: true,
+        alt: true,
+        shift: true,
+    },
+    Shortcut {
+        id: "shortcut_search",
+        label_key: "shortcuts.search",
+        chord: "Ctrl+Alt+/",
+        action: ShortcutAction::FocusSearch,
+        section: ShortcutSection::Main,
+        key: egui::Key::Slash,
+        command: true,
+        alt: true,
+        shift: false,
+    },
+    Shortcut {
+        id: "shortcut_new_chat",
+        label_key: "shortcuts.new_chat",
+        chord: "Ctrl+Alt+N",
+        action: ShortcutAction::NewChat,
+        section: ShortcutSection::Main,
+        key: egui::Key::N,
+        command: true,
+        alt: true,
+        shift: false,
+    },
+    Shortcut {
+        id: "shortcut_prev_chat",
+        label_key: "shortcuts.prev_chat",
+        chord: "Ctrl+Alt+Shift+[",
+        action: ShortcutAction::PrevChat,
+        section: ShortcutSection::Main,
+        key: egui::Key::OpenBracket,
+        command: true,
+        alt: true,
+        shift: true,
+    },
+    Shortcut {
+        id: "shortcut_close_chat",
+        label_key: "shortcuts.close_chat",
+        chord: "Escape",
+        action: ShortcutAction::CloseChat,
+        section: ShortcutSection::Main,
+        key: egui::Key::Escape,
+        command: false,
         alt: false,
+        shift: false,
+    },
+    Shortcut {
+        id: "shortcut_profile_about",
+        label_key: "shortcuts.profile_about",
+        chord: "Ctrl+Alt+P",
+        action: ShortcutAction::ProfileAbout,
+        section: ShortcutSection::Main,
+        key: egui::Key::P,
+        command: true,
+        alt: true,
+        shift: false,
+    },
+    Shortcut {
+        id: "shortcut_voice_speed_down",
+        label_key: "shortcuts.voice_speed_down",
+        chord: "Shift+,",
+        action: ShortcutAction::VoiceSpeedDown,
+        section: ShortcutSection::Main,
+        key: egui::Key::Comma,
+        command: false,
+        alt: false,
+        shift: true,
+    },
+    Shortcut {
+        id: "shortcut_emoji_panel",
+        label_key: "shortcuts.emoji_panel",
+        chord: "Ctrl+Alt+E",
+        action: ShortcutAction::EmojiPanel,
+        section: ShortcutSection::Main,
+        key: egui::Key::E,
+        command: true,
+        alt: true,
+        shift: false,
+    },
+    Shortcut {
+        id: "shortcut_sticker_panel",
+        label_key: "shortcuts.sticker_panel",
+        chord: "Ctrl+Alt+S",
+        action: ShortcutAction::StickerPanel,
+        section: ShortcutSection::Main,
+        key: egui::Key::S,
+        command: true,
+        alt: true,
         shift: false,
     },
     Shortcut {
         id: "shortcut_mute",
         label_key: "shortcuts.mute",
-        chord: "Ctrl+Shift+M",
+        chord: "Ctrl+Alt+Shift+M",
         action: ShortcutAction::ToggleMute,
-        key: Some(egui::Key::M),
+        section: ShortcutSection::Main,
+        key: egui::Key::M,
+        command: true,
+        alt: true,
+        shift: true,
+    },
+    Shortcut {
+        id: "shortcut_pin",
+        label_key: "shortcuts.pin",
+        chord: "Ctrl+Alt+Shift+P",
+        action: ShortcutAction::TogglePin,
+        section: ShortcutSection::Main,
+        key: egui::Key::P,
+        command: true,
+        alt: true,
+        shift: true,
+    },
+    Shortcut {
+        id: "shortcut_search_chat",
+        label_key: "shortcuts.search_chat",
+        chord: "Ctrl+Shift+F",
+        action: ShortcutAction::SearchChat,
+        section: ShortcutSection::Main,
+        key: egui::Key::F,
+        command: true,
         alt: false,
         shift: true,
     },
     Shortcut {
-        id: "shortcut_mark_unread",
-        label_key: "shortcuts.mark_unread",
-        chord: "Ctrl+Shift+U",
-        action: ShortcutAction::MarkUnread,
-        key: Some(egui::Key::U),
-        alt: false,
+        id: "shortcut_next_chat",
+        label_key: "shortcuts.next_chat",
+        chord: "Ctrl+Alt+Shift+]",
+        action: ShortcutAction::NextChat,
+        section: ShortcutSection::Main,
+        key: egui::Key::CloseBracket,
+        command: true,
+        alt: true,
         shift: true,
     },
     Shortcut {
-        id: "shortcut_search",
-        label_key: "shortcuts.search_in_chat",
-        chord: "Ctrl+F",
-        action: ShortcutAction::ReferenceOnly,
-        key: None,
-        alt: false,
-        shift: false,
+        id: "shortcut_new_group",
+        label_key: "shortcuts.new_group",
+        chord: "Ctrl+Alt+Shift+N",
+        action: ShortcutAction::NewGroup,
+        section: ShortcutSection::Main,
+        key: egui::Key::N,
+        command: true,
+        alt: true,
+        shift: true,
     },
     Shortcut {
-        id: "shortcut_search_chats",
-        label_key: "shortcuts.search_chats",
-        chord: "Ctrl+K",
-        action: ShortcutAction::FocusSearch,
-        key: Some(egui::Key::K),
+        id: "shortcut_voice_speed_up",
+        label_key: "shortcuts.voice_speed_up",
+        chord: "Shift+.",
+        action: ShortcutAction::VoiceSpeedUp,
+        section: ShortcutSection::Main,
+        key: egui::Key::Period,
+        command: false,
         alt: false,
-        shift: false,
+        shift: true,
     },
     Shortcut {
         id: "shortcut_open_settings",
         label_key: "shortcuts.open_settings",
-        chord: "Ctrl+,",
+        chord: "Ctrl+Alt+,",
         action: ShortcutAction::OpenSettings,
-        key: Some(egui::Key::Comma),
-        alt: false,
+        section: ShortcutSection::Main,
+        key: egui::Key::Comma,
+        command: true,
+        alt: true,
+        shift: false,
+    },
+    Shortcut {
+        id: "shortcut_extended_search",
+        label_key: "shortcuts.extended_search",
+        chord: "Alt+K",
+        action: ShortcutAction::FocusSearch,
+        section: ShortcutSection::Main,
+        key: egui::Key::K,
+        command: false,
+        alt: true,
         shift: false,
     },
     Shortcut {
@@ -164,7 +314,108 @@ pub(crate) const SHORTCUTS: &[Shortcut] = &[
         label_key: "shortcuts.lock_app",
         chord: "Ctrl+Alt+L",
         action: ShortcutAction::LockApp,
-        key: Some(egui::Key::L),
+        section: ShortcutSection::Main,
+        key: egui::Key::L,
+        command: true,
+        alt: true,
+        shift: false,
+    },
+    Shortcut {
+        id: "shortcut_block",
+        label_key: "shortcuts.block",
+        chord: "Ctrl+Shift+B",
+        action: ShortcutAction::BlockChat,
+        section: ShortcutSection::Main,
+        key: egui::Key::B,
+        command: true,
+        alt: false,
+        shift: true,
+    },
+    Shortcut {
+        id: "shortcut_send_ptt",
+        label_key: "shortcuts.send_ptt",
+        chord: "Ctrl+Enter",
+        action: ShortcutAction::SendPtt,
+        section: ShortcutSection::Main,
+        key: egui::Key::Enter,
+        command: true,
+        alt: false,
+        shift: false,
+    },
+    Shortcut {
+        id: "shortcut_chat_info",
+        label_key: "shortcuts.chat_info",
+        chord: "Alt+I",
+        action: ShortcutAction::ChatInfo,
+        section: ShortcutSection::Main,
+        key: egui::Key::I,
+        command: false,
+        alt: true,
+        shift: false,
+    },
+    Shortcut {
+        id: "shortcut_attach_options",
+        label_key: "shortcuts.attach_options",
+        chord: "Alt+A",
+        action: ShortcutAction::AttachOptions,
+        section: ShortcutSection::Main,
+        key: egui::Key::A,
+        command: false,
+        alt: true,
+        shift: false,
+    },
+    Shortcut {
+        id: "shortcut_edit_last",
+        label_key: "shortcuts.edit_last",
+        chord: "Ctrl+ArrowUp",
+        action: ShortcutAction::EditLastMessage,
+        section: ShortcutSection::Main,
+        key: egui::Key::ArrowUp,
+        command: true,
+        alt: false,
+        shift: false,
+    },
+    Shortcut {
+        id: "shortcut_call_camera",
+        label_key: "shortcuts.call_camera",
+        chord: "Ctrl+Alt+V",
+        action: ShortcutAction::CallCamera,
+        section: ShortcutSection::Calls,
+        key: egui::Key::V,
+        command: true,
+        alt: true,
+        shift: false,
+    },
+    Shortcut {
+        id: "shortcut_call_mute",
+        label_key: "shortcuts.call_mute",
+        chord: "Ctrl+Alt+M",
+        action: ShortcutAction::CallMute,
+        section: ShortcutSection::Calls,
+        key: egui::Key::M,
+        command: true,
+        alt: true,
+        shift: false,
+    },
+    Shortcut {
+        id: "shortcut_call_hand",
+        label_key: "shortcuts.call_hand",
+        chord: "Ctrl+Alt+H",
+        action: ShortcutAction::CallHand,
+        section: ShortcutSection::Calls,
+        key: egui::Key::H,
+        command: true,
+        alt: true,
+        shift: false,
+    },
+    Shortcut {
+        id: "shortcut_call_end",
+        label_key: "shortcuts.call_end",
+        chord: "Ctrl+Alt+W",
+        action: ShortcutAction::CallEnd,
+        section: ShortcutSection::Calls,
+        key: egui::Key::W,
+        command: true,
         alt: true,
         shift: false,
     },
@@ -179,13 +430,20 @@ impl App {
         if self.code_prompt.is_some() || self.ui_confirm.is_some() {
             return;
         }
+        // The shortcuts dialog is modal: while it stands, the
+        // only key it answers is Escape, which closes it.
+        if self.shortcuts_open {
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.shortcuts_open = false;
+            }
+            return;
+        }
         let fired = ctx.input(|i| {
             SHORTCUTS.iter().find_map(|s| {
-                let key = s.key?;
-                (i.modifiers.command
+                (i.modifiers.command == s.command
                     && i.modifiers.alt == s.alt
                     && i.modifiers.shift == s.shift
-                    && i.key_pressed(key))
+                    && i.key_pressed(s.key))
                 .then_some(s.action)
             })
         });
@@ -194,12 +452,41 @@ impl App {
             ShortcutAction::NewChat => {
                 self.new_chat.open = true;
             }
+            ShortcutAction::NewGroup => {
+                self.groups.create_open = true;
+            }
             ShortcutAction::NextChat => self.step_chat(1),
             ShortcutAction::PrevChat => self.step_chat(-1),
+            ShortcutAction::CloseChat => {
+                // Escape closes the open chat only when no
+                // surface above the conversation is standing:
+                // those surfaces answer Escape themselves.
+                if self.conversation_open
+                    && self.calls.active.is_none()
+                    && !self.picker.open
+                    && !self.composer.rich_menu_open
+                    && !self.chat_search.open
+                    && !self.profile_open
+                    && !self.my_profile_open
+                    && !self.new_chat.open
+                    && !self.groups.create_open
+                    && self.media.viewing_photo.is_none()
+                    && self.business.label_picker.is_none()
+                {
+                    self.conversation_open = false;
+                }
+            }
             ShortcutAction::ToggleArchive => {
                 let id = self.selected_chat;
                 if let Some(c) = self.chats.iter().find(|c| c.id == id) {
                     let (archived, pinned, muted) = (!c.archived, c.pinned, c.muted);
+                    self.apply_chat_action(id, archived, pinned, muted);
+                }
+            }
+            ShortcutAction::TogglePin => {
+                let id = self.selected_chat;
+                if let Some(c) = self.chats.iter().find(|c| c.id == id) {
+                    let (archived, pinned, muted) = (c.archived, !c.pinned, c.muted);
                     self.apply_chat_action(id, archived, pinned, muted);
                 }
             }
@@ -213,6 +500,12 @@ impl App {
             ShortcutAction::MarkUnread => {
                 let id = self.selected_chat;
                 self.mark_chat_unread(id);
+            }
+            ShortcutAction::BlockChat => {
+                let id = self.selected_chat;
+                if self.chats.iter().any(|c| c.id == id && c.kind == core::model::ChatKind::Dm) {
+                    self.toggle_block_contact(id);
+                }
             }
             ShortcutAction::LockApp => {
                 if self.lock_code.is_some() {
@@ -233,11 +526,95 @@ impl App {
                 self.conversation_open = false;
                 ctx.memory_mut(|m| m.request_focus(egui::Id::unique("chat_search")));
             }
+            ShortcutAction::SearchChat => {
+                if self.conversation_open {
+                    self.chat_search.open = true;
+                    self.chat_search.focus_armed = true;
+                }
+            }
             ShortcutAction::OpenSettings => {
                 self.screen = crate::state::Screen::Settings;
             }
-            ShortcutAction::ReferenceOnly => {}
+            ShortcutAction::ProfileAbout => {
+                self.open_my_profile();
+            }
+            ShortcutAction::ChatInfo => {
+                if self.conversation_open {
+                    self.profile_open = true;
+                }
+            }
+            ShortcutAction::AttachOptions => {
+                if self.conversation_open {
+                    if self.composer.rich_menu_open {
+                        self.composer.rich_menu_open = false;
+                    } else {
+                        self.close_composer_surfaces();
+                        self.composer.rich_menu_open = true;
+                    }
+                }
+            }
+            ShortcutAction::EmojiPanel => {
+                if self.conversation_open {
+                    self.open_picker_tab("emoji");
+                }
+            }
+            ShortcutAction::StickerPanel => {
+                if self.conversation_open {
+                    self.open_picker_tab(stickers::TAB_ID);
+                }
+            }
+            ShortcutAction::VoiceSpeedUp => {
+                if let Some(id) = self.media.voice_wanted {
+                    self.step_voice_speed(id, true);
+                }
+            }
+            ShortcutAction::VoiceSpeedDown => {
+                if let Some(id) = self.media.voice_wanted {
+                    self.step_voice_speed(id, false);
+                }
+            }
+            ShortcutAction::SendPtt => {
+                if self.recorder.is_some() {
+                    let mut engaged = false;
+                    self.finish_recording(&mut engaged);
+                }
+            }
+            ShortcutAction::EditLastMessage => {
+                if self.conversation_open {
+                    let last_own = self
+                        .conversation
+                        .iter()
+                        .rev()
+                        .find(|m| {
+                            m.sender.is_none() && matches!(m.kind, core::model::MessageKind::Text)
+                        })
+                        .map(|m| m.id);
+                    if let Some(id) = last_own {
+                        self.start_edit(id);
+                    }
+                }
+            }
+            ShortcutAction::CallCamera => self.toggle_call_video(),
+            ShortcutAction::CallMute => self.toggle_call_mute(),
+            ShortcutAction::CallHand => self.toggle_call_hand(),
+            ShortcutAction::CallEnd => {
+                if self.calls.active.is_some() {
+                    self.end_active_call();
+                }
+            }
         }
+    }
+
+    /// Opens the media picker on one tab, closing the other
+    /// composer surfaces first, the composer's own discipline.
+    fn open_picker_tab(&mut self, tab: &str) {
+        if self.picker.open && self.picker.tab == tab {
+            self.picker.open = false;
+            return;
+        }
+        self.close_composer_surfaces();
+        self.picker.tab = tab.to_owned();
+        self.picker.open = true;
     }
 
     /// Moves the selection one step through the current
@@ -268,5 +645,101 @@ impl App {
             }
         };
         self.select_chat_now(next);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_table_matches_the_native_set() {
+        // The bound native chords, in dialog order. A chord
+        // the reference client lists but this app cannot back
+        // with a real action stays out on purpose (see the
+        // module doc); a chord in this list must never drift.
+        let chords: Vec<&str> = SHORTCUTS.iter().map(|s| s.chord).collect();
+        assert_eq!(
+            chords,
+            [
+                "Ctrl+Alt+Shift+U",
+                "Ctrl+Alt+Shift+E",
+                "Ctrl+Alt+/",
+                "Ctrl+Alt+N",
+                "Ctrl+Alt+Shift+[",
+                "Escape",
+                "Ctrl+Alt+P",
+                "Shift+,",
+                "Ctrl+Alt+E",
+                "Ctrl+Alt+S",
+                "Ctrl+Alt+Shift+M",
+                "Ctrl+Alt+Shift+P",
+                "Ctrl+Shift+F",
+                "Ctrl+Alt+Shift+]",
+                "Ctrl+Alt+Shift+N",
+                "Shift+.",
+                "Ctrl+Alt+,",
+                "Alt+K",
+                "Ctrl+Alt+L",
+                "Ctrl+Shift+B",
+                "Ctrl+Enter",
+                "Alt+I",
+                "Alt+A",
+                "Ctrl+ArrowUp",
+                "Ctrl+Alt+V",
+                "Ctrl+Alt+M",
+                "Ctrl+Alt+H",
+                "Ctrl+Alt+W",
+            ]
+        );
+    }
+
+    #[test]
+    fn no_two_rows_share_a_chord_shape() {
+        // One key press must resolve to at most one action:
+        // the handler takes the first match, so a duplicated
+        // shape would silently shadow the second row.
+        for (i, a) in SHORTCUTS.iter().enumerate() {
+            for b in &SHORTCUTS[i + 1..] {
+                assert!(
+                    (a.key, a.command, a.alt, a.shift) != (b.key, b.command, b.alt, b.shift),
+                    "rows {} and {} share a chord shape",
+                    a.id,
+                    b.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn retired_homegrown_chords_stay_out() {
+        // Chords this app used to answer that the native set
+        // does not carry: plain Ctrl+N for new chat, Ctrl+K
+        // for search, Ctrl+, for settings, Ctrl+F in chat,
+        // Ctrl+E archive, and the Ctrl+B sidebar toggle.
+        for retired in ["Ctrl+N", "Ctrl+K", "Ctrl+,", "Ctrl+F", "Ctrl+E", "Ctrl+B"] {
+            assert!(
+                !SHORTCUTS.iter().any(|s| s.chord == retired),
+                "retired chord {retired} is back in the table"
+            );
+        }
+    }
+
+    #[test]
+    fn calls_rows_live_in_the_calls_section() {
+        let calls: Vec<&str> = SHORTCUTS
+            .iter()
+            .filter(|s| s.section == ShortcutSection::Calls)
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                "shortcut_call_camera",
+                "shortcut_call_mute",
+                "shortcut_call_hand",
+                "shortcut_call_end"
+            ]
+        );
     }
 }

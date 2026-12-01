@@ -2494,6 +2494,14 @@ pub(crate) struct App {
     /// the two-pane layout, where nav and page sit side by side.
     pub(crate) settings_page_open: bool,
     pub(crate) settings_tab: &'static str,
+    /// The Keyboard shortcuts modal is standing (opened from
+    /// the Settings Shortcuts page, dismissed by its OK button
+    /// or Escape).
+    pub(crate) shortcuts_open: bool,
+    /// The Shortcuts page has been shown for the current
+    /// visit: the page raises the modal once per visit, and
+    /// showing any other page ends the visit.
+    pub(crate) shortcuts_page_seen: bool,
     /// The cumulative frame number of the most recent
     /// settings paint. A settings paint that does not
     /// directly follow the previous one is a reopen (the
@@ -3548,6 +3556,8 @@ impl App {
             conversation_open: false,
             settings_page_open: false,
             settings_painted_frame: None,
+            shortcuts_open: false,
+            shortcuts_page_seen: false,
             settings_tab: match std::env::args()
                 .collect::<Vec<_>>()
                 .windows(2)
@@ -4443,6 +4453,30 @@ impl App {
     pub(crate) fn cycle_voice_speed(&mut self, id: u64) -> f32 {
         let next = crate::bubble::next_voice_speed(self.voice_speed(id));
         self.media.voice_rates.insert(id, next);
+        next
+    }
+
+    /// Steps a voice message's stored rate one pill step up
+    /// or down (clamped at the ends, never wrapping), the
+    /// keyboard form of the speed pill, and drives the live
+    /// session too when this note is the one loaded.
+    pub(crate) fn step_voice_speed(&mut self, id: u64, up: bool) -> f32 {
+        let current = self.voice_speed(id);
+        let next = if up {
+            crate::bubble::next_voice_speed(current)
+        } else {
+            crate::bubble::prev_voice_speed(current)
+        };
+        // The pill cycles (2x steps back to 1x); a directional
+        // step must not wrap, so an up-step that landed below
+        // the current rate stays at the top instead.
+        let next = if up && next < current { current } else { next };
+        self.media.voice_rates.insert(id, next);
+        if let Some(player) = &self.media.voice_player {
+            if player.id == id {
+                player.set_rate(f64::from(next));
+            }
+        }
         next
     }
 }

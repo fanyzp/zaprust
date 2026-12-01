@@ -98,6 +98,8 @@ pub(crate) enum Icon {
     ScreenShare,
     GroupAdd,
     Eye,
+    PersonAdd,
+    ArrowBack,
 }
 
 /// The icon size grid (design standard, icon discipline):
@@ -213,6 +215,8 @@ pub(crate) fn glyph(icon: Icon) -> char {
         Icon::ScreenShare => '\u{e0e2}',   // screen_share
         Icon::GroupAdd => '\u{e7f0}',      // group_add
         Icon::Eye => '\u{e8f4}',           // visibility
+        Icon::PersonAdd => '\u{ea4d}',     // person_add
+        Icon::ArrowBack => '\u{e5c4}',     // arrow_back
     }
 }
 

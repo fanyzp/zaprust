@@ -323,9 +323,7 @@ fn spawn_host_monitor(
             // forever after a single slow read.
             let deadline = std::time::Instant::now() + HOST_READ_TIMEOUT;
             let mut registered = false;
-            while let Some(remaining) =
-                deadline.checked_duration_since(std::time::Instant::now())
-            {
+            while let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now()) {
                 match tell_rx.recv_timeout(remaining) {
                     Ok((answered, value)) if answered == seq => {
                         registered = value;

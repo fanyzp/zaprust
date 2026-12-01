@@ -2879,11 +2879,7 @@ pub(crate) fn message_bubble(
                     let opened = media.view_once_opened;
                     // As with photos: an unavailable row paints
                     // no thumbnail, opened or not.
-                    let tex = if media.view_once_unavailable {
-                        None
-                    } else {
-                        media.video_thumb
-                    };
+                    let tex = if media.view_once_unavailable { None } else { media.video_thumb };
                     paint_view_once_row(
                         ui,
                         painter,

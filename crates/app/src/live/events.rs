@@ -12377,7 +12377,8 @@ mod burst_drain_tests {
             matches!(cmd_rx.try_recv(), Ok(BackendCommand::SaveContact { .. })),
             "control: the save left before the crash"
         );
-        tx.send(BackendEvent::Crashed { summary: "worker died".to_owned(), restarted: true }).unwrap();
+        tx.send(BackendEvent::Crashed { summary: "worker died".to_owned(), restarted: true })
+            .unwrap();
         drain_all(&mut app, &ctx);
         assert!(app.new_chat.saving.is_none(), "the saving flag releases with the dead run");
         assert_eq!(app.new_chat.first_name, "Nadia", "the draft stays for a manual retry");

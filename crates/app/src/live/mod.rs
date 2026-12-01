@@ -3328,10 +3328,18 @@ mod day_label_tests {
         // for an older day is exactly what fmt_day renders,
         // and its display form paints that label unchanged.
         assert_eq!(canon_older, shown_older, "canonical and fmt_day share the local grid");
-        assert_eq!(day_label_display(&canon_older), shown_older, "a stored date paints as fmt_day renders it");
+        assert_eq!(
+            day_label_display(&canon_older),
+            shown_older,
+            "a stored date paints as fmt_day renders it"
+        );
         assert_eq!(disp_today, "Today");
         assert_eq!(disp_yesterday, "Yesterday");
-        assert_eq!(day_label_display("14 November 2026"), "14 November 2026", "display is identity");
+        assert_eq!(
+            day_label_display("14 November 2026"),
+            "14 November 2026",
+            "display is identity"
+        );
         assert_eq!(disp_march, "3 March 2026");
         assert_eq!(day_label_display("3 March 2026"), "3 March 2026", "display is identity");
     }

@@ -2158,15 +2158,33 @@ pub(crate) struct Notice {
 
 impl Notice {
     pub(crate) fn info(text: impl Into<String>) -> Self {
-        Self { text: text.into(), kind: NoticeKind::Info, source: None, context: None, report_text: None }
+        Self {
+            text: text.into(),
+            kind: NoticeKind::Info,
+            source: None,
+            context: None,
+            report_text: None,
+        }
     }
 
     pub(crate) fn busy(text: impl Into<String>) -> Self {
-        Self { text: text.into(), kind: NoticeKind::Busy, source: None, context: None, report_text: None }
+        Self {
+            text: text.into(),
+            kind: NoticeKind::Busy,
+            source: None,
+            context: None,
+            report_text: None,
+        }
     }
 
     pub(crate) fn error(text: impl Into<String>) -> Self {
-        Self { text: text.into(), kind: NoticeKind::Error, source: None, context: None, report_text: None }
+        Self {
+            text: text.into(),
+            kind: NoticeKind::Error,
+            source: None,
+            context: None,
+            report_text: None,
+        }
     }
 
     /// The message the banner's error report carries for
@@ -4477,7 +4495,8 @@ mod tests {
         // the safe form and never the named display text.
         let mut notice = Notice::error("Not attached: Alice Smith.pdf (the file is empty).");
         assert_eq!(notice.report_message(), "Not attached: Alice Smith.pdf (the file is empty).");
-        notice.report_text = Some("Not attached: 1 file(s) refused (the file is empty).".to_owned());
+        notice.report_text =
+            Some("Not attached: 1 file(s) refused (the file is empty).".to_owned());
         assert_eq!(notice.report_message(), "Not attached: 1 file(s) refused (the file is empty).");
         assert!(!notice.report_message().contains("Alice Smith"));
     }

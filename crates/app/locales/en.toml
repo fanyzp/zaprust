@@ -95,7 +95,6 @@
 "chats.new_chat_title" = "New chat"
 "chats.checking_number" = "Checking the number..."
 "chats.not_on_whatsapp" = "{phone} is not on WhatsApp."
-"chats.new_chat_live_only" = "Starting a chat by number needs a linked session."
 "chats.add_contact" = "Add contact"
 "chats.new_contact_title" = "New contact"
 "chats.new_contact_intro" = "Enter a phone number with its country code. Add a name to save the contact, or leave it blank to message the number without saving it. WhatsApp uses the first name as the display name."

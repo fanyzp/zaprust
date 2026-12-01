@@ -1372,9 +1372,7 @@ impl App {
     /// opens the new-contact form as the panel's second step;
     /// New community routes to the Communities screen's
     /// existing create flow. The header's grid button opens
-    /// the phone-number dialpad step. Lookups and saves need
-    /// a session, so in demo mode the form shows the honest
-    /// note instead of its action buttons.
+    /// the phone-number dialpad step.
     pub(crate) fn draw_new_chat_panel(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let mut back = false;
@@ -1413,7 +1411,7 @@ impl App {
                     if crate::widgets::icon_button(
                         ui,
                         t,
-                        crate::icons::Icon::ChevronLeft,
+                        crate::icons::Icon::ArrowBack,
                         28.0,
                         &crate::i18n::t("common.back"),
                         None,
@@ -1613,6 +1611,7 @@ impl App {
             ui,
             t,
             crate::icons::Icon::GroupAdd,
+            crate::icons::SIZE_MENU,
             &crate::i18n::t("chats.new_group"),
         ) {
             *open_group = true;
@@ -1620,15 +1619,23 @@ impl App {
         if new_chat_action_row(
             ui,
             t,
-            crate::icons::Icon::Person,
+            crate::icons::Icon::PersonAdd,
+            crate::icons::SIZE_MENU,
             &crate::i18n::t("chats.new_contact_row"),
         ) {
             *open_form = true;
         }
+        // The communities trio fills its disc in the native
+        // panel: measured on the native frame, the trio's ink
+        // spans 35 px of the 58 px disc (0.60), and the vector
+        // construction spans 0.87 of its draw size, so the trio
+        // draws at 28 (ink 24.4 of the 40 px disc, 0.61) where
+        // the font glyphs draw at SIZE_MENU.
         if new_chat_action_row(
             ui,
             t,
             crate::icons::Icon::Communities,
+            28.0,
             &crate::i18n::t("community.new"),
         ) {
             *open_community = true;
@@ -1658,50 +1665,60 @@ impl App {
             ui.add_space(SP_1);
             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
         }
-        // The self-chat entry: the account's own name with
-        // the (You) suffix, over the message-yourself line.
-        // (The native panel shows the account's @username
-        // here; the app model carries no username for the
-        // account, so the name form stands until one exists.)
+        // The self-chat entry: always present, as in the
+        // native panel. Its title is the native "@username
+        // (You)" form when the account carries a username
+        // (demo mode seeds one; the live backend model has no
+        // username field, see `App::own_username`), else the
+        // account's own name with the (You) suffix, else its
+        // own number, over the message-yourself line.
         let own_name = self.own_display_name();
+        let own_username = self.own_username();
         let own_jids = self.own_jids();
-        if !own_name.is_empty() || !own_jids.is_empty() {
-            let title = if own_name.is_empty() {
-                own_jids
-                    .iter()
-                    .find(|j| j.ends_with("@s.whatsapp.net"))
-                    .map(|j| format!("+{}", j.split('@').next().unwrap_or("")))
-                    .unwrap_or_default()
-            } else {
-                crate::chat_list::self_chat_title("", &own_name, &crate::i18n::t("chat.you_suffix"))
-            };
-            let row = crate::widgets::list_row_std(
-                ui,
-                t,
-                ("new_chat_self", title.clone()),
-                false,
-                egui::Sense::click(),
-            );
-            crate::widgets::paint_own_avatar(ui.painter(), row.avatar_center(), 25.0);
-            crate::widgets::paint_row_title(
-                ui,
-                &row,
-                &title,
-                crate::theme::medium(17.0),
-                rgb(t.text_primary),
-                row.rect.width() - 86.0,
-            );
-            crate::widgets::paint_row_snippet(
-                ui,
-                &row,
-                &crate::i18n::t("chats.message_yourself"),
-                egui::FontId::proportional(14.0),
-                rgb(t.text_secondary),
-                row.rect.right() - 14.0,
-            );
-            if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                *open_self = true;
-            }
+        let you_suffix = crate::i18n::t("chat.you_suffix");
+        let title = if !own_username.is_empty() {
+            crate::chat_list::self_chat_title("", &format!("@{own_username}"), &you_suffix)
+        } else if !own_name.is_empty() {
+            crate::chat_list::self_chat_title("", &own_name, &you_suffix)
+        } else if let Some(pn) = own_jids
+            .iter()
+            .find(|j| j.ends_with("@s.whatsapp.net"))
+            .map(|j| j.split('@').next().unwrap_or(""))
+        {
+            crate::chat_list::self_chat_title("", &format!("+{pn}"), &you_suffix)
+        } else {
+            // No identity has landed yet (a live session whose
+            // profile read-back is still in flight): the row
+            // still renders, under the profile editor's
+            // default name for the unnamed account.
+            crate::i18n::t("profile.my_default_name")
+        };
+        let row = crate::widgets::list_row_std(
+            ui,
+            t,
+            ("new_chat_self", title.clone()),
+            false,
+            egui::Sense::click(),
+        );
+        crate::widgets::paint_own_avatar_new_chat(ui.painter(), row.avatar_center(), 25.0);
+        crate::widgets::paint_row_title(
+            ui,
+            &row,
+            &title,
+            crate::theme::medium(17.0),
+            rgb(t.text_primary),
+            row.rect.width() - 86.0,
+        );
+        crate::widgets::paint_row_snippet(
+            ui,
+            &row,
+            &crate::i18n::t("chats.message_yourself"),
+            egui::FontId::proportional(14.0),
+            rgb(t.text_secondary),
+            row.rect.right() - 14.0,
+        );
+        if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            *open_self = true;
         }
         let contacts =
             crate::live::filter_new_chat_contacts(&self.new_chat_contacts(), &self.new_chat.search);
@@ -1768,7 +1785,7 @@ impl App {
             .stroke(egui::Stroke::new(1.5, rgb(t.accent)))
             .corner_radius(egui::CornerRadius::same(10))
             .inner_margin(egui::Margin::symmetric(12, 10));
-        let shown = frame.show(ui, |ui| {
+        frame.show(ui, |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.new_chat.phone)
                     .id(egui::Id::unique("new_chat_dialpad_input"))
@@ -1778,9 +1795,13 @@ impl App {
                     .desired_width(width - 24.0),
             )
         });
-        if shown.inner.lost_focus()
-            && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter))
-            && self.new_chat.phone.chars().filter(char::is_ascii_digit).count() >= 7
+        // Enter confirms, on its own: the dialpad step has no
+        // other Enter consumer, so the key press submits a
+        // valid number directly. (The old rule also demanded
+        // the input lose focus on that same frame, which made
+        // the one confirm path depend on a focus race.)
+        if ui.ctx().input(|i| i.key_pressed(egui::Key::Enter))
+            && crate::live::dialpad_can_submit(&self.new_chat.phone)
         {
             *start = true;
         }
@@ -1812,14 +1833,6 @@ impl App {
         if let Some(error) = &self.new_chat.error {
             ui.add_space(SP_1);
             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-        }
-        if !self.live_mode {
-            ui.add_space(SP_1);
-            ui.label(
-                RichText::new(crate::i18n::t("chats.new_chat_live_only"))
-                    .size(10.0)
-                    .color(rgb(t.text_faint)),
-            );
         }
         ui.add_space(SP_2);
         // The keypad: three columns, digits carrying their
@@ -1917,11 +1930,7 @@ impl App {
             });
         }
         if let Some(key) = pressed {
-            if key == "<" {
-                self.new_chat.phone.pop();
-            } else {
-                self.new_chat.phone.push_str(key);
-            }
+            crate::live::dialpad_press(&mut self.new_chat.phone, key);
         }
     }
     /// The new-chat popup's new-contact form step: the phone
@@ -1988,13 +1997,6 @@ impl App {
                 self.new_chat.also_save = !self.new_chat.also_save;
             }
         });
-        if !self.live_mode {
-            ui.label(
-                RichText::new(crate::i18n::t("chats.new_chat_live_only"))
-                    .size(10.0)
-                    .color(rgb(t.text_faint)),
-            );
-        }
         if self.new_chat.saving.is_some() {
             ui.add_space(SP_1);
             crate::widgets::loading_row(
@@ -2081,6 +2083,7 @@ fn new_chat_action_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     icon: crate::icons::Icon,
+    glyph_size: f32,
     label: &str,
 ) -> bool {
     let row = crate::widgets::list_row(
@@ -2093,14 +2096,7 @@ fn new_chat_action_row(
     );
     let center = row.avatar_center();
     ui.painter().circle_filled(center, 20.0, rgb(t.accent));
-    crate::icons::draw(
-        ui.painter(),
-        icon,
-        center,
-        crate::icons::SIZE_MENU,
-        rgb(t.on_accent()),
-        rgb(t.accent),
-    );
+    crate::icons::draw(ui.painter(), icon, center, glyph_size, rgb(t.on_accent()), rgb(t.accent));
     ui.painter().text(
         egui::Pos2::new(row.text_left(), row.rect.center().y),
         Align2::LEFT_CENTER,
@@ -2114,8 +2110,9 @@ fn new_chat_action_row(
 /// One contact row of the new-chat popup's picker step: the
 /// contact's profile photo when one resolves (see
 /// [`App::new_chat_contact_photo`]), else the initials
-/// avatar, then the name and the number under it, on the
-/// shared standard list row. Returns true when clicked.
+/// avatar, then the name alone (the native row carries no
+/// number under it; the number still searches and dials),
+/// on the shared standard list row. Returns true when clicked.
 fn new_chat_contact_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -2148,16 +2145,6 @@ fn new_chat_contact_row(
         rgb(t.text_primary),
         row.rect.width() - 86.0,
     );
-    if !contact.phone.is_empty() {
-        crate::widgets::paint_row_snippet(
-            ui,
-            &row,
-            &format!("+{}", contact.phone),
-            egui::FontId::proportional(14.0),
-            rgb(t.text_secondary),
-            row.rect.right() - 14.0,
-        );
-    }
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -2840,5 +2827,40 @@ mod tests {
         assert!(!frame_has_text(&painted, "DM"), "no initials disc for Dexter");
         assert!(!frame_has_text(&painted, "DK"), "no initials disc for David Kim");
         assert!(!frame_has_text(&painted, "AN"), "the photo-less row paints no initials");
+    }
+
+    /// The self entry always renders in the picker: in demo
+    /// mode the demo account's seed gives it the native
+    /// "@username (You)" title over the message-yourself
+    /// line, where the row used to vanish whenever no own
+    /// identity had loaded.
+    #[test]
+    fn picker_always_paints_the_self_entry() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        app.new_chat.open = true;
+        let _ = run_new_chat(&mut app, &ctx, 0.0);
+        let _ = run_new_chat(&mut app, &ctx, 0.05);
+        let painted = run_new_chat(&mut app, &ctx, 0.10);
+        assert!(frame_has_text(&painted, "@t3z4 (You)"), "the self row shows the @username form");
+        assert!(frame_has_text(&painted, "Message yourself"), "the self row's subtitle paints");
+    }
+
+    /// The dialpad step paints the native content only: the
+    /// homegrown linked-session line is gone from the frame.
+    #[test]
+    fn dialpad_paints_no_linked_session_line() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        app.new_chat.open = true;
+        app.new_chat.step = crate::state::NewChatStep::Dialpad;
+        let _ = run_new_chat(&mut app, &ctx, 0.0);
+        let _ = run_new_chat(&mut app, &ctx, 0.05);
+        let painted = run_new_chat(&mut app, &ctx, 0.10);
+        assert!(frame_has_text(&painted, "Enter a phone number to start a chat"));
+        assert!(
+            !frame_has_text(&painted, "Starting a chat by number needs a linked session."),
+            "no homegrown line on the dialpad"
+        );
     }
 }

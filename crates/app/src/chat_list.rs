@@ -1828,7 +1828,43 @@ impl App {
                 return account.name.trim().to_owned();
             }
         }
-        self.my_profile.name.trim().to_owned()
+        if !self.my_profile.name.trim().is_empty() {
+            return self.my_profile.name.trim().to_owned();
+        }
+        // Demo mode has no read-back and no persisted name yet:
+        // the demo dataset's own account is the identity, so the
+        // account surfaces still have a self to show.
+        if self.demo_account().is_some() {
+            return core::model::demo_account().name.to_owned();
+        }
+        String::new()
+    }
+
+    /// Whether this app is the plain demo world (no live
+    /// session, not in live mode): the only world the demo
+    /// dataset's own account (see [`core::model::demo_account`])
+    /// may stand in for the signed-in identity in.
+    fn demo_account(&self) -> Option<core::model::DemoAccount> {
+        if !self.live_mode && self.live.is_none() {
+            Some(core::model::demo_account())
+        } else {
+            None
+        }
+    }
+
+    /// The account's own @username, for the surfaces that show
+    /// the native "@username (You)" self form. The backend
+    /// model carries no username anywhere today: `OwnProfile`
+    /// and the app's `AccountProfile` hold name, JID, LID,
+    /// About and photo only, and a saved contact is name and
+    /// JIDs only, so in live mode there is no username to wire
+    /// and this stays empty (the name form stands there). Demo
+    /// mode answers from the demo account's seed.
+    pub(crate) fn own_username(&self) -> String {
+        if let Some(demo) = self.demo_account() {
+            return demo.username.to_owned();
+        }
+        String::new()
     }
 
     /// Every address form the account itself can be addressed
@@ -1855,6 +1891,12 @@ impl App {
                     jids.push(backend::fake::FAKE_OWN_JID.to_owned());
                     jids.push(backend::fake::FAKE_OWN_LID.to_owned());
                 }
+            }
+        }
+        if jids.is_empty() {
+            if let Some(demo) = self.demo_account() {
+                jids.push(demo.jid.to_owned());
+                jids.push(demo.lid.to_owned());
             }
         }
         jids

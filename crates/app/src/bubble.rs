@@ -2694,8 +2694,17 @@ pub(crate) fn message_bubble(
             MessageKind::Image { caption: _, view_once: true } => {
                 // View-once: a blurred thumbnail, an icon and a
                 // label until opened; after that only the greyed
-                // "Opened" receipt remains.
+                // "Opened" receipt remains. An unavailable row
+                // (reached here once it is opened elsewhere)
+                // never paints a thumbnail: its bytes never
+                // resolved on this device, so the row is the
+                // icon and the label only.
                 let opened = media.view_once_opened;
+                let tex = if media.view_once_unavailable {
+                    None
+                } else {
+                    media.photo_thumb.or(media.photo)
+                };
                 paint_view_once_row(
                     ui,
                     painter,
@@ -2704,7 +2713,7 @@ pub(crate) fn message_bubble(
                     inner_w,
                     t,
                     mine,
-                    media.photo_thumb.or(media.photo),
+                    tex,
                     if opened { "Opened" } else { "Photo" },
                     opened,
                 );
@@ -2868,6 +2877,13 @@ pub(crate) fn message_bubble(
                     );
                 } else if *view_once {
                     let opened = media.view_once_opened;
+                    // As with photos: an unavailable row paints
+                    // no thumbnail, opened or not.
+                    let tex = if media.view_once_unavailable {
+                        None
+                    } else {
+                        media.video_thumb
+                    };
                     paint_view_once_row(
                         ui,
                         painter,
@@ -2876,7 +2892,7 @@ pub(crate) fn message_bubble(
                         inner_w,
                         t,
                         mine,
-                        media.video_thumb,
+                        tex,
                         if opened { "Opened" } else { "Video" },
                         opened,
                     );

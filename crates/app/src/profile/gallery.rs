@@ -419,7 +419,12 @@ pub(crate) fn media_cell(
 /// The Links section: one row per link, newest first, the
 /// preview's title (or the host) over the URL. A click opens
 /// the URL through the system opener.
-pub(crate) fn links_section(ui: &mut egui::Ui, t: Tokens, source: &[Message], _actions: &mut GalleryActions) {
+pub(crate) fn links_section(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    source: &[Message],
+    _actions: &mut GalleryActions,
+) {
     let links = core::model::gallery_links(source);
     if links.is_empty() {
         native_empty_state(
@@ -491,7 +496,12 @@ pub(crate) fn links_section(ui: &mut egui::Ui, t: Tokens, source: &[Message], _a
 /// file's name over its size and date. A click locates the
 /// message in the stream, where the document's own download
 /// lives.
-pub(crate) fn docs_section(ui: &mut egui::Ui, t: Tokens, source: &[Message], actions: &mut GalleryActions) {
+pub(crate) fn docs_section(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    source: &[Message],
+    actions: &mut GalleryActions,
+) {
     let docs = core::model::gallery_docs(source);
     if docs.is_empty() {
         native_empty_state(

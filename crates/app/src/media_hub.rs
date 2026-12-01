@@ -456,9 +456,9 @@ impl App {
             .show(&ctx, |ui| {
                 ui.painter().rect_filled(panel_rect, CornerRadius::same(12), rgb(t.bg_panel));
                 let mut inner = ui.new_child(
-                    egui::UiBuilder::new().max_rect(panel_rect.shrink(0.0)).layout(
-                        egui::Layout::top_down(egui::Align::Min),
-                    ),
+                    egui::UiBuilder::new()
+                        .max_rect(panel_rect.shrink(0.0))
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
                 );
                 let ui = &mut inner;
                 // Header: title block left, tabs centred,
@@ -489,11 +489,7 @@ impl App {
                         Pos2::new(header_rect.left() + 300.0, header_rect.top() + 14.0),
                         Pos2::new(header_rect.right() - 84.0, header_rect.bottom() - 14.0),
                     );
-                    painter.rect_filled(
-                        field_rect,
-                        CornerRadius::same(18),
-                        rgb(t.bg_search),
-                    );
+                    painter.rect_filled(field_rect, CornerRadius::same(18), rgb(t.bg_search));
                     painter.rect_stroke(
                         field_rect,
                         CornerRadius::same(18),
@@ -523,8 +519,7 @@ impl App {
                         Pos2::new(header_rect.right() - 76.0, header_rect.top()),
                         Pos2::new(header_rect.right() - 12.0, header_rect.bottom()),
                     );
-                    let mut cancel_ui =
-                        ui.new_child(egui::UiBuilder::new().max_rect(cancel_rect));
+                    let mut cancel_ui = ui.new_child(egui::UiBuilder::new().max_rect(cancel_rect));
                     cancel_ui.vertical_centered(|ui| {
                         ui.add_space(22.0);
                         if header_text_button(ui, t, &crate::i18n::t("common.cancel")) {
@@ -546,8 +541,11 @@ impl App {
                             Pos2::new(tabs_left + tab_w * i as f32, header_rect.top()),
                             Pos2::new(tabs_left + tab_w * (i as f32 + 1.0), header_rect.bottom()),
                         );
-                        let resp =
-                            ui.interact(cell, ui.scope_id().with(("media_hub_tab", i)), Sense::click());
+                        let resp = ui.interact(
+                            cell,
+                            ui.scope_id().with(("media_hub_tab", i)),
+                            Sense::click(),
+                        );
                         let active = section == *sec;
                         painter.text(
                             cell.center(),
@@ -568,12 +566,11 @@ impl App {
                         }
                     }
                     // Right header actions.
-                    let mut actions_ui = ui.new_child(
-                        egui::UiBuilder::new().max_rect(Rect::from_min_max(
+                    let mut actions_ui =
+                        ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(
                             Pos2::new(header_rect.right() - 190.0, header_rect.top()),
                             Pos2::new(header_rect.right() - 12.0, header_rect.bottom()),
-                        )),
-                    );
+                        )));
                     actions_ui.with_layout(
                         egui::Layout::right_to_left(egui::Align::Center),
                         |ui| {
@@ -595,11 +592,8 @@ impl App {
                             }
                             if !selecting {
                                 ui.add_space(SP_1);
-                                if select_toggle_button(
-                                    ui,
-                                    t,
-                                    &crate::i18n::t("media_hub.select"),
-                                ) {
+                                if select_toggle_button(ui, t, &crate::i18n::t("media_hub.select"))
+                                {
                                     enter_select = true;
                                 }
                             }
@@ -635,7 +629,15 @@ impl App {
                         ))
                         .layout(egui::Layout::top_down(egui::Align::Min)),
                 );
-                self.media_hub_body(&mut body_ui, t, section, &items, &mut actions, &mut toggle_item, &mut open_item);
+                self.media_hub_body(
+                    &mut body_ui,
+                    t,
+                    section,
+                    &items,
+                    &mut actions,
+                    &mut toggle_item,
+                    &mut open_item,
+                );
                 // Selection action bar.
                 if selecting {
                     let bar_rect = Rect::from_min_max(
@@ -651,21 +653,16 @@ impl App {
                     painter.text(
                         bar_rect.center(),
                         egui::Align2::CENTER_CENTER,
-                        crate::i18n::tf(
-                            "media_hub.selected",
-                            "count",
-                            &count.to_string(),
-                        ),
+                        crate::i18n::tf("media_hub.selected", "count", &count.to_string()),
                         egui::FontId::proportional(13.0),
                         rgb(if count == 0 { t.text_faint } else { t.text_secondary }),
                     );
                     {
-                        let mut left_ui = ui.new_child(
-                            egui::UiBuilder::new().max_rect(Rect::from_min_max(
+                        let mut left_ui =
+                            ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(
                                 Pos2::new(bar_rect.left() + 12.0, bar_rect.top()),
                                 Pos2::new(bar_rect.left() + 60.0, bar_rect.bottom()),
-                            )),
-                        );
+                            )));
                         left_ui.vertical_centered(|ui| {
                             ui.add_space(12.0);
                             ui.add_enabled_ui(count > 0, |ui| {
@@ -684,61 +681,57 @@ impl App {
                             });
                         });
                     }
-                    let mut right_ui = ui.new_child(
-                        egui::UiBuilder::new().max_rect(Rect::from_min_max(
+                    let mut right_ui =
+                        ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(
                             Pos2::new(bar_rect.right() - 160.0, bar_rect.top()),
                             Pos2::new(bar_rect.right() - 12.0, bar_rect.bottom()),
-                        )),
-                    );
-                    right_ui.with_layout(
-                        egui::Layout::right_to_left(egui::Align::Center),
-                        |ui| {
-                            ui.add_enabled_ui(count == 1, |ui| {
-                                if crate::widgets::icon_button(
-                                    ui,
-                                    t,
-                                    Icon::Forward,
-                                    32.0,
-                                    &crate::i18n::t("forward.title"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    bar_action = Some("forward");
-                                }
-                            });
-                            ui.add_space(SP_1);
-                            ui.add_enabled_ui(count > 0, |ui| {
-                                if crate::widgets::icon_button(
-                                    ui,
-                                    t,
-                                    Icon::Download,
-                                    32.0,
-                                    &crate::i18n::t("media_hub.download"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    bar_action = Some("download");
-                                }
-                            });
-                            ui.add_space(SP_1);
-                            ui.add_enabled_ui(count > 0, |ui| {
-                                if crate::widgets::icon_button(
-                                    ui,
-                                    t,
-                                    Icon::Star,
-                                    32.0,
-                                    &crate::i18n::t("media_hub.star"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    bar_action = Some("star");
-                                }
-                            });
-                        },
-                    );
+                        )));
+                    right_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_enabled_ui(count == 1, |ui| {
+                            if crate::widgets::icon_button(
+                                ui,
+                                t,
+                                Icon::Forward,
+                                32.0,
+                                &crate::i18n::t("forward.title"),
+                                None,
+                            )
+                            .clicked()
+                            {
+                                bar_action = Some("forward");
+                            }
+                        });
+                        ui.add_space(SP_1);
+                        ui.add_enabled_ui(count > 0, |ui| {
+                            if crate::widgets::icon_button(
+                                ui,
+                                t,
+                                Icon::Download,
+                                32.0,
+                                &crate::i18n::t("media_hub.download"),
+                                None,
+                            )
+                            .clicked()
+                            {
+                                bar_action = Some("download");
+                            }
+                        });
+                        ui.add_space(SP_1);
+                        ui.add_enabled_ui(count > 0, |ui| {
+                            if crate::widgets::icon_button(
+                                ui,
+                                t,
+                                Icon::Star,
+                                32.0,
+                                &crate::i18n::t("media_hub.star"),
+                                None,
+                            )
+                            .clicked()
+                            {
+                                bar_action = Some("star");
+                            }
+                        });
+                    });
                 }
             });
         // Apply the gathered intents after the draw.
@@ -833,10 +826,8 @@ impl App {
                         if let Some(tex) = empty_illustration(ui.ctx()) {
                             let size = tex.size_vec2();
                             let display_w = 139.0;
-                            let display = Vec2::new(
-                                display_w,
-                                display_w * size.y / size.x.max(1.0),
-                            );
+                            let display =
+                                Vec2::new(display_w, display_w * size.y / size.x.max(1.0));
                             ui.add(egui::Image::new((tex.id(), display)));
                         }
                         ui.add_space(SP_3);
@@ -881,9 +872,8 @@ impl App {
                         // as the panel fits.
                         let gap = 4.0;
                         let cell = 118.0;
-                        let cols = (((ui.available_width() + gap) / (cell + gap)).floor()
-                            as usize)
-                            .max(1);
+                        let cols =
+                            (((ui.available_width() + gap) / (cell + gap)).floor() as usize).max(1);
                         let ctx = ui.ctx().clone();
                         let demo_allowed = self.demo_fixtures_allowed();
                         for row in items.chunks(cols) {
@@ -916,17 +906,14 @@ impl App {
                                         // with a check when the
                                         // item is selected.
                                         let rect = out.response.rect;
-                                        let centre = Pos2::new(rect.left() + 14.0, rect.top() + 14.0);
+                                        let centre =
+                                            Pos2::new(rect.left() + 14.0, rect.top() + 14.0);
                                         let picked = self
                                             .media_hub
                                             .selected
                                             .contains(&(item.chat_id, item.msg.id));
                                         if picked {
-                                            ui.painter().circle_filled(
-                                                centre,
-                                                10.0,
-                                                rgb(t.accent),
-                                            );
+                                            ui.painter().circle_filled(centre, 10.0, rgb(t.accent));
                                             crate::icons::draw(
                                                 ui.painter(),
                                                 Icon::Check,
@@ -965,10 +952,8 @@ impl App {
                         }
                     }
                     GallerySection::Docs => {
-                        let source: Vec<Message> =
-                            items.iter().map(|i| i.msg.clone()).collect();
-                        let mut sec_actions =
-                            crate::profile::gallery::GalleryActions::default();
+                        let source: Vec<Message> = items.iter().map(|i| i.msg.clone()).collect();
+                        let mut sec_actions = crate::profile::gallery::GalleryActions::default();
                         crate::profile::gallery::docs_section(ui, t, &source, &mut sec_actions);
                         if let Some(id) = sec_actions.locate {
                             if let Some(item) = items.iter().find(|i| i.msg.id == id) {
@@ -981,16 +966,9 @@ impl App {
                         }
                     }
                     GallerySection::Links => {
-                        let source: Vec<Message> =
-                            items.iter().map(|i| i.msg.clone()).collect();
-                        let mut sec_actions =
-                            crate::profile::gallery::GalleryActions::default();
-                        crate::profile::gallery::links_section(
-                            ui,
-                            t,
-                            &source,
-                            &mut sec_actions,
-                        );
+                        let source: Vec<Message> = items.iter().map(|i| i.msg.clone()).collect();
+                        let mut sec_actions = crate::profile::gallery::GalleryActions::default();
+                        crate::profile::gallery::links_section(ui, t, &source, &mut sec_actions);
                     }
                 }
             },
@@ -1103,19 +1081,11 @@ mod tests {
             .find(|i| i.chat_id != app.selected_chat && !i.msg.is_view_once())
             .expect("demo media exists outside the selected chat");
         let target = app.selected_chat;
-        let before = app
-            .chats
-            .iter()
-            .find(|c| c.id == target)
-            .map(|c| c.messages.len())
-            .unwrap_or(0);
+        let before =
+            app.chats.iter().find(|c| c.id == target).map(|c| c.messages.len()).unwrap_or(0);
         app.do_forward_from(item.msg.id, target, item.chat_id);
-        let after = app
-            .chats
-            .iter()
-            .find(|c| c.id == target)
-            .map(|c| c.messages.len())
-            .unwrap_or(0);
+        let after =
+            app.chats.iter().find(|c| c.id == target).map(|c| c.messages.len()).unwrap_or(0);
         assert!(after > before, "the forwarded copy lands in the target chat");
     }
 }

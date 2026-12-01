@@ -288,7 +288,7 @@ pub(crate) fn catalog_body(
     if dock_row(
         ui,
         t,
-        Some((Icon::ChevronLeft, t.text_secondary)),
+        Some((Icon::ArrowBack, t.text_secondary)),
         &crate::i18n::t("business.catalog_title"),
         t.text_primary,
         false,

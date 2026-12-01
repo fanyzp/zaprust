@@ -106,7 +106,7 @@ pub(super) fn profile_gallery_body(
         if crate::widgets::icon_button(
             ui,
             t,
-            Icon::ChevronLeft,
+            Icon::ArrowBack,
             28.0,
             &crate::i18n::t("common.back"),
             None,

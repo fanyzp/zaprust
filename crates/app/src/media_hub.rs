@@ -9,10 +9,11 @@
 //! (header tabs, search state, selection state, bottom
 //! action bar) and applies the actions.
 //!
-//! Data path: each chat contributes the same source the
-//! profile dock reads (`App::profile_count_source`: the
-//! open conversation for the selected chat, the stored
-//! messages otherwise). In live mode opening the hub first
+//! Data path: each chat contributes its stored messages,
+//! with the selected chat contributing its open
+//! conversation instead (the profile dock's source rule,
+//! which is only defined for the open chat). In live mode
+//! opening the hub first
 //! pages every chat's archived history into the mirror
 //! (`App::page_chat_fully`, the latch makes repeats cheap),
 //! so the hub describes the archive, not the retained
@@ -79,14 +80,27 @@ fn hub_item_matches(msg: &Message, query: &str) -> bool {
 }
 
 impl App {
+    /// One chat's hub source: the open conversation for
+    /// the selected chat (the profile dock's rule, see
+    /// `profile_count_source`, which is only defined for
+    /// the open chat), the stored messages for every other
+    /// chat. The starred panel builds its cross-chat view
+    /// the same way.
+    fn media_hub_source<'a>(&'a self, chat: &'a core::model::Chat) -> &'a [Message] {
+        if chat.id == self.selected_chat {
+            self.profile_count_source(chat)
+        } else {
+            &chat.messages
+        }
+    }
+
     /// Every chat's gallery source, flattened into hub
     /// items in chat order: the aggregation the overlay
-    /// draws and searches. The selected chat contributes
-    /// its open conversation (see `profile_count_source`).
+    /// draws and searches.
     pub(crate) fn media_hub_items(&self) -> Vec<HubItem> {
         let mut out = Vec::new();
         for chat in &self.chats {
-            let source = self.profile_count_source(chat);
+            let source = self.media_hub_source(chat);
             for msg in source {
                 out.push(HubItem { chat_id: chat.id, msg: msg.clone() });
             }
@@ -162,7 +176,7 @@ impl App {
     /// the stored copy otherwise).
     fn media_hub_message(&self, chat_id: u64, msg_id: u64) -> Option<Message> {
         let chat = self.chats.iter().find(|c| c.id == chat_id)?;
-        self.profile_count_source(chat).iter().find(|m| m.id == msg_id).cloned()
+        self.media_hub_source(chat).iter().find(|m| m.id == msg_id).cloned()
     }
 
     /// Stars or unstars one hub item in its own chat:
@@ -324,12 +338,13 @@ impl App {
     /// link opens through the system opener, as in the
     /// per-chat gallery.
     fn media_hub_open_item(&mut self, item: &HubItem) {
-        if matches!(item.msg.kind, MessageKind::Image { .. }) && !item.msg.is_view_once() {
-            if item.chat_id == self.selected_chat {
-                self.media.viewing_photo = Some(item.msg.id);
-                self.close_media_hub();
-                return;
-            }
+        if matches!(item.msg.kind, MessageKind::Image { .. })
+            && !item.msg.is_view_once()
+            && item.chat_id == self.selected_chat
+        {
+            self.media.viewing_photo = Some(item.msg.id);
+            self.close_media_hub();
+            return;
         }
         self.close_media_hub();
         if item.chat_id != self.selected_chat {
@@ -981,7 +996,9 @@ mod tests {
     use crate::state::{App, Args, GallerySection};
 
     fn demo_app() -> App {
-        App::new(Args::for_test())
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        App::new(Args::for_test(), &ctx)
     }
 
     #[test]
@@ -994,6 +1011,19 @@ mod tests {
         let chats: std::collections::HashSet<u64> = items.iter().map(|i| i.chat_id).collect();
         assert!(!items.is_empty(), "demo data carries media");
         assert!(chats.len() > 1, "media comes from more than one chat: {chats:?}");
+        // Every item must actually live in the chat it is
+        // attributed to: an aggregation that read the open
+        // conversation for every chat would misattribute
+        // the selected chat's media to all the others.
+        for item in &items {
+            let chat = app.chats.iter().find(|c| c.id == item.chat_id).expect("chat exists");
+            assert!(
+                app.media_hub_source(chat).iter().any(|m| m.id == item.msg.id),
+                "item {} is attributed to chat {} but does not live there",
+                item.msg.id,
+                item.chat_id
+            );
+        }
     }
 
     #[test]
@@ -1005,7 +1035,7 @@ mod tests {
         let mut docs = 0;
         let mut links = 0;
         for chat in &app.chats {
-            let source = app.profile_count_source(chat);
+            let source = app.media_hub_source(chat);
             media += core::model::gallery_media(source).len();
             docs += core::model::gallery_docs(source).len();
             links += core::model::gallery_links(source).len();

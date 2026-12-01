@@ -2379,9 +2379,10 @@ pub(crate) struct ChatSearch {
 
 /// Which gallery section the profile dock is showing
 /// (section 25).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum GallerySection {
     /// Photos and videos grid.
+    #[default]
     Media,
     /// Links list.
     Links,
@@ -2409,12 +2410,6 @@ pub(crate) struct MediaHubState {
     /// The selected items, as (chat id, message id) pairs:
     /// a selection spans chats by construction.
     pub selected: Vec<(u64, u64)>,
-}
-
-impl Default for GallerySection {
-    fn default() -> Self {
-        Self::Media
-    }
 }
 
 /// The photo editor's aspect presets (section 25). `Free`

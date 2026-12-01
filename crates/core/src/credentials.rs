@@ -819,8 +819,7 @@ mod tests {
 
     #[test]
     fn file_backend_round_trips_and_stays_private() {
-        let dir =
-            std::env::temp_dir().join(format!("whatsheaven-cred-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("whatsheaven-cred-{}", std::process::id()));
         let path = dir.join("secrets.json");
         let backend = FileBackend::new(path.clone());
         let mut store = CredentialStore::open(Box::new(backend)).expect("open");

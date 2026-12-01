@@ -46,6 +46,7 @@ WANTED = [
     ("Chat", ["chat_bubble"]),
     ("ChatLines", ["chat"]),
     ("Megaphone", ["campaign"]),
+    ("Channel", ["sensors"]),
     ("Users", ["group"]),
     ("Blocks", ["extension", "widgets"]),
     ("Settings", ["settings"]),

@@ -757,10 +757,6 @@ impl App {
                 &crate::i18n::t("e2ee.calls_prefix"),
             );
         }
-        if back {
-            self.screen = Screen::Chats;
-            self.filter = ChatFilter::All;
-        }
         if new_call {
             self.calls.picker_search.clear();
             self.calls.picker_open = true;

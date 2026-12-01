@@ -327,11 +327,10 @@ impl App {
         // shows only the takeover's header, like the native
         // standalone panels.
         let catalog_takeover = kind == ProfileKind::User
-            && user_id_line.as_deref().is_some_and(|jid| {
-                self.business.catalog_open_for.as_deref() == Some(jid)
-            });
-        let takeover =
-            catalog_takeover || self.disappearing_open || self.gallery_section.is_some();
+            && user_id_line
+                .as_deref()
+                .is_some_and(|jid| self.business.catalog_open_for.as_deref() == Some(jid));
+        let takeover = catalog_takeover || self.disappearing_open || self.gallery_section.is_some();
         // The header row is allocated at a fixed height (the
         // buttons' 28 px): a bare `with_layout` would hand the
         // child the panel's whole remaining rect and centre the

@@ -240,20 +240,15 @@ update that touches only the flags column; rebuilding a stored
 row from the UI model is banned (it corrupted rows in the
 past).
 
-## Rename adoption (1.0.0)
+## First run (1.0.0)
 
-The app shipped as Zaplite before 1.0.0. Three one-time
-adoption shims keep an existing install whole across the
-rename, each a copy or read-through, never a move:
-
-- `backend::data_dir` copies the legacy data directory into
-  the WhatsHaven one on first run when the new one does not
-  exist yet.
-- The keyring backend adopts entries saved under the legacy
-  service name on first read and writes them through under
-  the current service.
-- Credential environment overrides accept the pre-rename
-  `ZAPLITE_CRED_<SLOT>` names as a fallback.
+WhatsHaven 1.0.0 starts from a clean slate. It does not
+import data, keyring entries, or settings from any earlier
+product: the data directory, the `whatshaven-credentials`
+keyring service, and the store key service are new, and
+credential environment overrides use only the
+`WHATSHAVEN_CRED_<SLOT>` names. An existing user links
+their account again on first run.
 
 ## Debug mode
 

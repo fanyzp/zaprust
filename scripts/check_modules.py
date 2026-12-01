@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Module boundary fences for the WhatsHaven workspace.
+"""Module boundary fences for the WhatsHeaven workspace.
 
 Enforces, mechanically, the rules in MODULES.md:
 

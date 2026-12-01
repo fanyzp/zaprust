@@ -124,7 +124,7 @@ impl App {
                 ui,
                 t,
                 "Unofficial client",
-                "WhatsHaven is an unofficial client. It is not affiliated with, \
+                "WhatsHeaven is an unofficial client. It is not affiliated with, \
                  endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. \
                  \"WhatsApp\" is a trademark of its respective owner.",
                 |_| {},

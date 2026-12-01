@@ -1919,11 +1919,11 @@ mod channel_tests {
         app.apply_settings_document(&doc);
         assert!(!app.enter_sends, "the keys this build knows still apply");
         assert!(!app.spell_check, "the pre-removal spell choice applies again");
-        assert_eq!(app.spell_personal, ["whatshaven", "folk"]);
-        assert_eq!(app.spell_personal_text, "whatshaven, folk");
+        assert_eq!(app.spell_personal, ["whatsheaven", "folk"]);
+        assert_eq!(app.spell_personal_text, "whatsheaven, folk");
         let saved = app.settings_json();
         assert_eq!(saved["spell_check"], serde_json::json!(false));
-        assert_eq!(saved["spell_personal"], serde_json::json!(["whatshaven", "folk"]));
+        assert_eq!(saved["spell_personal"], serde_json::json!(["whatsheaven", "folk"]));
         // The removal-era document: no spell keys at all.
         let (mut fresh, _tx2, _ctx2, _rx2) = live_app();
         fresh.apply_settings_document(&serde_json::json!({ "enter_sends": false }));

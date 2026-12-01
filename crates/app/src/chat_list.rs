@@ -454,7 +454,7 @@ impl App {
                         // string: the reference client's panel
                         // leads with the product name, in the
                         // shared panel-title treatment.
-                        crate::widgets::panel_title(ui, t, "WhatsHaven");
+                        crate::widgets::panel_title(ui, t, "WhatsHeaven");
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             // The new-chat action: the shared
                             // full green circle, the FAB's fill

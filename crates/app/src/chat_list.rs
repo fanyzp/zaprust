@@ -760,16 +760,19 @@ impl App {
                                     ChatFilter::Groups,
                                 ] {
                                     let selected = self.filter == f;
-                                    // Filter chips carry their counts, the
-                                    // way the native client shows them
-                                    // (Unread 6, Groups 2, and so on).
-                                    // The counted filters exclude
-                                    // archived and locked chats like
-                                    // the lists they label do (that
-                                    // rule lives in `roster_counts`).
+                                    // Only Unread and Groups carry
+                                    // counts, the way the native
+                                    // client shows them (Unread 6,
+                                    // Groups 2 in the references);
+                                    // All and Favorites are plain
+                                    // labels there, Favorites never
+                                    // counted. The counted filters
+                                    // exclude archived and locked
+                                    // chats like the lists they
+                                    // label do (that rule lives in
+                                    // `roster_counts`).
                                     let count = match f {
                                         ChatFilter::Unread => counts.unread,
-                                        ChatFilter::Favorites => counts.favorites,
                                         ChatFilter::Groups => counts.groups,
                                         _ => 0,
                                     };

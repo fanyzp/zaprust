@@ -184,14 +184,82 @@ fn animate_once(ui: &egui::Ui, id: Id, secs: f32) -> f32 {
 }
 
 /// Per-conversation record of which messages have already been
-/// rendered, kept in egui temp data. `primed` flips true after
-/// the first full frame of a chat: everything on that frame is
-/// history and must not animate.
+/// rendered, kept in egui temp data. `primed` flips true at the
+/// end of a frame that was rendered in full while unprimed:
+/// everything on such a frame is history and must not animate.
+/// A frame that starts primed and crosses the seen cap partway
+/// through does not count (see `end_frame`).
 #[derive(Clone, Default)]
 struct StreamSeen {
     chat: u64,
     primed: bool,
     seen: HashSet<u64>,
+    /// The seen cap was crossed during the current frame, so
+    /// the set no longer holds every id rendered before the
+    /// crossing and this frame cannot complete a re-prime.
+    cap_crossed_this_frame: bool,
+}
+
+/// Cap on the seen set: past this many rendered ids the record
+/// re-primes instead of growing for the life of the chat. The
+/// re-prime completes only once a whole frame has been rendered
+/// while unprimed with no further cap crossing: that frame is
+/// treated as history (nothing on it animates, exactly like a
+/// chat's first frame), then fresh arrivals animate again.
+const STREAM_SEEN_CAP: usize = 4_096;
+
+impl StreamSeen {
+    /// Starts a stream frame for `chat_id`. Switching chats
+    /// resets the record, so the newly opened history primes
+    /// silently instead of cascading in.
+    fn begin_frame(&mut self, chat_id: u64) {
+        if self.chat != chat_id {
+            self.chat = chat_id;
+            self.primed = false;
+            self.seen.clear();
+        }
+        self.cap_crossed_this_frame = false;
+    }
+
+    /// Ends a stream frame. An unprimed record primes here only
+    /// when the frame that just ended ran unprimed from its
+    /// first message and never crossed the cap: a frame whose
+    /// cap crossing happened partway through only re-primed its
+    /// own suffix, so priming waits for the next, complete
+    /// frame instead of reporting the pre-crossing history as
+    /// fresh on it.
+    fn end_frame(&mut self, chat_id: u64) {
+        if self.chat != chat_id || self.primed {
+            return;
+        }
+        if self.cap_crossed_this_frame {
+            return;
+        }
+        self.primed = true;
+    }
+
+    /// Records one rendered message and returns whether it is a
+    /// fresh arrival (not rendered on earlier frames of this
+    /// chat, after the priming frame).
+    fn observe(&mut self, chat_id: u64, msg_id: u64) -> bool {
+        if self.chat != chat_id || !self.primed {
+            self.seen.insert(msg_id);
+            if self.seen.len() > STREAM_SEEN_CAP {
+                self.seen.clear();
+                self.cap_crossed_this_frame = true;
+                self.seen.insert(msg_id);
+            }
+            return false;
+        }
+        let fresh = self.seen.insert(msg_id);
+        if self.seen.len() > STREAM_SEEN_CAP {
+            self.seen.clear();
+            self.primed = false;
+            self.cap_crossed_this_frame = true;
+            self.seen.insert(msg_id);
+        }
+        fresh
+    }
 }
 
 fn stream_id() -> Id {
@@ -203,23 +271,18 @@ fn stream_id() -> Id {
 /// is primed silently instead of cascading in.
 pub(crate) fn begin_message_stream(ui: &egui::Ui, chat_id: u64) {
     ui.data_mut(|d| {
-        let s = d.get_temp_mut_or_default::<StreamSeen>(stream_id());
-        if s.chat != chat_id {
-            s.chat = chat_id;
-            s.primed = false;
-            s.seen.clear();
-        }
+        d.get_temp_mut_or_default::<StreamSeen>(stream_id()).begin_frame(chat_id);
     });
 }
 
-/// Call once after the message loop: from the next frame on, any
-/// message id not yet seen counts as a fresh arrival.
+/// Call once after the message loop. This completes a priming
+/// frame only when the frame ran unprimed from its first
+/// message (see [`StreamSeen::end_frame`]); from the frame after
+/// a completed prime on, any message id not yet seen counts as
+/// a fresh arrival.
 pub(crate) fn end_message_stream(ui: &egui::Ui, chat_id: u64) {
     ui.data_mut(|d| {
-        let s = d.get_temp_mut_or_default::<StreamSeen>(stream_id());
-        if s.chat == chat_id {
-            s.primed = true;
-        }
+        d.get_temp_mut_or_default::<StreamSeen>(stream_id()).end_frame(chat_id);
     });
 }
 
@@ -239,13 +302,7 @@ pub(crate) fn message_entrance(
     enabled: bool,
 ) -> (f32, f32) {
     let fresh = ui.data_mut(|d| {
-        let s = d.get_temp_mut_or_default::<StreamSeen>(stream_id());
-        if s.chat != chat_id || !s.primed {
-            s.seen.insert(msg_id);
-            false
-        } else {
-            s.seen.insert(msg_id)
-        }
+        d.get_temp_mut_or_default::<StreamSeen>(stream_id()).observe(chat_id, msg_id)
     });
     if !fresh || !near_end || !enabled {
         return (1.0, 0.0);
@@ -689,7 +746,133 @@ pub(crate) fn typing_dots(ui: &mut egui::Ui, color: Color32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{activation_params, activation_scale, bump, ease_out, PopRun};
+    use super::{
+        activation_params, activation_scale, bump, ease_out, PopRun, StreamSeen, STREAM_SEEN_CAP,
+    };
+
+    #[test]
+    fn stream_seen_stays_bounded_in_a_long_chat() {
+        let mut s = StreamSeen {
+            chat: 7,
+            primed: true,
+            seen: std::collections::HashSet::new(),
+            cap_crossed_this_frame: false,
+        };
+        // A long session in one chat: 100k distinct messages
+        // rendered one per frame. Before the cap the set grew to
+        // the full 100k entries and never shrank until the user
+        // switched chats.
+        for id in 0..100_000u64 {
+            s.begin_frame(7);
+            s.observe(7, id);
+            s.end_frame(7);
+        }
+        assert!(s.seen.len() <= STREAM_SEEN_CAP, "seen set bounded, got {}", s.seen.len());
+    }
+
+    /// Runs one full stream frame through the real
+    /// begin/entrance/end flow and returns each message's
+    /// entrance for that frame.
+    fn stream_frame(
+        ctx: &eframe::egui::Context,
+        frame: u64,
+        chat: u64,
+        ids: &[u64],
+    ) -> Vec<(f32, f32)> {
+        let out = std::cell::RefCell::new(Vec::new());
+        let input = eframe::egui::RawInput {
+            screen_rect: Some(eframe::egui::Rect::from_min_size(
+                eframe::egui::Pos2::ZERO,
+                eframe::egui::Vec2::new(800.0, 600.0),
+            )),
+            time: Some(frame as f64 * 0.05),
+            ..Default::default()
+        };
+        let output = ctx.run_pass(input, |ctx| {
+            // A bare root Ui: the stream helpers only touch
+            // temp data through it, never layout.
+            let ui = eframe::egui::Ui::new(
+                ctx.clone(),
+                eframe::egui::Id::unique("stream_test_root"),
+                eframe::egui::UiBuilder::new().max_rect(eframe::egui::Rect::from_min_size(
+                    eframe::egui::Pos2::ZERO,
+                    eframe::egui::Vec2::new(800.0, 600.0),
+                )),
+            );
+            super::begin_message_stream(&ui, chat);
+            for &id in ids {
+                out.borrow_mut().push(super::message_entrance(&ui, chat, id, true, true));
+            }
+            super::end_message_stream(&ui, chat);
+        });
+        output.drop_without_applying_deltas();
+        out.into_inner()
+    }
+
+    #[test]
+    fn stream_seen_pre_cap_history_stays_silent_after_a_cap_reset() {
+        let ctx = eframe::egui::Context::default();
+        let chat = 7;
+        let history = [1u64, 2, 3];
+        // Frame 1 primes the chat: its history never animates.
+        let priming = stream_frame(&ctx, 0, chat, &history);
+        assert!(priming.iter().all(|&e| e == (1.0, 0.0)), "priming frame is silent");
+        // Frame 2 starts live and crosses the cap mid-frame:
+        // history first, then enough new ids to overflow.
+        let mut crossing: Vec<u64> = history.to_vec();
+        crossing.extend(1_000..(1_000 + STREAM_SEEN_CAP as u64 + 1_000));
+        let _ = stream_frame(&ctx, 1, chat, &crossing);
+        // Frame 3 re-renders the pre-cap history. The cap reset
+        // in frame 2 only re-primed that frame's suffix, so this
+        // history must still be silent, not fresh.
+        let after = stream_frame(&ctx, 2, chat, &history);
+        assert!(
+            after.iter().all(|&e| e == (1.0, 0.0)),
+            "pre-cap history must not animate after a cap reset, got {after:?}"
+        );
+        // Frame 4: the same history is still silent, and a
+        // genuine arrival animates again.
+        let mut next = history.to_vec();
+        next.push(999_999);
+        let frame4 = stream_frame(&ctx, 3, chat, &next);
+        assert!(frame4[..3].iter().all(|&e| e == (1.0, 0.0)), "history stays silent");
+        assert_ne!(frame4[3], (1.0, 0.0), "a genuine arrival animates after re-priming");
+    }
+
+    #[test]
+    fn stream_seen_freshness_survives_a_cap_reset() {
+        let mut s = StreamSeen {
+            chat: 7,
+            primed: true,
+            seen: std::collections::HashSet::new(),
+            cap_crossed_this_frame: false,
+        };
+        s.begin_frame(7);
+        assert!(s.observe(7, 1), "first sight after priming is fresh");
+        assert!(!s.observe(7, 1), "second sight is not fresh");
+        // Fill past the cap inside this same frame. The reset
+        // starts a re-prime, but this frame only re-primed its
+        // suffix, so its end must not complete the prime.
+        for id in 2..(STREAM_SEEN_CAP as u64 + 2) {
+            s.observe(7, id);
+        }
+        s.end_frame(7);
+        assert!(!s.primed, "a mid-frame cap reset does not complete the re-prime");
+        // The next frame is the first complete re-prime frame:
+        // neither the message that crossed the cap nor a
+        // pre-cap id animates on it.
+        s.begin_frame(7);
+        assert!(!s.observe(7, STREAM_SEEN_CAP as u64 + 1), "no spurious entrance after reset");
+        assert!(!s.observe(7, 1), "pre-cap history stays silent on the re-prime frame");
+        s.end_frame(7);
+        assert!(s.primed, "one complete unprimed frame completes the re-prime");
+        s.begin_frame(7);
+        assert!(s.observe(7, 999_999), "a genuine arrival still animates after re-priming");
+        s.end_frame(7);
+        s.begin_frame(8);
+        assert!(!s.observe(8, 5), "a chat switch primes silently");
+        s.end_frame(8);
+    }
     use crate::motion::MotionSetting;
 
     #[test]

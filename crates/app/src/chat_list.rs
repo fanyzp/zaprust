@@ -701,6 +701,14 @@ impl App {
                                 .unwrap_or(None),
                         )
                     });
+                    // A chevron click from the previous frame
+                    // lands here as a one-step scroll of the
+                    // strip (see the chevron chip below).
+                    let chevron_pending = ui.ctx().data_mut(|d| {
+                        d.get_temp::<f32>(drag_id.with("chevron_step")).unwrap_or(0.0)
+                    });
+                    offset_x += chevron_pending;
+                    let mut chevron_step = false;
                     let row_rect = egui::Rect::from_min_size(
                         ui.cursor().min,
                         egui::Vec2::new(ui.available_width(), 28.0),
@@ -752,7 +760,6 @@ impl App {
                                 // out by the other chips, and
                                 // Archived is the pinned entry row
                                 // below this row, not a filter.
-                                let mut chevron_pick: Option<ChatFilter> = None;
                                 for f in [
                                     ChatFilter::All,
                                     ChatFilter::Unread,
@@ -790,16 +797,25 @@ impl App {
                                         self.filter = f;
                                     }
                                 }
-                                // The chevron overflow chip that
-                                // closes the native row: a round
-                                // chip holding only the chevron.
-                                // It opens a menu listing the
-                                // same four filters with their
-                                // counts, so the chip performs a
-                                // real selection function (the
-                                // native overflow's exact contents
-                                // are not visible in the
-                                // references).
+                                // The chevron chip that closes
+                                // the native row: a round chip
+                                // holding only the chevron. Its
+                                // native content is not visible
+                                // in the references and no public
+                                // source describes it expanding
+                                // the strip or opening a menu, so
+                                // it carries no invented menu: a
+                                // click scrolls this strip
+                                // sideways by one step, the
+                                // mechanical affordance over the
+                                // real chips (the strip already
+                                // scrolls by drag and wheel, and
+                                // public guidance for the filter
+                                // row is to scroll it horizontally
+                                // to reach hidden chips). The
+                                // step is applied to the strip's
+                                // offset after this frame's area
+                                // output, below.
                                 let (rect, resp) =
                                     ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
                                 let fill = rgb(t.bg_panel_alt);
@@ -812,54 +828,19 @@ impl App {
                                     rgb(t.text_secondary),
                                     rgb(t.bg_panel_alt),
                                 );
-                                let chevron = resp
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .on_hover_text(crate::i18n::t("conversation.more_options"));
-                                egui::Popup::menu(&chevron)
-                                    .frame(crate::theme::glass_panel_frame(
-                                        t,
-                                        crate::theme::RADIUS_PANEL,
-                                    ))
-                                    .width(200.0)
-                                    .show(|ui| {
-                                        for f in [
-                                            ChatFilter::All,
-                                            ChatFilter::Unread,
-                                            ChatFilter::Favorites,
-                                            ChatFilter::Groups,
-                                        ] {
-                                            let count = match f {
-                                                ChatFilter::Unread => counts.unread,
-                                                ChatFilter::Groups => counts.groups,
-                                                ChatFilter::Favorites => counts.favorites,
-                                                _ => 0,
-                                            };
-                                            let name = crate::i18n::t(filter_label_key(f));
-                                            let label = if count > 0 {
-                                                format!(
-                                                    "{name} {}",
-                                                    core::filter::format_count(count as u64)
-                                                )
-                                            } else {
-                                                name
-                                            };
-                                            if crate::widgets::menu_item_icon(
-                                                ui, t, None, &label, None,
-                                            )
-                                            .clicked()
-                                            {
-                                                chevron_pick = Some(f);
-                                                ui.close();
-                                            }
-                                        }
-                                    });
-                                if let Some(f) = chevron_pick {
-                                    self.filter = f;
+                                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+                                    && !suppress_click
+                                {
+                                    chevron_step = true;
                                 }
                             });
                         });
                     ui.ctx().data_mut(|d| {
                         d.insert_temp(drag_id, output.state.clamped_offset().x);
+                        d.insert_temp(
+                            drag_id.with("chevron_step"),
+                            if chevron_step { 160.0 } else { 0.0 },
+                        );
                         d.insert_temp(drag_id.with("origin"), drag_origin);
                         if !primary_down {
                             d.insert_temp(drag_id.with("moved"), false);

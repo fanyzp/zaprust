@@ -119,7 +119,8 @@ pub fn record_frame(duration: Duration) {
         Some(Mutex::new(file))
     });
     if let Some(file) = log {
-        let scenario = std::env::var("WHATSHAVEN_SCENARIO").unwrap_or_else(|_| "unspecified".into());
+        let scenario =
+            std::env::var("WHATSHAVEN_SCENARIO").unwrap_or_else(|_| "unspecified".into());
         if let Ok(mut f) = file.lock() {
             let _ = writeln!(f, "{scenario} {}", duration.as_micros());
         }
@@ -164,6 +165,9 @@ mod tests {
         mark("test_mark_alpha");
         mark("test_mark_alpha");
         let names: Vec<&str> = marks().iter().map(|(n, _)| *n).collect();
-        assert_eq!(names.iter().filter(|n| **n == "test_mark_alpha").count(), usize::from(enabled()));
+        assert_eq!(
+            names.iter().filter(|n| **n == "test_mark_alpha").count(),
+            usize::from(enabled())
+        );
     }
 }

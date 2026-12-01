@@ -107,10 +107,8 @@ fn synthetic_burst_mix(n: usize, rich: bool) -> Vec<(backend::LiveMessage, i64)>
 #[test]
 #[ignore = "benchmark harness; run explicitly with --ignored --nocapture"]
 fn bench_drain() {
-    let n: usize = std::env::var("PERF_DRAIN_N")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(20_000);
+    let n: usize =
+        std::env::var("PERF_DRAIN_N").ok().and_then(|v| v.parse().ok()).unwrap_or(20_000);
     let dir = std::env::var("PERF_DRAIN_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir());

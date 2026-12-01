@@ -2147,19 +2147,26 @@ pub(crate) struct Notice {
     /// For an Error notice: where it happened (a surface or
     /// action name), for the same report. Never displayed.
     pub context: Option<String>,
+    /// For an Error notice whose display text carries private
+    /// content (a user's file name, say): the report-safe form
+    /// of the message, built from allowlisted parts only. The
+    /// banner's error report uses it instead of the display
+    /// text when present, so Copy and Report never carry what
+    /// the display text names. Never displayed.
+    pub report_text: Option<String>,
 }
 
 impl Notice {
     pub(crate) fn info(text: impl Into<String>) -> Self {
-        Self { text: text.into(), kind: NoticeKind::Info, source: None, context: None }
+        Self { text: text.into(), kind: NoticeKind::Info, source: None, context: None, report_text: None }
     }
 
     pub(crate) fn busy(text: impl Into<String>) -> Self {
-        Self { text: text.into(), kind: NoticeKind::Busy, source: None, context: None }
+        Self { text: text.into(), kind: NoticeKind::Busy, source: None, context: None, report_text: None }
     }
 
     pub(crate) fn error(text: impl Into<String>) -> Self {
-        Self { text: text.into(), kind: NoticeKind::Error, source: None, context: None }
+        Self { text: text.into(), kind: NoticeKind::Error, source: None, context: None, report_text: None }
     }
 
     /// An Error notice with its source detail and context, for
@@ -2174,6 +2181,7 @@ impl Notice {
             kind: NoticeKind::Error,
             source: Some(source.into()),
             context: Some(context.into()),
+            report_text: None,
         }
     }
 }

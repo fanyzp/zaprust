@@ -1583,6 +1583,29 @@ fn call_action(
 }
 
 impl App {
+    /// The mute toggle: flips optimistically with a backup,
+    /// armed only when the command actually left: the
+    /// backend's CallAudioState confirms it, an error reverts
+    /// it, and a dead channel produces neither.
+    pub(crate) fn toggle_call_mute(&mut self) {
+        let staged =
+            self.calls.active.as_ref().map(|call| (!call.muted, (call.muted, call.speaker)));
+        if let Some((muted, backup)) = staged {
+            if self.send_backend_outcome(BackendCommand::SetCallMuted { muted }) {
+                if let Some(call) = &mut self.calls.active {
+                    // One backup per send, queued in send
+                    // order: the backend answers each send in
+                    // order, and a second toggle before any
+                    // answer must not overwrite the first
+                    // send's rollback.
+                    call.mute_queue.push(backup.0);
+                    call.muted = muted;
+                    call.note_control_send(CallControlKind::AudioMute);
+                }
+            }
+        }
+    }
+
     /// The camera toggle: flips optimistically with a
     /// per-send backup queued, the same discipline as the
     /// audio toggles.
@@ -2542,33 +2565,7 @@ impl App {
             Some("accept") => self.accept_active_call(),
             Some("reject") => self.reject_active_call(),
             Some("end") => self.end_active_call(),
-            Some("mute") => {
-                // Optimistic flip with a backup, armed only
-                // when the command actually left:
-                // the backend's CallAudioState confirms it, an
-                // error reverts it, and a dead channel
-                // produces neither.
-                let staged = self
-                    .calls
-                    .active
-                    .as_ref()
-                    .map(|call| (!call.muted, (call.muted, call.speaker)));
-                if let Some((muted, backup)) = staged {
-                    if self.send_backend_outcome(BackendCommand::SetCallMuted { muted }) {
-                        if let Some(call) = &mut self.calls.active {
-                            // One backup per send, queued in
-                            // send order: the backend answers
-                            // each send in order, and a second
-                            // toggle before any answer must
-                            // not overwrite the first send's
-                            // rollback.
-                            call.mute_queue.push(backup.0);
-                            call.muted = muted;
-                            call.note_control_send(CallControlKind::AudioMute);
-                        }
-                    }
-                }
-            }
+            Some("mute") => self.toggle_call_mute(),
             Some("speaker") => {
                 let staged = self
                     .calls

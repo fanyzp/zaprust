@@ -761,12 +761,6 @@ impl App {
         // the chat list.
         self.apply_verified_badges();
         let t = self.tokens();
-        // Ctrl+F (Command+F on macOS, the house shortcut
-        // modifier) opens the in-chat search strip (section 25).
-        if root.ctx().input(|i| i.modifiers.command && i.key_pressed(egui::Key::F)) {
-            self.chat_search.open = true;
-            self.chat_search.focus_armed = true;
-        }
         // The demo photo texture is built only when this view can
         // actually show it: when the open conversation contains a
         // photo or video message.

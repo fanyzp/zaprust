@@ -660,6 +660,12 @@ pub(crate) fn next_voice_speed(current: f32) -> f32 {
     VOICE_SPEEDS.iter().copied().find(|s| *s > current + 0.01).unwrap_or(VOICE_SPEEDS[0])
 }
 
+/// The pill step below `current` (2x to 1.5x to 1x, clamped
+/// at 1x). Pure, like [`next_voice_speed`].
+pub(crate) fn prev_voice_speed(current: f32) -> f32 {
+    VOICE_SPEEDS.iter().copied().rev().find(|s| *s < current - 0.01).unwrap_or(VOICE_SPEEDS[0])
+}
+
 /// The speed pill's label for a rate: "1x", "1.5x" or "2x".
 fn speed_label(speed: f32) -> &'static str {
     if (speed - 1.5).abs() < 0.01 {

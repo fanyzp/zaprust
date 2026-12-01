@@ -43,6 +43,9 @@ pub(crate) enum Icon {
     X,
     Bell,
     Shield,
+    Key,
+    AccountCircle,
+    Help,
     Info,
     Check,
     ChevronLeft,
@@ -158,6 +161,9 @@ pub(crate) fn glyph(icon: Icon) -> char {
         Icon::X => '\u{e5cd}',             // close
         Icon::Bell => '\u{e7f5}',          // notifications
         Icon::Shield => '\u{e9e0}',        // shield
+        Icon::Key => '\u{e73c}',           // key
+        Icon::AccountCircle => '\u{f20b}', // account_circle
+        Icon::Help => '\u{e8fd}',          // help
         Icon::Info => '\u{e88e}',          // info
         Icon::Check => '\u{e668}',         // check
         Icon::ChevronLeft => '\u{e5cb}',   // chevron_left

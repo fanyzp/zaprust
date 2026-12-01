@@ -12,7 +12,7 @@ use crate::state::{App, Screen};
 use crate::theme::{rgb, SP_2};
 use core::filter::ChatFilter;
 use core::model::{Chat, Message, MessageKind, PreviewMedia};
-use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
+use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, Sense, Vec2};
 
 /// The text in a starred row's second line for messages that do
 /// not get a kind chip: the body text (an image caption counts
@@ -414,7 +414,15 @@ impl App {
                     .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
             .show(root, |ui| {
-                // Header: back to the chat list, then the title.
+                // Header: the shared panel treatment, the
+                // destination title at semibold 22 and the
+                // panel kebab. The back chevron stays: Starred
+                // is a sub-page off the chat list (in portrait
+                // it is a full-screen page with no bottom bar),
+                // so its return door is real, and the kebab
+                // carries that same door, the duplication the
+                // other panels' kebabs use for their primary
+                // action.
                 ui.horizontal(|ui| {
                     if crate::widgets::icon_button(
                         ui,
@@ -428,11 +436,36 @@ impl App {
                     {
                         back = true;
                     }
-                    ui.label(
-                        RichText::new(crate::i18n::t("nav.starred"))
-                            .font(crate::theme::medium(15.0))
-                            .color(rgb(t.text_primary)),
-                    );
+                    crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.starred"));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let kebab = crate::widgets::panel_kebab(
+                            ui,
+                            t,
+                            &crate::i18n::t("conversation.more_options"),
+                        );
+                        egui::Popup::menu(&kebab)
+                            .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
+                            .width(220.0)
+                            .show(|ui| {
+                                if crate::widgets::menu_item_icon(
+                                    ui,
+                                    t,
+                                    Some(crate::icons::Icon::ChevronLeft),
+                                    &crate::i18n::t("common.back"),
+                                    None,
+                                )
+                                .clicked()
+                                {
+                                    back = true;
+                                    ui.close();
+                                }
+                            });
+                        crate::anim::stock_popup_enter(
+                            ui.ctx(),
+                            egui::Popup::default_response_id(&kebab),
+                            kebab.rect.center(),
+                        );
+                    });
                 });
                 ui.add_space(SP_2);
                 // Search pill, the shared list-panel component.

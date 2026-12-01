@@ -69,6 +69,7 @@ pub(crate) enum Icon {
     Archive,
     MoreVert,
     Image,
+    PhotoCamera,
     Document,
     LocationOn,
     Stop,
@@ -184,6 +185,7 @@ pub(crate) fn glyph(icon: Icon) -> char {
         Icon::Archive => '\u{e149}',       // archive
         Icon::MoreVert => '\u{e5d4}',      // more_vert
         Icon::Image => '\u{e3f4}',         // image
+        Icon::PhotoCamera => '\u{e412}',   // photo_camera
         Icon::Document => '\u{e873}',      // description
         Icon::LocationOn => '\u{f1db}',    // location_on
         Icon::Stop => '\u{e047}',          // stop

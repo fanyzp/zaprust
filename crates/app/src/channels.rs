@@ -10,9 +10,11 @@
 //! (role, follower count, verified flag, invite code) comes
 //! from the backend's channel metadata in the live session.
 //! Discovery (find by invite link) and creation live at the
-//! panel's head, in live mode only: the pure demo dataset
-//! has no backend to ask, so it shows the roster alone
-//! instead of controls that would do nothing.
+//! panel's head in every mode, like the reference panel,
+//! whose header always carries the plus: the forms are pure
+//! local state and open without a session; only their
+//! submission rides the backend, so in demo mode a submit
+//! simply goes nowhere.
 //!
 //! A channel conversation is one-way for followers: the
 //! composer is replaced by a bar that says so (with the
@@ -92,46 +94,47 @@ impl App {
             )
             .show(root, |ui| {
                 // Header: the shared panel treatment, the
-                // destination's title at semibold 22 and (live
-                // only) the outline plus circle that opens the
-                // create form, with the find-by-link action
-                // beside it, the reference panel's construction.
-                // Navigation between destinations is the rail's
-                // job, so no back chevron rides here.
+                // destination's title at semibold 22 and the
+                // outline plus circle that opens the create
+                // form, with the find-by-link action beside it,
+                // the reference panel's construction. The
+                // actions render in every mode: the forms they
+                // open are local state, and only a submission
+                // needs the live backend. Navigation between
+                // destinations is the rail's job, so no back
+                // chevron rides here.
                 ui.horizontal(|ui| {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.channels"));
-                    if live {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if crate::widgets::outline_plus_circle(
-                                ui,
-                                t,
-                                "channels_header_plus",
-                                &crate::i18n::t("channels.create"),
-                            ) {
-                                self.channel_create_open = !self.channel_create_open;
-                                self.channel_find_open = false;
-                            }
-                            if crate::widgets::icon_button(
-                                ui,
-                                t,
-                                crate::icons::Icon::Search,
-                                28.0,
-                                &crate::i18n::t("channels.find_by_link"),
-                                None,
-                            )
-                            .clicked()
-                            {
-                                self.channel_find_open = !self.channel_find_open;
-                                self.channel_create_open = false;
-                            }
-                        });
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if crate::widgets::outline_plus_circle(
+                            ui,
+                            t,
+                            "channels_header_plus",
+                            &crate::i18n::t("channels.create"),
+                        ) {
+                            self.channel_create_open = !self.channel_create_open;
+                            self.channel_find_open = false;
+                        }
+                        if crate::widgets::icon_button(
+                            ui,
+                            t,
+                            crate::icons::Icon::Search,
+                            28.0,
+                            &crate::i18n::t("channels.find_by_link"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            self.channel_find_open = !self.channel_find_open;
+                            self.channel_create_open = false;
+                        }
+                    });
                 });
-                if live && self.channel_find_open {
+                if self.channel_find_open {
                     ui.add_space(SP_2);
                     self.draw_channel_find_form(ui, t);
                 }
-                if live && self.channel_create_open {
+                if self.channel_create_open {
                     ui.add_space(SP_2);
                     self.draw_channel_create_form(ui, t);
                 }

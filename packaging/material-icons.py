@@ -87,6 +87,7 @@ WANTED = [
     ("MoreVert", ["more_vert"]),
     ("Menu", ["menu"]),
     ("Image", ["image"]),
+    ("PhotoCamera", ["photo_camera"]),
     ("Document", ["description", "insert_drive_file"]),
     ("LocationOn", ["location_on"]),
     ("Stop", ["stop"]),

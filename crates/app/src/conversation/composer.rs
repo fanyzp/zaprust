@@ -609,7 +609,7 @@ impl App {
                                     |ui| {
                                         if composer_icon(
                                             ui,
-                                            crate::icons::Icon::Plus,
+                                            crate::icons::Icon::Attach,
                                             t,
                                             &crate::i18n::t("attach.menu"),
                                         ) {

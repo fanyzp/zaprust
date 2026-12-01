@@ -379,7 +379,27 @@ pub(crate) fn rail_button(
         }
     }
     let color = if selected { rgb(t.text_primary) } else { rgb(t.text_secondary) };
-    crate::icons::draw(ui.painter(), icon, rect.center(), crate::icons::SIZE_TAB, color, glyph_bg);
+    // The two-style language: the resting glyph is the outline
+    // construction, the hovered or selected glyph is filled.
+    if selected || response.hovered() {
+        crate::icons::draw_filled(
+            ui.painter(),
+            icon,
+            rect.center(),
+            crate::icons::SIZE_TAB,
+            color,
+            glyph_bg,
+        );
+    } else {
+        crate::icons::draw(
+            ui.painter(),
+            icon,
+            rect.center(),
+            crate::icons::SIZE_TAB,
+            color,
+            glyph_bg,
+        );
+    }
     if badge_count > 0 {
         // A count badge at the button's top-right, painted by
         // the shared badge component, anchored to sit on the

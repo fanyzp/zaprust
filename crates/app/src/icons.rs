@@ -1,18 +1,24 @@
 //! Google Material icons, drawn as text from the bundled subset
-//! icon font (family `whatshaven-material`, registered in theme.rs).
-//! The font is built by `packaging/material-icons.py` from Material
-//! Symbols Rounded, pinned to the outline instance (FILL 0, GRAD 0,
-//! opsz 24, wght 500) and subset to the glyphs below. One consistent,
-//! friendly icon set everywhere instead of hand drawn strokes.
+//! icon fonts (families `whatshaven-material` and
+//! `whatshaven-material-filled`, registered in theme.rs).
+//! The fonts are built by `packaging/material-icons.py` from
+//! Material Symbols Rounded, pinned to two instances that differ
+//! only on the FILL axis (0 for [`draw`], 1 for [`draw_filled`];
+//! GRAD 0, opsz 24, wght 500 both) and subset to the glyphs
+//! below. One consistent, friendly icon set everywhere instead
+//! of hand drawn strokes. Stateful surfaces (the rail, the
+//! portrait tab bar) draw the resting glyph with [`draw`] and
+//! the hovered or selected glyph with [`draw_filled`], the
+//! reference client's two-style language.
 //!
 //! Five glyphs are the exception: Status, Channel, Communities,
-//! ChatPlus and ChatLines are drawn as vectors in [`draw`],
-//! because the reference client's constructions (a concentric
-//! status ring of three arcs around a hollow centre ring, a
-//! round bubble carrying one pair of broadcast brackets, a
-//! trio of domed figures, a filled bubble with a knocked-out
-//! plus, a filled bubble with two knocked-out lines) have no
-//! counterpart in the outline font at any codepoint.
+//! ChatPlus and ChatLines are drawn as vectors, because the
+//! reference client's constructions (a concentric status ring
+//! of three arcs around a hollow centre ring, a round bubble
+//! carrying one pair of broadcast brackets, a trio of domed
+//! figures, a filled bubble with a knocked-out plus, a speech
+//! bubble with two lines, outlined at rest and filled when
+//! active) have no counterpart in the font at any codepoint.
 //!
 //! The codepoints are private use area values taken from the source
 //! font's own codepoints file; only this font can render them, and
@@ -29,7 +35,8 @@ pub(crate) enum Icon {
     Channel,
     Communities,
     Blocks,
-    Sliders,
+    Settings,
+    Attach,
     Search,
     Plus,
     Minus,
@@ -144,7 +151,8 @@ pub(crate) fn glyph(icon: Icon) -> char {
         Icon::Channel => '\u{ef49}',       // campaign (vector in draw)
         Icon::Communities => '\u{f233}',   // groups (vector in draw)
         Icon::Blocks => '\u{e87b}',        // extension
-        Icon::Sliders => '\u{e429}',       // tune
+        Icon::Settings => '\u{e8b8}',      // settings
+        Icon::Attach => '\u{e226}',        // attach_file
         Icon::Search => '\u{ef7a}',        // search
         Icon::Plus => '\u{e145}',          // add
         Icon::Minus => '\u{e15b}',         // remove
@@ -216,6 +224,24 @@ pub(crate) fn glyph(icon: Icon) -> char {
     }
 }
 
+/// Paints one font glyph from the named bundled family.
+fn text_glyph(
+    painter: &egui::Painter,
+    icon: Icon,
+    center: Pos2,
+    size: f32,
+    color: Color32,
+    family: &str,
+) {
+    painter.text(
+        center,
+        Align2::CENTER_CENTER,
+        glyph(icon),
+        FontId::new(size * optical(icon), FontFamily::Name(family.into())),
+        color,
+    );
+}
+
 /// Draws `icon` centred in a `size` by `size` box at `center` by
 /// painting its glyph from the bundled icon font. `_bg` is kept so
 /// call sites written for the old stroke renderer (which knocked
@@ -237,16 +263,36 @@ pub(crate) fn draw(
         Icon::Channel => return draw_channel(painter, center, size, color),
         Icon::Communities => return draw_communities(painter, center, size, color),
         Icon::ChatPlus => return draw_chat_plus(painter, center, size, color, bg),
+        Icon::ChatLines => return draw_chat_lines_outline(painter, center, size, color),
+        _ => {}
+    }
+    text_glyph(painter, icon, center, size, color, "whatshaven-material");
+}
+
+/// The hovered or selected state of [`draw`]: font glyphs come
+/// from the FILL 1 instance of the same font, and ChatLines
+/// takes its filled construction (the knocked-out lines). The
+/// remaining vector glyphs are stroke constructions whose
+/// active form the references do not show; they keep their
+/// resting construction and let the surface's indicator carry
+/// the state, as recorded in the icon audit.
+pub(crate) fn draw_filled(
+    painter: &egui::Painter,
+    icon: Icon,
+    center: Pos2,
+    size: f32,
+    color: Color32,
+    bg: Color32,
+) {
+    match icon {
+        Icon::Status => return draw_status(painter, center, size, color),
+        Icon::Channel => return draw_channel(painter, center, size, color),
+        Icon::Communities => return draw_communities(painter, center, size, color),
+        Icon::ChatPlus => return draw_chat_plus(painter, center, size, color, bg),
         Icon::ChatLines => return draw_chat_lines(painter, center, size, color, bg),
         _ => {}
     }
-    painter.text(
-        center,
-        Align2::CENTER_CENTER,
-        glyph(icon),
-        FontId::new(size * optical(icon), FontFamily::Name("whatshaven-material".into())),
-        color,
-    );
+    text_glyph(painter, icon, center, size, color, "whatshaven-material-filled");
 }
 
 /// Points along a circular arc, angles in degrees in screen
@@ -396,7 +442,7 @@ fn filled_bubble(
     rect
 }
 
-/// The chats glyph: a filled speech bubble with a small tail
+/// The active chats glyph: a filled speech bubble with a small tail
 /// and two horizontal lines knocked out of its centre
 /// (painted in `bg`, the true background behind the glyph),
 /// the reference client's construction. Measured from the
@@ -417,6 +463,47 @@ fn draw_chat_lines(painter: &egui::Painter, center: Pos2, size: f32, color: Colo
             ),
             egui::CornerRadius::same((bar / 2.0) as u8),
             bg,
+        );
+    }
+}
+
+/// The resting chats glyph: the same bubble as
+/// [`draw_chat_lines`] in outline form, a stroked rounded
+/// bubble with its tail and the two lines drawn in the glyph
+/// colour, the reference client's resting construction next to
+/// the filled active one.
+fn draw_chat_lines_outline(painter: &egui::Painter, center: Pos2, size: f32, color: Color32) {
+    let w = size * 0.84;
+    let h = size * 0.62;
+    let rect = egui::Rect::from_center_size(center, egui::Vec2::new(w, h));
+    let width = size * 0.075;
+    painter.rect_stroke(
+        rect,
+        egui::CornerRadius::same((size * 0.12) as u8),
+        egui::Stroke::new(width, color),
+        egui::StrokeKind::Middle,
+    );
+    // The tail: a small open wedge off the bottom-left, drawn
+    // as two strokes meeting at the tip.
+    let tip = Pos2::new(rect.left() + size * 0.04, rect.bottom() + size * 0.13);
+    painter.add(egui::Shape::line(
+        vec![Pos2::new(rect.left() + size * 0.06, rect.bottom() - size * 0.02), tip],
+        egui::Stroke::new(width, color),
+    ));
+    painter.add(egui::Shape::line(
+        vec![tip, Pos2::new(rect.left() + size * 0.24, rect.bottom() - size * 0.02)],
+        egui::Stroke::new(width, color),
+    ));
+    let bar = size * 0.07;
+    for (dy, len) in [(-0.08_f32, 0.52_f32), (0.08, 0.39)] {
+        let left = center.x - size * 0.21;
+        painter.rect_filled(
+            egui::Rect::from_min_size(
+                Pos2::new(left, center.y + size * dy - bar / 2.0),
+                egui::Vec2::new(size * len, bar),
+            ),
+            egui::CornerRadius::same((bar / 2.0) as u8),
+            color,
         );
     }
 }

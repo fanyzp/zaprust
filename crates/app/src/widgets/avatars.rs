@@ -168,15 +168,14 @@ pub(crate) fn paint_group_avatar(painter: &egui::Painter, center: Pos2, radius: 
     );
 }
 
-/// The channel default avatar: the megaphone glyph in the
-/// neutral gray pair, the announcement mark the app already
-/// uses for channel-kind identities.
+/// The channel default avatar: the broadcast bubble glyph in
+/// the neutral gray pair, the reference client's channel mark.
 pub(crate) fn paint_channel_avatar(painter: &egui::Painter, center: Pos2, radius: f32) {
     let pair = own_avatar_pair();
     painter.circle_filled(center, radius, pair.disc);
     crate::icons::draw(
         painter,
-        crate::icons::Icon::Megaphone,
+        crate::icons::Icon::Channel,
         center,
         radius * 1.1,
         pair.glyph,

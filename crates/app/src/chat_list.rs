@@ -522,7 +522,7 @@ impl App {
                                     if crate::widgets::menu_item_icon(
                                         ui,
                                         t,
-                                        Some(crate::icons::Icon::Sliders),
+                                        Some(crate::icons::Icon::Settings),
                                         &crate::i18n::t("nav.settings"),
                                         None,
                                     )
@@ -1591,7 +1591,7 @@ impl App {
                         if crate::widgets::menu_item_icon(
                             ui,
                             t,
-                            Some(crate::icons::Icon::Sliders),
+                            Some(crate::icons::Icon::Settings),
                             &crate::i18n::t("nav.settings"),
                             None,
                         )

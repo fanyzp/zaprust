@@ -12353,6 +12353,42 @@ mod burst_drain_tests {
         assert_eq!(app.new_chat.checking.as_deref(), Some("+1 (000) 000-0099"));
     }
 
+    /// A backend crash between the save dispatch and its
+    /// answer releases the saving flag at the run boundary:
+    /// the restarted run's form must not sit on its saving
+    /// text forever, the draft stays for a manual retry,
+    /// and the write is not replayed (it may have landed).
+    #[test]
+    pub(super) fn a_contact_save_on_a_dead_run_releases_its_flag_at_the_boundary() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        app.new_chat.open = true;
+        app.new_chat.step = crate::state::NewChatStep::ContactForm;
+        app.new_chat.phone = "+1 (000) 000-0099".to_owned();
+        app.new_chat.first_name = "Nadia".to_owned();
+        app.new_chat.surname = "Rahman".to_owned();
+        app.new_chat.also_save = true;
+        app.do_new_contact_save();
+        assert_eq!(
+            app.new_chat.saving,
+            Some(("+1 (000) 000-0099".to_owned(), 1)),
+            "control: the save is in flight"
+        );
+        assert!(
+            matches!(cmd_rx.try_recv(), Ok(BackendCommand::SaveContact { .. })),
+            "control: the save left before the crash"
+        );
+        tx.send(BackendEvent::Crashed { summary: "worker died".to_owned(), restarted: true }).unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(app.new_chat.saving.is_none(), "the saving flag releases with the dead run");
+        assert_eq!(app.new_chat.first_name, "Nadia", "the draft stays for a manual retry");
+        while let Ok(cmd) = cmd_rx.try_recv() {
+            assert!(
+                !matches!(cmd, BackendCommand::SaveContact { .. }),
+                "the save is not replayed after the restart"
+            );
+        }
+    }
+
     /// The form's Message action starts the chat through the
     /// lookup alone: no save leaves, even with the name
     /// fields filled.
@@ -24629,6 +24665,74 @@ mod chat_state_routing_tests {
     /// not ride into the next session. On this tree
     /// pending_event_edits survives end_live_session, which
     /// clears the group-info queue and the member-label
+    /// Moving an event to another date moves its end with
+    /// it: the original end instant is retained only while
+    /// the draft still names the original date, so a
+    /// date-only edit can never apply an end that lands
+    /// before the new start.
+    #[test]
+    pub(super) fn an_event_edit_that_moves_the_date_moves_the_end_with_it() {
+        const A23_GROUP_JID: &str = "120363001234567923@g.us";
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, A23_GROUP_JID);
+        let start = crate::live::unix_from_local_wall(
+            core::rich::parse_event_datetime("2026-11-15", "10:00").unwrap(),
+        );
+        let mut msg = LiveMessage::text(
+            "a23-evt-1",
+            A23_GROUP_JID,
+            Some("Alice".to_owned()),
+            "Alpha hike",
+            BASE_TS + 100,
+            true,
+        );
+        msg.sender_jid = Some("6281111111999@s.whatsapp.net".to_owned());
+        msg.kind = backend::LiveMessageKind::Event {
+            name: "Alpha hike".to_owned(),
+            description: String::new(),
+            start_time: start,
+            end_time: start + 3_600,
+            location: "Trailhead".to_owned(),
+            join_link: String::new(),
+            scheduled_call: false,
+            extra_guests: false,
+            canceled: false,
+            my_rsvp: None,
+            going: 0,
+            maybe: 0,
+            not_going: 0,
+        };
+        tx.send(BackendEvent::MessageUpsert(msg)).unwrap();
+        drain_all(&mut app, &ctx);
+        app.selected_chat = chat_id;
+        app.sync_conversation();
+        let mid = message_id(A23_GROUP_JID, "a23-evt-1");
+        app.open_event_edit(mid);
+        {
+            let draft = &app.event_edit_draft.as_ref().unwrap().2;
+            assert_eq!(draft.date, "2026-11-15", "control: the form opens on the event's date");
+            assert_eq!(draft.end_time, "11:00", "control: the same-day end is pre-filled");
+        }
+        app.event_edit_draft.as_mut().unwrap().2.date = "2026-11-16".to_owned();
+        app.submit_event_edit();
+        assert!(app.event_edit_draft.is_none(), "the edit applies, it is not rejected");
+        let m = app.conversation.iter().find(|m| m.id == mid).unwrap();
+        match &m.kind {
+            core::model::MessageKind::Event { start_time, end_time, .. } => {
+                let want_start = crate::live::unix_from_local_wall(
+                    core::rich::parse_event_datetime("2026-11-16", "10:00").unwrap(),
+                );
+                assert_eq!(*start_time, want_start, "the start moved to the new date");
+                assert_eq!(
+                    *end_time,
+                    want_start + 3_600,
+                    "the end moved with it, one hour after the new start"
+                );
+            }
+            _ => panic!("not an event"),
+        }
+    }
+
     /// pending flag but not this queue, and
     /// message ids are deterministic hashes of the chat JID
     /// and the protocol id, so session 2's re-seeded event

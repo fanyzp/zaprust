@@ -628,6 +628,37 @@ impl App {
         }
     }
 
+    /// Profile photos for the chats the Calls surfaces are
+    /// about to paint, keyed by chat id and resolved through
+    /// the shared funnel ([`App::chat_avatar_photo`]): in a
+    /// live session the chat JID's real picture through the
+    /// avatar pipeline, in demo mode the bundled portrait for
+    /// a DM persona. Resolved up front because the rows paint
+    /// inside closures that cannot borrow the app. A chat with
+    /// no picture anywhere (or no chat in the roster) is absent
+    /// from the map and keeps the painted fallback, exactly as
+    /// before. This replaces the demo-only map the panel used
+    /// to take its photos from, which is empty in a real live
+    /// session by construction, so callers with a real picture
+    /// painted as initials discs there.
+    pub(crate) fn call_photos(
+        &mut self,
+        ctx: &egui::Context,
+        chat_ids: &[u64],
+    ) -> std::collections::HashMap<u64, egui::TextureId> {
+        let chats: Vec<core::model::Chat> = chat_ids
+            .iter()
+            .filter_map(|id| self.chats.iter().find(|c| c.id == *id).cloned())
+            .collect();
+        let mut out = std::collections::HashMap::new();
+        for chat in &chats {
+            if let Some(tex) = self.chat_avatar_photo(ctx, chat) {
+                out.insert(chat.id, tex);
+            }
+        }
+        out
+    }
+
     /// Draws the Calls panel in place of the chat list and
     /// applies row and header clicks. Entering the panel never
     /// touches the open conversation; a row click calls the
@@ -643,7 +674,12 @@ impl App {
             return;
         }
         let t = self.tokens();
-        let photos = self.demo_photos(root.ctx());
+        let photo_ids: Vec<u64> =
+            call_log_source(self.live_mode, &self.calls.live_entries, &self.calls.entries)
+                .iter()
+                .map(|e| e.chat_id)
+                .collect();
+        let photos = self.call_photos(root.ctx(), &photo_ids);
         let source: &[CallEntry] =
             call_log_source(self.live_mode, &self.calls.live_entries, &self.calls.entries);
         let rows = self.visible_call_rows(source);
@@ -864,7 +900,12 @@ impl App {
     /// decoration that does nothing.
     fn draw_calls_panel_portrait(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let photos = self.demo_photos(root.ctx());
+        let photo_ids: Vec<u64> =
+            call_log_source(self.live_mode, &self.calls.live_entries, &self.calls.entries)
+                .iter()
+                .map(|e| e.chat_id)
+                .collect();
+        let photos = self.call_photos(root.ctx(), &photo_ids);
         let source: &[CallEntry] =
             call_log_source(self.live_mode, &self.calls.live_entries, &self.calls.entries);
         let rows = self.visible_call_rows(source);
@@ -1017,7 +1058,8 @@ impl App {
             .cloned()
             .collect();
         let no_targets = targets.is_empty();
-        let photos = self.demo_photos(ctx);
+        let target_ids: Vec<u64> = targets.iter().map(|c| c.id).collect();
+        let photos = self.call_photos(ctx, &target_ids);
         let mut chosen: Option<(u64, bool)> = None;
         let mut close = false;
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1898,5 +1940,175 @@ mod tests {
         assert_eq!(app.selected_chat, 4);
         assert!(app.calls.active.is_none(), "no call is simulated in demo mode");
         assert!(app.notice.is_none(), "no notice claims a call happened");
+    }
+
+    /// Whether any painted shape in the frame is a mesh
+    /// textured with `tex` (the way a profile photo paints:
+    /// a textured disc fan, see `paint_photo_avatar`).
+    fn frame_carries_texture(
+        shapes: &[eframe::egui::epaint::ClippedShape],
+        tex: eframe::egui::TextureId,
+    ) -> bool {
+        shapes.iter().any(|clipped| match &clipped.shape {
+            eframe::egui::Shape::Mesh(mesh) => mesh.texture_id == tex,
+            _ => false,
+        })
+    }
+
+    /// Drives the desktop Calls panel for a few frames and
+    /// returns the last frame's shapes.
+    fn drive_calls_panel(
+        app: &mut App,
+        ctx: &eframe::egui::Context,
+    ) -> Vec<eframe::egui::epaint::ClippedShape> {
+        let mut time = 0.0f64;
+        let mut shapes = Vec::new();
+        for _ in 0..3 {
+            time += 0.05;
+            let input = eframe::egui::RawInput {
+                screen_rect: Some(eframe::egui::Rect::from_min_size(
+                    eframe::egui::Pos2::ZERO,
+                    eframe::egui::Vec2::new(1180.0, 760.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ctx| {
+                let mut root = eframe::egui::Ui::new(
+                    ctx.clone(),
+                    eframe::egui::Id::unique("calls_avatar_test_root"),
+                    eframe::egui::UiBuilder::new().max_rect(eframe::egui::Rect::from_min_size(
+                        eframe::egui::Pos2::ZERO,
+                        eframe::egui::Vec2::new(1180.0, 760.0),
+                    )),
+                );
+                app.draw_calls_panel(&mut root);
+            });
+            out.textures_delta.clear();
+            shapes = out.shapes;
+        }
+        shapes
+    }
+
+    /// A small valid PNG: the staged picture's bytes.
+    fn staged_png() -> Vec<u8> {
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            2,
+            2,
+            image::Rgba([200, 30, 30, 255]),
+        ))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+        png
+    }
+
+    /// The defect this fix closes: in a real live session the
+    /// Calls panel took its photos from the demo map, which is
+    /// empty there by construction, so a caller whose real
+    /// picture the avatar pipeline already held still painted
+    /// as an initials disc. The funnel resolves the staged
+    /// picture (asserted first, so the photo is known to
+    /// exist); the painted panel frame must carry it.
+    #[test]
+    fn calls_panel_paints_the_callers_live_photo() {
+        let ctx = eframe::egui::Context::default();
+        let (mut app, _cmd_rx) = fake_call_app(&ctx);
+        // A real live session, not the fake backend's test
+        // mode: demo fixtures may not stand in as content.
+        app.live.as_mut().unwrap().fake = false;
+        app.portrait = false;
+        app.live
+            .as_mut()
+            .unwrap()
+            .put_avatar_bytes("6281234567890@s.whatsapp.net".to_owned(), staged_png());
+        app.calls.live_entries = vec![entry(11, 4, CallDirection::Incoming, false, 300)];
+        let chat = app.chats.iter().find(|c| c.id == 4).unwrap().clone();
+        let photo = app
+            .chat_avatar_photo(&ctx, &chat)
+            .expect("the funnel resolves the caller's staged picture");
+        let shapes = drive_calls_panel(&mut app, &ctx);
+        assert!(
+            frame_carries_texture(&shapes, photo),
+            "the panel paints the caller's live photo, not the initials disc"
+        );
+    }
+
+    /// The demo regression guard: in demo mode the panel
+    /// paints the bundled portraits exactly as before (the
+    /// caller's bundled portrait texture is in the frame).
+    #[test]
+    fn calls_panel_demo_frame_keeps_the_bundled_portraits() {
+        let ctx = eframe::egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = App::new(Args::parse(), &ctx);
+        app.live = None;
+        app.live_mode = false;
+        app.portrait = false;
+        app.chats = core::model::demo_chats();
+        app.calls.entries = super::demo_call_log(1_700_000_000);
+        let photo =
+            app.demo_avatar(&ctx, "Mike Johnson").expect("the demo fixture resolves in demo mode");
+        let shapes = drive_calls_panel(&mut app, &ctx);
+        assert!(
+            frame_carries_texture(&shapes, photo),
+            "the demo panel still paints the bundled portrait"
+        );
+    }
+
+    /// The resolver the panel paints from: a DM caller and a
+    /// group with staged pictures resolve through the funnel;
+    /// a chat with no JID in the session and a chat whose JID
+    /// has no picture anywhere stay absent from the map, so
+    /// their rows keep the painted fallback.
+    #[test]
+    fn call_photos_resolves_only_chats_with_a_picture() {
+        let ctx = eframe::egui::Context::default();
+        let (mut app, _cmd_rx) = fake_call_app(&ctx);
+        app.live.as_mut().unwrap().fake = false;
+        {
+            let session = app.live.as_mut().unwrap();
+            session.put_avatar_bytes("6281234567890@s.whatsapp.net".to_owned(), staged_png());
+            // The Lake House group (chat 1) gets a JID and a
+            // picture of its own; chat 7 gets a JID but no
+            // picture anywhere.
+            session.jids.insert(1, "120207035588901@g.us".to_owned());
+            session.put_avatar_bytes("120207035588901@g.us".to_owned(), staged_png());
+            session.jids.insert(7, "6281234567891@s.whatsapp.net".to_owned());
+        }
+        let photos = app.call_photos(&ctx, &[4, 1, 7, 2, 999]);
+        assert!(photos.contains_key(&4), "the DM caller's picture resolves");
+        assert!(photos.contains_key(&1), "the group's own picture resolves");
+        assert!(!photos.contains_key(&7), "a JID with no picture stays absent");
+        assert!(!photos.contains_key(&2), "a chat with no JID in the session stays absent");
+        assert!(!photos.contains_key(&999), "an unknown chat id stays absent");
+    }
+
+    /// Demo identity at the map level: over the demo log's
+    /// chats, the funnel map agrees with the demo map wherever
+    /// the demo map resolves, and resolves nothing the demo
+    /// map does not, so demo frames cannot change.
+    #[test]
+    fn call_photos_in_demo_mode_matches_the_demo_map() {
+        let ctx = eframe::egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = App::new(Args::parse(), &ctx);
+        app.live = None;
+        app.live_mode = false;
+        app.chats = core::model::demo_chats();
+        let ids: Vec<u64> = super::demo_call_log(1_700_000_000).iter().map(|e| e.chat_id).collect();
+        let via_funnel = app.call_photos(&ctx, &ids);
+        let via_demo = app.demo_photos(&ctx);
+        let mut checked = 0;
+        for id in ids {
+            match via_demo.get(&id) {
+                Some(tex) => {
+                    assert_eq!(via_funnel.get(&id), Some(tex), "chat {id} keeps its portrait");
+                    checked += 1;
+                }
+                None => assert!(!via_funnel.contains_key(&id), "chat {id} gains no picture"),
+            }
+        }
+        assert!(checked > 0, "the demo log names chats with portraits");
     }
 }

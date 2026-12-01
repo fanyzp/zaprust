@@ -2493,6 +2493,13 @@ pub(crate) struct App {
     /// page is showing instead of the category list. Ignored by
     /// the two-pane layout, where nav and page sit side by side.
     pub(crate) settings_page_open: bool,
+    /// Two-pane Settings navigation: a panel row has been
+    /// selected, so the content area shows that destination's
+    /// page. Until a row is picked the content area keeps the
+    /// empty conversation placeholder, the native client's
+    /// settings landing state. Set by the QA tab and search
+    /// flags, which name a destination up front.
+    pub(crate) settings_dest_open: bool,
     pub(crate) settings_tab: &'static str,
     /// The Keyboard shortcuts modal is standing (opened from
     /// the Settings Shortcuts page, dismissed by its OK button
@@ -3555,6 +3562,8 @@ impl App {
             list_panel_pref: None,
             conversation_open: false,
             settings_page_open: false,
+            settings_dest_open: std::env::args().any(|a| a == "--tab")
+                || args.settings_search.is_some(),
             settings_painted_frame: None,
             shortcuts_open: false,
             shortcuts_page_seen: false,

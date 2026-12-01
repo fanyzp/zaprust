@@ -3317,16 +3317,21 @@ mod day_label_tests {
         let canon_older = fmt_day_canonical(older);
         let disp_today = day_label_display("Today");
         let disp_yesterday = day_label_display("Yesterday");
-        let disp_older = day_label_display("14 November 2026");
         let disp_march = day_label_display("3 March 2026");
         let shown_older = fmt_day(older);
         assert_eq!(canon_today, "Today", "stored labels stay canonical");
         assert_eq!(canon_yesterday, "Yesterday", "stored labels stay canonical");
-        assert_eq!(canon_older, "14 November 2026");
+        // The fixed instant's local date depends on the device
+        // zone (01:00 UTC is still the 13th in the Americas),
+        // so the expectation comes from the same local grid
+        // instead of a hardcoded UTC date: the canonical label
+        // for an older day is exactly what fmt_day renders,
+        // and its display form paints that label unchanged.
+        assert_eq!(canon_older, shown_older, "canonical and fmt_day share the local grid");
+        assert_eq!(day_label_display(&canon_older), shown_older, "a stored date paints as fmt_day renders it");
         assert_eq!(disp_today, "Today");
         assert_eq!(disp_yesterday, "Yesterday");
-        assert_eq!(disp_older, shown_older, "a stored date paints as fmt_day renders it");
-        assert_eq!(disp_older, "14 November 2026");
+        assert_eq!(day_label_display("14 November 2026"), "14 November 2026", "display is identity");
         assert_eq!(disp_march, "3 March 2026");
         assert_eq!(day_label_display("3 March 2026"), "3 March 2026", "display is identity");
     }

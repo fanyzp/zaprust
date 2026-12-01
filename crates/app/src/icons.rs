@@ -98,6 +98,11 @@ pub(crate) enum Icon {
     ScreenShare,
     GroupAdd,
     Eye,
+    Camera,
+    GridView,
+    Dialpad,
+    VideoCall,
+    Mail,
 }
 
 /// The icon size grid (design standard, icon discipline):
@@ -213,6 +218,11 @@ pub(crate) fn glyph(icon: Icon) -> char {
         Icon::ScreenShare => '\u{e0e2}',   // screen_share
         Icon::GroupAdd => '\u{e7f0}',      // group_add
         Icon::Eye => '\u{e8f4}',           // visibility
+        Icon::Camera => '\u{e3b0}',        // photo_camera
+        Icon::GridView => '\u{e9b0}',      // grid_view
+        Icon::Dialpad => '\u{e0bc}',       // dialpad
+        Icon::VideoCall => '\u{e070}',     // video_call
+        Icon::Mail => '\u{e0e1}',          // mail
     }
 }
 

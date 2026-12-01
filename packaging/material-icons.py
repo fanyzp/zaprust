@@ -115,6 +115,11 @@ WANTED = [
     ("ScreenShare", ["screen_share"]),
     ("GroupAdd", ["group_add"]),
     ("Eye", ["visibility"]),
+    ("Camera", ["photo_camera"]),
+    ("GridView", ["grid_view"]),
+    ("Dialpad", ["dialpad"]),
+    ("VideoCall", ["video_call"]),
+    ("Mail", ["mail"]),
 ]
 
 # Variable font axes pinned for the Rounded route.

@@ -18,6 +18,10 @@ Enforces, mechanically, the rules in MODULES.md:
      session, shell, or feature modules; once crates/ui-kit exists,
      its dependency list is restricted to the allowlist in
      module-fences.conf.
+  6. Locale domains (active from modularization step 1): the
+     locale directory holds exactly the per-domain files; every
+     key's first segment must belong to its file's domain, and no
+     key may be defined twice.
 
 Usage:
   check_modules.py              run all fences against the tree
@@ -197,6 +201,66 @@ UIKIT_FORBIDDEN = (
 )
 
 
+LOCALE_DOMAINS = {
+    "common": {"common", "time", "error", "e2ee", "notice", "presence"},
+    "shell": {"nav", "connect", "crash", "lockscreen", "shortcuts", "account", "sync"},
+    "chatlist": {"chats", "chats_page", "labels", "search"},
+    "conversation": {
+        "conversation", "chat", "composer", "attach", "emoji", "viewer",
+        "photo", "video", "voice", "poll", "view_once", "stickers",
+        "editor", "pickers", "picker", "forward", "menu", "event",
+        "message", "export",
+    },
+    "calls": {"call", "calls"},
+    "panels": {
+        "updates", "channels", "community", "communities", "group",
+        "groups", "starred", "profile", "business", "locked", "empty",
+    },
+    "settings": {
+        "settings", "appearance", "privacy", "notifications", "storage",
+        "account_page", "help_page",
+    },
+}
+LOCALE_KEY_RE = re.compile(r'^"([^"]+)"')
+
+
+def locale_problems():
+    problems = []
+    locdir = ROOT / "crates" / "app" / "locales"
+    files = sorted(locdir.glob("*.toml")) if locdir.exists() else []
+    names = {p.stem for p in files}
+    if names != set(LOCALE_DOMAINS):
+        problems.append(
+            f"LOCALE FILES: expected exactly {sorted(LOCALE_DOMAINS)}, "
+            f"found {sorted(names)}; locale strings stay split per "
+            "domain (MODULES.md rule 5)"
+        )
+    seen = {}
+    for path in files:
+        dom = path.stem
+        if dom not in LOCALE_DOMAINS:
+            continue
+        for line in path.read_text(errors="ignore").splitlines():
+            m = LOCALE_KEY_RE.match(line.strip())
+            if not m:
+                continue
+            key = m.group(1)
+            prefix = key.split(".", 1)[0]
+            if prefix not in LOCALE_DOMAINS[dom]:
+                problems.append(
+                    f"LOCALE DOMAIN {path.name}: key {key} belongs to "
+                    "another domain; a key lives in its owning "
+                    "domain's file (MODULES.md rule 5)"
+                )
+            if key in seen:
+                problems.append(
+                    f"LOCALE DUPLICATE {key}: defined in {seen[key]} "
+                    f"and {path.name}; the loader merge would shadow"
+                )
+            seen[key] = path.name
+    return problems
+
+
 def run_checks():
     conf = load_conf()
     manifest = load_manifest()
@@ -274,6 +338,8 @@ def run_checks():
                     "frozen; add the field to the owning domain state "
                     "partition instead (MODULES.md rule 1)"
                 )
+
+    problems += locale_problems()
 
     uikit_manifest = ROOT / "crates" / "ui-kit" / "Cargo.toml"
     if uikit_manifest.exists():

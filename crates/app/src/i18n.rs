@@ -1,5 +1,6 @@
 //! Interface language: user-facing strings live in the locale
-//! file (`locales/en.toml`), never hardcoded in draw code.
+//! files (`locales/<domain>.toml`, one per module domain),
+//! never hardcoded in draw code.
 //!
 //! English (`en`) is the only shipped locale for now. An
 //! Indonesian locale shipped until late 2026 and was removed
@@ -11,11 +12,23 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-const EN_TOML: &str = include_str!("../locales/en.toml");
+/// The per-domain English locale files, merged at startup.
+/// One file per module domain (MODULES.md rule 5); a key lives
+/// in exactly one file, enforced by the module fences and by
+/// the merge test below.
+const EN_TOML_FILES: &[&str] = &[
+    include_str!("../locales/common.toml"),
+    include_str!("../locales/shell.toml"),
+    include_str!("../locales/chatlist.toml"),
+    include_str!("../locales/conversation.toml"),
+    include_str!("../locales/calls.toml"),
+    include_str!("../locales/panels.toml"),
+    include_str!("../locales/settings.toml"),
+];
 
 fn parse(source: &str) -> HashMap<String, String> {
     // A malformed bundled locale is a build-time bug; the tests
-    // parse the file, and this fallback keeps the app alive with
+    // parse the files, and this fallback keeps the app alive with
     // an empty map (which falls back to keys) regardless.
     let Ok(value) = source.parse::<toml::Table>() else {
         return HashMap::new();
@@ -25,7 +38,13 @@ fn parse(source: &str) -> HashMap<String, String> {
 
 fn en_map() -> &'static HashMap<String, String> {
     static MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
-    MAP.get_or_init(|| parse(EN_TOML))
+    MAP.get_or_init(|| {
+        let mut merged = HashMap::new();
+        for source in EN_TOML_FILES {
+            merged.extend(parse(source));
+        }
+        merged
+    })
 }
 
 /// Looks up a UI string, with the key itself as the last
@@ -76,6 +95,15 @@ mod tests {
     #[test]
     fn english_locale_file_parses_and_is_substantial() {
         assert!(en_map().len() > 60, "en is the complete source locale: {}", en_map().len());
+    }
+
+    #[test]
+    fn locale_files_merge_without_duplicate_keys() {
+        // A key defined in two domain files would silently
+        // shadow in the merge; the per-file sum must equal the
+        // merged length exactly.
+        let summed: usize = EN_TOML_FILES.iter().map(|source| parse(source).len()).sum();
+        assert_eq!(summed, en_map().len(), "duplicate keys across locale domain files");
     }
 
     #[test]

@@ -98,6 +98,7 @@ fence fails.
 | Root `App` fields | allowed only in the frozen baseline field list; new state goes to the owning domain partition | shrink-only |
 | Oversize legacy files/functions | per-entry ceilings in `scripts/module-fences-manifest.txt` | shrink-only |
 | Dependency direction | ui-kit seed files (widgets, icons, doodle, emoji_font, anim, motion) must not reference state, live, shell, or feature modules; once `crates/ui-kit` exists, its dependencies are restricted to the allowlist in `scripts/module-fences.conf` | allowlist |
+| Locale domains | `crates/app/locales/` holds exactly the seven domain files (`common`, `shell`, `chatlist`, `conversation`, `calls`, `panels`, `settings`); every key's first segment belongs to its file's domain (mapping in `scripts/check_modules.py`); no key defined twice | active from step 1 |
 
 RATCHET RULE (owner directive): every number above, every
 threshold in `clippy.toml`, and every ceiling in the manifest may

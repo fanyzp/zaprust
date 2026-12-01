@@ -1637,7 +1637,7 @@ impl App {
         if let Some(player) = self.media.video_player.as_mut().filter(|p| p.key == id) {
             has_player = true;
             player.pump();
-            if is_gif && player.ended {
+            if is_gif && self.animated_autoplay && player.ended {
                 // The loop: an ended GIF starts over at once.
                 player.play();
             }
@@ -1779,9 +1779,11 @@ impl App {
                     .layout(egui::Layout::top_down(egui::Align::Center)),
             );
             crate::widgets::spinner(&mut slot, 28.0);
-        } else if has_player && is_gif {
+        } else if has_player && is_gif && self.animated_autoplay {
             // A GIF wears no transport: it plays and loops. The
             // badge at the frame's corner is its whole chrome.
+            // With animated autoplay off a GIF falls through
+            // to the transport below and plays on demand.
             painter.text(
                 frame_rect.left_bottom() + egui::Vec2::new(10.0, -8.0),
                 egui::Align2::LEFT_BOTTOM,

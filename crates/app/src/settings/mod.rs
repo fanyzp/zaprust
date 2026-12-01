@@ -87,16 +87,40 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "wallpaper pattern background chat doodle",
     },
     SettingEntry {
+        id: "chats.theme",
+        tab: "Chats",
+        title_en: "Theme",
+        keywords: "dark light system default appearance",
+    },
+    SettingEntry {
+        id: "chats.chat_background",
+        tab: "Chats",
+        title_en: "Default chat background",
+        keywords: "wallpaper doodle pattern background",
+    },
+    SettingEntry {
+        id: "chats.spell_check",
+        tab: "Chats",
+        title_en: "Spell check",
+        keywords: "spelling dictionary underline misspelled ejaan kamus garis bawah salah eja",
+    },
+    SettingEntry {
+        id: "chats.replace_emoticons",
+        tab: "Chats",
+        title_en: "Replace text with emoji",
+        keywords: "emoticon smiley convert typing",
+    },
+    SettingEntry {
         id: "chats.enter_sends",
         tab: "Chats",
         title_en: "Enter sends",
         keywords: "ctrl enter keyboard",
     },
     SettingEntry {
-        id: "chats.keep_archived",
+        id: "chats.animated_autoplay",
         tab: "Chats",
-        title_en: "Keep chats archived",
-        keywords: "archive stays",
+        title_en: "Autoplay animated images",
+        keywords: "gif animation move automatically emoji",
     },
     SettingEntry {
         id: "notifications.messages",

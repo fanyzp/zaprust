@@ -848,10 +848,6 @@ pub(crate) enum UiConfirm {
     /// client cannot restore them, so it confirms like the
     /// other destructive actions.
     DeleteLabel { label_id: String, name: String },
-    /// Delete a synced quick reply: it stops expanding on
-    /// every device, so it confirms like the other
-    /// destructive actions.
-    DeleteQuickReply { id: String, shortcut: String },
     /// Start fresh after an unlock failure: the databases and
     /// the key file are set aside into a backup folder and a
     /// normal live start runs from zero. Destructive in effect
@@ -1589,57 +1585,6 @@ pub(crate) struct LabelForm {
     pub(crate) color: i32,
 }
 
-/// The quick reply editor's draft (Settings > Business):
-/// `id` is `None` for a reply being created.
-pub(crate) struct QuickReplyForm {
-    /// Quick reply id being edited; `None` creates one.
-    pub(crate) id: Option<String>,
-    /// The `/`-typed trigger, without the slash.
-    pub(crate) shortcut: String,
-    /// The expanded message text.
-    pub(crate) message: String,
-    /// Extra search terms, comma-separated as typed.
-    pub(crate) keywords: String,
-}
-
-/// One day's row in the own business profile form.
-#[derive(Clone)]
-pub(crate) struct OwnBusinessDayForm {
-    /// Wire spelling of the day (`mon`, `tue`, ...).
-    pub(crate) day: &'static str,
-    /// `closed`, or the wire mode spelling (`open_24h`,
-    /// `specific_hours`, `appointment_only`).
-    pub(crate) mode: String,
-    /// Opening time as typed, `HH:MM` (specific hours only).
-    pub(crate) open: String,
-    /// Closing time as typed, `HH:MM` (specific hours only).
-    pub(crate) close: String,
-}
-
-/// The own business profile editor's draft (Settings >
-/// Business), built from the fetched profile when the page
-/// opens and turned back into a delta on save.
-#[derive(Clone)]
-pub(crate) struct OwnBusinessForm {
-    /// Description as typed (empty clears it).
-    pub(crate) description: String,
-    /// Email as typed (empty clears it).
-    pub(crate) email: String,
-    /// Address as typed (empty clears it).
-    pub(crate) address: String,
-    /// Websites as typed, one per line (an empty field
-    /// clears them).
-    pub(crate) websites: String,
-    /// Ids of the profile's current categories still kept.
-    /// The library offers no categories directory, so the
-    /// form can keep or drop these but never add new ones.
-    pub(crate) kept_categories: Vec<String>,
-    /// IANA timezone as typed.
-    pub(crate) timezone: String,
-    /// The seven day rows, Monday first.
-    pub(crate) days: Vec<OwnBusinessDayForm>,
-}
-
 /// One business's catalog as the dock's catalog view shows
 /// it: the flat pages loaded so far, the collections answer
 /// and the paging state.
@@ -1887,10 +1832,6 @@ pub(crate) struct BusinessState {
     /// (false); only backend failures offer the error
     /// report actions.
     pub(crate) label_editor_error_reportable: bool,
-    /// The quick reply editor's draft, when open.
-    pub(crate) quick_editor: Option<QuickReplyForm>,
-    /// The quick reply editor's inline failure.
-    pub(crate) quick_editor_error: Option<String>,
     /// Business profiles by chat JID, once fetched (`Some`
     /// key with a `None` value is a fetched non-business).
     pub(crate) profiles: std::collections::HashMap<String, Option<backend::LiveBusinessProfile>>,
@@ -1915,12 +1856,6 @@ pub(crate) struct BusinessState {
     pub(crate) own_profile_failed: Option<String>,
     /// An own profile fetch is in flight.
     pub(crate) own_profile_fetching: bool,
-    /// The own profile editor's draft, when open.
-    pub(crate) own_form: Option<OwnBusinessForm>,
-    /// An own profile save is in flight.
-    pub(crate) own_saving: bool,
-    /// The own profile editor's inline failure.
-    pub(crate) own_error: Option<String>,
     /// Per-session counter for generated label and quick
     /// reply ids.
     pub(crate) id_counter: u64,
@@ -1944,8 +1879,6 @@ impl BusinessState {
             label_editor: None,
             label_editor_error: None,
             label_editor_error_reportable: false,
-            quick_editor: None,
-            quick_editor_error: None,
             profiles: std::collections::HashMap::new(),
             profiles_failed: std::collections::HashMap::new(),
             profile_fetching: std::collections::HashSet::new(),
@@ -1956,9 +1889,6 @@ impl BusinessState {
             own_profile: None,
             own_profile_failed: None,
             own_profile_fetching: false,
-            own_form: None,
-            own_saving: false,
-            own_error: None,
             id_counter: 0,
         }
     }
@@ -2584,7 +2514,6 @@ pub(crate) struct App {
     /// Whether the chat area paints its doodle background
     /// (Settings > Appearance), on by default.
     pub(crate) chat_doodle: bool,
-    pub(crate) cache_cleared: bool,
     /// Media state: decoded photo textures, the photo viewer and view-once tracking, and voice-note playback.
     pub(crate) media: MediaState,
     /// The unread divider for the open conversation, snapshotted
@@ -3267,7 +3196,6 @@ pub(crate) struct App {
     /// total bytes), measured once when the page opens and
     /// dropped when another settings page is shown: walking the
     /// whole data dir is far too expensive to repeat per repaint.
-    pub(crate) storage_sizes: Option<(u64, u64, u64)>,
     /// In-flight staged album send: a worker thread reads the
     /// staged files off the UI thread and `poll_staged_send`
     /// applies the results in staging order (see attach.rs).
@@ -3606,8 +3534,8 @@ impl App {
                 Some("notifications") => "Notifications",
                 Some("privacy") => "Privacy & Security",
                 Some("shortcuts") => "Shortcuts",
-                Some("business") => "Business",
-                Some("storage") => "Data & Storage",
+                Some("account") => "Account",
+                Some("help") => "Help",
                 Some("about") => "About",
                 _ => "Appearance",
             },
@@ -3633,7 +3561,6 @@ impl App {
             read_receipts: true,
             default_ephemeral_secs: 0,
             chat_doodle: true,
-            cache_cleared: false,
             media: MediaState {
                 photo_texture: None,
                 textures: crate::extras::TextureCache::new(crate::extras::MAX_MEDIA_TEXTURES),
@@ -3923,7 +3850,6 @@ impl App {
             event_queue: std::collections::VecDeque::new(),
             event_batch: crate::live::EventBatch::default(),
             export_rx: None,
-            storage_sizes: None,
             staged_send: None,
             bubble_menu: None,
             menu_choice: None,

@@ -289,6 +289,17 @@
 "settings.panel_help_sub" = "Help Center, contact us, Privacy Policy"
 "settings.panel_mood_hint" = "Share a thought"
 "settings.no_match" = "No settings match your search."
+"account_page.info" = "Account info"
+"account_page.name" = "Name"
+"account_page.phone" = "Phone number"
+"account_page.phone_unknown" = "Shown once the account is linked"
+"account_page.about" = "About"
+"account_page.security_notifications" = "Security notifications"
+"account_page.security_note" = "Security notifications are managed on your phone in WhatsApp > Settings > Account > Security notifications."
+"account_page.two_step" = "Two-step verification"
+"help_page.help_center" = "Help Center"
+"help_page.contact_us" = "Contact us"
+"help_page.privacy_policy" = "Privacy Policy"
 
 # ---- settings: appearance ----
 "appearance.theme" = "Theme"

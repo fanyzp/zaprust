@@ -25,10 +25,15 @@
 //!   the system temp dir). Point it at a tmpfs mount (for example
 //!   /dev/shm) for the CPU-versus-I/O variant.
 //! - `PERF_DRAIN_LABEL`: label printed with the result line.
+//! - `PERF_DRAIN_MIX`: `full` (default) or `text` (every message
+//!   plain text). The text mix is the instrumented fallback for a
+//!   layer split when a sampling profiler is unavailable: the
+//!   delta between the two mixes approximates the rich-payload
+//!   cost (JSON payload serialization, poll and event merges).
 
 use std::time::Instant;
 
-fn synthetic_burst(n: usize) -> Vec<(backend::LiveMessage, i64)> {
+fn synthetic_burst_mix(n: usize, rich: bool) -> Vec<(backend::LiveMessage, i64)> {
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
         let chat = format!("1555000{:04}@s.whatsapp.net", i % 50);
@@ -43,7 +48,7 @@ fn synthetic_burst(n: usize) -> Vec<(backend::LiveMessage, i64)> {
             1_700_000_000 + i64::try_from(i).unwrap_or(0),
             i % 7 == 0,
         );
-        match i % 10 {
+        match if rich { i % 10 } else { 9 } {
             0 | 1 => {
                 // Media with a JSON payload (photo or video).
                 msg.kind = backend::LiveMessageKind::Media {
@@ -114,8 +119,9 @@ fn bench_drain() {
     let path = dir.join(format!("perf-drain-{}-{n}.db", std::process::id()));
     let _ = std::fs::remove_file(&path);
 
+    let rich = std::env::var("PERF_DRAIN_MIX").map_or(true, |v| v != "text");
     let prep_start = Instant::now();
-    let burst = synthetic_burst(n);
+    let burst = synthetic_burst_mix(n, rich);
     let prep = prep_start.elapsed();
 
     let key = [7u8; 32];

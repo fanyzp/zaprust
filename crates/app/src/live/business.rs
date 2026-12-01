@@ -1121,7 +1121,7 @@ pub(crate) fn format_money(amount_1000: i64, currency: &str) -> String {
     let mut grouped = String::new();
     for (i, ch) in digits.chars().enumerate() {
         if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            grouped.push(sep);
+            grouped.push(',');
         }
         grouped.push(ch);
     }

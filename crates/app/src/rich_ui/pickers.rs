@@ -642,6 +642,30 @@ impl App {
         );
     }
 
+    /// Photos for the forward picker's target rows, resolved
+    /// up front through the shared funnel: the resolver needs
+    /// `&mut App`, and the rows paint inside closures that
+    /// only borrow the painter. One entry per target chat
+    /// whose picture the funnel resolves (a DM's portrait, a
+    /// group's or channel's own picture in a live session);
+    /// every other row keeps the painted fallback it has
+    /// today.
+    pub(crate) fn forward_photos(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> std::collections::HashMap<u64, egui::TextureId> {
+        let current = self.selected_chat;
+        let chats: Vec<core::model::Chat> =
+            self.chats.iter().filter(|c| c.id != current).cloned().collect();
+        let mut photos = std::collections::HashMap::new();
+        for chat in &chats {
+            if let Some(tex) = self.chat_avatar_photo(ctx, chat) {
+                photos.insert(chat.id, tex);
+            }
+        }
+        photos
+    }
+
     /// The forward target picker: a small popup listing the other
     /// chats; one tap forwards the message exactly once (there is
     /// no multi-target fan-out, by design).
@@ -663,10 +687,13 @@ impl App {
             return;
         };
         let current = self.selected_chat;
+        let photos = self.forward_photos(ctx);
         // Each target carries its stored title (the avatar's
-        // initials paint from it, unchanged) and its display
-        // title (the self chat's "(You)" form) for the row text.
-        let targets: Vec<(u64, String, String, u8, bool)> = self
+        // initials paint from it, unchanged), its display
+        // title (the self chat's "(You)" form) for the row
+        // text, and its resolved photo when the funnel has
+        // one.
+        let targets: Vec<(u64, String, String, u8, bool, Option<egui::TextureId>)> = self
             .chats
             .iter()
             .filter(|c| c.id != current)
@@ -677,6 +704,7 @@ impl App {
                     self.display_chat_title(c),
                     c.avatar_seed,
                     c.kind == core::model::ChatKind::Group,
+                    photos.get(&c.id).copied(),
                 )
             })
             .collect();
@@ -704,7 +732,7 @@ impl App {
                                 .max_height(320.0)
                                 .auto_shrink([false, true]),
                             |ui| {
-                                for (id, title, display_title, seed, group) in &targets {
+                                for (id, title, display_title, seed, group, photo) in &targets {
                                     // One row, one click target:
                                     // the avatar slot is part of
                                     // the row itself, painted in
@@ -722,7 +750,12 @@ impl App {
                                     );
                                     let center =
                                         egui::pos2(row.rect.left() + 13.0, row.rect.center().y);
-                                    // The same no-photo avatar
+                                    // A chat with a resolved
+                                    // photo wears it, clipped to
+                                    // the disc the same way the
+                                    // chat list's photo branch
+                                    // paints it. The rest keep
+                                    // the same no-photo avatar
                                     // the chat list paints for
                                     // this chat (initials on the
                                     // seed disc, the group glyph
@@ -730,7 +763,14 @@ impl App {
                                     // for identifier titles), at
                                     // the radius the 26 px slot
                                     // actually holds.
-                                    if *group {
+                                    if let Some(tex) = photo {
+                                        crate::widgets::paint_photo_avatar(
+                                            ui.painter(),
+                                            center,
+                                            13.0,
+                                            *tex,
+                                        );
+                                    } else if *group {
                                         crate::widgets::paint_avatar(
                                             ui.painter(),
                                             center,
@@ -1170,6 +1210,140 @@ fn emoji_button(ui: &mut egui::Ui, emoji: &str) -> bool {
 mod tests {
     use super::sticker_webp;
     use super::MessageKind;
+    use crate::state::{App, Args};
+
+    /// A demo-mode app with the popup motion off, so the
+    /// forward picker paints at its final geometry right
+    /// away (the same harness shape as the context menu
+    /// tests in menus.rs).
+    fn picker_app(ctx: &egui::Context) -> App {
+        crate::theme::install_fonts(ctx);
+        let mut app = App::new(Args::parse(), ctx);
+        // App::new may have attempted a real live start
+        // against this machine's data dir; the test owns the
+        // state from here and wants the plain demo roster.
+        app.live = None;
+        app.live_mode = false;
+        app.motion = crate::motion::MotionSetting::Off;
+        app.chats = core::model::demo_chats();
+        app.selected_chat = 1;
+        app
+    }
+
+    fn run_picker(app: &mut App, ctx: &egui::Context, time: f64) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            time: Some(time),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.draw_forward_picker(ctx));
+        // No renderer will ever apply this frame's texture
+        // deltas; clear them so dropping the output is quiet.
+        out.textures_delta.clear();
+        out
+    }
+
+    fn paints_texture(out: &egui::FullOutput, tex: egui::TextureId) -> bool {
+        out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Mesh(mesh) => mesh.texture_id == tex,
+            _ => false,
+        })
+    }
+
+    fn paints_text(out: &egui::FullOutput, text: &str) -> bool {
+        out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(t) => t.galley.job.text == text,
+            _ => false,
+        })
+    }
+
+    /// A staged live session (the literal mirrors the one in
+    /// the demo_avatars gate tests): no backend behind it,
+    /// just the session state the avatar funnel reads.
+    fn staged_session() -> crate::live::LiveSession {
+        use std::collections::{HashMap, HashSet};
+        let (cmd_tx, _cmd_rx) = std::sync::mpsc::channel::<backend::BackendCommand>();
+        let (_evt_tx, evt_rx) = std::sync::mpsc::channel::<backend::BackendEvent>();
+        crate::live::LiveSession {
+            saved_contacts: HashMap::new(),
+            saved_contact_forms: HashMap::new(),
+            retired_contact_forms: HashMap::new(),
+            saved_contacts_report_step: 0,
+            orphaned_contact_forms: HashSet::new(),
+            chat_positions: HashMap::new(),
+            pending_archive: None,
+            channels: backend::BackendChannels { commands: cmd_tx, events: evt_rx },
+            status: crate::live::LinkStatus::Linked,
+            qr: None,
+            qr_expires_at: None,
+            pair_code: None,
+            pair_code_at: None,
+            account: String::new(),
+            connected_at: None,
+            syncing: false,
+            sync_last_activity: None,
+            synced_once: false,
+            sync_percent: None,
+            sync_completed_at: None,
+            sync_finishing: false,
+            roster_generation: 0,
+            archive_starred_generation: 0,
+            seeded_unread: HashSet::new(),
+            msg_index: HashMap::new(),
+            msg_index_complete: HashSet::new(),
+            ephemeral_index: std::collections::BTreeMap::new(),
+            store: None,
+            jids: HashMap::new(),
+            messages: HashMap::new(),
+            times: HashMap::new(),
+            fake: false,
+            logout_requested: false,
+            flags: HashMap::new(),
+            engaged_chats: HashSet::new(),
+            photo_refs: HashMap::new(),
+            voice_refs: HashMap::new(),
+            video_refs: HashMap::new(),
+            video_thumbs: HashMap::new(),
+            poster_refs: HashMap::new(),
+            video_dims: HashMap::new(),
+            document_refs: HashMap::new(),
+            gif_videos: HashSet::new(),
+            sticker_anim: HashMap::new(),
+            sticker_thumbs: HashMap::new(),
+            document_thumbs: HashMap::new(),
+            location_thumbs: HashMap::new(),
+            preview_thumbs: HashMap::new(),
+            view_once_ids: HashSet::new(),
+            verified_names: HashMap::new(),
+            verified_levels: HashMap::new(),
+            verified_checked: HashSet::new(),
+            sticker_refs: HashMap::new(),
+            photo_thumbs: HashMap::new(),
+            message_mentions: HashMap::new(),
+            names: HashMap::new(),
+            avatar_bytes: HashMap::new(),
+            media_thumb_budget: crate::live::ByteBudget::default(),
+            avatar_byte_budget: crate::live::ByteBudget::default(),
+            avatar_missing: HashMap::new(),
+            avatar_requested: HashSet::new(),
+            history: HashMap::new(),
+            channel_meta: HashMap::new(),
+            channel_infos: HashMap::new(),
+            server_ids: HashMap::new(),
+            channel_history: HashMap::new(),
+            pending_channel_votes: HashMap::new(),
+            channels_list_requested: false,
+            channel_info_requested: HashSet::new(),
+            history_armed: HashSet::new(),
+            paged_chats: HashSet::new(),
+            paged_to_start: HashSet::new(),
+            poll_ballots: HashMap::new(),
+            event_ballots: HashMap::new(),
+        }
+    }
 
     /// A demo sticker send files a sticker bubble, not a
     /// photo: the demo conversation shows the same kind the
@@ -1202,5 +1376,119 @@ mod tests {
     #[test]
     fn sticker_webp_rejects_non_image_bytes() {
         assert!(sticker_webp(b"not an image").is_err());
+    }
+
+    /// The forward picker's DM rows: a contact whose portrait
+    /// the chat list paints (the shared funnel resolves it)
+    /// must wear that portrait in the picker too, not the
+    /// initials disc.
+    #[test]
+    fn forward_picker_paints_a_dm_targets_portrait() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        let dexter = app
+            .chats
+            .iter()
+            .find(|c| c.title == "Dexter Morgan")
+            .expect("the demo set carries Dexter")
+            .clone();
+        let portrait = app
+            .chat_avatar_photo(&ctx, &dexter)
+            .expect("control: the funnel resolves the portrait the chat list paints");
+        app.forward_from = Some(9001);
+        // The first frame only sizes the popup area; the rows
+        // are readable on the second.
+        let _ = run_picker(&mut app, &ctx, 0.0);
+        let painted = run_picker(&mut app, &ctx, 0.05);
+        assert!(paints_text(&painted, "Dexter Morgan"), "control: the picker painted its rows");
+        assert!(
+            paints_texture(&painted, portrait),
+            "the DM row wears the portrait, not the initials disc"
+        );
+        assert!(!paints_text(&painted, "DM"), "no initials disc for a contact with a photo");
+    }
+
+    /// The forward picker's group and channel rows in a live
+    /// session: the funnel resolves a group's and a channel's
+    /// own picture through their JIDs (the chat list paints
+    /// them), so the picker rows must wear those pictures
+    /// instead of the group glyph and the initials disc.
+    #[test]
+    fn forward_picker_paints_live_group_and_channel_photos() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        let group_jid = "120363000000000003@g.us";
+        let channel_jid = "120363000000000005@newsletter";
+        let mut session = staged_session();
+        session.jids.insert(3, group_jid.to_owned());
+        session.jids.insert(5, channel_jid.to_owned());
+        app.live = Some(session);
+        app.live_mode = true;
+        let group_tex = ctx.load_texture(
+            "fwd-test-group",
+            egui::ColorImage::new([4, 4], vec![egui::Color32::from_rgb(200, 40, 40); 16]),
+            egui::TextureOptions::default(),
+        );
+        let group_photo = group_tex.id();
+        app.media.live_avatar_textures.insert(group_jid.to_owned(), group_tex);
+        let channel_tex = ctx.load_texture(
+            "fwd-test-channel",
+            egui::ColorImage::new([4, 4], vec![egui::Color32::from_rgb(40, 40, 200); 16]),
+            egui::TextureOptions::default(),
+        );
+        let channel_photo = channel_tex.id();
+        app.media.live_avatar_textures.insert(channel_jid.to_owned(), channel_tex);
+        let group = app.chats.iter().find(|c| c.id == 3).expect("demo group").clone();
+        let channel = app.chats.iter().find(|c| c.id == 5).expect("demo channel").clone();
+        assert_eq!(
+            app.chat_avatar_photo(&ctx, &group),
+            Some(group_photo),
+            "control: the funnel resolves the group's own picture"
+        );
+        assert_eq!(
+            app.chat_avatar_photo(&ctx, &channel),
+            Some(channel_photo),
+            "control: the funnel resolves the channel's own picture"
+        );
+        app.forward_from = Some(9001);
+        let _ = run_picker(&mut app, &ctx, 0.0);
+        let painted = run_picker(&mut app, &ctx, 0.05);
+        assert!(paints_texture(&painted, group_photo), "the group row wears its own picture");
+        assert!(paints_texture(&painted, channel_photo), "the channel row wears its own picture");
+    }
+
+    /// The resolver behind the rows: for every target it
+    /// returns exactly what the shared funnel resolves for
+    /// that chat, and it invents nothing for a chat with no
+    /// photo anywhere.
+    #[test]
+    fn forward_photos_match_the_funnel_for_every_target() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        // A DM with no portrait anywhere joins the roster as
+        // the no-photo control.
+        let mut no_photo =
+            app.chats.iter().find(|c| c.title == "David Kim").expect("demo DM").clone();
+        no_photo.id = 990;
+        no_photo.title = "Zed Noportrait".to_owned();
+        app.chats.push(no_photo);
+        let photos = app.forward_photos(&ctx);
+        let selected = app.selected_chat;
+        let chats: Vec<core::model::Chat> = app.chats.clone();
+        for chat in chats.iter().filter(|c| c.id != selected) {
+            assert_eq!(
+                photos.get(&chat.id).copied(),
+                app.chat_avatar_photo(&ctx, chat),
+                "row {} resolves exactly what the funnel resolves",
+                chat.title
+            );
+        }
+        let dexter = chats.iter().find(|c| c.title == "Dexter Morgan").expect("demo DM");
+        assert!(photos.contains_key(&dexter.id), "a DM portrait resolves in demo mode");
+        let group =
+            chats.iter().find(|c| c.kind == core::model::ChatKind::Group).expect("demo group");
+        assert!(!photos.contains_key(&group.id), "demo groups have no photo to resolve");
+        assert!(!photos.contains_key(&990), "nothing is invented for a photo-less DM");
+        assert!(!photos.contains_key(&app.selected_chat), "the open chat is not a target");
     }
 }

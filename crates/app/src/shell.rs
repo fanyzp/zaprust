@@ -5,10 +5,10 @@ use crate::state::{
     effective_list_width, effective_pixels_per_point, layout_mode_for_content, App, LayoutMode,
     Screen, RAIL_WIDTH,
 };
-use crate::theme::{apply_visuals, rgb, SP_1, SP_2, SP_4, TEXT_DISPLAY};
+use crate::theme::{apply_visuals, rgb, SP_1, SP_2};
 use crate::widgets::rail_button;
 use core::filter::total_unread;
-use eframe::egui::{self, Align, Layout, RichText, Sense, Vec2};
+use eframe::egui::{self, Align, Layout, Sense, Vec2};
 
 /// How long the session-restore gate may hold the first paint
 /// before it yields to the connect flow. A
@@ -674,7 +674,11 @@ impl App {
     fn draw_content(&mut self, root: &mut egui::Ui) {
         if self.open_community.is_some() {
             self.draw_community_home(root);
-        } else if !self.selection_in_current_filter() {
+        } else if !self.selection_in_current_filter() || !self.conversation_open {
+            // No conversation is open in the pane: the
+            // destination's own empty state takes the pane
+            // (NUI-9), never a foreign chat and never the old
+            // generic placeholder.
             self.draw_conversation_placeholder(root);
         } else {
             self.draw_conversation(root);
@@ -735,71 +739,6 @@ impl App {
             |ui| {
                 ui.centered_and_justified(|ui| {
                     crate::widgets::spinner(ui, 28.0);
-                });
-            },
-        );
-    }
-
-    /// The empty conversation placeholder: the product name and
-    /// one quiet GitHub link centred on the empty right side,
-    /// the same presentation the pane takes when no chat is
-    /// selected at all. Shown on the
-    /// filtered list destinations while the selection sits
-    /// outside the filter; the selection is left untouched, so
-    /// it never opens, marks read, or disturbs the foreign chat.
-    /// In single-pane mode a back chevron at the top returns to
-    /// the filtered list, mirroring the conversation header.
-    /// The fill is the app background, not the chat ground: the
-    /// native empty right side measures #1D1F1F (the rail rung),
-    /// while the open conversation's ground measures #161717.
-    pub(crate) fn draw_conversation_placeholder(&mut self, root: &mut egui::Ui) {
-        let t = self.tokens();
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
-            root,
-            |ui| {
-                if self.single_pane {
-                    ui.horizontal(|ui| {
-                        if crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::ChevronLeft,
-                            32.0,
-                            &crate::i18n::t("common.back"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            self.conversation_open = false;
-                        }
-                    });
-                }
-                ui.vertical_centered(|ui| {
-                    ui.add_space((ui.available_height() * 0.36).max(0.0));
-                    // The empty state is exactly three elements:
-                    // the brand mark, the product name, and one
-                    // quiet link, nothing more (the owner's
-                    // minimalism ruling:
-                    // no tagline, no call to action, no copy
-                    // explaining the pane). The mark's presence
-                    // here is the recorded reason design standard
-                    // section 15 requires for a brand placement
-                    // outside About: the owner named empty states
-                    // for it. It is the
-                    // shared adaptive texture (black on light,
-                    // white on dark), so the emptiest surface in
-                    // the app never carries an invisible mark.
-                    if let Some(mark) = crate::widgets::brand_texture(ui.ctx(), t) {
-                        ui.add(egui::Image::new((mark, egui::Vec2::splat(64.0))));
-                        ui.add_space(SP_4);
-                    }
-                    ui.label(
-                        RichText::new("WhatsHaven").size(TEXT_DISPLAY).color(rgb(t.text_primary)),
-                    );
-                    ui.add_space(SP_2);
-                    ui.hyperlink_to(
-                        RichText::new("GitHub").size(15.0).color(rgb(t.text_secondary)),
-                        "https://github.com/t3z4/whatshaven",
-                    );
                 });
             },
         );

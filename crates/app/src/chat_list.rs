@@ -1457,6 +1457,18 @@ impl App {
                 }
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
+        // The encryption note at the foot of the list panel,
+        // the native panel's own footer (NUI-9). Two-pane only:
+        // in single-pane the bottom navigation bar owns the
+        // panel's foot.
+        if !self.single_pane {
+            crate::empty_states::paint_panel_e2ee_footer(
+                root,
+                panel.response.rect,
+                t,
+                &crate::i18n::t("e2ee.messages_prefix"),
+            );
+        }
     }
 
     /// The locked folder's gate body: shown in place of the

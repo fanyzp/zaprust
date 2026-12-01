@@ -487,10 +487,10 @@ impl App {
             }
         }
         let build_info = format!(
-            "zaprust {}\ngit: {}\ntarget: {}\ndebug mode bundle",
+            "whatshaven {}\ngit: {}\ntarget: {}\ndebug mode bundle",
             env!("CARGO_PKG_VERSION"),
-            env!("ZAPRUST_GIT_HASH"),
-            env!("ZAPRUST_TARGET"),
+            env!("WHATSHAVEN_GIT_HASH"),
+            env!("WHATSHAVEN_TARGET"),
         );
         let inputs = debug::BundleInputs {
             timeline_json: self.debug.trace.export_json(self.debug.include_bodies),
@@ -499,7 +499,7 @@ impl App {
             crash_report: crash,
         };
         let bytes = debug::build_bundle(&inputs);
-        let path = dir.join("zaprust-debug-bundle.zip");
+        let path = dir.join("whatshaven-debug-bundle.zip");
         match std::fs::write(&path, bytes) {
             Ok(()) => {
                 // The bundle can hold redacted message bodies

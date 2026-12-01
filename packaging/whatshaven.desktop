@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=ZapRust
+Name=WhatsHaven
 Comment=A fast, native WhatsApp client
-Exec=zaprust
-Icon=zaprust
+Exec=whatshaven
+Icon=whatshaven
 Terminal=false
 Categories=Network;InstantMessaging;Chat;
-StartupWMClass=zaprust
+StartupWMClass=whatshaven

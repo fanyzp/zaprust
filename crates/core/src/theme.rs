@@ -186,21 +186,22 @@ impl ThemeId {
 /// ([`DEFAULT_SEED`]) drives the shipped schemes: there
 /// is no user-selectable seed, so this table is a test
 /// fixture for the generator, not a settings surface.
-pub const SEED_PRESETS: [(&str, Rgb); 6] = [
+pub const SEED_PRESETS: [(&str, Rgb); 7] = [
     ("Blue", Rgb(0x0B, 0x57, 0xD0)),
     ("Green", Rgb(0x00, 0xA8, 0x84)),
     ("Purple", Rgb(0x7C, 0x6B, 0xD9)),
     ("Rose", Rgb(0xD9, 0x6B, 0xA0)),
     ("Amber", Rgb(0xD9, 0x93, 0x3B)),
     ("Teal", Rgb(0x2A, 0xA1, 0x98)),
+    ("Indigo", Rgb(0x4F, 0x46, 0xE5)),
 ];
 
 /// The seed the built-in Dark / Light schemes are generated from:
-/// the Green preset, the WhatsApp green (#00A884). The
-/// built-in schemes follow WhatsApp's native styling: the green
-/// is the interactive accent in both schemes
-/// and the dark ladder stands on WhatsApp's dark surface values.
-pub const DEFAULT_SEED: Rgb = Rgb(0x00, 0xA8, 0x84);
+/// the Indigo preset, WhatsHaven's brand color (#4F46E5). The
+/// indigo is the interactive accent in both schemes, and the
+/// dark ladder stands on WhatsHaven's own dusk surface values
+/// (the cool surface hue in [`Tokens::dynamic_treated`]).
+pub const DEFAULT_SEED: Rgb = Rgb(0x4F, 0x46, 0xE5);
 
 /// How warm the generated neutrals run: a surface-hue choice the
 /// theme carries, not a user color pick. The
@@ -208,8 +209,8 @@ pub const DEFAULT_SEED: Rgb = Rgb(0x00, 0xA8, 0x84);
 /// read as brown), the built-in light scheme is `Warm`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Warmth {
-    /// Surfaces carry a fixed blue-green hue (about 205
-    /// degrees, the WhatsApp dark family), seed-independent.
+    /// Surfaces carry a fixed indigo-slate hue (about 234
+    /// degrees, the WhatsHaven dark family), seed-independent.
     Cool,
     /// Surfaces are true neutrals (zero saturation).
     Neutral,
@@ -543,13 +544,13 @@ impl Tokens {
     ///   panels read as calm tinted greys and the seed speaks
     ///   through the accent family instead of washing every
     ///   surface. Cool surfaces carry a fixed 20% tint instead:
-    ///   the dark ladder stands on the WhatsApp dark values,
+    ///   the dark ladder stands on the WhatsHaven dark values,
     ///   which are tinted, not grey. The
     ///   surface lightness steps are wide enough that adjacent
     ///   layers separate at a glance (the value ladder the eye
     ///   reads first): dark surfaces step 7% to 28% lightness
     ///   (chat at the floor, then app, panel, panel alt, on
-    ///   stops widened from the WhatsApp dark ladder), light
+    ///   stops widened from the WhatsHaven dark ladder), light
     ///   surfaces step 74% to 99%. One step above panel alt, the
     ///   elevated-card step is a derivation, not a token: see
     ///   [`elevated_step`].
@@ -558,7 +559,7 @@ impl Tokens {
     ///   text at WCAG AA on every surface, bubbles included.
     /// - The accent keeps the seed hue with its saturation floored
     ///   at 45%: in the dark scheme it is the seed at full
-    ///   strength (the WhatsApp green ships as itself, #00A884),
+    ///   strength (the brand indigo ships as itself, #4F46E5),
     ///   stepped up only when its own lightness cannot clear
     ///   the panel contrast floor; in the light scheme it starts
     ///   at the seed's own lightness (capped at 0.45) and steps
@@ -586,8 +587,8 @@ impl Tokens {
     /// Generates a complete token set from one seed color under
     /// an explicit [`Treatment`]: the treatment's
     /// warmth picks the surface hue (the shipped dark scheme
-    /// runs cool, a fixed blue-green hue at the WhatsApp dark
-    /// tint; the shipped light scheme runs warm, about 35
+    /// runs cool, a fixed indigo-slate hue at the WhatsHaven
+    /// dark tint; the shipped light scheme runs warm, about 35
     /// degrees, at the clamped 2-6% whisper), and its ladder separation
     /// widens the inter-surface lightness deltas around the
     /// ladder's extreme anchor (the chat step on dark schemes,
@@ -604,16 +605,16 @@ impl Tokens {
         /// in HSL turns. Seed-independent on purpose: blue ticks
         /// mean "read" whatever color the user picked.
         const READ_HUE: f32 = 199.0 / 360.0;
-        /// Fixed hue for cool surfaces (blue-green family,
-        /// about 205 degrees, the WhatsApp dark range), in HSL
+        /// Fixed hue for cool surfaces (indigo-slate family,
+        /// about 234 degrees, the WhatsHaven dark range), in HSL
         /// turns. Seed-independent like the warm hue: every
         /// generated cool scheme shares the same surface hue.
-        const COOL_HUE: f32 = 205.0 / 360.0;
+        const COOL_HUE: f32 = 234.0 / 360.0;
 
         let (h, seed_s, seed_l) = rgb_to_hsl(seed);
         // Surface tint: only a hint of hue in the neutrals
         // (see the scheme notes above). Which hue is the
-        // treatment's warmth: a fixed blue-green (cool), none
+        // treatment's warmth: a fixed indigo-slate (cool), none
         // (true neutral), or the warm neutral at about 35
         // degrees the built-in light scheme ships with.
         let s_surf = (seed_s * 0.10).clamp(0.02, 0.06);
@@ -622,11 +623,11 @@ impl Tokens {
             Warmth::Neutral => (h, 0.0),
             Warmth::Warm => (35.0 / 360.0, s_surf),
         };
-        // Cool surfaces carry the full blue-green tint of the
-        // WhatsApp dark ladder (a fixed 20% saturation at the
-        // cool hue), not the whisper: at the ladder's lightness
-        // stops that tint is what lands the surfaces on the
-        // native values (#111B21, #202C33, #2A3942). Text keeps
+        // Cool surfaces carry the full indigo-slate tint of
+        // the WhatsHaven dark ladder (a fixed 20% saturation at
+        // the cool hue), not the whisper: at the ladder's
+        // lightness stops that tint is what gives the surfaces
+        // their dusk blue-violet read. Text keeps
         // the whisper through the `ink` ramp below, so words
         // stay near-neutral like the native text colors.
         let surf_s = match treatment.warmth {
@@ -638,9 +639,9 @@ impl Tokens {
         // surface stop's distance from the anchor scales by
         // the separation, so adjacent deltas widen together
         // and the ladder's order cannot invert. The dark
-        // ladder's floor is the WhatsApp chat surface value
-        // (#0B141A, lightness 0.073): a deep blue-green, not
-        // the retired near-black 0.04 floor. The authored
+        // ladder's floor is the WhatsHaven chat surface value
+        // (lightness 0.073): a deep indigo-slate, not the
+        // retired near-black 0.04 floor. The authored
         // stops keep their offsets above the old base,
         // re-based on the new floor.
         const DARK_FLOOR: f32 = 0.073;
@@ -663,15 +664,15 @@ impl Tokens {
 
         if dark {
             // The dark surface stops are authored so the
-            // widened ladder lands on the WhatsApp dark
-            // values: app #111B21 (lightness 0.098), panel
-            // #202C33 (0.163), panel alt #2A3942 (0.212), with
-            // the chat at the floor itself (#0B141A).
+            // widened ladder lands on the WhatsHaven dark
+            // values: app (lightness 0.098), panel (0.163),
+            // panel alt (0.212), with the chat at the floor
+            // itself.
             let bg_panel = surf(widen_dark(0.085));
             let bg_panel_alt = surf(widen_dark(0.110));
             // The dark accent is the seed at full strength:
-            // the WhatsApp green reads on dark panels exactly
-            // as shipped (#00A884), not as a pale tint. A seed
+            // the brand indigo reads on dark panels exactly
+            // as shipped (#4F46E5), not as a pale tint. A seed
             // whose own lightness cannot clear the UI contrast
             // floor on the panel steps up until it does, the
             // same legibility guard the light scheme runs.
@@ -713,15 +714,14 @@ impl Tokens {
                 treatment,
             }
         } else {
-            // The light ladder follows the WhatsApp light
-            // surfaces: white panels (the 0.99 stop) over an
-            // app sheet at the #F0F2F5 step (0.95 out), the
+            // The light ladder: white panels (the 0.99 stop)
+            // over a pale warm app sheet (the 0.95 stop), the
             // chat a step below it.
             let bg_panel = surf(widen_light(0.99));
             let bg_panel_alt = surf(widen_light(0.928));
             // The light accent starts at the seed's own lightness,
             // capped at 0.45, so the canonical seed reproduces its
-            // canonical value (the WhatsApp green) instead of a
+            // canonical value (the brand indigo) instead of a
             // ladder-shifted neighbour. Legibility guard: bright
             // hues are naturally luminous, so step the lightness
             // down until the accent clears 3.2:1 on the panel (the
@@ -1334,8 +1334,8 @@ pub const THEME_PRESETS: &[ThemePreset] = &[
             }
         }"##,
     },
-    // WhatsApp dark: the family's known dark surfaces (#0B141A
-    // chat ground, #111B21 app, #202C33 panel, #2A3942 panel alt,
+    // Classic dark: deep blue-green surfaces (#0B141A chat
+    // ground, #111B21 app, #202C33 panel, #2A3942 panel alt,
     // #005C4B outgoing bubble, #00A884 accent and badge green).
     // Derived values: bubble_in steps the panel tone to #1F2C34
     // so incoming bubbles separate from the panel, text_secondary
@@ -1344,11 +1344,11 @@ pub const THEME_PRESETS: &[ThemePreset] = &[
     // #374954 surface so the chip sits on its ladder rung above
     // panel alt.
     ThemePreset {
-        id: "whatsapp",
-        name: "WhatsApp",
+        id: "classic",
+        name: "Classic",
         dark: true,
         document: r##"{
-            "name": "WhatsApp", "extends": "dark",
+            "name": "Classic", "extends": "dark",
             "tokens": {
                 "bg_app": "#111B21", "bg_panel": "#202C33",
                 "bg_panel_alt": "#2A3942", "bg_chat": "#0B141A",
@@ -1447,12 +1447,12 @@ mod tests {
                 );
             }
         }
-        // And the default seed's badge is the canonical green
-        // family, the WhatsApp badge color for users who never
-        // pick an accent.
+        // And the default seed's badge is the brand indigo
+        // family, the badge color for users who never pick an
+        // accent.
         let (default_hue, _, _) = rgb_to_hsl(Tokens::dark().badge_bg);
-        let (green_hue, _, _) = rgb_to_hsl(SEED_PRESETS[1].1);
-        assert!((default_hue - green_hue).abs() < 0.01);
+        let (indigo_hue, _, _) = rgb_to_hsl(SEED_PRESETS[6].1);
+        assert!((default_hue - indigo_hue).abs() < 0.01);
     }
 
     #[test]
@@ -1482,8 +1482,8 @@ mod tests {
         assert_eq!(ThemeId::Dark.tokens(), Tokens::dark());
         assert_eq!(ThemeId::Light.tokens(), Tokens::light());
         assert_eq!(ThemeId::Auto.tokens(), Tokens::dark(), "Auto falls back to Dark");
-        // The default seed is the Green preset, the WhatsApp green.
-        assert_eq!(DEFAULT_SEED, SEED_PRESETS[1].1);
+        // The default seed is the Indigo preset, the brand color.
+        assert_eq!(DEFAULT_SEED, SEED_PRESETS[6].1);
     }
 
     #[test]
@@ -1580,14 +1580,14 @@ mod tests {
         assert_ne!(nord.bg_panel, Tokens::dark().bg_panel);
         assert_ne!(
             ThemePreset::by_id("monokai").unwrap().resolve().bg_panel,
-            ThemePreset::by_id("whatsapp").unwrap().resolve().bg_panel
+            ThemePreset::by_id("classic").unwrap().resolve().bg_panel
         );
     }
 
     #[test]
     fn preset_lookup_is_case_insensitive_and_unknown_names_degrade() {
         assert_eq!(ThemePreset::by_id("NORD").unwrap().id(), "nord");
-        assert_eq!(ThemePreset::by_id("WhatsApp").unwrap().id(), "whatsapp");
+        assert_eq!(ThemePreset::by_id("Classic").unwrap().id(), "classic");
         assert_eq!(ThemePreset::by_id("gray").unwrap().name(), "Gray");
         // A stale or unknown name is no preset, never an error:
         // the settings load falls back to the seed system.
@@ -1741,8 +1741,8 @@ mod tests {
     /// at the seed's own lightness whenever that clears the UI
     /// contrast floor on the panel, stepped up only as far as
     /// legibility requires. This is the regression pin for the
-    /// WhatsApp native rule (the shipped green is #00A884
-    /// itself on dark, not a pale tint of it).
+    /// brand rule (the shipped indigo is #4F46E5 itself on
+    /// dark, not a pale tint of it).
     #[test]
     fn dark_accent_stays_in_the_seed_family() {
         let hue_gap = |a: f32, b: f32| {
@@ -2051,7 +2051,7 @@ mod tests {
         let cool = Tokens::dark();
         let (cool_h, _, _) = rgb_to_hsl(cool.bg_panel);
         assert!(
-            (cool_h - 205.0 / 360.0).abs() < 0.03,
+            (cool_h - 234.0 / 360.0).abs() < 0.03,
             "built-in dark surfaces must be cool, hue {cool_h}"
         );
         let warm = Tokens::dynamic_treated(
@@ -2069,9 +2069,9 @@ mod tests {
         assert!((warm_l - cool_l).abs() < 0.01, "warmth moves hue, not lightness");
     }
 
-    /// The built-in dark ladder stands on the WhatsApp chat
-    /// floor (#0B141A, lightness 0.073): a deliberate deep
-    /// blue-green, not the retired near-black 0.04 floor, and
+    /// The built-in dark ladder stands on the dusk chat
+    /// floor (lightness 0.073): a deliberate deep indigo-slate,
+    /// not the retired near-black 0.04 floor, and
     /// the stops rise from it at the shipped 2.0 separation.
     #[test]
     fn dark_floor_is_a_soft_gray() {
@@ -2079,7 +2079,7 @@ mod tests {
         let (_, _, chat_l) = rgb_to_hsl(t.bg_chat);
         assert!(
             (0.06..=0.085).contains(&chat_l),
-            "dark chat floor must be the WhatsApp chat step, lightness {chat_l}"
+            "dark chat floor must be the dusk chat step, lightness {chat_l}"
         );
         let (_, _, app_l) = rgb_to_hsl(t.bg_app);
         let (_, _, panel_l) = rgb_to_hsl(t.bg_panel);
@@ -2100,7 +2100,7 @@ mod tests {
     /// The built-in dark ladder is cool, not warm (the warm
     /// ladder read as brown). Every surface
     /// step orders blue above green above red, the panel step
-    /// carries the WhatsApp dark tint delta, and the lightness
+    /// carries the dusk tint delta, and the lightness
     /// ladder is the shipped one (the same steps an explicit
     /// warm treatment produces). The light scheme keeps its
     /// warm hue family, measured on its app sheet: at the
@@ -2115,7 +2115,7 @@ mod tests {
         let panel_delta = i32::from(t.bg_panel.2) - i32::from(t.bg_panel.0);
         assert!(
             (12..=22).contains(&panel_delta),
-            "panel B-R delta must read as the WhatsApp dark tint: {panel_delta}"
+            "panel B-R delta must read as the dusk dark tint: {panel_delta}"
         );
         let warm = Tokens::dynamic_treated(
             DEFAULT_SEED,

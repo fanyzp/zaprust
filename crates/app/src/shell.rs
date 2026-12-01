@@ -26,7 +26,8 @@ pub(crate) const TITLEBAR_H: f32 = 36.0;
 
 /// The bundled plate mark the titlebar paints beside the
 /// title, the same PNG the OS window icon uses.
-const TITLEBAR_ICON_BYTES: &[u8] = include_bytes!("../../../packaging/icons/zaprust-plate-256.png");
+const TITLEBAR_ICON_BYTES: &[u8] =
+    include_bytes!("../../../packaging/icons/whatshaven-plate-256.png");
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -350,7 +351,7 @@ impl App {
                 painter.text(
                     egui::pos2(strip.left() + 38.0, strip.center().y),
                     egui::Align2::LEFT_CENTER,
-                    "ZapRust",
+                    "WhatsHaven",
                     crate::theme::medium(12.0),
                     rgb(t.text_secondary),
                 );
@@ -797,12 +798,12 @@ impl App {
                         ui.add_space(SP_4);
                     }
                     ui.label(
-                        RichText::new("ZapRust").size(TEXT_DISPLAY).color(rgb(t.text_primary)),
+                        RichText::new("WhatsHaven").size(TEXT_DISPLAY).color(rgb(t.text_primary)),
                     );
                     ui.add_space(SP_2);
                     ui.hyperlink_to(
                         RichText::new("GitHub").size(15.0).color(rgb(t.text_secondary)),
-                        "https://github.com/t3z4/zaprust",
+                        "https://github.com/t3z4/whatshaven",
                     );
                 });
             },
@@ -839,12 +840,15 @@ impl App {
 }
 
 impl App {
-    // Rail
+    // Rail. WhatsHaven's layout signature: the navigation rail
+    // stands on the right edge of the window, so the chat list
+    // owns the left edge where reading starts. Single-pane mode
+    // has no rail at all (the bottom bar takes its place).
     pub(crate) fn draw_rail(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let unread = total_unread(&self.chats);
         let archived_unread = core::filter::archived_unread_count(&self.chats);
-        egui::Panel::left("rail")
+        egui::Panel::right("rail")
             .exact_size(RAIL_WIDTH)
             .frame(egui::Frame::new().fill(rgb(t.bg_panel)))
             .show(root, |ui| {

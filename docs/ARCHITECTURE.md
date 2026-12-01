@@ -1,4 +1,4 @@
-# ZapRust, Architecture
+# WhatsHaven, Architecture
 
 This document describes the system **as it actually exists**: a native
 Rust WhatsApp client with a real backend (whatsapp-rust, pinned), an
@@ -10,7 +10,7 @@ Per-feature status lives in `docs/FEATURE-MATRIX.md`.
 ## Workspace layout
 
 ```
-zaprust/
+whatshaven/
 ├─ crates/
 │  ├─ core/       Pure logic, no GUI: model, theme tokens,
 │  │              credentials (key pools), crash reports,
@@ -26,7 +26,7 @@ zaprust/
 │  │              stickers).
 │  │              Compiled in, always present;
 │  │              there is no plugin system.
-│  └─ app/        The egui binary (bin name: zaprust). Screens,
+│  └─ app/        The egui binary (bin name: whatshaven). Screens,
 │                  live session wiring, demo data. Conversation,
 │                  rich-message surfaces, the attach flow
 │                  (attach.rs, including clipboard paste) and
@@ -51,7 +51,7 @@ phone ⇄ whatsapp-rust ⇄ WhatsappBackend ──events──► app ──► 
 
 - **Core never depends on the app, egui, or the backend.** Pure
   logic, fully tested headlessly.
-- **The backend speaks ZapRust types only.** No whatsapp-rust
+- **The backend speaks WhatsHaven types only.** No whatsapp-rust
   type crosses into the app; mapping lives in
   `backend::whatsapp`. The trait + FakeBackend let tests and
   screenshots exercise live mode without a phone.
@@ -159,7 +159,7 @@ on connect and reconnect (the library's `PresencePolicy`
 default), the same posture as WhatsApp Web. Who can *see* that
 presence is the account's Online privacy setting above. The
 library also offers a manual policy under which the host app
-owns every presence transition; ZapRust does not take that
+owns every presence transition; WhatsHaven does not take that
 over, because going manual without owning the transitions
 would silently change when contacts see the account online.
 
@@ -183,7 +183,7 @@ not cover the WhatsApp connection.
 - On the next start, an unseen report produces the "crashed
   last time" banner with [Report on GitHub] [View details]
   [Dismiss]. The issue flow uses one repo constant
-  (`core::crash::GITHUB_REPO` = `fanyzp/zaprust`, the official
+  (`core::crash::GITHUB_REPO` = `t3z4/whatshaven`, the official
   public repo) and the `open` crate with a clipboard fallback.
 - The workspace keeps `panic = "unwind"` (never `abort`) so
   all of the above can work.
@@ -240,20 +240,15 @@ update that touches only the flags column; rebuilding a stored
 row from the UI model is banned (it corrupted rows in the
 past).
 
-## Rename adoption (1.0.0)
+## First run (1.0.0)
 
-The app shipped as Zaplite before 1.0.0. Three one-time
-adoption shims keep an existing install whole across the
-rename, each a copy or read-through, never a move:
-
-- `backend::data_dir` copies the legacy data directory into
-  the ZapRust one on first run when the new one does not
-  exist yet.
-- The keyring backend adopts entries saved under the legacy
-  service name on first read and writes them through under
-  the current service.
-- Credential environment overrides accept the pre-rename
-  `ZAPLITE_CRED_<SLOT>` names as a fallback.
+WhatsHaven 1.0.0 starts from a clean slate. It does not
+import data, keyring entries, or settings from any earlier
+product: the data directory, the `whatshaven-credentials`
+keyring service, and the store key service are new, and
+credential environment overrides use only the
+`WHATSHAVEN_CRED_<SLOT>` names. An existing user links
+their account again on first run.
 
 ## Debug mode
 

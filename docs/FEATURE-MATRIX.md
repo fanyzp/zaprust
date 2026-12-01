@@ -1,6 +1,6 @@
 # WhatsApp feature matrix
 
-Status of the core WhatsApp surface in ZapRust, per feature: what
+Status of the core WhatsApp surface in WhatsHaven, per feature: what
 the pinned `whatsapp-rust` library supports, what the app wires in
 live mode, what demo mode does, and where the tests live. Cell
 values: **Done** / **Demo-only** / **Live-only** / **Not supported**
@@ -38,7 +38,7 @@ needs fixing.
 | Channels: post, edit, delete as admin | Done (generic send to the newsletter JID, `send_poll`, `edit_message_raw`, `revoke_message_raw`) | Done: admins and owners keep the composer (text and media post through the generic send path); polls post from the attach menu's channel poll composer; own updates edit and delete for everyone from the message menu; followers and guests get an explainer bar instead of a composer, with a Follow button for guests | Done: the fake refuses a follower's poll with the typed failure and serves admin poll, edit and revoke on the owned channel | backend fake `channel_admin_powers_and_info` |
 | Channels: info and follower metrics | Done (`get_admin_info`, `get_followers`) | Done: the info dialog shows the description, follower count, admin count, a follower sample, the invite link and the creation date | Done (admin count and a follower sample for poster roles) | backend fake `channel_admin_powers_and_info` |
 | Channels: promote a follower to admin | Not in the library (it exposes demote and owner transfer only) | Not supported (no menu entry) | Not supported | documented limit |
-| Business profile (viewing) | Done (`Client::get_business_profile`) | Done: a Business section in the contact info dock (description, email, websites, categories, address, per-day hours) when the contact has a business profile; no section when they do not | Demo-only: the fake scripts one business contact with a full profile | backend fake fixtures under `ZAPRUST_FAKE_BUSINESS` |
+| Business profile (viewing) | Done (`Client::get_business_profile`) | Done: a Business section in the contact info dock (description, email, websites, categories, address, per-day hours) when the contact has a business profile; no section when they do not | Demo-only: the fake scripts one business contact with a full profile | backend fake fixtures under `WHATSHAVEN_FAKE_BUSINESS` |
 | Business catalog | Done (`Business::get_catalog` paged by cursor, `get_collections` with inline products, `get_order`) | Done: the catalog is a sub-view of the contact info dock (collections as sections when present, else the flat paged list with Load more; hidden products are never shown; product images fetch per URL); order messages render as a card whose details dialog resolves the line items from the order id and token the payload carries | Demo-only: the fake scripts a two-page catalog, one collection, and one order with details | backend fake fixtures, app money and summary tests |
 | Labels | Done (the `Labels` facade plus `LabelEditUpdate`, `LabelAssociationUpdate`, and `MessageLabelAssociationUpdate` sync events) | Done: a Labels panel on the left (create, rename, recolor, delete behind a confirmation), a label filter over the chat list, tag chips on chat rows and under labeled messages, and checklist popups on chats and messages; changes made on other devices arrive as sync events; the sets persist in the local archive | Demo-only: the fake delivers two labels with chat and message associations at connect | store `labels_and_quick_replies_round_trip_through_the_archive`, app rollback tests, contract `label_and_quick_reply_commands_echo_through_the_fake` |
 | Business quick replies (synced) | Done (`QuickReplies::set_quick_reply` / `delete_quick_reply`, `QuickReplyUpdate` sync event) | Done: Settings > Business lists and edits the synced set (delete behind a confirmation), and typing a slash shortcut in the composer offers matches that replace the draft with the reply text | Demo-only: the fake delivers two quick replies at connect | app `quick_reply_matches_by_shortcut_prefix_and_keyword`, contract `label_and_quick_reply_commands_echo_through_the_fake` |
@@ -130,7 +130,7 @@ needs fixing.
 
 ## Native features (formerly plugins)
 
-ZapRust has no plugin system. Everything that used to be a
+WhatsHaven has no plugin system. Everything that used to be a
 plugin is a native feature of the app: compiled in and always
 present; there are no feature switches. Each feature's logic
 lives in its own crate under `crates/features/`, unit-tested

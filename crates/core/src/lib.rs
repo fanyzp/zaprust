@@ -1,4 +1,4 @@
-//! ZapRust core, pure logic for the ZapRust desktop client.
+//! WhatsHaven core, pure logic for the WhatsHaven desktop client.
 //!
 //! This crate intentionally knows nothing about windows or drawing.
 //! It owns:

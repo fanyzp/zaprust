@@ -14,9 +14,9 @@
 /// on light tokens, the white mark on dark tokens.
 fn brand_bytes(tokens: core::theme::Tokens) -> &'static [u8] {
     if tokens.is_light() {
-        include_bytes!("../../../../packaging/icons/zaprust-256.png")
+        include_bytes!("../../../../packaging/icons/whatshaven-256.png")
     } else {
-        include_bytes!("../../../../packaging/icons/zaprust-white-256.png")
+        include_bytes!("../../../../packaging/icons/whatshaven-white-256.png")
     }
 }
 
@@ -52,9 +52,9 @@ pub(crate) fn brand_texture(
         let idx = usize::from(!tokens.is_light());
         if slots[idx].is_none() {
             let (name, bytes) = if tokens.is_light() {
-                ("zaprust-brand", brand_bytes(tokens))
+                ("whatshaven-brand", brand_bytes(tokens))
             } else {
-                ("zaprust-brand-white", brand_bytes(tokens))
+                ("whatshaven-brand-white", brand_bytes(tokens))
             };
             slots[idx] = Some(decode(ctx, name, bytes));
         }

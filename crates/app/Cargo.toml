@@ -2,7 +2,7 @@
 name = "app"
 version.workspace = true
 publish = false
-description = "ZapRust application: a thin egui shell over core. Ships the zaprust binary."
+description = "WhatsHaven application: a thin egui shell over core. Ships the whatshaven binary."
 edition.workspace = true
 # The app floor is 1.89, above the workspace 1.85:
 # File::try_lock, which the single-instance guard
@@ -14,13 +14,13 @@ repository.workspace = true
 
 # The product binary keeps the brand name; the crate is just `app`.
 [[bin]]
-name = "zaprust"
+name = "whatshaven"
 path = "src/main.rs"
 
 [lints]
 workspace = true
 
-# build.rs embeds packaging/windows/zaprust.ico into the
+# build.rs embeds packaging/windows/whatshaven.ico into the
 # executable's icon resource on Windows targets. Not target-gated:
 # a build script is compiled for the host, so a target-gated
 # build-dependency is absent whenever the target is not Windows

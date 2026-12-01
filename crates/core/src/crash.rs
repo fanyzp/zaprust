@@ -26,9 +26,9 @@ use serde::{Deserialize, Serialize};
 /// "Report on GitHub" flow.
 ///
 /// This is the project's official public repository
-/// (github.com/t3z4/zaprust). It stays a single constant so a
+/// (github.com/t3z4/whatshaven). It stays a single constant so a
 /// future move or rename touches exactly one place.
-pub const GITHUB_REPO: &str = "t3z4/zaprust";
+pub const GITHUB_REPO: &str = "t3z4/whatshaven";
 
 /// Issue template used for crash reports (`.github/ISSUE_TEMPLATE/`).
 pub const CRASH_TEMPLATE: &str = "crash-report.md";
@@ -109,7 +109,7 @@ impl CrashReport {
     #[must_use]
     pub fn full_text(&self) -> String {
         scrub_for_display(&format!(
-            "ZapRust {version} crash report\nOS: {os} ({arch})\nTime (unix): {ts}\nPanic: {msg}\nLocation: {loc}\n\nBacktrace:\n{bt}",
+            "WhatsHaven {version} crash report\nOS: {os} ({arch})\nTime (unix): {ts}\nPanic: {msg}\nLocation: {loc}\n\nBacktrace:\n{bt}",
             version = self.app_version,
             os = self.os,
             arch = self.arch,
@@ -565,7 +565,7 @@ pub fn mark_seen(dir: &Path, timestamp_unix: i64) -> std::io::Result<()> {
 pub fn crash_issue_url(report: &CrashReport) -> String {
     let title = format!("Crash: {}", report.summary());
     let body = format!(
-        "ZapRust crashed. Details from the local crash report below.\n\n\
+        "WhatsHaven crashed. Details from the local crash report below.\n\n\
          - App version: {version}\n- OS: {os} ({arch})\n- Panic: {msg}\n- Location: {loc}\n\n\
          <details><summary>Backtrace</summary>\n\n```\n{bt}\n```\n\n</details>\n\n\
          Privacy note: this report was generated locally and redacted automatically \
@@ -636,8 +636,8 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("zaprust-crash-test-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir()
+            .join(format!("whatshaven-crash-test-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -709,7 +709,7 @@ mod tests {
             "bt".to_owned(),
         );
         let url = crash_issue_url(&report);
-        assert!(url.starts_with("https://github.com/t3z4/zaprust/issues/new?"));
+        assert!(url.starts_with("https://github.com/t3z4/whatshaven/issues/new?"));
         assert!(url.contains("template=crash-report.md"));
         assert!(url.contains("Crash%3A%20boom"), "title is encoded: {url}");
         assert!(!url.contains(' '), "no raw spaces in a URL");
@@ -749,7 +749,7 @@ mod tests {
     fn capture_stamps_the_version_it_is_given() {
         let report = CrashReport::capture("9.9.9-pin", "boom".to_owned(), None, "bt".to_owned());
         assert_eq!(report.app_version, "9.9.9-pin");
-        assert!(report.full_text().starts_with("ZapRust 9.9.9-pin crash report"));
+        assert!(report.full_text().starts_with("WhatsHaven 9.9.9-pin crash report"));
     }
 
     #[test]

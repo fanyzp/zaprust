@@ -1,10 +1,10 @@
-# Contributing to ZapRust
+# Contributing to WhatsHaven
 
-Thank you for helping build ZapRust. This document is the contract every
+Thank you for helping build WhatsHaven. This document is the contract every
 contribution follows. It exists so the project stays readable, testable,
 and welcoming as more people join.
 
-ZapRust is an original project by fanyzp, built from scratch.
+WhatsHaven is an original project by t3z4, built from scratch.
 By contributing you agree your work is licensed under the project's MIT
 license.
 
@@ -29,7 +29,7 @@ and the client crates never draw anything.
 
 | Path | Role |
 |---|---|
-| `crates/app` | The egui application; ships the `zaprust` binary. A thin shell over `core`: screens, live session wiring, demo data. |
+| `crates/app` | The egui application; ships the `whatshaven` binary. A thin shell over `core`: screens, live session wiring, demo data. |
 | `crates/app/src/conversation/` | The open conversation: `composer.rs` (input row, send path) and `stream.rs` (day chips, unread divider, scrolling). |
 | `crates/app/src/rich_ui/` | Rich message surfaces: `pickers.rs`, `menus.rs`, `poll.rs`. |
 | `crates/app/src/settings/` | One module per Settings category, plus the settings registry that powers Settings search. |
@@ -52,8 +52,8 @@ lives in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 ## 3. Development setup
 
 ```bash
-git clone https://github.com/fanyzp/zaprust
-cd zaprust
+git clone https://github.com/t3z4/whatshaven
+cd whatshaven
 cargo run -p app                   # the real client (live; links or reconnects an account)
 cargo run -p app -- --demo         # offline demo mode with sample data
 cargo run -p app -- --live --fake-backend --fake-linked   # scripted live mode
@@ -93,7 +93,7 @@ cargo run -p app
 ```
 
 Crate names in this repo are short on purpose:
-`core`, `backend`, `store`, `app` (the binary is `zaprust`).
+`core`, `backend`, `store`, `app` (the binary is `whatshaven`).
 
 ## 4. The checks
 
@@ -139,6 +139,40 @@ A PR that fails a standard is sent back with the specific item named,
 not merged and fixed later.
 
 ## 6. Code standards
+
+### The WhatsHaven house style
+
+The project writes code in one voice. The rules below are the
+style; the subsections after them are the enforcement details.
+
+- **Formatting.** `rustfmt` with the repo's `rustfmt.toml`
+  (edition 2021, `max_width = 100`, `use_small_heuristics =
+  "Max"`) is the whole formatting contract. Nobody hand-formats.
+- **Naming.** Crates are named by role (`core`, `backend`,
+  `store`, `app`, feature crates by feature). Product-scoped
+  identifiers carry the product prefix in lowercase:
+  `whatshaven` for the binary, the app id, file names, and temp
+  directories; `WHATSHAVEN_` for environment variables;
+  `whatshaven_` for cfg flags and font family names. Types are
+  named for the domain thing, never for the layer they sit in.
+- **Modules.** One module, one job. A crate's root doc comment
+  opens with the crate's one-line job, then the rules a reader
+  needs before touching anything. A file that grows a second
+  job splits before it grows a third.
+- **Errors.** Typed error enums with human `Display` text in
+  library crates; `?` with context to move them; free-form
+  strings only at the display boundary. A failure that must not
+  lose data is an error value, never a panic and never a silent
+  default.
+- **Comment voice.** Comments state the constraint or the
+  reason, in the present tense, as briefly as the fact allows.
+  They never narrate the change that introduced them, never
+  address the reader's future self, and never reference other
+  projects. A comment that restates the code is deleted, not
+  kept for comfort.
+- **Text.** English everywhere in the repo. No em dash in any
+  repository text: code, comments, docs, commit messages, and
+  user-facing strings.
 
 ### Rust
 
@@ -260,10 +294,10 @@ fast-forwarding. Merge commits are not used.
 ## 9. Running the app and test tools
 
 ```sh
-zaprust                 # the real client: link an account (QR or pairing code)
-zaprust --demo          # offline demo mode with sample data
-zaprust --debug         # debug banner, inspector, structured logs
-zaprust --seed blue     # theme seed preset (or a hex color)
+whatshaven                 # the real client: link an account (QR or pairing code)
+whatshaven --demo          # offline demo mode with sample data
+whatshaven --debug         # debug banner, inspector, structured logs
+whatshaven --seed blue     # theme seed preset (or a hex color)
 ```
 
 Demo mode never touches the network. Live mode stores its session

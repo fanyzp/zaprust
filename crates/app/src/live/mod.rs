@@ -2048,7 +2048,7 @@ pub(crate) fn human_error(message: &str) -> String {
     } else if m.contains("already in progress") {
         "A call is already in progress.".to_owned()
     } else if m.contains("secret") && m.contains("poll") {
-        "This poll cannot be voted on from ZapRust right now.".to_owned()
+        "This poll cannot be voted on from WhatsHaven right now.".to_owned()
     } else if m.contains("timed out") || m.contains("timeout") || m.contains("network") {
         "The connection had a problem. Check your internet and try again.".to_owned()
     } else if m.contains("connection closed")
@@ -2862,7 +2862,7 @@ fn key_decision(key_result: &Result<[u8; 32], store::StoreError>, fake: bool) ->
         Ok(key) => KeyDecision::Run(*key),
         Err(_) if fake => KeyDecision::Run([0; 32]),
         Err(e) => KeyDecision::Abort(format!(
-            "ZapRust could not unlock your saved chats, so it did not connect. \
+            "WhatsHaven could not unlock your saved chats, so it did not connect. \
              The unlock key stored on this device could not be read ({e}). \
              Nothing was changed. Make the key available again (the key file \
              in the app data folder, or unlock your keyring) and try connecting again."

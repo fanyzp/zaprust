@@ -1864,7 +1864,7 @@ mod channel_tests {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let doc = serde_json::json!({
             "spell_check": false,
-            "spell_personal": ["zaprust", "folk"],
+            "spell_personal": ["whatshaven", "folk"],
             "enter_sends": false,
         });
         app.apply_settings_document(&doc);

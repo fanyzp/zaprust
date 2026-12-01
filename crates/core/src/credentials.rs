@@ -13,7 +13,7 @@
 //! Storage backends: the OS keyring when available (feature
 //! `keyring-store`), otherwise a JSON file under the app data dir
 //! with `0600` permissions on Unix. Environment variables
-//! (`ZAPRUST_CRED_<SLOT>`, comma-separated) override both for
+//! (`WHATSHAVEN_CRED_<SLOT>`, comma-separated) override both for
 //! development. Values are never written to the archive database,
 //! never logged, and never part of the repository.
 
@@ -410,16 +410,10 @@ fn write_secret_file(path: &std::path::Path, text: &str) -> Result<(), Credentia
 
 /// Keyring service the credential entries live under.
 #[cfg(feature = "keyring-store")]
-const KEYRING_SERVICE: &str = "zaprust-credentials";
-
-/// Keyring service from before the rename (the app shipped as
-/// Zaplite until 1.0.0). Entries saved by the old build are adopted
-/// on first read so saved API keys are not orphaned by the rename.
-#[cfg(feature = "keyring-store")]
-const LEGACY_KEYRING_SERVICE: &str = "zaplite-credentials";
+const KEYRING_SERVICE: &str = "whatshaven-credentials";
 
 /// OS keyring backend (feature `keyring-store`): one entry per slot,
-/// values joined as a JSON array under the `zaprust-credentials`
+/// values joined as a JSON array under the `whatshaven-credentials`
 /// service.
 #[cfg(feature = "keyring-store")]
 pub struct KeyringBackend;
@@ -487,52 +481,25 @@ impl SlotStore for KeyringSlotStore {
     }
 }
 
-/// Reads one slot from `current`, falling back to the pre-rename
-/// `legacy` service. A slot found only in legacy is written through
-/// under the current service so the adoption happens once; a failed
-/// write-through loses nothing, the legacy copy stays authoritative
-/// until a later read retries. Backend failures from either service
-/// propagate: an unreadable slot is never reported as absent.
-#[cfg(feature = "keyring-store")]
-fn read_slot_adopting(
-    current: &dyn SlotStore,
-    legacy: &dyn SlotStore,
-    slot: &str,
-) -> Result<Option<Vec<String>>, CredentialError> {
-    if let Some(keys) = current.read_slot(slot)? {
-        return Ok(Some(keys));
-    }
-    match legacy.read_slot(slot)? {
-        Some(keys) => {
-            let _ = current.write_slot(slot, &keys);
-            Ok(Some(keys))
-        }
-        None => Ok(None),
-    }
-}
-
-/// Loads every indexed slot from the keyring stores.
+/// Loads every indexed slot from the keyring store.
 ///
 /// The keyring API has no enumeration, so an index entry
-/// (`__slots__`, a JSON list of slot ids) tracks what exists. The
-/// index read falls back to the pre-rename service, and adopted
-/// slots are written through under the new service (see
-/// LEGACY_KEYRING_SERVICE). An index or slot that cannot be read is
-/// an error, never an empty store: [`CredentialStore::open`] must
-/// fail rather than let a later save rewrite the index from a
-/// partial view and orphan the slots the read missed.
+/// (`__slots__`, a JSON list of slot ids) tracks what exists.
+/// An index or slot that cannot be read is an error, never an
+/// empty store: [`CredentialStore::open`] must fail rather than
+/// let a later save rewrite the index from a partial view and
+/// orphan the slots the read missed.
 #[cfg(feature = "keyring-store")]
 fn load_all_slots(
     current: &dyn SlotStore,
-    legacy: &dyn SlotStore,
 ) -> Result<BTreeMap<String, Vec<String>>, CredentialError> {
-    let Some(ids) = read_slot_adopting(current, legacy, "__slots__")? else {
+    let Some(ids) = current.read_slot("__slots__")? else {
         return Ok(BTreeMap::new());
     };
     let mut out = BTreeMap::new();
     for id in ids {
         if id != "__slots__" {
-            if let Some(keys) = read_slot_adopting(current, legacy, &id)? {
+            if let Some(keys) = current.read_slot(&id)? {
                 out.insert(id, keys);
             }
         }
@@ -540,7 +507,7 @@ fn load_all_slots(
     Ok(out)
 }
 
-/// Persists the full slot map to the keyring stores, ending with
+/// Persists the full slot map to the keyring store, ending with
 /// the `__slots__` index.
 ///
 /// The previous index is read before anything is written, and a
@@ -549,22 +516,19 @@ fn load_all_slots(
 #[cfg(feature = "keyring-store")]
 fn save_all_slots(
     current: &dyn SlotStore,
-    legacy: &dyn SlotStore,
     slots: &BTreeMap<String, Vec<String>>,
 ) -> Result<(), CredentialError> {
-    let previous = read_slot_adopting(current, legacy, "__slots__")?.unwrap_or_default();
+    let previous = current.read_slot("__slots__")?.unwrap_or_default();
     // Mirror the file backend, whose whole-map rewrite
     // makes removed keys disappear. The keyring has no such
     // rewrite, so slots that were indexed before but are gone now
     // (or have been emptied, e.g. by `remove_key` dropping the last
     // key of a slot) must be DELETED explicitly, or their secret
     // values would stay in the OS keyring forever after the user
-    // removed them. Deletion covers both services: an unadopted
-    // pre-rename entry is removed too.
+    // removed them.
     for old in &previous {
         if old != "__slots__" && slots.get(old).is_none_or(std::vec::Vec::is_empty) {
             current.delete_slot(old)?;
-            legacy.delete_slot(old)?;
         }
     }
     let mut ids: Vec<String> = Vec::new();
@@ -573,7 +537,6 @@ fn save_all_slots(
             // An emptied slot stores nothing (also covers a slot
             // that was never in the old index).
             current.delete_slot(slot)?;
-            legacy.delete_slot(slot)?;
         } else {
             current.write_slot(slot, keys)?;
             ids.push(slot.clone());
@@ -585,18 +548,11 @@ fn save_all_slots(
 #[cfg(feature = "keyring-store")]
 impl CredentialBackend for KeyringBackend {
     fn load_all(&self) -> Result<BTreeMap<String, Vec<String>>, CredentialError> {
-        load_all_slots(
-            &KeyringSlotStore { service: KEYRING_SERVICE },
-            &KeyringSlotStore { service: LEGACY_KEYRING_SERVICE },
-        )
+        load_all_slots(&KeyringSlotStore { service: KEYRING_SERVICE })
     }
 
     fn save_all(&self, slots: &BTreeMap<String, Vec<String>>) -> Result<(), CredentialError> {
-        save_all_slots(
-            &KeyringSlotStore { service: KEYRING_SERVICE },
-            &KeyringSlotStore { service: LEGACY_KEYRING_SERVICE },
-            slots,
-        )
+        save_all_slots(&KeyringSlotStore { service: KEYRING_SERVICE }, slots)
     }
 
     fn name(&self) -> &'static str {
@@ -677,19 +633,13 @@ impl CredentialStore {
     }
 
     /// Keys for a slot: environment override first
-    /// (`ZAPRUST_CRED_<SLOT>` comma-separated, plus values from a
+    /// (`WHATSHAVEN_CRED_<SLOT>` comma-separated, plus values from a
     /// `.env.local` the host loaded into the environment), then the
     /// persisted pool.
     #[must_use]
     pub fn keys_for(&self, slot: &str) -> Vec<String> {
         let name = env_var_name(slot);
-        // The pre-rename variable name (ZAPLITE_CRED_<SLOT>) is read
-        // as a fallback so existing shell setups and .env.local
-        // files keep working after the rename.
-        let from_env = std::env::var(&name)
-            .ok()
-            .or_else(|| std::env::var(legacy_env_var_name(slot)).ok())
-            .or_else(|| self.overrides.get(&name).cloned());
+        let from_env = std::env::var(&name).ok().or_else(|| self.overrides.get(&name).cloned());
         if let Some(raw) = from_env {
             let keys: Vec<String> =
                 raw.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
@@ -766,22 +716,14 @@ impl CredentialStore {
 }
 
 /// The environment variable that overrides a slot, e.g.
-/// `example_api_key` → `ZAPRUST_CRED_EXAMPLE_API_KEY`.
+/// `example_api_key` → `WHATSHAVEN_CRED_EXAMPLE_API_KEY`.
 #[must_use]
 pub(crate) fn env_var_name(slot: &str) -> String {
     let upper: String = slot
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' })
         .collect();
-    format!("ZAPRUST_CRED_{upper}")
-}
-
-/// The pre-rename form of [`env_var_name`] (the app shipped as
-/// Zaplite until 1.0.0), kept as a read fallback in
-/// [`CredentialStore::keys_for`].
-#[must_use]
-pub(crate) fn legacy_env_var_name(slot: &str) -> String {
-    env_var_name(slot).replacen("ZAPRUST", "ZAPLITE", 1)
+    format!("WHATSHAVEN_CRED_{upper}")
 }
 
 /// Parses `KEY=VALUE` lines from a `.env.local`-style file into a
@@ -871,13 +813,13 @@ mod tests {
 
     #[test]
     fn env_var_name_is_stable() {
-        assert_eq!(env_var_name("example_api_key"), "ZAPRUST_CRED_EXAMPLE_API_KEY");
-        assert_eq!(env_var_name("weather_api_key"), "ZAPRUST_CRED_WEATHER_API_KEY");
+        assert_eq!(env_var_name("example_api_key"), "WHATSHAVEN_CRED_EXAMPLE_API_KEY");
+        assert_eq!(env_var_name("weather_api_key"), "WHATSHAVEN_CRED_WEATHER_API_KEY");
     }
 
     #[test]
     fn file_backend_round_trips_and_stays_private() {
-        let dir = std::env::temp_dir().join(format!("zaprust-cred-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("whatshaven-cred-test-{}", std::process::id()));
         let path = dir.join("secrets.json");
         let backend = FileBackend::new(path.clone());
         let mut store = CredentialStore::open(Box::new(backend)).expect("open");
@@ -912,10 +854,10 @@ mod tests {
         // that list back would bake the throwaway env key into
         // the stored file. The `.env.local`
         // override map stands in for the real
-        // `ZAPRUST_CRED_EXAMPLE_API_KEY` variable here (same seam
+        // `WHATSHAVEN_CRED_EXAMPLE_API_KEY` variable here (same seam
         // `keys_for` reads).
         let dir =
-            std::env::temp_dir().join(format!("zaprust-cred-env-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("whatshaven-cred-env-test-{}", std::process::id()));
         let path = dir.join("secrets.json");
         let backend = FileBackend::new(path.clone());
         let mut store = CredentialStore::open(Box::new(backend)).expect("open");
@@ -928,7 +870,7 @@ mod tests {
             }],
         );
         let override_map = BTreeMap::from([(
-            "ZAPRUST_CRED_EXAMPLE_API_KEY".to_string(),
+            "WHATSHAVEN_CRED_EXAMPLE_API_KEY".to_string(),
             "env-only-key".to_string(),
         )]);
         store.set_overrides(override_map.clone());
@@ -979,7 +921,8 @@ mod tests {
     fn file_backend_rewrite_is_atomic_and_leaves_no_temp() {
         // A second save replaces the file (rename, not
         // truncate-in-place) and leaves no temp file behind.
-        let dir = std::env::temp_dir().join(format!("zaprust-cred-atomic-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("whatshaven-cred-atomic-{}", std::process::id()));
         let path = dir.join("secrets.json");
         let backend = FileBackend::new(path.clone());
         backend
@@ -1096,12 +1039,11 @@ mod tests {
     #[test]
     fn keyring_read_error_is_not_an_empty_store() {
         let current = FakeSlotStore::default();
-        let legacy = FakeSlotStore::default();
         current.seed("__slots__", &["example_api_key"]);
         current.seed("example_api_key", &["secret-one"]);
         current.set_fail_reads(true);
         assert!(
-            load_all_slots(&current, &legacy).is_err(),
+            load_all_slots(&current).is_err(),
             "a keyring that cannot be read must error, not load as empty"
         );
     }
@@ -1110,13 +1052,11 @@ mod tests {
     #[test]
     fn keyring_save_refuses_when_the_index_cannot_be_read() {
         let current = FakeSlotStore::default();
-        let legacy = FakeSlotStore::default();
         current.seed("__slots__", &["example_api_key"]);
         current.seed("example_api_key", &["secret-one"]);
         current.set_fail_reads(true);
         let attempt = save_all_slots(
             &current,
-            &legacy,
             &BTreeMap::from([("other".to_string(), vec!["x".to_string()])]),
         );
         assert!(attempt.is_err(), "a save over an unreadable index must refuse");
@@ -1131,44 +1071,25 @@ mod tests {
     #[test]
     fn keyring_slots_round_trip_add_and_remove() {
         let current = FakeSlotStore::default();
-        let legacy = FakeSlotStore::default();
         // First run: affirmatively empty, which is not an error.
-        assert!(load_all_slots(&current, &legacy).expect("load").is_empty());
+        assert!(load_all_slots(&current).expect("load").is_empty());
         save_all_slots(
             &current,
-            &legacy,
             &BTreeMap::from([("s".to_string(), vec!["a".to_string(), "b".to_string()])]),
         )
         .expect("save");
         assert_eq!(
-            load_all_slots(&current, &legacy).expect("load")["s"],
+            load_all_slots(&current).expect("load")["s"],
             vec!["a".to_string(), "b".to_string()]
         );
-        save_all_slots(
-            &current,
-            &legacy,
-            &BTreeMap::from([("s".to_string(), vec!["b".to_string()])]),
-        )
-        .expect("save");
-        assert_eq!(load_all_slots(&current, &legacy).expect("load")["s"], vec!["b".to_string()]);
+        save_all_slots(&current, &BTreeMap::from([("s".to_string(), vec!["b".to_string()])]))
+            .expect("save");
+        assert_eq!(load_all_slots(&current).expect("load")["s"], vec!["b".to_string()]);
         // Removing the last key deletes the entry and
         // empties the index.
-        save_all_slots(&current, &legacy, &BTreeMap::new()).expect("save");
-        assert!(load_all_slots(&current, &legacy).expect("load").is_empty());
+        save_all_slots(&current, &BTreeMap::new()).expect("save");
+        assert!(load_all_slots(&current).expect("load").is_empty());
         assert_eq!(current.stored("s"), None);
         assert_eq!(current.stored("__slots__"), Some(Vec::new()));
-    }
-
-    #[cfg(feature = "keyring-store")]
-    #[test]
-    fn keyring_load_adopts_legacy_slots() {
-        let current = FakeSlotStore::default();
-        let legacy = FakeSlotStore::default();
-        legacy.seed("__slots__", &["example_api_key"]);
-        legacy.seed("example_api_key", &["old-secret"]);
-        let loaded = load_all_slots(&current, &legacy).expect("load");
-        assert_eq!(loaded["example_api_key"], vec!["old-secret".to_string()]);
-        // Written through under the current service.
-        assert_eq!(current.stored("example_api_key"), Some(vec!["old-secret".to_string()]));
     }
 }

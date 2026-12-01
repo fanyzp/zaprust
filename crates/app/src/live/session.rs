@@ -40,7 +40,7 @@ impl crate::state::App {
             }
             Err(e) => {
                 self.notice = Some(Notice::info(format!(
-                    "ZapRust could not set the old data aside, so nothing was changed. {e}"
+                    "WhatsHaven could not set the old data aside, so nothing was changed. {e}"
                 )));
             }
         }
@@ -106,14 +106,6 @@ impl crate::state::App {
             if let Ok(key) = &key_result {
                 self.archive_reopen = Some((data_dir.join("archive.db"), *key));
             }
-        }
-        if store_opt.is_some() {
-            // The archive in the current data directory opened and
-            // unlocked, which proves the app runs from the
-            // post-rename directory: the legacy copy the one-time
-            // adoption left behind can be removed.
-            // Best-effort; a later start retries.
-            backend::remove_legacy_data_dir();
         }
         if let Some(store) = &store_opt {
             // The blocked set's persisted home is this encrypted
@@ -284,7 +276,7 @@ impl crate::state::App {
         self.logged_out = false;
         if let Some(e) = conversion_error {
             self.notice = Some(Notice::error(format!(
-                "ZapRust could not convert the stored session to its encrypted form: {e}"
+                "WhatsHaven could not convert the stored session to its encrypted form: {e}"
             )));
         }
         if let Some(note) = archive_note {
@@ -329,7 +321,7 @@ impl crate::state::App {
                 started: std::time::Instant::now(),
             });
             let spawned = std::thread::Builder::new()
-                .name("zaprust-archive-load".to_owned())
+                .name("whatshaven-archive-load".to_owned())
                 .spawn(move || {
                     let _ = tx.send(load_archive_snapshot(store));
                     // Wake the UI so the snapshot applies on the
@@ -2456,7 +2448,7 @@ mod logout_tests {
     ) -> (App, std::path::PathBuf, std::sync::mpsc::Sender<ArchiveLoad>) {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let dir = std::env::temp_dir().join(format!(
-            "zaprust-qc1642-{}-{}",
+            "whatshaven-qc1642-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -2683,8 +2675,8 @@ mod start_fresh_tests {
     use super::{move_stranded_data_aside, stranded_files};
 
     pub(super) fn temp_data_dir(tag: &str) -> std::path::PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("zaprust-start-fresh-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir()
+            .join(format!("whatshaven-start-fresh-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("data dir");
         dir

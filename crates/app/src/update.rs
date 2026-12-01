@@ -1,6 +1,6 @@
 //! In-app version check and one-click self-update.
 //!
-//! The app asks GitHub for the latest ZapRust release, compares it
+//! The app asks GitHub for the latest WhatsHaven release, compares it
 //! with its own version, and, only when the user clicks, downloads
 //! the binary for this platform, verifies it against the release's
 //! published checksums, and swaps it in place of the running binary.
@@ -68,7 +68,7 @@ pub(crate) fn install_location() -> (PathBuf, InstallKind) {
         .map(PathBuf::from)
         .filter(|p| !p.as_os_str().is_empty() && p.is_file() && is_own_appimage(p))
         .or_else(|| std::env::current_exe().ok())
-        .unwrap_or_else(|| PathBuf::from("zaprust"));
+        .unwrap_or_else(|| PathBuf::from("whatshaven"));
     let kind = core::update::classify_install_path(&path);
     (path, kind)
 }
@@ -177,7 +177,7 @@ impl From<UpdateError> for UpdateFailure {
             ),
             UpdateError::UntrustedAssetUrl => Self::new(
                 UpdateErrorKind::UntrustedAssetUrl,
-                "That release points at a download address ZapRust does not trust, \
+                "That release points at a download address WhatsHaven does not trust, \
                  so nothing was downloaded.",
             ),
             UpdateError::ChecksumMismatch { .. } => Self::new(
@@ -258,7 +258,7 @@ fn http_agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .https_only(true)
-        .user_agent(concat!("zaprust/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("whatshaven/", env!("CARGO_PKG_VERSION")))
         .build()
         .new_agent()
 }
@@ -299,7 +299,7 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel::<UpdateMsg>();
         let ctx = ctx.clone();
         std::thread::Builder::new()
-            .name("zaprust-update-check".to_owned())
+            .name("whatshaven-update-check".to_owned())
             .spawn(move || {
                 let agent = http_agent(Duration::from_secs(30));
                 let result = agent
@@ -355,7 +355,7 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel::<UpdateMsg>();
         let ctx = ctx.clone();
         std::thread::Builder::new()
-            .name("zaprust-update-download".to_owned())
+            .name("whatshaven-update-download".to_owned())
             .spawn(move || {
                 let result = download_verify_swap(&asset, &sums_asset, &sig_asset);
                 let _ = tx.send(UpdateMsg::Downloaded(result));
@@ -465,7 +465,7 @@ impl App {
             Err(_) => {
                 self.notice = Some(Notice::error(
                     "The update is installed, but the new copy could not be started. \
-                     Please reopen ZapRust yourself."
+                     Please reopen WhatsHaven yourself."
                         .to_owned(),
                 ));
             }
@@ -645,7 +645,7 @@ fn download_verify_swap(
     std::fs::create_dir_all(&dir).map_err(|_| {
         UpdateFailure::new(
             UpdateErrorKind::Io,
-            "ZapRust could not create its updates folder, so nothing was changed.",
+            "WhatsHaven could not create its updates folder, so nothing was changed.",
         )
     })?;
     let part_path = dir.join(format!("{}.part", asset.name));
@@ -683,7 +683,7 @@ fn download_verify_swap(
 mod tests {
     #[test]
     fn appimage_identity_needs_the_marker_or_the_running_file() {
-        let dir = std::env::temp_dir().join(format!("zaprust-p152-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("whatshaven-p152-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         // A plain ELF without the AppImage marker: not a target.
         let plain = dir.join("other-program");
@@ -692,7 +692,7 @@ mod tests {
         std::fs::write(&plain, &bytes).unwrap();
         assert!(!is_own_appimage(&plain));
         // An ELF with the type-2 marker at offset 8: a target.
-        let image = dir.join("Zaprust.AppImage");
+        let image = dir.join("Whatshaven.AppImage");
         let mut bytes = vec![0x7f, b'E', b'L', b'F', 2, 1, 1, 0];
         bytes.extend_from_slice(&[0x41, 0x49, 0x02]);
         bytes.extend_from_slice(&[0u8; 5]);

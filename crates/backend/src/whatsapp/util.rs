@@ -964,11 +964,12 @@ pub(super) fn photo_download_params(
 }
 
 /// Downloads a photo message's bytes into memory for display.
-/// Unlike [`download_proto`] nothing is written to disk, and
-/// view-once photos are allowed: viewing inside the app is
-/// exactly what view-once permits, while saving to disk is what
-/// it forbids. The byte budget still applies, so one hostile or
-/// accidental giant photo cannot fill the app's memory either.
+/// Unlike [`download_proto`] nothing is written to disk. Callers
+/// refuse view-once photos before reaching this fetch (see
+/// `VIEW_ONCE_UNAVAILABLE` in the session module): a linked
+/// device serves no view-once content at all. The byte budget
+/// still applies, so one hostile or accidental giant photo
+/// cannot fill the app's memory either.
 pub(super) async fn fetch_photo_bytes(
     client: &whatsapp_rust::Client,
     proto: &whatsapp_rust::prelude::wa::Message,

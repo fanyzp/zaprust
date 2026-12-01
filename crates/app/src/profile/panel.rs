@@ -1711,6 +1711,9 @@ impl App {
             self.screen = crate::state::Screen::Settings;
             self.open_setting("Privacy & Security", "privacy.default_timer", ctx.input(|i| i.time));
         }
+        if gallery_actions.open_media_hub {
+            self.media_hub.open = true;
+        }
         if gallery_actions.back {
             self.gallery_section = None;
         }

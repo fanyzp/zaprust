@@ -228,6 +228,7 @@ impl eframe::App for App {
         self.draw_status_viewer(&ctx);
         self.draw_photo_viewer(ui);
         self.draw_photo_editor(&ctx);
+        self.draw_media_hub(ui);
         self.draw_call_overlay(&ctx);
         self.draw_invite_picker(&ctx);
         self.draw_link_dialogs(&ctx);
@@ -779,14 +780,14 @@ impl App {
     // bar takes its place).
     //
     // Lower-rail disposition: the reference rail's lower set is
-    // not shipped as dead buttons. Its gallery icon opens a
-    // cross-chat Media hub (see the WhatsApp Help Center,
-    // https://faq.whatsapp.com/842274731791640), which is a
-    // separate feature build tracked as its own slice, and its
-    // account-swap icon's function is not available on linked
-    // devices (account switching is a phone-side feature), so
-    // neither ships until it can do its real work. Meta AI is
-    // skipped by owner decision.
+    // not shipped as dead buttons. Its gallery icon opens the
+    // cross-chat Media hub (see `media_hub.rs`), shipped as
+    // its own slice; its glyph is the tree's existing Image
+    // glyph pending the icon audit's stacked-photos
+    // construction. The account-swap icon's function is not
+    // available on linked devices (account switching is a
+    // phone-side feature), so it does not ship until it can
+    // do its real work. Meta AI is skipped by owner decision.
     pub(crate) fn draw_rail(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let unread = total_unread(&self.chats);
@@ -915,6 +916,23 @@ impl App {
                             }
                             resp.on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .on_hover_text(crate::i18n::t("nav.settings"));
+                        }
+                        ui.add_space(SP_1);
+                        // The gallery entry sits directly
+                        // above the avatar, the reference
+                        // rail's lower set order: it opens
+                        // the global media hub overlay.
+                        let media_label = crate::i18n::t("nav.media");
+                        if rail_button(
+                            ui,
+                            crate::icons::Icon::Image,
+                            &media_label,
+                            self.media_hub.open,
+                            0,
+                            false,
+                            t,
+                        ) {
+                            self.open_media_hub();
                         }
                     });
                 });

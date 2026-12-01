@@ -1256,8 +1256,25 @@ impl App {
     /// through the backend (session-scoped); demo mode copies the
     /// message locally with the forwarded flag set.
     pub(crate) fn do_forward(&mut self, msg_id: u64, target_chat: u64) {
-        let source_chat = self.selected_chat;
-        let Some(msg) = self.conversation.iter().find(|m| m.id == msg_id).cloned() else {
+        self.do_forward_from(msg_id, target_chat, self.selected_chat);
+    }
+
+    /// Forwards one message from an explicit source chat:
+    /// [`App::do_forward`] with the source named, for the
+    /// media hub, whose items live in any chat. The source
+    /// chat's messages resolve the same way the profile
+    /// dock's source does: the open conversation when the
+    /// source is the selected chat, else the stored copy.
+    pub(crate) fn do_forward_from(&mut self, msg_id: u64, target_chat: u64, source_chat: u64) {
+        let msg = if source_chat == self.selected_chat {
+            self.conversation.iter().find(|m| m.id == msg_id).cloned()
+        } else {
+            self.chats
+                .iter()
+                .find(|c| c.id == source_chat)
+                .and_then(|c| c.messages.iter().find(|m| m.id == msg_id).cloned())
+        };
+        let Some(msg) = msg else {
             return;
         };
         // View-once media is never relayed, in either mode: the
@@ -1322,11 +1339,14 @@ impl App {
         }
         copy.delivery = Some(core::model::Delivery::Read);
         copy.reactions = Vec::new();
-        if target_chat == source_chat {
+        if target_chat == source_chat && source_chat == self.selected_chat {
             self.conversation.push(copy);
         } else if let Some(chat) = self.chats.iter_mut().find(|c| c.id == target_chat) {
-            chat.messages.push(copy);
+            chat.messages.push(copy.clone());
             chat.preview = msg.preview_text();
+            if target_chat == self.selected_chat {
+                self.conversation.push(copy);
+            }
         }
         self.notice = Some(Notice::info("Message forwarded.".to_owned()));
     }

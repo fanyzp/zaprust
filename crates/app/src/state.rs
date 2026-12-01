@@ -87,6 +87,15 @@ pub(crate) struct Args {
     /// QA hook (--gallery media|links|docs): open the profile
     /// dock on a gallery section (screenshots).
     gallery: Option<String>,
+    /// QA hook (--media-hub): open the global media hub
+    /// overlay (screenshots).
+    media_hub: bool,
+    /// QA hook (--media-hub-search): open the media hub in
+    /// its search state (screenshots).
+    media_hub_search: bool,
+    /// QA hook (--media-hub-select): open the media hub in
+    /// selection mode (screenshots).
+    media_hub_select: bool,
     /// QA hook (--disappearing): open the profile dock on the
     /// disappearing-messages panel (screenshots).
     disappearing: bool,
@@ -177,6 +186,9 @@ impl Args {
             search: None,
             chat_search: None,
             gallery: None,
+            media_hub: false,
+            media_hub_search: false,
+            media_hub_select: false,
             disappearing: false,
             catalog: false,
             stage: None,
@@ -351,6 +363,17 @@ impl Args {
                         args.gallery = Some(v.clone());
                         i += 1;
                     }
+                }
+                "--media-hub" => {
+                    args.media_hub = true;
+                }
+                "--media-hub-search" => {
+                    args.media_hub = true;
+                    args.media_hub_search = true;
+                }
+                "--media-hub-select" => {
+                    args.media_hub = true;
+                    args.media_hub_select = true;
                 }
                 "--stage" => {
                     // Stage a file in the selected chat's
@@ -2366,6 +2389,34 @@ pub(crate) enum GallerySection {
     Docs,
 }
 
+/// The global media hub's session state: the cross-chat
+/// Media overlay the rail's gallery entry opens. It is a
+/// session, not a screen: the overlay floats over whatever
+/// screen raised it and closes back to it.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MediaHubState {
+    /// The overlay is open.
+    pub open: bool,
+    /// The active tab (Media, Docs or Links).
+    pub section: GallerySection,
+    /// The header shows the search field instead of the tabs.
+    pub searching: bool,
+    /// The search query: matches sender names and captions.
+    pub query: String,
+    /// Selection mode: cells toggle a selection instead of
+    /// opening, and the bottom action bar shows.
+    pub selecting: bool,
+    /// The selected items, as (chat id, message id) pairs:
+    /// a selection spans chats by construction.
+    pub selected: Vec<(u64, u64)>,
+}
+
+impl Default for GallerySection {
+    fn default() -> Self {
+        Self::Media
+    }
+}
+
 /// The photo editor's aspect presets (section 25). `Free`
 /// leaves the crop rectangle's corners independent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -3152,6 +3203,8 @@ pub(crate) struct App {
     /// The profile dock's gallery section, when the dock is
     /// showing the gallery instead of the profile (section 25).
     pub(crate) gallery_section: Option<GallerySection>,
+    /// The global media hub overlay's session state.
+    pub(crate) media_hub: MediaHubState,
     /// The disappearing-messages panel is showing in the
     /// profile dock instead of the profile body.
     pub(crate) disappearing_open: bool,
@@ -3303,6 +3356,11 @@ pub(crate) struct App {
     pub(crate) selection_drag: bool,
     /// Message id waiting for a forward target (picker popup).
     pub(crate) forward_from: Option<u64>,
+    /// The chat the forwarded message lives in, when it is not
+    /// the selected chat (the media hub forwards from any
+    /// chat). `None` keeps the original rule: the selected
+    /// chat's conversation.
+    pub(crate) forward_source_chat: Option<u64>,
     /// The chat a composing chat-state was sent to and not yet
     /// paused, if any (typing-indicator de-duplication). Per-chat:
     /// a single global flag orphaned the composing state on the old
@@ -3905,6 +3963,7 @@ impl App {
             global_search: GlobalSearch::default(),
             chat_search: ChatSearch::default(),
             gallery_section: None,
+            media_hub: MediaHubState::default(),
             disappearing_open: false,
             photo_editor: None,
             zip_gather: None,
@@ -3949,6 +4008,7 @@ impl App {
             selection_chat: None,
             selection_drag: false,
             forward_from: None,
+            forward_source_chat: None,
             typing_sent_for: None,
             debug: DebugState {
                 mode: args.debug,
@@ -4072,6 +4132,13 @@ impl App {
             // disappearing-messages panel.
             app.disappearing_open = true;
             app.profile_open = true;
+        }
+        if args.media_hub {
+            // QA hook: open the global media hub overlay, in
+            // its search or selection state when asked.
+            app.media_hub.open = true;
+            app.media_hub.searching = args.media_hub_search;
+            app.media_hub.selecting = args.media_hub_select;
         }
         if let Some(path) = &args.stage {
             // QA hook: stage a file in the selected chat's

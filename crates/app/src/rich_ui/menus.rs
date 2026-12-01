@@ -403,6 +403,7 @@ impl App {
                         .clicked()
                     {
                         self.forward_from = Some(msg.id);
+                        self.forward_source_chat = None;
                         close = true;
                     }
                     if !in_channel && msg.starred {

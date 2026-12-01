@@ -65,6 +65,7 @@ mod live;
 mod lock_ui;
 mod markdown;
 mod media;
+mod media_hub;
 mod motion;
 mod notify;
 mod player;

@@ -20,7 +20,7 @@ use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Str
 /// Clicks gathered while the gallery renders, applied by the
 /// panel after the draw.
 #[derive(Default)]
-pub(super) struct GalleryActions {
+pub(crate) struct GalleryActions {
     /// Back to the profile body.
     pub back: bool,
     /// Switch to this gallery section.
@@ -33,6 +33,9 @@ pub(super) struct GalleryActions {
     pub fetch_photos: Vec<u64>,
     /// Start the display fetch for these sticker messages.
     pub fetch_stickers: Vec<u64>,
+    /// Open the global media hub (the Media empty state's
+    /// "See media from all chats" row).
+    pub open_media_hub: bool,
 }
 
 /// Paints a texture into a cell with cover cropping (the cell
@@ -73,11 +76,11 @@ fn doc_size(size_bytes: u64) -> String {
 }
 
 /// The native empty state for one gallery tab: a centred
-/// title over its explanation, nothing else. The native
-/// Media tab also carries a "See media from all chats" link
-/// under the text; it is omitted here because this client
-/// has no all-chats media hub for it to open (UNVERIFIED).
-fn native_empty_state(ui: &mut egui::Ui, t: Tokens, title: &str, body: &str) {
+/// title over its explanation, nothing else. The Media
+/// tab's own empty state adds the "See media from all
+/// chats" link under the text (see `media_section`), which
+/// opens the global media hub.
+pub(crate) fn native_empty_state(ui: &mut egui::Ui, t: Tokens, title: &str, body: &str) {
     ui.add_space((ui.available_height() * 0.28).max(0.0));
     ui.vertical_centered(|ui| {
         ui.label(RichText::new(title).size(20.0).color(rgb(t.text_primary)));
@@ -120,9 +123,8 @@ pub(super) fn profile_gallery_body(
     // Section tabs in the native order (Media, Docs, Links):
     // equal-width labels, the active one in the primary text
     // colour with the accent underline, the rest secondary.
-    // The cross-chat "see media from all chats" row the
-    // native empty state carries is not drawn: this client
-    // has no all-chats media hub for it to open (UNVERIFIED).
+    // The cross-chat "see media from all chats" row rides
+    // the Media tab's empty state (see `media_section`).
     let tab_w = ui.available_width() / 3.0;
     let (tab_rect, _) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::hover());
@@ -177,7 +179,7 @@ pub(super) fn profile_gallery_body(
 /// decides by); videos paint their embedded frame; stickers
 /// their bytes; view-once and carousel cells are placeholders
 /// that locate the message, never content.
-fn media_section(
+pub(crate) fn media_section(
     ui: &mut egui::Ui,
     t: Tokens,
     media: &mut crate::state::MediaState,
@@ -194,6 +196,25 @@ fn media_section(
             &crate::i18n::t("profile.gallery_media_empty"),
             &crate::i18n::t("profile.gallery_media_empty_body"),
         );
+        // The native Media empty state carries one more row:
+        // the green link to the global media hub, which the
+        // rail's gallery entry also opens.
+        ui.add_space(SP_2);
+        ui.vertical_centered(|ui| {
+            let link = ui
+                .add(
+                    egui::Label::new(
+                        RichText::new(crate::i18n::t("profile.gallery_see_all_media"))
+                            .size(13.0)
+                            .color(rgb(t.accent)),
+                    )
+                    .sense(Sense::click()),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if link.clicked() {
+                actions.open_media_hub = true;
+            }
+        });
         return;
     }
     let gap = 4.0;
@@ -214,7 +235,7 @@ fn media_section(
 /// One media grid cell: paints the message's tile and records
 /// its click.
 #[allow(clippy::too_many_arguments)]
-fn media_cell(
+pub(crate) fn media_cell(
     ui: &mut egui::Ui,
     t: Tokens,
     media: &mut crate::state::MediaState,
@@ -398,7 +419,7 @@ fn media_cell(
 /// The Links section: one row per link, newest first, the
 /// preview's title (or the host) over the URL. A click opens
 /// the URL through the system opener.
-fn links_section(ui: &mut egui::Ui, t: Tokens, source: &[Message], _actions: &mut GalleryActions) {
+pub(crate) fn links_section(ui: &mut egui::Ui, t: Tokens, source: &[Message], _actions: &mut GalleryActions) {
     let links = core::model::gallery_links(source);
     if links.is_empty() {
         native_empty_state(
@@ -470,7 +491,7 @@ fn links_section(ui: &mut egui::Ui, t: Tokens, source: &[Message], _actions: &mu
 /// file's name over its size and date. A click locates the
 /// message in the stream, where the document's own download
 /// lives.
-fn docs_section(ui: &mut egui::Ui, t: Tokens, source: &[Message], actions: &mut GalleryActions) {
+pub(crate) fn docs_section(ui: &mut egui::Ui, t: Tokens, source: &[Message], actions: &mut GalleryActions) {
     let docs = core::model::gallery_docs(source);
     if docs.is_empty() {
         native_empty_state(

@@ -46,14 +46,13 @@ pub(crate) const SP_3_5: f32 = 14.0;
 pub(crate) const SP_4_5: f32 = 18.0;
 
 /// Canonical type scale (design standard): 10 caption, 12
-/// label, 15 body, 19 heading, 23 title, 29 display. Hand-rolled
+/// label, 15 body, 19 heading, 23 title. Hand-rolled
 /// text snaps to these steps.
 pub(crate) const TEXT_CAPTION: f32 = 10.0;
 pub(crate) const TEXT_LABEL: f32 = 12.0;
 pub(crate) const TEXT_BODY: f32 = 15.0;
 pub(crate) const TEXT_HEADING: f32 = 19.0;
 pub(crate) const TEXT_TITLE: f32 = 23.0;
-pub(crate) const TEXT_DISPLAY: f32 = 29.0;
 
 /// The shell fill (level 1): side panels and page shells sit on
 /// the panel tone over the app background.

@@ -56,6 +56,7 @@ mod demo_avatars;
 mod desktop_install;
 mod doodle;
 mod emoji_font;
+mod empty_states;
 mod extras;
 mod i18n;
 mod icons;

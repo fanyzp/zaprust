@@ -697,6 +697,16 @@ impl App {
                 );
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
+        // The encryption note at the foot of the Calls panel,
+        // in its calls variant (NUI-9).
+        if !self.single_pane {
+            crate::empty_states::paint_panel_e2ee_footer(
+                root,
+                panel.response.rect,
+                t,
+                &crate::i18n::t("e2ee.calls_prefix"),
+            );
+        }
         if back {
             self.screen = Screen::Chats;
             self.filter = ChatFilter::All;

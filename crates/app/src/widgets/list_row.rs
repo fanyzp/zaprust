@@ -27,6 +27,23 @@ use eframe::egui::{self, CornerRadius, FontId, Pos2, Sense, Vec2};
 /// line 44 px down. All values are in points, relative to the
 /// row rect.
 pub(crate) const ROW_H: f32 = 64.0;
+/// Height of a row that carries a community parent line
+/// (three text lines instead of two). Measured on the native
+/// references (image-5632bfe4 and image-b1283f27): two-line
+/// rows pitch 94-95 px in those frames while three-line rows
+/// pitch 119-122 px, a ratio of about 1.27, so a parent-line
+/// row stands 64 * 1.27, about 81 px, against the standard
+/// 64. The three lines keep the standard rows' line spacing:
+/// the parent line centres 20 px down (a title line's 22
+/// pulled slightly up, as measured), the title 42 and the
+/// snippet 64.
+pub(crate) const PARENT_ROW_H: f32 = 81.0;
+/// Parent line centre y offset in a parent-line row.
+pub(crate) const PARENT_LINE_DY: f32 = 20.0;
+/// Title line centre y offset in a parent-line row.
+pub(crate) const PARENT_TITLE_DY: f32 = 42.0;
+/// Snippet line centre y offset in a parent-line row.
+pub(crate) const PARENT_SNIPPET_DY: f32 = 64.0;
 /// Avatar centre x offset from the row's left edge.
 pub(crate) const AVATAR_CX: f32 = 32.0;
 /// Avatar radius.

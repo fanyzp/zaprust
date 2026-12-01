@@ -5,12 +5,14 @@
 //! opsz 24, wght 500) and subset to the glyphs below. One consistent,
 //! friendly icon set everywhere instead of hand drawn strokes.
 //!
-//! Four glyphs are the exception: Status, Channel, Communities
-//! and ChatPlus are drawn as vectors in [`draw`], because the
-//! reference client's constructions (a concentric status ring
-//! with a centre disc, a bubble carrying broadcast arcs, a
-//! filled trio, a filled bubble with a knocked-out plus) have
-//! no counterpart in the outline font at any codepoint.
+//! Five glyphs are the exception: Status, Channel, Communities,
+//! ChatPlus and ChatLines are drawn as vectors in [`draw`],
+//! because the reference client's constructions (a concentric
+//! status ring of three arcs around a hollow centre ring, a
+//! round bubble carrying one pair of broadcast brackets, a
+//! trio of domed figures, a filled bubble with a knocked-out
+//! plus, a filled bubble with two knocked-out lines) have no
+//! counterpart in the outline font at any codepoint.
 //!
 //! The codepoints are private use area values taken from the source
 //! font's own codepoints file; only this font can render them, and
@@ -239,6 +241,7 @@ pub(crate) fn draw(
         Icon::Channel => return draw_channel(painter, center, size, color),
         Icon::Communities => return draw_communities(painter, center, size, color),
         Icon::ChatPlus => return draw_chat_plus(painter, center, size, color, bg),
+        Icon::ChatLines => return draw_chat_lines(painter, center, size, color, bg),
         _ => {}
     }
     painter.text(
@@ -281,78 +284,160 @@ fn stroke_arc(
     painter.add(egui::Shape::line(pts, egui::Stroke::new(width, color)));
 }
 
-/// A filled half-disc: the arc's bottom half closed by its
-/// chord, the shoulders of the community figures.
+/// A filled dome: the arc's top half (180 to 360 degrees in
+/// screen space, passing through north) closed by its chord,
+/// the shoulders of the community figures.
 fn half_disc(painter: &egui::Painter, center: Pos2, radius: f32, color: Color32) {
-    let pts = arc_points(center, radius, 0.0, 180.0);
+    let pts = arc_points(center, radius, 180.0, 360.0);
     painter.add(egui::Shape::convex_polygon(pts, color, egui::Stroke::NONE));
 }
 
-/// The status glyph: a ring drawn as two arcs (gaps at the
-/// sides) around a solid centre disc, the reference client's
-/// concentric construction.
+/// The status glyph: an outer ring of three arcs around a
+/// hollow centre ring, the reference client's concentric
+/// construction. Measured from the reference rail crop: the
+/// outer ring (24 px across, 3 px stroke) breaks at about
+/// 25, 145 and 265 degrees, giving arcs of 158-252 (west and
+/// north-west), 278-352 (north-east) and 38-132 (bottom); the
+/// centre ring is a full circle, centreline radius about
+/// 5.3 px and stroke about 2.5 px on the same 24 px glyph.
 fn draw_status(painter: &egui::Painter, center: Pos2, size: f32, color: Color32) {
     let ring = size * 0.335;
-    let width = size * 0.105;
-    stroke_arc(painter, center, ring, 200.0, 340.0, width, color);
-    stroke_arc(painter, center, ring, 20.0, 160.0, width, color);
-    painter.circle_filled(center, size * 0.125, color);
+    let width = size * 0.10;
+    stroke_arc(painter, center, ring, 158.0, 252.0, width, color);
+    stroke_arc(painter, center, ring, 278.0, 352.0, width, color);
+    stroke_arc(painter, center, ring, 38.0, 132.0, width, color);
+    painter.circle_stroke(center, size * 0.17, egui::Stroke::new(size * 0.08, color));
 }
 
-/// The channels glyph: an outlined speech bubble with a tail,
-/// carrying a centre dot flanked by broadcast arcs on both
-/// sides, the reference client's construction.
+/// The channels glyph: a near-circular outlined speech bubble
+/// with a tail, carrying a distinct centre dot flanked by one
+/// bracket arc on each side, the reference client's
+/// construction. Measured from the reference rail crop: the
+/// bubble is 24 px wide and 23 px tall with a 3 px stroke and
+/// a small tail tip at the south-west; the centre dot is
+/// about 4 px across; each bracket sits at a centreline
+/// radius of about 7.5 px with a 2 px stroke, spanning about
+/// 74 degrees through west and east, clear of the dot.
 fn draw_channel(painter: &egui::Painter, center: Pos2, size: f32, color: Color32) {
-    let w = size * 0.80;
-    let h = size * 0.62;
-    let rect = egui::Rect::from_center_size(center, egui::Vec2::new(w, h));
-    let stroke = egui::Stroke::new(size * 0.07, color);
-    painter.rect_stroke(
-        rect,
-        egui::CornerRadius::same((size * 0.16) as u8),
-        stroke,
-        egui::StrokeKind::Inside,
-    );
-    // The tail: a small filled triangle off the bottom-left.
+    let radius = size * 0.34;
+    painter.circle_stroke(center, radius, egui::Stroke::new(size * 0.09, color));
+    // The tail: a small filled triangle off the bottom-left of
+    // the circle, its top edge tucked under the ring stroke.
     let tail = vec![
-        Pos2::new(rect.left() + size * 0.05, rect.bottom() - size * 0.02),
-        Pos2::new(rect.left() + size * 0.21, rect.bottom() - size * 0.02),
-        Pos2::new(rect.left() + size * 0.03, rect.bottom() + size * 0.12),
+        Pos2::new(center.x - size * 0.30, center.y + size * 0.18),
+        Pos2::new(center.x - size * 0.13, center.y + size * 0.30),
+        Pos2::new(center.x - size * 0.34, center.y + size * 0.40),
     ];
     painter.add(egui::Shape::convex_polygon(tail, color, egui::Stroke::NONE));
-    painter.circle_filled(center, size * 0.05, color);
-    for (from, to) in [(-52.0, 52.0), (128.0, 232.0)] {
-        stroke_arc(painter, center, size * 0.105, from, to, size * 0.055, color);
-        stroke_arc(painter, center, size * 0.19, from, to, size * 0.055, color);
-    }
+    painter.circle_filled(center, size * 0.065, color);
+    // One bracket per side at one radius, spanning through
+    // west and east, clear of the centre dot.
+    stroke_arc(painter, center, size * 0.24, 143.0, 217.0, size * 0.065, color);
+    stroke_arc(painter, center, size * 0.24, -37.0, 37.0, size * 0.065, color);
 }
 
-/// The communities glyph: three filled figures, the centre
-/// one larger and in front, the reference client's trio.
+/// The communities glyph: three figures, heads above domed
+/// shoulders, the centre one larger and in front, the
+/// reference client's trio. Measured from the reference rail
+/// crop: the trio spans 30 px wide and 18 px tall (the
+/// sibling glyphs span 24 px). The side heads are filled
+/// discs about 7 px across centred 8.5 px out and 3.5 px
+/// above the glyph centre; the centre head is a ring about
+/// 9 px across with a 3 px stroke, centred 5 px above the
+/// glyph centre. The side shoulders are filled domes about
+/// 10 px wide whose chords sit 8.5 px below the centre; the
+/// centre shoulder is an outline dome about 15 px wide and
+/// 8 px tall with the same 3 px stroke, hollow inside.
 fn draw_communities(painter: &egui::Painter, center: Pos2, size: f32, color: Color32) {
     for side in [-1.0_f32, 1.0] {
-        let cx = center.x + side * size * 0.26;
-        painter.circle_filled(Pos2::new(cx, center.y - size * 0.075), size * 0.095, color);
-        half_disc(painter, Pos2::new(cx, center.y + size * 0.13), size * 0.145, color);
+        let cx = center.x + side * size * 0.275;
+        painter.circle_filled(Pos2::new(cx, center.y - size * 0.11), size * 0.113, color);
+        half_disc(painter, Pos2::new(cx, center.y + size * 0.275), size * 0.16, color);
     }
-    painter.circle_filled(Pos2::new(center.x, center.y - size * 0.15), size * 0.125, color);
-    half_disc(painter, Pos2::new(center.x, center.y + size * 0.15), size * 0.20, color);
+    let head = Pos2::new(center.x, center.y - size * 0.16);
+    painter.circle_stroke(head, size * 0.145, egui::Stroke::new(size * 0.09, color));
+    // The centre shoulder: an outline dome, an arc through
+    // the top closed by two short sides and the bottom chord.
+    let dome_c = Pos2::new(center.x, center.y + size * 0.275);
+    let r = size * 0.24;
+    let width = size * 0.09;
+    stroke_arc(painter, dome_c, r, 180.0, 360.0, width, color);
+    let side_pts = arc_points(dome_c, r, 180.0, 360.0);
+    if let (Some(first), Some(last)) = (side_pts.first(), side_pts.last()) {
+        painter.add(egui::Shape::line(
+            vec![*first, Pos2::new(first.x, dome_c.y)],
+            egui::Stroke::new(width, color),
+        ));
+        painter.add(egui::Shape::line(
+            vec![*last, Pos2::new(last.x, dome_c.y)],
+            egui::Stroke::new(width, color),
+        ));
+    }
+    painter.add(egui::Shape::line(
+        vec![Pos2::new(dome_c.x - r, dome_c.y), Pos2::new(dome_c.x + r, dome_c.y)],
+        egui::Stroke::new(width, color),
+    ));
 }
 
-/// The new-chat glyph: a filled speech bubble with a tail and
-/// a plus knocked out of its centre (painted in `bg`, the
-/// button's own fill), the reference client's construction.
-fn draw_chat_plus(painter: &egui::Painter, center: Pos2, size: f32, color: Color32, bg: Color32) {
-    let w = size * 0.82;
-    let h = size * 0.66;
+/// A filled rounded speech bubble with a small tail at the
+/// bottom-left, shared by the chats and new-chat glyphs.
+fn filled_bubble(
+    painter: &egui::Painter,
+    center: Pos2,
+    size: f32,
+    w: f32,
+    h: f32,
+    color: Color32,
+) -> egui::Rect {
     let rect = egui::Rect::from_center_size(center, egui::Vec2::new(w, h));
-    painter.rect_filled(rect, egui::CornerRadius::same((size * 0.18) as u8), color);
+    painter.rect_filled(rect, egui::CornerRadius::same((size * 0.12) as u8), color);
     let tail = vec![
         Pos2::new(rect.left() + size * 0.06, rect.bottom() - size * 0.03),
         Pos2::new(rect.left() + size * 0.24, rect.bottom() - size * 0.03),
         Pos2::new(rect.left() + size * 0.04, rect.bottom() + size * 0.13),
     ];
     painter.add(egui::Shape::convex_polygon(tail, color, egui::Stroke::NONE));
+    rect
+}
+
+/// The chats glyph: a filled speech bubble with a small tail
+/// and two horizontal lines knocked out of its centre
+/// (painted in `bg`, the true background behind the glyph),
+/// the reference client's construction. Measured from the
+/// reference rail crop: the bubble spans 26 px wide and
+/// 19 px tall (the sibling glyphs span 24 px); the two lines
+/// are 2 px thick, centred 5 px apart, left-aligned about
+/// 6.5 px in from the bubble's left edge, the upper line
+/// about 16 px long and the lower about 12 px.
+fn draw_chat_lines(painter: &egui::Painter, center: Pos2, size: f32, color: Color32, bg: Color32) {
+    filled_bubble(painter, center, size, size * 0.84, size * 0.62, color);
+    let bar = size * 0.07;
+    for (dy, len) in [(-0.08_f32, 0.52_f32), (0.08, 0.39)] {
+        let left = center.x - size * 0.21;
+        painter.rect_filled(
+            egui::Rect::from_min_size(
+                Pos2::new(left, center.y + size * dy - bar / 2.0),
+                egui::Vec2::new(size * len, bar),
+            ),
+            egui::CornerRadius::same((bar / 2.0) as u8),
+            bg,
+        );
+    }
+}
+
+/// The new-chat glyph: a filled speech bubble with no tail
+/// protruding past its body (a full-disc scan of the reference
+/// button found no protrusion at button size) and a plus
+/// knocked out of its centre (painted in `bg`, the button's
+/// own fill), the reference client's construction. The body
+/// runs about 0.96 of the draw size wide and 0.78 tall, so at
+/// the header button's 22 px draw size it spans the same
+/// share of the 40 px button as the reference glyph.
+fn draw_chat_plus(painter: &egui::Painter, center: Pos2, size: f32, color: Color32, bg: Color32) {
+    let w = size * 0.96;
+    let h = size * 0.78;
+    let rect = egui::Rect::from_center_size(center, egui::Vec2::new(w, h));
+    painter.rect_filled(rect, egui::CornerRadius::same((size * 0.20) as u8), color);
     let bar = size * 0.085;
     painter.rect_filled(
         egui::Rect::from_center_size(center, egui::Vec2::new(size * 0.36, bar)),

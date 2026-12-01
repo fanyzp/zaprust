@@ -834,6 +834,16 @@ impl App {
     // Rail: the reference client's left-edge navigation
     // column. Single-pane mode has no rail at all (the bottom
     // bar takes its place).
+    //
+    // Lower-rail disposition: the reference rail's lower set is
+    // not shipped as dead buttons. Its gallery icon opens a
+    // cross-chat Media hub (see the WhatsApp Help Center,
+    // https://faq.whatsapp.com/842274731791640), which is a
+    // separate feature build tracked as its own slice, and its
+    // account-swap icon's function is not available on linked
+    // devices (account switching is a phone-side feature), so
+    // neither ships until it can do its real work. Meta AI is
+    // skipped by owner decision.
     pub(crate) fn draw_rail(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let unread = total_unread(&self.chats);

@@ -268,6 +268,12 @@ pub(crate) fn rail_button(
 ) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(46.0, 46.0), Sense::click());
     let accent = rgb(t.accent);
+    // The background actually behind the glyph, handed to the
+    // icon painter so knocked-out details (the chats bubble's
+    // lines) open onto the surface the user sees: the selected
+    // circle's fill when selected, the rail's own fill at rest,
+    // the hover or pressed wash while those run.
+    let mut glyph_bg = rgb(t.bg_app);
     if selected {
         // The selected circle rests on the ladder's top rung
         // (the `bg_search` token) stepped a touch toward the
@@ -276,6 +282,7 @@ pub(crate) fn rail_button(
         // screenshots (#343636). The icon takes the primary
         // text tone, as the reference's does.
         let fill = core::theme::mix(t.bg_search, t.text_primary, 0.03);
+        glyph_bg = rgb(fill);
         ui.painter().circle_filled(rect.center(), 23.0, rgb(fill));
     } else {
         // Unselected hover and pressed washes run through the
@@ -290,6 +297,7 @@ pub(crate) fn rail_button(
         if press > 0.001 {
             let pressed = core::theme::pressed_step(t.bg_panel_alt);
             let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
+            glyph_bg = rgb(fill);
             ui.painter().rect_filled(
                 rect,
                 CornerRadius::same(crate::theme::RADIUS_SMALL),
@@ -297,6 +305,7 @@ pub(crate) fn rail_button(
             );
         } else if hov > 0.001 {
             let fill = core::theme::mix(t.bg_app, t.bg_panel_alt, hov);
+            glyph_bg = rgb(fill);
             ui.painter().rect_filled(
                 rect,
                 CornerRadius::same(crate::theme::RADIUS_SMALL),
@@ -305,14 +314,7 @@ pub(crate) fn rail_button(
         }
     }
     let color = if selected { rgb(t.text_primary) } else { rgb(t.text_secondary) };
-    crate::icons::draw(
-        ui.painter(),
-        icon,
-        rect.center(),
-        crate::icons::SIZE_TAB,
-        color,
-        rgb(t.bg_app),
-    );
+    crate::icons::draw(ui.painter(), icon, rect.center(), crate::icons::SIZE_TAB, color, glyph_bg);
     if badge_count > 0 {
         // A count badge at the button's top-right, painted by
         // the shared badge component, anchored to sit on the

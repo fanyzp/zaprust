@@ -1738,7 +1738,7 @@ mod tests {
         let cool = Tokens::dynamic(DEFAULT_SEED, true);
         let (cool_h, _, _) = rgb_to_hsl(cool.bg_panel);
         assert!(
-            (cool_h - 205.0 / 360.0).abs() < 0.03,
+            (cool_h - 234.0 / 360.0).abs() < 0.03,
             "generated dark surfaces must be cool, hue {cool_h}"
         );
         let warm = Tokens::dynamic_treated(

@@ -138,6 +138,7 @@ impl App {
             // flags stage the gallery.
             if matches!(self.profile_form_for, Some(prev) if prev != chat.id) {
                 self.gallery_section = None;
+                self.disappearing_open = false;
             }
             self.profile_form_for = Some(chat.id);
             self.group_subject_edit = chat.title.clone();
@@ -161,6 +162,8 @@ impl App {
         // Gallery clicks (section 25), applied after the draw
         // like the intents.
         let mut gallery_actions = super::gallery::GalleryActions::default();
+        // Disappearing-panel clicks, applied the same way.
+        let mut disappearing_actions = super::disappearing::DisappearingActions::default();
         // Backend commands the business surfaces queue during
         // the draw (the scroll closure cannot reach the
         // session); sent when the draw is done.
@@ -362,6 +365,8 @@ impl App {
             // the dock.
             if self.business.catalog_open_for.is_some() {
                 self.business.catalog_open_for = None;
+            } else if self.disappearing_open {
+                self.disappearing_open = false;
             } else if self.gallery_section.is_some() {
                 self.gallery_section = None;
             } else {
@@ -394,6 +399,18 @@ impl App {
                             return;
                         }
                     }
+                }
+                if self.disappearing_open {
+                    // The disappearing-messages panel takes the
+                    // dock body over, like the gallery; its back
+                    // row returns to the profile.
+                    super::disappearing::disappearing_panel_body(
+                        ui,
+                        t,
+                        chat.ephemeral_secs,
+                        &mut disappearing_actions,
+                    );
+                    return;
                 }
                 if let Some(section) = self.gallery_section {
                     // The gallery (section 25) takes the dock body
@@ -1576,6 +1593,21 @@ impl App {
             // gathered during it is discarded.
             return;
         }
+        if disappearing_actions.back {
+            self.disappearing_open = false;
+        }
+        if let Some(secs) = disappearing_actions.pick {
+            self.set_disappearing_timer(chat.id, secs);
+        }
+        if disappearing_actions.open_settings {
+            // The footer's link lands on the default-timer row
+            // of Settings > Privacy & Security, the real
+            // account default this panel's footer names.
+            self.disappearing_open = false;
+            self.profile_open = false;
+            self.screen = crate::state::Screen::Settings;
+            self.open_setting("Privacy & Security", "privacy.default_timer", ctx.input(|i| i.time));
+        }
         if gallery_actions.back {
             self.gallery_section = None;
         }
@@ -1671,6 +1703,7 @@ impl App {
             self.profile_open = false;
             self.business.catalog_open_for = None;
             self.gallery_section = None;
+            self.disappearing_open = false;
             self.profile_form_for = None;
             self.groups.members_requested.remove(&chat.id);
             if let Some(jid) = self.live_jid(chat.id) {

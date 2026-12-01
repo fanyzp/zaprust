@@ -12,10 +12,10 @@
 
 use crate::icons::Icon;
 use crate::state::GallerySection;
-use crate::theme::{rgb, SP_2, SP_2_5, SP_HALF};
+use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_HALF};
 use core::model::{Message, MessageKind};
 use core::theme::Tokens;
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
 /// Clicks gathered while the gallery renders, applied by the
 /// panel after the draw.
@@ -72,7 +72,21 @@ fn doc_size(size_bytes: u64) -> String {
     }
 }
 
-/// The gallery body: back row, the section chips, and the
+/// The native empty state for one gallery tab: a centred
+/// title over its explanation, nothing else. The native
+/// Media tab also carries a "See media from all chats" link
+/// under the text; it is omitted here because this client
+/// has no all-chats media hub for it to open (UNVERIFIED).
+fn native_empty_state(ui: &mut egui::Ui, t: Tokens, title: &str, body: &str) {
+    ui.add_space((ui.available_height() * 0.28).max(0.0));
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(title).size(20.0).color(rgb(t.text_primary)));
+        ui.add_space(SP_1);
+        ui.label(RichText::new(body).size(13.0).color(rgb(t.text_secondary)));
+    });
+}
+
+/// The gallery body: back row, the section tabs, and the
 /// active section's content, newest first.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn profile_gallery_body(
@@ -85,8 +99,9 @@ pub(super) fn profile_gallery_body(
     section: GallerySection,
     actions: &mut GalleryActions,
 ) {
-    // Back row: the way back to the profile, and the section's
-    // shared title (the counts section's own heading).
+    // Back row: the way back to the profile. The native
+    // surface carries no title here; the tabs below name the
+    // sections.
     ui.horizontal(|ui| {
         if crate::widgets::icon_button(
             ui,
@@ -100,26 +115,54 @@ pub(super) fn profile_gallery_body(
         {
             actions.back = true;
         }
-        ui.label(
-            RichText::new(crate::i18n::t("profile.media"))
-                .font(crate::theme::semibold(15.0))
-                .color(rgb(t.text_primary)),
-        );
     });
     ui.add_space(SP_2);
-    // Section chips: the filter-chip component, one per
-    // section, the active one selected.
-    ui.horizontal(|ui| {
-        for (label, sec) in [
-            ("Media", GallerySection::Media),
-            ("Links", GallerySection::Links),
-            ("Docs", GallerySection::Docs),
-        ] {
-            if crate::widgets::chip(ui, label, section == sec, t).clicked() {
-                actions.section = Some(sec);
-            }
+    // Section tabs in the native order (Media, Docs, Links):
+    // equal-width labels, the active one in the primary text
+    // colour with the accent underline, the rest secondary.
+    // The cross-chat "see media from all chats" row the
+    // native empty state carries is not drawn: this client
+    // has no all-chats media hub for it to open (UNVERIFIED).
+    let tab_w = ui.available_width() / 3.0;
+    let (tab_rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::hover());
+    for (i, (label, sec)) in [
+        (crate::i18n::t("profile.counts_media"), GallerySection::Media),
+        (crate::i18n::t("profile.counts_docs"), GallerySection::Docs),
+        (crate::i18n::t("profile.counts_links"), GallerySection::Links),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let cell = Rect::from_min_size(
+            Pos2::new(tab_rect.left() + tab_w * i as f32, tab_rect.top()),
+            Vec2::new(tab_w, tab_rect.height()),
+        );
+        let resp = ui.interact(cell, ui.scope_id().with(("gallery_tab", i)), Sense::click());
+        let active = section == *sec;
+        ui.painter().text(
+            cell.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            egui::FontId::proportional(14.0),
+            rgb(if active { t.text_primary } else { t.text_secondary }),
+        );
+        if active {
+            ui.painter().hline(
+                cell.x_range(),
+                cell.bottom() - 1.0,
+                Stroke::new(2.0_f32, rgb(t.accent)),
+            );
         }
-    });
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            actions.section = Some(*sec);
+        }
+    }
+    ui.painter().hline(
+        tab_rect.x_range(),
+        tab_rect.bottom() - 0.5,
+        Stroke::new(1.0_f32, rgb(t.border)),
+    );
     ui.add_space(SP_2_5);
     match section {
         GallerySection::Media => media_section(ui, t, media, live, demo_allowed, source, actions),
@@ -145,7 +188,12 @@ fn media_section(
 ) {
     let items = core::model::gallery_media(source);
     if items.is_empty() {
-        crate::widgets::empty_state(ui, t, &crate::i18n::t("profile.gallery_media_empty"));
+        native_empty_state(
+            ui,
+            t,
+            &crate::i18n::t("profile.gallery_media_empty"),
+            &crate::i18n::t("profile.gallery_media_empty_body"),
+        );
         return;
     }
     let gap = 4.0;
@@ -353,7 +401,12 @@ fn media_cell(
 fn links_section(ui: &mut egui::Ui, t: Tokens, source: &[Message], _actions: &mut GalleryActions) {
     let links = core::model::gallery_links(source);
     if links.is_empty() {
-        crate::widgets::empty_state(ui, t, &crate::i18n::t("profile.gallery_links_empty"));
+        native_empty_state(
+            ui,
+            t,
+            &crate::i18n::t("profile.gallery_links_empty"),
+            &crate::i18n::t("profile.gallery_links_empty_body"),
+        );
         return;
     }
     for link in links.iter().rev() {
@@ -420,7 +473,12 @@ fn links_section(ui: &mut egui::Ui, t: Tokens, source: &[Message], _actions: &mu
 fn docs_section(ui: &mut egui::Ui, t: Tokens, source: &[Message], actions: &mut GalleryActions) {
     let docs = core::model::gallery_docs(source);
     if docs.is_empty() {
-        crate::widgets::empty_state(ui, t, &crate::i18n::t("profile.gallery_docs_empty"));
+        native_empty_state(
+            ui,
+            t,
+            &crate::i18n::t("profile.gallery_docs_empty"),
+            &crate::i18n::t("profile.gallery_docs_empty_body"),
+        );
         return;
     }
     for msg in docs.iter().rev() {

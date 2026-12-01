@@ -195,54 +195,43 @@ impl App {
                             crate::widgets::menu_item_danger(ui, t, icon, label).clicked()
                                 && !exiting
                         };
+                    // Native order for this menu: Contact
+                    // info, Search, the mute choices,
+                    // Disappearing messages, Add to favorites,
+                    // Export chat, Close chat, a separator, the
+                    // call rows, a separator, Clear chat and
+                    // Delete chat. Rows with no real action in
+                    // this client (Select messages, Chat theme,
+                    // Add to list) are omitted instead of shown
+                    // dead; Pin, Lock, Labels and Mark as unread
+                    // live in the chat-list row menu, not here.
+                    let separator = |ui: &mut egui::Ui| {
+                        ui.add_space(SP_HALF);
+                        let (r, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), 1.0),
+                            Sense::hover(),
+                        );
+                        ui.painter().hline(
+                            r.x_range(),
+                            r.center().y,
+                            Stroke::new(1.0_f32, rgb(t.border)),
+                        );
+                        ui.add_space(SP_HALF);
+                    };
                     row(
                         ui,
-                        crate::icons::Icon::Person,
-                        &crate::i18n::t("conversation.view_profile"),
+                        crate::icons::Icon::Info,
+                        &crate::i18n::t("conversation.contact_info"),
                         "profile",
                     );
-                    ui.add_space(SP_1);
-                    row(
-                        ui,
-                        crate::icons::Icon::Download,
-                        &crate::i18n::t("export.as_markdown"),
-                        "export",
-                    );
-                    row(
-                        ui,
-                        crate::icons::Icon::Download,
-                        &crate::i18n::t("export.as_zip"),
-                        "exportzip",
-                    );
-                    let pin_label = if chat.pinned {
-                        crate::i18n::t("conversation.unpin")
-                    } else {
-                        crate::i18n::t("conversation.pin")
-                    };
-                    row(ui, crate::icons::Icon::Pin, &pin_label, "pinchat");
                     if !is_channel {
-                        // Chat lock (row 103): the chat
-                        // moves into the locked folder, or
-                        // back out of it. Channels have no
-                        // lock on the platform, so the row
-                        // is not offered there.
-                        let lock_label = if chat.locked {
-                            crate::i18n::t("conversation.unlock_chat")
-                        } else {
-                            crate::i18n::t("conversation.lock_chat")
-                        };
-                        row(ui, crate::icons::Icon::Lock, &lock_label, "lockchat");
-                        // Labels for this chat: the
-                        // checklist popup the row opens
-                        // (parity P10, row 131).
                         row(
                             ui,
-                            crate::icons::Icon::Label,
-                            &crate::i18n::t("labels.menu"),
-                            "labels",
+                            crate::icons::Icon::Search,
+                            &crate::i18n::t("conversation.search_chat"),
+                            "search",
                         );
                     }
-                    ui.add_space(SP_1);
                     if is_channel {
                         let muted = channel_meta.as_ref().is_some_and(|m| m.muted);
                         if muted {
@@ -308,16 +297,48 @@ impl App {
                             "mute",
                         );
                     }
-                    if chat.unread == 0 {
-                        ui.add_space(SP_1);
+                    if !is_channel {
                         row(
                             ui,
-                            crate::icons::Icon::Chat,
-                            &crate::i18n::t("conversation.mark_unread"),
-                            "unread",
+                            crate::icons::Icon::Schedule,
+                            &crate::i18n::t("profile.disappearing"),
+                            "disappearing",
                         );
+                        let fav_label = if chat.favorite {
+                            crate::i18n::t("conversation.remove_from_favorites")
+                        } else {
+                            crate::i18n::t("conversation.add_to_favorites")
+                        };
+                        row(ui, crate::icons::Icon::Star, &fav_label, "favorite");
+                        row(
+                            ui,
+                            crate::icons::Icon::Download,
+                            &crate::i18n::t("common.export_chat"),
+                            "export",
+                        );
+                        row(
+                            ui,
+                            crate::icons::Icon::X,
+                            &crate::i18n::t("conversation.close_chat"),
+                            "closechat",
+                        );
+                        separator(ui);
+                        row(
+                            ui,
+                            crate::icons::Icon::Link,
+                            &crate::i18n::t("conversation.send_call_link"),
+                            "calllink",
+                        );
+                        if chat.kind == core::model::ChatKind::Group {
+                            row(
+                                ui,
+                                crate::icons::Icon::GroupAdd,
+                                &crate::i18n::t("conversation.new_group_call"),
+                                "groupcall",
+                            );
+                        }
+                        separator(ui);
                     }
-                    ui.add_space(SP_1);
                     // Destructive rows carry the danger
                     // colour on icon and label alike (design
                     // standard section 24); the neutral row
@@ -393,11 +414,41 @@ impl App {
                 close = true;
             }
             Some("export") => {
-                self.export_current_chat();
+                // The native Export chat produces one
+                // archive: the ZIP export (transcript plus
+                // media) is that action; the Markdown-only
+                // export stays in the profile dock.
+                self.export_current_chat_zip();
                 close = true;
             }
-            Some("exportzip") => {
-                self.export_current_chat_zip();
+            Some("search") => {
+                self.chat_search.open = true;
+                self.chat_search.focus_armed = true;
+                close = true;
+            }
+            Some("disappearing") => {
+                self.profile_open = true;
+                self.disappearing_open = true;
+                close = true;
+            }
+            Some("favorite") => {
+                self.apply_favorite(chat.id, !chat.favorite);
+                close = true;
+            }
+            Some("closechat") => {
+                self.conversation_open = false;
+                close = true;
+            }
+            Some("calllink") => {
+                // The call-link create dialog, the same
+                // surface the Calls panel's link row opens;
+                // it is drawn globally by the shell.
+                self.calls.link_create_open = true;
+                self.calls.link_created = None;
+                close = true;
+            }
+            Some("groupcall") => {
+                self.start_group_call_kind(false);
                 close = true;
             }
             Some("mute") => {
@@ -419,28 +470,12 @@ impl App {
                 }
                 close = true;
             }
-            Some("pinchat") => {
-                self.apply_chat_action(chat.id, chat.archived, !chat.pinned, chat.muted);
-                close = true;
-            }
-            Some("labels") => {
-                self.business.label_picker =
-                    Some(crate::state::LabelPickerTarget::Chat(self.selected_chat));
-            }
-            Some("lockchat") => {
-                self.request_lock_chat(chat.id, !chat.locked);
-                close = true;
-            }
             Some("mute8h") => {
                 self.apply_mute_for(chat.id, crate::live::MuteChoice::Hours8);
                 close = true;
             }
             Some("mute1w") => {
                 self.apply_mute_for(chat.id, crate::live::MuteChoice::Week);
-                close = true;
-            }
-            Some("unread") => {
-                self.mark_chat_unread(chat.id);
                 close = true;
             }
             Some("clear") => {

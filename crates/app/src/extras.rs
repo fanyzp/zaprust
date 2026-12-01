@@ -194,32 +194,33 @@ impl App {
     /// longer writes (a stored "seed" or "features" entry from
     /// before) are ignored, never an error.
     pub(crate) fn apply_settings_document(&mut self, v: &serde_json::Value) {
-        self.read_receipts = v["read_receipts"].as_bool().unwrap_or(true);
-        self.enter_sends = v["enter_sends"].as_bool().unwrap_or(true);
-        self.spell_check = v["spell_check"].as_bool().unwrap_or(true);
+        self.settings.read_receipts = v["read_receipts"].as_bool().unwrap_or(true);
+        self.settings.enter_sends = v["enter_sends"].as_bool().unwrap_or(true);
+        self.settings.spell_check = v["spell_check"].as_bool().unwrap_or(true);
         if let Some(words) = v["spell_personal"].as_array() {
-            self.spell_personal =
+            self.settings.spell_personal =
                 words.iter().filter_map(|w| w.as_str().map(ToOwned::to_owned)).collect();
-            self.spell_personal_text = self.spell_personal.join(", ");
+            self.settings.spell_personal_text = self.settings.spell_personal.join(", ");
         }
-        self.replace_emoticons = v["replace_emoticons"].as_bool().unwrap_or(true);
-        self.animated_autoplay = v["animated_autoplay"].as_bool().unwrap_or(true);
+        self.settings.replace_emoticons = v["replace_emoticons"].as_bool().unwrap_or(true);
+        self.settings.animated_autoplay = v["animated_autoplay"].as_bool().unwrap_or(true);
         self.chatlist.keep_archived = v["keep_archived"].as_bool().unwrap_or(true);
-        self.default_ephemeral_secs = v["default_ephemeral_secs"].as_u64().unwrap_or(0) as u32;
-        self.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
-        self.link_previews = v["link_previews"].as_bool().unwrap_or(true);
+        self.settings.default_ephemeral_secs =
+            v["default_ephemeral_secs"].as_u64().unwrap_or(0) as u32;
+        self.settings.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
+        self.settings.link_previews = v["link_previews"].as_bool().unwrap_or(true);
         if let Some(z) = v["zoom_percent"].as_u64() {
             // The same clamp the Appearance control
             // applies, so a hand-edited file cannot push
             // the render scale outside the offered range.
-            self.zoom_percent = (z as u32).clamp(80, 120);
+            self.settings.zoom_percent = (z as u32).clamp(80, 120);
         }
         // The dragged list-panel split position: clamped to
         // the panel's bounds, the same range the splitter
         // drag applies, so a hand-edited file cannot park the
         // split outside them. An absent key is the automatic
         // width budget.
-        self.list_panel_pref = v["list_panel_width"]
+        self.shell.list_panel_pref = v["list_panel_width"]
             .as_f64()
             .map(|w| (w as f32).clamp(crate::state::LIST_PANEL_MIN, crate::state::LIST_PANEL_MAX));
         // The theme choice: ThemeId's own deserialization
@@ -231,22 +232,22 @@ impl App {
             .get("theme")
             .and_then(|raw| serde_json::from_value::<core::theme::ThemeId>(raw.clone()).ok())
         {
-            self.theme_choice = theme;
+            self.shell.theme_choice = theme;
         }
         // A stored "theme_preset" key (written while presets
         // existed) is a retired key now: it is never read, and
         // the next save drops it. A preset name in the theme
         // field itself already degraded to Dark through the
         // ThemeId load above.
-        self.notify_messages = v["notify_messages"].as_bool().unwrap_or(true);
-        self.notify_groups = v["notify_groups"].as_bool().unwrap_or(true);
-        self.notify_sound = v["notify_sound"].as_bool().unwrap_or(true);
+        self.settings.notify_messages = v["notify_messages"].as_bool().unwrap_or(true);
+        self.settings.notify_groups = v["notify_groups"].as_bool().unwrap_or(true);
+        self.settings.notify_sound = v["notify_sound"].as_bool().unwrap_or(true);
         // The constructor default is false (message text
         // in OS notifications is the privacy-sensitive
         // behavior), so the loader fallback must agree: a
         // settings file written without this key must not
         // silently turn previews on.
-        self.notify_preview = v["notify_preview"].as_bool().unwrap_or(false);
+        self.settings.notify_preview = v["notify_preview"].as_bool().unwrap_or(false);
         // The lock code's persisted parts: salt and digest
         // only, never the code (see core::lockcode). A
         // malformed pair loads as no code, the state every
@@ -298,7 +299,7 @@ impl App {
                 blocked.iter().filter_map(serde_json::Value::as_u64).collect();
         }
         if let Some(m) = v["motion"].as_str() {
-            self.motion = crate::motion::MotionSetting::from_str_or_full(m);
+            self.settings.motion = crate::motion::MotionSetting::from_str_or_full(m);
         }
         // No "language" here: the app ships English only, so a
         // stored language key from older builds is ignored by
@@ -408,18 +409,18 @@ impl App {
             // rather than chosen (see the tray rule in
             // `apply_settings_document`).
             "doc_version": SETTINGS_DOC_VERSION,
-            "read_receipts": self.read_receipts,
-            "enter_sends": self.enter_sends,
-            "spell_check": self.spell_check,
-            "spell_personal": self.spell_personal,
-            "replace_emoticons": self.replace_emoticons,
-            "animated_autoplay": self.animated_autoplay,
+            "read_receipts": self.settings.read_receipts,
+            "enter_sends": self.settings.enter_sends,
+            "spell_check": self.settings.spell_check,
+            "spell_personal": self.settings.spell_personal,
+            "replace_emoticons": self.settings.replace_emoticons,
+            "animated_autoplay": self.settings.animated_autoplay,
             "keep_archived": self.chatlist.keep_archived,
-            "default_ephemeral_secs": self.default_ephemeral_secs,
-            "chat_doodle": self.chat_doodle,
-            "link_previews": self.link_previews,
-            "zoom_percent": self.zoom_percent,
-            "theme": self.theme_choice,
+            "default_ephemeral_secs": self.settings.default_ephemeral_secs,
+            "chat_doodle": self.settings.chat_doodle,
+            "link_previews": self.settings.link_previews,
+            "zoom_percent": self.settings.zoom_percent,
+            "theme": self.shell.theme_choice,
             "drafts": self.drafts_document(),
             // No "seed" here: the built-in
             // schemes are fixed palettes from the canonical
@@ -427,10 +428,10 @@ impl App {
             // Omitting the key also scrubs the stored copy
             // older builds wrote, on the next save; the loader
             // tolerates a stored key by ignoring it.
-            "notify_messages": self.notify_messages,
-            "notify_groups": self.notify_groups,
-            "notify_sound": self.notify_sound,
-            "notify_preview": self.notify_preview,
+            "notify_messages": self.settings.notify_messages,
+            "notify_groups": self.settings.notify_groups,
+            "notify_sound": self.settings.notify_sound,
+            "notify_preview": self.settings.notify_preview,
             // The lock code's verifier parts (salt + digest;
             // the code itself is never written anywhere), the
             // app-lock switch, and the tray switch. The lock
@@ -445,11 +446,11 @@ impl App {
             // Omitting the field also scrubs
             // the legacy copy older builds wrote, on the next
             // save.
-            "motion": self.motion.as_str(),
+            "motion": self.settings.motion.as_str(),
             // The dragged list-panel split position: null
             // while the user has never dragged, which the
             // loader reads as the automatic width budget.
-            "list_panel_width": self.list_panel_pref,
+            "list_panel_width": self.shell.list_panel_pref,
             "update_last_check": self.services.update.last_check,
             "update_auto_check": self.services.update.auto_check,
             // No "features" here: the features
@@ -471,30 +472,30 @@ impl App {
         // change; while no session runs the marker stays unset,
         // so the next session is told on its first frame.
         if self.session.live.is_some() {
-            if self.link_previews_synced != Some(self.link_previews) {
+            if self.settings.link_previews_synced != Some(self.settings.link_previews) {
                 // The synced mark stands only when the handover
                 // actually left, so a later frame
                 // retries a failed dispatch.
                 if self.send_backend_outcome(backend::BackendCommand::SetLinkPreviews {
-                    enabled: self.link_previews,
+                    enabled: self.settings.link_previews,
                 }) {
-                    self.link_previews_synced = Some(self.link_previews);
+                    self.settings.link_previews_synced = Some(self.settings.link_previews);
                 }
             }
-        } else if self.link_previews_synced.is_some() {
-            self.link_previews_synced = None;
+        } else if self.settings.link_previews_synced.is_some() {
+            self.settings.link_previews_synced = None;
         }
         // Chat export: the worker wrote the file (or failed);
         // the outcome is reported via the notice banner.
         if let Some(rx) = &self.session.export_rx {
             match rx.try_recv() {
                 Ok(Ok(path)) => {
-                    self.notice =
+                    self.shell.notice =
                         Some(Notice::info(format!("Chat exported to {}", path.display())));
                     self.session.export_rx = None;
                 }
                 Ok(Err(e)) => {
-                    self.notice = Some(Notice::error(format!("Export failed: {e}")));
+                    self.shell.notice = Some(Notice::error(format!("Export failed: {e}")));
                     self.session.export_rx = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -502,7 +503,7 @@ impl App {
                     // export did not happen, and leaving the
                     // Busy notice standing would claim otherwise
                     // forever.
-                    self.notice =
+                    self.shell.notice =
                         Some(Notice::error("Export failed: the export worker stopped.".to_owned()));
                     self.session.export_rx = None;
                 }
@@ -519,18 +520,18 @@ impl App {
         if let Some(rx) = &self.session.zip_export_rx {
             match rx.try_recv() {
                 Ok(Ok(path)) => {
-                    self.notice = Some(Notice::info(format!(
+                    self.shell.notice = Some(Notice::info(format!(
                         "Chat exported with media to {}",
                         path.display()
                     )));
                     self.session.zip_export_rx = None;
                 }
                 Ok(Err(e)) => {
-                    self.notice = Some(Notice::error(format!("Export failed: {e}")));
+                    self.shell.notice = Some(Notice::error(format!("Export failed: {e}")));
                     self.session.zip_export_rx = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.notice =
+                    self.shell.notice =
                         Some(Notice::error("Export failed: the export worker stopped.".to_owned()));
                     self.session.zip_export_rx = None;
                 }

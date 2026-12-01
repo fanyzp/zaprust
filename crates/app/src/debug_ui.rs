@@ -16,13 +16,13 @@ impl App {
     /// Records one trace entry (no-op unless debug mode is on)
     /// and mirrors it to the tracing log file.
     pub(crate) fn trace_push(&mut self, stage: &str, summary: &str, body: Option<String>) {
-        if !self.debug.mode {
+        if !self.shell.debug.mode {
             return;
         }
-        let at_ms = self.debug.flow_start.elapsed().as_millis() as u64;
+        let at_ms = self.shell.debug.flow_start.elapsed().as_millis() as u64;
         let redacted = debug::redact(summary);
         tracing::info!(stage, at_ms, "{}", redacted);
-        self.debug.trace.push(at_ms, stage, summary, None, body);
+        self.shell.debug.trace.push(at_ms, stage, summary, None, body);
     }
 
     /// Records a backend event into the trace (stage + summary;
@@ -33,7 +33,7 @@ impl App {
     /// `debug::redact` masks the phone digits inside JIDs but
     /// cannot mask a name.
     pub(crate) fn trace_event(&mut self, event: &BackendEvent) {
-        if !self.debug.mode {
+        if !self.shell.debug.mode {
             return;
         }
         let (stage, summary, body): (&str, String, Option<String>) = match event {
@@ -251,7 +251,7 @@ impl App {
     /// screenshot: gate decisions and one memory retrieval,
     /// clearly labeled as scripted.
     pub(crate) fn trace_fake_script(&mut self) {
-        if !self.debug.mode {
+        if !self.shell.debug.mode {
             return;
         }
         self.trace_push(
@@ -274,7 +274,7 @@ impl App {
     /// The DEBUG banner strip (top of the window, always visible
     /// while debug mode is on) with inspector + export actions.
     pub(crate) fn draw_debug_banner(&mut self, root: &mut egui::Ui) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let mut open_inspector = false;
         let mut open_export = false;
         egui::Panel::top("debug_banner")
@@ -314,12 +314,12 @@ impl App {
                 });
             });
         if open_inspector {
-            self.screen = Screen::Debug;
+            self.shell.screen = Screen::Debug;
         }
         if open_export {
-            self.debug.export_open = true;
+            self.shell.debug.export_open = true;
         }
-        if self.debug.export_open {
+        if self.shell.debug.export_open {
             self.draw_debug_export(root);
         }
     }
@@ -344,22 +344,22 @@ impl App {
                         "demo mode".to_owned()
                     };
                     ui.label(RichText::new(format!("Connection: {status}")).size(12.0));
-                    let animating = usize::from(self.anim.picker.is_some())
-                        + usize::from(self.anim.chat_fade.is_some())
-                        + usize::from(self.anim.send_pulse.is_some());
+                    let animating = usize::from(self.shell.anim.picker.is_some())
+                        + usize::from(self.shell.anim.chat_fade.is_some())
+                        + usize::from(self.shell.anim.send_pulse.is_some());
                     ui.label(
                         RichText::new(format!(
                             "Motion: {} animations started this session, {animating} running now. \
                          Idle frames request no repaints.",
-                            self.anim.started
+                            self.shell.anim.started
                         ))
                         .size(12.0),
                     );
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("Reveal message bodies (local only)").size(12.0));
-                        let mut v = self.debug.reveal_bodies;
+                        let mut v = self.shell.debug.reveal_bodies;
                         if ui.checkbox(&mut v, "").changed() {
-                            self.debug.reveal_bodies = v;
+                            self.shell.debug.reveal_bodies = v;
                         }
                     });
                     ui.add_space(SP_2_5);
@@ -376,7 +376,7 @@ impl App {
     fn trace_section(&self, ui: &mut egui::Ui, title: &str, stages: &[&str]) {
         ui.label(RichText::new(title).size(12.0).strong());
         let mut shown = 0;
-        for entry in self.debug.trace.entries().iter().rev() {
+        for entry in self.shell.debug.trace.entries().iter().rev() {
             if stages.contains(&entry.stage.as_str()) {
                 shown += 1;
                 if shown > 30 {
@@ -390,7 +390,7 @@ impl App {
                     line.push_str(&format!(" ({d}ms)"));
                 }
                 ui.label(RichText::new(line).size(10.0));
-                if self.debug.reveal_bodies {
+                if self.shell.debug.reveal_bodies {
                     if let Some(body) = &entry.body {
                         ui.label(RichText::new(format!("    body: {body}")).size(10.0));
                     }
@@ -407,7 +407,7 @@ impl App {
     /// bodies opt-in via a separate checkbox with a warning, and
     /// never uploads anything anywhere.
     fn draw_debug_export(&mut self, root: &mut egui::Ui) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let mut close = false;
         let mut do_export = false;
         egui::Window::new("Export debug bundle")
@@ -424,9 +424,9 @@ impl App {
                      it to a GitHub issue yourself if you want to share it.",
                 );
                 ui.add_space(SP_1_5);
-                let mut include = self.debug.include_bodies;
+                let mut include = self.shell.debug.include_bodies;
                 if ui.checkbox(&mut include, "Include message bodies in the timeline").changed() {
-                    self.debug.include_bodies = include;
+                    self.shell.debug.include_bodies = include;
                 }
                 if include {
                     ui.label(
@@ -456,8 +456,8 @@ impl App {
             close = true;
         }
         if close {
-            self.debug.export_open = false;
-            self.debug.include_bodies = false;
+            self.shell.debug.export_open = false;
+            self.shell.debug.include_bodies = false;
         }
     }
 
@@ -493,7 +493,7 @@ impl App {
             env!("WHATSHEAVEN_TARGET"),
         );
         let inputs = debug::BundleInputs {
-            timeline_json: self.debug.trace.export_json(self.debug.include_bodies),
+            timeline_json: self.shell.debug.trace.export_json(self.shell.debug.include_bodies),
             logs,
             build_info,
             crash_report: crash,
@@ -512,12 +512,12 @@ impl App {
                     use std::os::unix::fs::PermissionsExt;
                     let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
                 }
-                self.notice =
+                self.shell.notice =
                     Some(Notice::info(format!("Debug bundle written to {}", path.display())));
                 self.trace_push("ui", "debug bundle exported", None);
             }
             Err(e) => {
-                self.notice = Some(Notice::error(format!("Bundle export failed: {e}")));
+                self.shell.notice = Some(Notice::error(format!("Bundle export failed: {e}")));
             }
         }
     }
@@ -533,7 +533,7 @@ mod tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(Args::parse(), &ctx);
-        app.debug.mode = true;
+        app.shell.debug.mode = true;
         app
     }
 
@@ -575,7 +575,7 @@ mod tests {
         msg.sender_jid = Some("6281234567890@s.whatsapp.net".to_owned());
         app.trace_event(&BackendEvent::MessageUpsert(msg));
 
-        let entries = app.debug.trace.entries();
+        let entries = app.shell.debug.trace.entries();
         assert_eq!(entries.len(), 2);
         for entry in &entries {
             assert!(

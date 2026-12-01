@@ -412,19 +412,19 @@ impl crate::state::App {
                 }
             }
         }
-        self.notice = Some(crate::state::Notice::error(message));
+        self.shell.notice = Some(crate::state::Notice::error(message));
     }
 
     /// The delete ack: the label goes everywhere at once.
     pub(super) fn apply_label_deleted(&mut self, label_id: String) {
         self.remove_label_everywhere(&label_id);
-        self.notice = Some(crate::state::Notice::info(crate::i18n::t("labels.deleted")));
+        self.shell.notice = Some(crate::state::Notice::info(crate::i18n::t("labels.deleted")));
     }
 
     /// A delete the server refused: nothing was applied, so
     /// there is nothing to roll back; the failure is spoken.
     pub(super) fn apply_label_delete_failed(&mut self, message: String) {
-        self.notice = Some(crate::state::Notice::error(message));
+        self.shell.notice = Some(crate::state::Notice::error(message));
     }
 
     // Labels: user actions
@@ -500,7 +500,7 @@ impl crate::state::App {
             .iter()
             .find(|l| l.id == label_id)
             .map_or_else(|| label_id.to_owned(), |l| l.name.clone());
-        self.ui_confirm =
+        self.shell.ui_confirm =
             Some(crate::state::UiConfirm::DeleteLabel { label_id: label_id.to_owned(), name });
     }
 
@@ -620,7 +620,7 @@ impl crate::state::App {
                 None => self.panels.business.quick_replies.retain(|r| r.id != id),
             }
         }
-        self.notice = Some(crate::state::Notice::error(message));
+        self.shell.notice = Some(crate::state::Notice::error(message));
     }
 
     /// The quick reply delete ack.
@@ -629,12 +629,13 @@ impl crate::state::App {
         if let Some(store) = self.business_store() {
             let _ = store.delete_quick_reply(&id);
         }
-        self.notice = Some(crate::state::Notice::info(crate::i18n::t("business.quick_deleted")));
+        self.shell.notice =
+            Some(crate::state::Notice::info(crate::i18n::t("business.quick_deleted")));
     }
 
     /// A quick reply delete the server refused.
     pub(super) fn apply_quick_reply_delete_failed(&mut self, message: String) {
-        self.notice = Some(crate::state::Notice::error(message));
+        self.shell.notice = Some(crate::state::Notice::error(message));
     }
 
     // Business profiles, catalogs, orders: fetches
@@ -932,14 +933,15 @@ impl crate::state::App {
     pub(super) fn apply_own_business_saved(&mut self) {
         self.panels.business.own_profile = None;
         self.panels.business.own_profile_failed = None;
-        self.notice = Some(crate::state::Notice::info(crate::i18n::t("business.profile_saved")));
+        self.shell.notice =
+            Some(crate::state::Notice::info(crate::i18n::t("business.profile_saved")));
         self.ensure_own_business_profile();
     }
 
     /// The own profile save failed (a save sent from
     /// another device): the failure is spoken as a notice.
     pub(super) fn apply_own_business_save_failed(&mut self, message: String) {
-        self.notice = Some(crate::state::Notice::error(message));
+        self.shell.notice = Some(crate::state::Notice::error(message));
     }
 }
 
@@ -1343,7 +1345,7 @@ mod tests {
             app.panels.business.label_editor_error.is_none(),
             "no error lands for a tombstoned label"
         );
-        assert!(app.notice.is_some(), "the failure is still spoken");
+        assert!(app.shell.notice.is_some(), "the failure is still spoken");
         app.panels.business.pending_label_saves.insert("l2".into(), Some(a_label("l2", "Two")));
         app.apply_label_action_failed(
             backend::LabelAction::Save { label_id: "l2".into(), name: "Two".into(), color: 3 },
@@ -1396,7 +1398,7 @@ mod tests {
         );
         assert_eq!(app.panels.business.labels[0].name, "Old name");
         assert!(app.panels.business.pending_label_saves.is_empty());
-        assert!(app.notice.is_some());
+        assert!(app.shell.notice.is_some());
     }
 
     #[test]

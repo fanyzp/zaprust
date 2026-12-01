@@ -392,7 +392,7 @@ impl App {
         // placeholder beside this list instead of the foreign
         // chat (see shell.rs draw_content). Clicking a row below
         // opens that chat through the normal row-click path.
-        let filtered = self.screen.is_filtered_list();
+        let filtered = self.shell.screen.is_filtered_list();
         let t = self.tokens();
         let panel = self
             .list_panel(root)
@@ -414,7 +414,7 @@ impl App {
                 // Single-pane mode swaps the whole row for the
                 // phone header (app name + kebab, or the archived
                 // page's back header); see the helper below.
-                if self.single_pane {
+                if self.shell.single_pane {
                     self.draw_chat_list_header_portrait(ui, t);
                 } else if filtered {
                     // The filtered construction: a back chevron
@@ -439,13 +439,13 @@ impl App {
                             back = true;
                         }
                         ui.label(
-                            RichText::new(crate::i18n::t(self.screen.filtered_title_key()))
+                            RichText::new(crate::i18n::t(self.shell.screen.filtered_title_key()))
                                 .font(crate::theme::medium(15.0))
                                 .color(rgb(t.text_primary)),
                         );
                     });
                     if back {
-                        self.screen = crate::state::Screen::Chats;
+                        self.shell.screen = crate::state::Screen::Chats;
                         self.chatlist.filter = ChatFilter::All;
                     }
                 } else {
@@ -548,7 +548,7 @@ impl App {
                         self.request_locked_folder();
                     }
                     if let Some(screen) = go {
-                        self.screen = screen;
+                        self.shell.screen = screen;
                         if screen.is_list_screen() {
                             self.chatlist.filter = screen.filter();
                         }
@@ -886,7 +886,7 @@ impl App {
                 // unfiltered, unsearched list while archived
                 // chats exist, and it carries the archived
                 // count at its right edge.
-                if self.screen != crate::state::Screen::Archived
+                if self.shell.screen != crate::state::Screen::Archived
                     && self.chatlist.filter == ChatFilter::All
                     && self.chatlist.search.trim().is_empty()
                 {
@@ -902,7 +902,7 @@ impl App {
                             &archived_count.to_string(),
                         );
                         if resp.clicked() {
-                            self.screen = crate::state::Screen::Archived;
+                            self.shell.screen = crate::state::Screen::Archived;
                             self.chatlist.filter = ChatFilter::Archived;
                         }
                     }
@@ -912,7 +912,7 @@ impl App {
                 // archiving does, above its rows. It belongs
                 // to the filtered Archived view only, under
                 // its back header.
-                if self.screen == crate::state::Screen::Archived {
+                if self.shell.screen == crate::state::Screen::Archived {
                     ui.add_space(SP_1);
                     ui.label(
                         RichText::new(crate::i18n::t("chats.archived_explainer"))
@@ -958,7 +958,7 @@ impl App {
                 // preview: what is inside stays behind the code
                 // prompt its click raises. No rail entry exists
                 // for the folder; this row is the way in.
-                if self.screen != crate::state::Screen::Locked
+                if self.shell.screen != crate::state::Screen::Locked
                     && self.chatlist.filter == ChatFilter::All
                     && self.chatlist.search.trim().is_empty()
                 {
@@ -997,7 +997,7 @@ impl App {
                         &self.panels.business.labels.len().to_string(),
                     );
                     if resp.clicked() {
-                        self.screen = crate::state::Screen::Labels;
+                        self.shell.screen = crate::state::Screen::Labels;
                     }
                 }
                 // Demo portraits are computed only where demo
@@ -1069,7 +1069,9 @@ impl App {
                 // passes, the panel shows the gate state and
                 // none of the folder's rows (their titles and
                 // previews are exactly what the code protects).
-                if self.screen == crate::state::Screen::Locked && !self.session.folder_unlocked {
+                if self.shell.screen == crate::state::Screen::Locked
+                    && !self.session.folder_unlocked
+                {
                     self.draw_locked_gate(ui, t);
                     return;
                 }
@@ -1408,7 +1410,7 @@ impl App {
                     // its unread-at-open capture predates the
                     // detached-slot fallback), so the pane flag is
                     // set here directly.
-                    self.conversation_open = true;
+                    self.shell.conversation_open = true;
                     let previous = self.chatlist.selected_chat;
                     if id != previous {
                         // Per-chat composer state: park
@@ -1494,9 +1496,9 @@ impl App {
                             self.mark_chat_unread(id);
                         }
                         RowPick::ClearChat => {
-                            self.clear_keep_starred = true;
+                            self.shell.clear_keep_starred = true;
                             if let Some(c) = self.chatlist.chats.iter().find(|c| c.id == id) {
-                                self.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
+                                self.shell.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
                                     chat_id: id,
                                     name: c.title.clone(),
                                 });
@@ -1508,7 +1510,7 @@ impl App {
                         }
                         RowPick::DeleteChat => {
                             if let Some(c) = self.chatlist.chats.iter().find(|c| c.id == id) {
-                                self.ui_confirm = Some(crate::state::UiConfirm::DeleteChat {
+                                self.shell.ui_confirm = Some(crate::state::UiConfirm::DeleteChat {
                                     chat_id: id,
                                     name: c.title.clone(),
                                 });
@@ -1540,7 +1542,7 @@ impl App {
         // the native panel's own footer (NUI-9). Two-pane only:
         // in single-pane the bottom navigation bar owns the
         // panel's foot.
-        if !self.single_pane {
+        if !self.shell.single_pane {
             crate::empty_states::paint_panel_e2ee_footer(
                 root,
                 panel.response.rect,
@@ -1615,7 +1617,7 @@ impl App {
         let mut go: Option<crate::state::Screen> = None;
         let mut new_chat = false;
         ui.horizontal(|ui| {
-            if self.screen.is_filtered_list() {
+            if self.shell.screen.is_filtered_list() {
                 if crate::widgets::icon_button(
                     ui,
                     t,
@@ -1629,7 +1631,7 @@ impl App {
                     go = Some(crate::state::Screen::Chats);
                 }
                 ui.label(
-                    RichText::new(crate::i18n::t(self.screen.filtered_title_key()))
+                    RichText::new(crate::i18n::t(self.shell.screen.filtered_title_key()))
                         .font(crate::theme::medium(15.0))
                         .color(rgb(t.text_primary)),
                 );
@@ -1703,7 +1705,7 @@ impl App {
             self.panels.new_chat.open = true;
         }
         if let Some(screen) = go {
-            self.screen = screen;
+            self.shell.screen = screen;
             if screen == crate::state::Screen::Chats {
                 self.chatlist.filter = ChatFilter::All;
             }
@@ -2717,7 +2719,7 @@ impl App {
                 // Already the open chat: selecting its result
                 // still presents the conversation in
                 // single-pane mode.
-                self.conversation_open = true;
+                self.shell.conversation_open = true;
             }
             self.conversation.scroll_to_message = Some(msg_id);
             self.conversation.highlight_message = Some(msg_id);

@@ -99,7 +99,7 @@ impl App {
                 )
                 .clicked()
                 {
-                    self.screen = Screen::Chats;
+                    self.shell.screen = Screen::Chats;
                 }
                 let footer = egui::Rect::from_min_size(
                     Pos2::new(area.left(), area.bottom() - 38.0),
@@ -148,7 +148,7 @@ impl App {
                         PairMode::Qr => 560.0,
                         PairMode::Code => 540.0,
                     }
-                } + if self.crash_report.is_some() { 128.0 } else { 0.0 }
+                } + if self.shell.crash_report.is_some() { 128.0 } else { 0.0 }
                     + if self.session.live_start_error.is_some() { 96.0 } else { 0.0 };
                 let top_pad = ((body.height() - content_h) * 0.5).clamp(0.0, 200.0);
                 let col_w = if wide { WIDE_W } else { COL_W.min(area.width()) };
@@ -188,7 +188,7 @@ impl App {
         // report). On the main screens it stays an
         // overlay; the banner content is shared
         // (crash_ui::draw_crash_banner).
-        if self.crash_report.is_some() {
+        if self.shell.crash_report.is_some() {
             self.draw_crash_banner(&mut *col, col_w);
             col.add_space(SP_4);
         }
@@ -563,7 +563,7 @@ impl App {
             )
             .clicked()
             {
-                self.ui_confirm = Some(crate::state::UiConfirm::StartFresh);
+                self.shell.ui_confirm = Some(crate::state::UiConfirm::StartFresh);
             }
         });
     }
@@ -730,7 +730,8 @@ impl App {
                         self.session.pair_code_shown = true;
                     }
                 } else {
-                    self.notice = Some(Notice::info(crate::i18n::t("connect.enter_number_first")));
+                    self.shell.notice =
+                        Some(Notice::info(crate::i18n::t("connect.enter_number_first")));
                 }
             }
         }
@@ -881,7 +882,7 @@ impl App {
             ctx,
             "country_picker",
             self.session.country_picker_open,
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
@@ -1016,15 +1017,18 @@ impl App {
     /// Account switcher as a centred command-style modal.
     pub(crate) fn draw_account_menu(&mut self, root: &mut egui::Ui) {
         let ctx = root.ctx().clone();
-        let Some(menu_p) =
-            crate::anim::popup_phase(&ctx, "account_menu", self.account_menu_open, self.motion)
-        else {
+        let Some(menu_p) = crate::anim::popup_phase(
+            &ctx,
+            "account_menu",
+            self.shell.account_menu_open,
+            self.settings.motion,
+        ) else {
             return;
         };
-        let exiting = !self.account_menu_open;
+        let exiting = !self.shell.account_menu_open;
         let t = self.tokens();
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.account_menu_open = false;
+            self.shell.account_menu_open = false;
             return;
         }
         // The dim and the modal fade together while the modal's
@@ -1050,11 +1054,11 @@ impl App {
         // runs earlier in that frame, so the click visible here
         // is the one that opened the menu, not a dismissal.
         if !exiting
-            && self.account_menu_open_frame != Some(ctx.cumulative_frame_nr())
+            && self.shell.account_menu_open_frame != Some(ctx.cumulative_frame_nr())
             && ctx.input(|i| i.pointer.any_click())
             && !rect.contains(ctx.input(|i| i.pointer.interact_pos().unwrap_or(Pos2::ZERO)))
         {
-            self.account_menu_open = false;
+            self.shell.account_menu_open = false;
             return;
         }
         egui::Area::new(egui::Id::unique("account_modal"))
@@ -1189,7 +1193,7 @@ impl App {
                         rgb(t.text_primary),
                     );
                     if mresp.clicked() && !exiting {
-                        self.account_menu_open = false;
+                        self.shell.account_menu_open = false;
                         self.open_my_profile();
                     }
                     ui.add_space(SP_1_5);
@@ -1228,7 +1232,7 @@ impl App {
                         rgb(t.text_primary),
                     );
                     if rresp.clicked() && !exiting {
-                        self.account_menu_open = false;
+                        self.shell.account_menu_open = false;
                         if !self.session.live_mode {
                             // The in-app path into live mode: start
                             // the real backend, then show the link
@@ -1237,7 +1241,7 @@ impl App {
                                 self.start_live(&ctx, false, false);
                             }
                         }
-                        self.screen = Screen::Connect;
+                        self.shell.screen = Screen::Connect;
                     }
                     if self.can_log_out() {
                         ui.add_space(SP_1_5);
@@ -1270,8 +1274,8 @@ impl App {
                             rgb(t.danger),
                         );
                         if lresp.clicked() && !exiting {
-                            self.account_menu_open = false;
-                            self.ui_confirm = Some(crate::state::UiConfirm::LogOut);
+                            self.shell.account_menu_open = false;
+                            self.shell.ui_confirm = Some(crate::state::UiConfirm::LogOut);
                         }
                     }
                     ui.add_space(SP_1_5);
@@ -1304,7 +1308,7 @@ impl App {
                         rgb(t.text_primary),
                     );
                     if qresp.clicked() && !exiting {
-                        self.account_menu_open = false;
+                        self.shell.account_menu_open = false;
                         self.services
                             .quit_requested
                             .store(true, std::sync::atomic::Ordering::Relaxed);

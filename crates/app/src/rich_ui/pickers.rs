@@ -21,9 +21,9 @@ impl App {
         // Motion: the picker fades/rises in when it opens and
         // plays the same run back, shorter, when it closes.
         let now = ctx.input(|i| i.time);
-        if self.conversation.picker.open && !self.anim.picker_was_open {
-            self.anim.picker = Some(self.fresh_anim(crate::motion::dur::SLIDE, ctx));
-            self.anim.picker_closing = false;
+        if self.conversation.picker.open && !self.shell.anim.picker_was_open {
+            self.shell.anim.picker = Some(self.fresh_anim(crate::motion::dur::SLIDE, ctx));
+            self.shell.anim.picker_closing = false;
             // A fresh opening re-reads the archive's sticker
             // scan: stickers received since the last opening
             // join the synced sections' resolution table.
@@ -33,9 +33,9 @@ impl App {
             // every frame the picker is drawn.
             self.refresh_sticker_packs();
         }
-        if !self.conversation.picker.open && self.anim.picker_was_open {
-            self.anim.picker = Some(self.fresh_anim(crate::motion::dur::EXIT, ctx));
-            self.anim.picker_closing = true;
+        if !self.conversation.picker.open && self.shell.anim.picker_was_open {
+            self.shell.anim.picker = Some(self.fresh_anim(crate::motion::dur::EXIT, ctx));
+            self.shell.anim.picker_closing = true;
         }
         // Switching to the stickers tab re-reads the packs
         // too: it is the user's next look at the list, so a
@@ -45,24 +45,24 @@ impl App {
         // per-frame disk work.
         if self.conversation.picker.open
             && self.conversation.picker.tab == "stickers"
-            && self.anim.picker_tab_was != "stickers"
+            && self.shell.anim.picker_tab_was != "stickers"
         {
             self.refresh_sticker_packs();
         }
-        self.anim.picker_tab_was = self.conversation.picker.tab.clone();
-        self.anim.picker_was_open = self.conversation.picker.open;
-        if !self.conversation.picker.open && !self.anim.picker_closing {
+        self.shell.anim.picker_tab_was = self.conversation.picker.tab.clone();
+        self.shell.anim.picker_was_open = self.conversation.picker.open;
+        if !self.conversation.picker.open && !self.shell.anim.picker_closing {
             return;
         }
-        let run_p = crate::motion::Anim::drive(&mut self.anim.picker, ctx, now);
-        if self.anim.picker_closing && self.anim.picker.is_none() {
-            self.anim.picker_closing = false;
+        let run_p = crate::motion::Anim::drive(&mut self.shell.anim.picker, ctx, now);
+        if self.shell.anim.picker_closing && self.shell.anim.picker.is_none() {
+            self.shell.anim.picker_closing = false;
             return;
         }
         // Visual openness: the entrance run drives it 0 to 1,
         // the exit run drives it 1 back to 0.
-        let picker_p = if self.anim.picker_closing { 1.0 - run_p } else { run_p };
-        let picker_slide = if self.motion.slides() {
+        let picker_p = if self.shell.anim.picker_closing { 1.0 - run_p } else { run_p };
+        let picker_slide = if self.settings.motion.slides() {
             (1.0 - picker_p) * crate::motion::PICKER_RISE_PX
         } else {
             0.0
@@ -73,7 +73,7 @@ impl App {
         // listing walks every pack directory on disk,
         // which made the whole picker feel sticky.
         let screen = ctx.content_rect();
-        let t = self.tokens;
+        let t = self.shell.tokens;
         // Fake-frost underlay behind the panel: the panel's outer
         // size is its 340 px content plus the popup frame's
         // margins, and the underlay rect pads it a little on every
@@ -100,7 +100,7 @@ impl App {
             ))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                show_popup(self.popup_frame(), self.tokens, ui, |ui| {
+                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                     if picker_p < 0.999 {
                         ui.set_opacity(picker_p);
                     }
@@ -295,7 +295,7 @@ impl App {
         hashes: &[String],
         scan: &[(String, backend::StickerRef, i64)],
     ) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let to_fetch = synced_sticker_fetch_plan(
             hashes,
             scan,
@@ -364,7 +364,7 @@ impl App {
     }
 
     fn picker_stickers_tab(&mut self, ui: &mut egui::Ui) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let root = crate::extras::feature_state_dir().join("stickers");
         let packs = self.conversation.picker.sticker_packs.clone();
         // The synced sections sit above the local packs,
@@ -487,10 +487,11 @@ impl App {
                             // Deleting a pack removes files with no
                             // undo: it confirms through the shared modal
                             // (section 24), which also speaks the result.
-                            self.ui_confirm = Some(crate::state::UiConfirm::DeleteStickerPack {
-                                dir: pack.dir.clone(),
-                                name: pack.name.clone(),
-                            });
+                            self.shell.ui_confirm =
+                                Some(crate::state::UiConfirm::DeleteStickerPack {
+                                    dir: pack.dir.clone(),
+                                    name: pack.name.clone(),
+                                });
                         }
                     });
                 }
@@ -519,7 +520,7 @@ impl App {
                                 self.refresh_sticker_packs();
                             }
                             Err(e) => {
-                                self.notice = Some(Notice::error(e));
+                                self.shell.notice = Some(Notice::error(e));
                                 // A create that failed partway can
                                 // leave the pack directory behind;
                                 // the cache re-reads so the row
@@ -557,17 +558,18 @@ impl App {
                                     self.conversation.picker.sticker_new_text.clear();
                                     self.refresh_sticker_packs();
                                 }
-                                Err(e) => self.notice = Some(Notice::error(e)),
+                                Err(e) => self.shell.notice = Some(Notice::error(e)),
                             }
                         } else {
-                            self.notice = Some(Notice::info("Create a pack first.".to_owned()));
+                            self.shell.notice =
+                                Some(Notice::info("Create a pack first.".to_owned()));
                         }
                     }
                 });
                 ui.label(
                     RichText::new(crate::i18n::t("pickers.text_stickers_first_pack"))
                         .size(10.0)
-                        .color(rgb(self.tokens.text_faint)),
+                        .color(rgb(self.shell.tokens.text_faint)),
                 );
                 missing
             },
@@ -604,7 +606,7 @@ impl App {
     /// chats; one tap forwards the message exactly once (there is
     /// no multi-target fan-out, by design).
     pub(crate) fn draw_forward_picker(&mut self, ctx: &egui::Context) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         if let Some(id) = self.conversation.forward_from {
             ctx.data_mut(|d| d.insert_temp(egui::Id::unique("forward_snap"), id));
         }
@@ -612,7 +614,7 @@ impl App {
             ctx,
             "forward_picker",
             self.conversation.forward_from.is_some(),
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
@@ -650,7 +652,7 @@ impl App {
                 if fwd_p < 0.999 {
                     ui.set_opacity(fwd_p);
                 }
-                show_popup(self.popup_frame(), self.tokens, ui, |ui| {
+                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                     ui.set_width(260.0);
                     ui.add_enabled_ui(!exiting, |ui| {
                         ui.label(
@@ -782,20 +784,21 @@ impl App {
             return;
         }
         let Some(jid) = self.live_jid(self.chatlist.selected_chat) else {
-            self.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
             return;
         };
         let bytes = match std::fs::read(path) {
             Ok(b) => b,
             Err(e) => {
-                self.notice = Some(Notice::error(format!("Could not read the sticker file: {e}")));
+                self.shell.notice =
+                    Some(Notice::error(format!("Could not read the sticker file: {e}")));
                 return;
             }
         };
         let webp = match sticker_webp(&bytes) {
             Ok(w) => w,
             Err(e) => {
-                self.notice = Some(Notice::error(format!("Sticker: {e}")));
+                self.shell.notice = Some(Notice::error(format!("Sticker: {e}")));
                 return;
             }
         };
@@ -809,7 +812,7 @@ impl App {
     /// convert. Live only; the caller checks the mode.
     pub(crate) fn send_sticker_bytes(&mut self, ctx: &egui::Context, webp: Vec<u8>) {
         let Some(jid) = self.live_jid(self.chatlist.selected_chat) else {
-            self.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
             return;
         };
         self.send_sticker_webp(ctx, jid, webp);
@@ -1148,7 +1151,7 @@ mod tests {
         let mut app = App::new(Args::for_test(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        app.motion = crate::motion::MotionSetting::Off;
+        app.settings.motion = crate::motion::MotionSetting::Off;
         app.chatlist.chats = core::model::demo_chats();
         app.chatlist.selected_chat = 1;
         app

@@ -297,7 +297,8 @@ impl App {
                             .find(|c| c.id == id)
                             .map(|c| c.title.clone())
                             .unwrap_or_default();
-                        self.ui_confirm = Some(UiConfirm::UnfollowChannel { chat_id: id, name });
+                        self.shell.ui_confirm =
+                            Some(UiConfirm::UnfollowChannel { chat_id: id, name });
                     }
                     None => {}
                 }
@@ -932,7 +933,7 @@ impl crate::state::App {
                 .filter(|o| !o.is_empty())
                 .collect();
             if self.panels.channel_poll_question.trim().is_empty() || options.len() < 2 {
-                self.notice = Some(Notice::info(crate::i18n::t("channels.poll_needs")));
+                self.shell.notice = Some(Notice::info(crate::i18n::t("channels.poll_needs")));
             } else if let Some(jid) = self.live_jid(chat_id) {
                 let dispatched = self.send_backend_outcome(BackendCommand::CreateChannelPoll {
                     jid,

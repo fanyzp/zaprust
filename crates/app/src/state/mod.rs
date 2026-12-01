@@ -19,6 +19,15 @@ pub(crate) use chatlist::ChatListState;
 pub(crate) use conversation::ConversationState;
 pub(crate) use panels::PanelState;
 
+mod calls;
+mod media;
+mod settings;
+mod shell;
+pub(crate) use calls::CallState;
+pub(crate) use media::MediaState;
+pub(crate) use settings::SettingsState;
+pub(crate) use shell::ShellState;
+
 /// The QA treatment overrides: hidden flags
 /// that restamp the surface-vitality treatment for one run so
 /// candidate captures can sweep emboss strength, ladder
@@ -934,76 +943,6 @@ pub(crate) struct AnimState {
     pub(crate) settings_key: Option<(&'static str, bool)>,
 }
 
-/// Calls state: the call log behind the Calls panel, its search and filters, the new-call picker, and the one live call's UI state.
-pub(crate) struct CallsState {
-    /// The demo mode call log, scripted from the demo contacts.
-    /// Demo mode only: live mode renders [`Self::live_entries`]
-    /// instead, and the two lists never mix.
-    pub(crate) entries: Vec<core::model::CallEntry>,
-    /// The live call history: the archive's persisted records,
-    /// loaded when a live session starts and extended as calls
-    /// complete, newest first (the order the archive reads back).
-    pub(crate) live_entries: Vec<core::model::CallEntry>,
-    /// Protocol call IDs already written into the history this
-    /// run. A call can be reported twice (its end event and a
-    /// missed-call event), and the archive's own uniqueness is
-    /// the second line of defense, not the first.
-    pub(crate) recorded_ids: std::collections::HashSet<String>,
-    /// The Calls panel's own search text.
-    pub(crate) search: String,
-    /// The Calls panel's Missed chip state.
-    pub(crate) missed_only: bool,
-    /// The portrait Calls screen's search field is expanded
-    /// (its header carries a search icon, the phone pattern,
-    /// instead of the always-open pill the panel shows in the
-    /// other modes).
-    pub(crate) search_open: bool,
-    /// The Calls panel's new call contact picker is open.
-    pub(crate) picker_open: bool,
-    /// The kind of the outgoing call most recently started from
-    /// the app, remembered until the backend's first Ringing
-    /// event adopts it: that event carries no kind of its own,
-    /// so without this the adopted call UI would always claim
-    /// the call is a voice call.
-    pub(crate) outgoing_video: bool,
-    /// The outgoing call most recently started from the app is
-    /// a call-link join, remembered until its first phase event
-    /// adopts it: a link join's first event is Connecting (not
-    /// Ringing) and carries no chat, so adoption needs this
-    /// flag to tell it apart from an unrelated phase report.
-    pub(crate) outgoing_link: bool,
-    /// The new call picker's own search text.
-    pub(crate) picker_search: String,
-    /// The one live call's UI state, if any (see call_ui.rs).
-    pub(crate) active: Option<crate::call_ui::CallUi>,
-    /// An incoming call that rang while another call held the
-    /// card: the backend holds its offer, so it waits here to
-    /// be presented when the card clears (see call_ui.rs).
-    /// Only the first such call is kept, the same rule the
-    /// backend applies to its ringing slot.
-    pub(crate) pending_incoming: Option<crate::call_ui::PendingIncoming>,
-    /// The call-link create dialog is open.
-    pub(crate) link_create_open: bool,
-    /// The kind the create dialog will make (video or audio).
-    pub(crate) link_create_video: bool,
-    /// The created link's URL and kind, shown in the create
-    /// dialog once the backend answers.
-    pub(crate) link_created: Option<(String, bool)>,
-    /// The call-link join dialog is open.
-    pub(crate) link_join_open: bool,
-    /// The join dialog's link text field.
-    pub(crate) link_input: String,
-    /// The join dialog's preview, once the backend answers.
-    pub(crate) link_preview: Option<crate::call_ui::LinkPreviewUi>,
-    /// A link create or preview is in flight.
-    pub(crate) link_busy: bool,
-    /// The in-call Add people picker is open.
-    pub(crate) invite_open: bool,
-    /// Decoded call video: the stage and preview textures and
-    /// the decoder behind them (see call_ui.rs).
-    pub(crate) media: crate::call_ui::CallMediaState,
-}
-
 /// Media state: decoded photo textures, the photo viewer and view-once tracking, and voice-note playback.
 /// One live photo fetch's progress, tracked per message in
 /// [`MediaState::photo_fetch`].
@@ -1195,153 +1134,6 @@ pub(crate) struct StagedStatusMedia {
     pub(crate) thumbnail: Vec<u8>,
     /// Duration in seconds for a video (probed); 0 for a photo.
     pub(crate) seconds: u32,
-}
-
-pub(crate) struct MediaState {
-    /// Lazily-created demo photo texture.
-    pub(crate) photo_texture: Option<egui::TextureHandle>,
-    /// Decoded photo textures per app message ID: picked files and
-    /// fetched received photos render their own pixels. In a real
-    /// live session nothing is substituted for a photo whose bytes
-    /// are not here (see `photo_fetch`); the demo photo texture
-    /// stands in only in demo and test mode. Bounded (see
-    /// `extras::TextureCache`): the oldest texture is evicted once
-    /// the cap is passed.
-    pub(crate) textures: crate::extras::TextureCache<u64>,
-    /// Decoded demo persona portraits, keyed by display name (see
-    /// demo_avatars.rs). Bounded like `textures`.
-    pub(crate) avatar_textures: crate::extras::TextureCache<String>,
-    /// Decoded live profile pictures, keyed by JID (see
-    /// `live::LiveSession`'s avatar bookkeeping: the store's
-    /// avatar rows and the backend's picture lookups feed this
-    /// cache, and only this cache paints a real photo). Bounded
-    /// like `textures`.
-    pub(crate) live_avatar_textures: crate::extras::TextureCache<String>,
-    /// Live sticker fetches in flight or failed, per app
-    /// message ID, mirroring `photo_fetch`. A successful fetch
-    /// removes the entry and lands the decoded texture in
-    /// `textures` instead.
-    pub(crate) sticker_fetch: std::collections::HashMap<u64, PhotoFetchState>,
-    /// Decoded photo wire thumbnails per app message ID: the
-    /// photo itself at preview fidelity, painted by its tile
-    /// before (and while) the full bytes are fetched. Bounded
-    /// like `textures`.
-    pub(crate) photo_thumb_textures: crate::extras::TextureCache<u64>,
-    /// View-once photos the user has already opened.
-    pub(crate) opened_view_once: std::collections::HashSet<u64>,
-    /// The view-once photo currently open in the viewer, if any.
-    pub(crate) viewing_photo: Option<u64>,
-    /// Live photo fetches in flight or failed, per app message ID.
-    /// Absence means no fetch has been requested yet. A successful
-    /// fetch removes the entry and lands the decoded texture in
-    /// `textures` instead.
-    pub(crate) photo_fetch: std::collections::HashMap<u64, PhotoFetchState>,
-    /// Media downloads (save-to-disk) in flight, per app message
-    /// ID: the message's download chip spins while its ID is in
-    /// here, and the entry leaves when the backend answers with
-    /// MediaSaved or an error.
-    pub(crate) downloads: std::collections::HashSet<u64>,
-    /// The view-once photo whose real pixels were actually
-    /// painted in the viewer during the current viewing. Closing
-    /// the viewer spends the single view only when this names the
-    /// viewed message: a view-once photo whose bytes never
-    /// arrived (or were never painted) has not been viewed, and
-    /// its allowance survives.
-    pub(crate) view_once_shown: Option<u64>,
-    /// The voice-note playback session, when one note is loaded
-    /// in the playback engine (playing or paused). The engine
-    /// owns the position: it is the output's own consumption
-    /// count, never a timed estimate.
-    pub(crate) voice_player: Option<crate::player::VoicePlayer>,
-    /// Voice fetches in flight or failed, per app message ID.
-    /// Absence means no fetch has been requested yet; a landed
-    /// fetch removes the entry and starts the player instead.
-    pub(crate) voice_fetch: std::collections::HashMap<u64, VoiceFetchState>,
-    /// The note the user most recently asked to hear. Fetched
-    /// bytes start a player only for this note: bytes that land
-    /// late for a note the user has already moved past are
-    /// dropped, not played over the current one.
-    pub(crate) voice_wanted: Option<u64>,
-    /// The most recently decoded voice note's PCM, kept so
-    /// replaying that note does not fetch and decode it again.
-    /// One note only: decoded PCM is large (96 KB per second).
-    pub(crate) voice_pcm: Option<(u64, std::sync::Arc<[i16]>)>,
-    /// Seeks requested for a note whose bytes have not landed
-    /// yet, applied to its player the moment it is created.
-    pub(crate) voice_pending_seek: std::collections::HashMap<u64, f32>,
-    /// Output sink for the voice player: the machine's device in
-    /// normal runs. Tests and speaker-less machines substitute
-    /// the null sink (see `player::VoiceSink`).
-    pub(crate) voice_sink: crate::player::VoiceSink,
-    /// Per-message voice playback rates chosen on the speed pill,
-    /// owned here with the rest of the playback state: a fresh
-    /// session starts at the stored rate, and cycling the pill
-    /// mid-play updates both this map and the live session.
-    pub(crate) voice_rates: std::collections::HashMap<u64, f32>,
-    /// Decoded video thumbnail textures per app message ID: the
-    /// real JPEG frame the sender's client embedded in the
-    /// video's payload, decoded once and painted by the bubble
-    /// and the viewer. A video without thumbnail bytes has no
-    /// entry and paints its neutral tile; nothing generated is
-    /// ever substituted. Bounded like `textures`.
-    pub(crate) video_textures: crate::extras::TextureCache<u64>,
-    /// Decoded embedded-thumbnail textures per app message ID
-    /// for the kinds whose picture rides inside the payload: a
-    /// location's map snapshot, a document's preview image, a
-    /// link preview's picture. One message has one kind, so one
-    /// cache serves all three. Bounded like `video_textures`.
-    pub(crate) embedded_textures: crate::extras::TextureCache<u64>,
-    /// Thumbnail bytes that failed to decode, keyed by
-    /// (message ID, byte fingerprint): sender-controlled
-    /// wire bytes that do not decode are attempted once,
-    /// not once per frame for as long as they are visible.
-    /// Replaced bytes carry a new fingerprint and retry.
-    /// Bounded by [`MAX_DECODE_FAILURE_NEGATIVES`] through
-    /// [`insert_decode_negative`], the only write path.
-    pub(crate) thumb_decode_failed: std::collections::HashSet<(u64, u64)>,
-    /// The same negative for staged profile picture bytes,
-    /// keyed by (JID, byte fingerprint). Bounded like
-    /// `thumb_decode_failed`.
-    pub(crate) avatar_decode_failed: std::collections::HashSet<(String, u64)>,
-    /// Video byte fetches in flight or failed, per app message
-    /// ID. Absence means no fetch has been requested yet. A
-    /// landed fetch removes the entry and records the source in
-    /// `video_files` (regular videos) or `video_bytes`
-    /// (view-once videos) instead.
-    pub(crate) video_fetch: std::collections::HashMap<u64, PhotoFetchState>,
-    /// Video poster fetches in flight or failed, per app
-    /// message ID. Absence means no poster fetch has been
-    /// requested yet. A landed fetch removes the entry and the
-    /// bytes join the session's video thumbnails (and the
-    /// archive's thumbnail slot), so the poster is fetched at
-    /// most once per message.
-    pub(crate) poster_fetch: std::collections::HashMap<u64, PhotoFetchState>,
-    /// Fetched cache files for regular videos, per app message
-    /// ID, ready to hand to the player.
-    pub(crate) video_files: std::collections::HashMap<u64, String>,
-    /// Fetched bytes for view-once videos, per app message ID.
-    /// Memory only: view-once bytes are never written to disk.
-    pub(crate) video_bytes: std::collections::HashMap<u64, Vec<u8>>,
-    /// The video player session for the video open in the
-    /// viewer, when one is loaded. The player owns the position:
-    /// it is the presentation timestamp of the frame on screen
-    /// or the playback clock's target, never a simulated
-    /// estimate.
-    pub(crate) video_player: Option<crate::video::VideoPlayer>,
-    /// The view-once video whose real content (its own
-    /// thumbnail or a decoded frame) was actually presented
-    /// during the current viewing. Closing the viewer spends
-    /// the single view only when this names the viewed message:
-    /// a view-once video that never presented anything real has
-    /// not been viewed, and its allowance survives.
-    pub(crate) video_presented: Option<u64>,
-    /// The texture holding the video player's currently
-    /// presented frame, updated in place as frames advance.
-    pub(crate) video_frame: Option<egui::TextureHandle>,
-    /// Which frame `video_frame` currently holds, as (message
-    /// ID, presentation timestamp bits): a frame is uploaded
-    /// only when this changes.
-    pub(crate) video_frame_key: Option<(u64, u64)>,
 }
 
 /// Cap on one decode-failure negative set
@@ -2170,7 +1962,7 @@ impl App {
     /// threading the kind through call sites that only care
     /// what the notice says.
     pub(crate) fn notice_str(&self) -> Option<&str> {
-        self.notice.as_ref().map(|n| n.text.as_str())
+        self.shell.notice.as_ref().map(|n| n.text.as_str())
     }
 
     /// Clears the standing notice when it is a Busy one: the
@@ -2222,8 +2014,8 @@ impl App {
     }
 
     pub(crate) fn clear_busy_notice(&mut self) {
-        if self.notice.as_ref().is_some_and(|n| n.kind == NoticeKind::Busy) {
-            self.notice = None;
+        if self.shell.notice.as_ref().is_some_and(|n| n.kind == NoticeKind::Busy) {
+            self.shell.notice = None;
         }
     }
 }
@@ -2373,204 +2165,17 @@ pub(crate) struct PhotoEditor {
 }
 
 pub(crate) struct App {
-    pub(crate) screen: Screen,
-    pub(crate) theme_choice: ThemeId,
-    pub(crate) tokens: Tokens,
-    /// Theme crossfade state: the token set the current one is
-    /// blending from, the target it is blending toward, and
-    /// when the blend started. All None at rest.
-    pub(crate) theme_fade_from: Option<Tokens>,
-    pub(crate) theme_fade_target: Option<Tokens>,
-    pub(crate) theme_fade_start: Option<std::time::Instant>,
+    pub(crate) settings: SettingsState,
+    pub(crate) shell: ShellState,
     pub(crate) chatlist: ChatListState,
     pub(crate) conversation: ConversationState,
     pub(crate) panels: PanelState,
     /// Calls state: the call log behind the Calls panel, its search and filters, the new-call picker, and the one live call's UI state.
-    pub(crate) calls: CallsState,
-    /// The Settings search text (the registry and results live
-    /// in settings.rs).
-    pub(crate) settings_search: String,
-    /// The settings row a search activation just jumped to: it
-    /// highlights briefly and the highlight fades (settings.rs).
-    pub(crate) settings_highlight: Option<crate::settings::SettingHighlight>,
-    /// The user's font-size preference (Settings, Appearance):
-    /// a percent of the designed UI size, persisted in
-    /// settings.json. The shell composes it with the layout
-    /// mode's automatic density factor (see
-    /// [`effective_pixels_per_point`]).
-    pub(crate) zoom_percent: u32,
-    pub(crate) enter_sends: bool,
-    /// Composer spell checking: underline
-    /// misspellings in the draft. Persisted in settings.json.
-    pub(crate) spell_check: bool,
-    /// The personal dictionary: words the user
-    /// added, persisted in settings.json.
-    pub(crate) spell_personal: Vec<String>,
-    /// The personal dictionary as edited in Settings: one
-    /// comma-separated line; parsed into `spell_personal`
-    /// whenever it changes.
-    pub(crate) spell_personal_text: String,
-    /// The built spell checker, lazily constructed on first
-    /// composer use (the dictionaries parse once per run).
-    pub(crate) spell_checker: Option<crate::spell::SpellChecker>,
-    /// The chat whose names were last seeded into the
-    /// checker (chat titles and the session name directory
-    /// join the known words per open chat).
-    pub(crate) spell_names_chat: Option<u64>,
-    /// Replace text emoticons with emoji while typing in
-    /// the composer. Persisted in settings.json.
-    pub(crate) replace_emoticons: bool,
-    /// Animated images move on their own: a GIF in the
-    /// viewer starts playing on sight and loops. Off, a
-    /// GIF wears the video transport and waits for a play
-    /// press like any video. Persisted in settings.json.
-    pub(crate) animated_autoplay: bool,
-    /// The current frame's layout mode, refreshed by the shell
-    /// from the window width on every frame: true below
-    /// [`SINGLE_PANE_BREAKPOINT`], where the list and the
-    /// conversation take turns instead of sharing the width.
-    pub(crate) single_pane: bool,
-    /// The current frame's layout mode is the portrait one
-    /// (single-pane territory and taller than wide): the rail
-    /// gives way to the bottom navigation bar and the screens
-    /// follow the native phone arrangement (see portrait.rs).
-    /// Refreshed by the shell alongside `single_pane`, which
-    /// stays true in portrait mode: every "not two-pane"
-    /// behavior (pane swapping, the back chevron, the full-width
-    /// profile dock) applies there too.
-    pub(crate) portrait: bool,
-    /// The user's dragged split position for the list panel,
-    /// in points: set by the shell's splitter drag, persisted
-    /// in settings.json, and clamped back into the width
-    /// budget on every frame (see [`effective_list_width`]).
-    /// None is the automatic budget position.
-    pub(crate) list_panel_pref: Option<f32>,
-    /// Single-pane navigation: a conversation is open over the
-    /// list. Set whenever a chat is selected, cleared by the
-    /// conversation's back affordance and by rail navigation.
-    /// Ignored by the two-pane layout, where the conversation
-    /// is always on screen.
-    pub(crate) conversation_open: bool,
-    /// Single-pane Settings navigation: the selected category's
-    /// page is showing instead of the category list. Ignored by
-    /// the two-pane layout, where nav and page sit side by side.
-    pub(crate) settings_page_open: bool,
-    /// Two-pane Settings navigation: a panel row has been
-    /// selected, so the content area shows that destination's
-    /// page. Until a row is picked the content area keeps the
-    /// empty conversation placeholder, the native client's
-    /// settings landing state. Set by the QA tab and search
-    /// flags, which name a destination up front.
-    pub(crate) settings_dest_open: bool,
-    pub(crate) settings_tab: &'static str,
-    /// The Keyboard shortcuts modal is standing (opened from
-    /// the Settings Shortcuts page, dismissed by its OK button
-    /// or Escape).
-    pub(crate) shortcuts_open: bool,
-    /// The Shortcuts page has been shown for the current
-    /// visit: the page raises the modal once per visit, and
-    /// showing any other page ends the visit.
-    pub(crate) shortcuts_page_seen: bool,
-    /// The cumulative frame number of the most recent
-    /// settings paint. A settings paint that does not
-    /// directly follow the previous one is a reopen (the
-    /// visit ended while Settings was closed), which is
-    /// what releases the own business profile's failed-fetch
-    /// latch when Settings reopens straight onto Business.
-    pub(crate) settings_painted_frame: Option<u64>,
+    pub(crate) calls: CallState,
     pub(crate) session: SessionState,
     pub(crate) services: Services,
-    pub(crate) account_menu_open: bool,
-    /// The egui frame on which the rail avatar toggle last
-    /// opened the account menu, if it was opened that way.
-    /// The menu's outside-click check runs later in that same
-    /// frame and would otherwise read the opening click itself
-    /// as a dismissal (the avatar sits outside the modal), so
-    /// the check skips the frame recorded here.
-    pub(crate) account_menu_open_frame: Option<u64>,
-    pub(crate) profile_anchor: Option<egui::Pos2>,
-    pub(crate) notify_messages: bool,
-    pub(crate) notify_groups: bool,
-    pub(crate) notify_sound: bool,
-    pub(crate) notify_preview: bool,
-    pub(crate) read_receipts: bool,
-    /// The account default disappearing-messages timer in
-    /// seconds (0 is off), set in Settings > Privacy. Live mode
-    /// sends it to WhatsApp; demo mode seeds it onto groups
-    /// created here.
-    pub(crate) default_ephemeral_secs: u32,
-    /// Whether the chat area paints its doodle background
-    /// (Settings > Appearance), on by default.
-    pub(crate) chat_doodle: bool,
     /// Media state: decoded photo textures, the photo viewer and view-once tracking, and voice-note playback.
     pub(crate) media: MediaState,
-    /// Transient user-facing notice (backend errors, feature
-    /// crashes, export results). Shown as a dismissible banner.
-    pub(crate) notice: Option<Notice>,
-    /// When the user last chose "Copy error details" on an
-    /// error surface. The surface shows a short copied
-    /// confirmation next to its actions while this is fresh,
-    /// and the error itself stays on screen.
-    pub(crate) error_copied_at: Option<std::time::Instant>,
-    /// A crash report from a previous run that the user has not
-    /// dismissed yet (crash-safety flow).
-    pub(crate) crash_report: Option<core::crash::CrashReport>,
-    /// Whether the full crash report text is being viewed.
-    pub(crate) crash_details_open: bool,
-    /// Whether the open crash dialog's Copy action has run: the
-    /// button confirms in place ("Copied") instead of raising a
-    /// notice over the dialog.
-    pub(crate) crash_copied: bool,
-    /// Appearance fine-tuning from the --saturation and
-    /// --contrast launch flags (QA captures only), applied over
-    /// the active theme's tokens via
-    /// `core::theme::Tokens::adjust`. Defaults are 1.0 / 1.0.
-    pub(crate) saturation: f32,
-    /// See `saturation`.
-    pub(crate) contrast: f32,
-    /// This run's QA treatment overrides;
-    /// all unset outside candidate captures.
-    pub(crate) treatment_override: TreatmentOverride,
-    /// Link previews for links this user sends (Settings >
-    /// Privacy & Security). When ON, the backend fetches the
-    /// first URL in an outgoing text message and attaches the
-    /// preview other clients expect a sender to generate.
-    /// Received links are still never fetched (a fetch would
-    /// hand the sender the user's address and online timing);
-    /// received previews render only from fields the sender's
-    /// client attached.
-    pub(crate) link_previews: bool,
-    /// The `link_previews` value last handed to the running
-    /// backend, so the per-frame sync in `extras` sends the
-    /// `SetLinkPreviews` command once per change (and once per
-    /// session start) instead of on every frame. `None` while
-    /// no session has been told yet.
-    pub(crate) link_previews_synced: Option<bool>,
-    /// A destructive action waiting on the house confirmation
-    /// modal (drawn by `rich_ui::menus::draw_ui_confirm`).
-    /// Destructive actions never fire from the surface that asked
-    /// for them: the row or menu records the intent here, and
-    /// the centered modal, away from the click that opened it,
-    /// is what confirms.
-    pub(crate) ui_confirm: Option<UiConfirm>,
-    /// The clear-chat modal's keep-starred checkbox state
-    /// (design standard section 24). Defaults to keeping starred
-    /// messages, the safer reading of a clear; the modal resets
-    /// it every time it opens.
-    pub(crate) clear_keep_starred: bool,
-    /// Motion preference (Settings > Appearance).
-    pub(crate) motion: crate::motion::MotionSetting,
-    /// Runtime animation state: in-flight runs and their edge-detection flags. The motion setting itself stays on App.
-    pub(crate) anim: AnimState,
-    /// The live voice recorder, present while a recording runs.
-    pub(crate) recorder: Option<crate::recorder::Recorder>,
-    /// The disappearing-messages panel is showing in the
-    /// profile dock instead of the profile body.
-    pub(crate) disappearing_open: bool,
-    /// Debug mode state (see debug_ui.rs): the trace ring, its clock and the inspector toggles.
-    pub(crate) debug: DebugState,
-    /// Last persisted notification-toggle tuple (persist on change).
-    pub(crate) notify_snapshot: Option<(bool, bool, bool, bool)>,
 }
 
 /// A poll under construction in the composer menu.
@@ -2736,11 +2341,113 @@ impl App {
             &conversation,
         );
         let mut app = Self {
-            screen: args.screen,
-            theme_choice: args.theme,
-            theme_fade_from: None,
-            theme_fade_target: None,
-            theme_fade_start: None,
+            settings: SettingsState {
+                settings_search: args.settings_search.clone().unwrap_or_default(),
+                settings_highlight: None,
+                zoom_percent: 100,
+                enter_sends: true,
+                spell_check: true,
+                spell_personal: Vec::new(),
+                spell_personal_text: String::new(),
+                spell_checker: None,
+                spell_names_chat: None,
+                replace_emoticons: true,
+                animated_autoplay: true,
+                settings_tab: match std::env::args()
+                    .collect::<Vec<_>>()
+                    .windows(2)
+                    .find(|w| w[0] == "--tab")
+                    .map(|w| w[1].as_str())
+                {
+                    Some("chats") => "Chats",
+                    Some("notifications") => "Notifications",
+                    Some("privacy") => "Privacy & Security",
+                    Some("shortcuts") => "Shortcuts",
+                    Some("account") => "Account",
+                    Some("help") => "Help",
+                    Some("about") => "About",
+                    _ => "Appearance",
+                },
+                notify_messages: true,
+                notify_groups: true,
+                notify_sound: true,
+                notify_preview: false,
+                read_receipts: true,
+                default_ephemeral_secs: 0,
+                chat_doodle: true,
+                saturation: args.saturation,
+                contrast: args.contrast,
+                treatment_override: args.treatment_override,
+                link_previews: true,
+                link_previews_synced: None,
+                motion: crate::motion::MotionSetting::Full,
+                notify_snapshot: None,
+            },
+            shell: ShellState {
+                screen: args.screen,
+                theme_choice: args.theme,
+                theme_fade_from: None,
+                theme_fade_target: None,
+                theme_fade_start: None,
+                tokens: resolve_tokens(
+                    args.theme.resolve(true) == ThemeId::Dark,
+                    args.saturation,
+                    args.contrast,
+                    args.treatment_override,
+                ),
+                single_pane: false,
+                portrait: false,
+                list_panel_pref: None,
+                conversation_open: false,
+                settings_page_open: false,
+                settings_dest_open: std::env::args().any(|a| a == "--tab")
+                    || args.settings_search.is_some(),
+                settings_painted_frame: None,
+                shortcuts_open: false,
+                shortcuts_page_seen: false,
+                account_menu_open: args.account_menu,
+                account_menu_open_frame: None,
+                profile_anchor: None,
+                notice: if args.error_notice {
+                    Some(Notice::error_detailed(
+                        "Export failed: the export worker stopped.",
+                        "channel closed before the export finished",
+                        "chat export",
+                    ))
+                } else {
+                    None
+                },
+                error_copied_at: None,
+                crash_report: core::crash::unseen_report(&backend::data_dir().join("crashes")),
+                crash_details_open: false,
+                crash_copied: false,
+                ui_confirm: None,
+                clear_keep_starred: true,
+                anim: AnimState {
+                    picker: None,
+                    chat_fade: None,
+                    send_pulse: None,
+                    picker_was_open: false,
+                    picker_tab_was: String::new(),
+                    picker_closing: false,
+                    chat_fade_pending: false,
+                    started: 0,
+                    viewer_reveal: None,
+                    screen_fade: None,
+                    screen_key: None,
+                    settings_fade: None,
+                    settings_key: None,
+                },
+                disappearing_open: false,
+                debug: DebugState {
+                    mode: args.debug,
+                    trace: core::debug::TraceRing::default(),
+                    flow_start: std::time::Instant::now(),
+                    export_open: false,
+                    include_bodies: false,
+                    reveal_bodies: false,
+                },
+            },
             chatlist: ChatListState {
                 preview_sources: std::collections::HashMap::new(),
                 fallback_chat: core::model::Chat {
@@ -2994,13 +2701,7 @@ impl App {
                 community_subgroup_name: String::new(),
                 starred_memo: std::cell::RefCell::new(None),
             },
-            tokens: resolve_tokens(
-                args.theme.resolve(true) == ThemeId::Dark,
-                args.saturation,
-                args.contrast,
-                args.treatment_override,
-            ),
-            calls: CallsState {
+            calls: CallState {
                 entries: if args.live {
                     Vec::new()
                 } else {
@@ -3026,42 +2727,6 @@ impl App {
                 link_busy: false,
                 invite_open: false,
                 media: crate::call_ui::CallMediaState::default(),
-            },
-            settings_search: args.settings_search.clone().unwrap_or_default(),
-            settings_highlight: None,
-            zoom_percent: 100,
-            enter_sends: true,
-            spell_check: true,
-            spell_personal: Vec::new(),
-            spell_personal_text: String::new(),
-            spell_checker: None,
-            spell_names_chat: None,
-            replace_emoticons: true,
-            animated_autoplay: true,
-            single_pane: false,
-            portrait: false,
-            list_panel_pref: None,
-            conversation_open: false,
-            settings_page_open: false,
-            settings_dest_open: std::env::args().any(|a| a == "--tab")
-                || args.settings_search.is_some(),
-            settings_painted_frame: None,
-            shortcuts_open: false,
-            shortcuts_page_seen: false,
-            settings_tab: match std::env::args()
-                .collect::<Vec<_>>()
-                .windows(2)
-                .find(|w| w[0] == "--tab")
-                .map(|w| w[1].as_str())
-            {
-                Some("chats") => "Chats",
-                Some("notifications") => "Notifications",
-                Some("privacy") => "Privacy & Security",
-                Some("shortcuts") => "Shortcuts",
-                Some("account") => "Account",
-                Some("help") => "Help",
-                Some("about") => "About",
-                _ => "Appearance",
             },
             session: SessionState {
                 pair_mode: if args.pair_code || args.pair_form {
@@ -3148,16 +2813,6 @@ impl App {
                     target: None,
                 },
             },
-            account_menu_open: args.account_menu,
-            account_menu_open_frame: None,
-            profile_anchor: None,
-            notify_messages: true,
-            notify_groups: true,
-            notify_sound: true,
-            notify_preview: false,
-            read_receipts: true,
-            default_ephemeral_secs: 0,
-            chat_doodle: true,
             media: MediaState {
                 photo_texture: None,
                 textures: crate::extras::TextureCache::new(crate::extras::MAX_MEDIA_TEXTURES),
@@ -3197,57 +2852,11 @@ impl App {
                 video_presented: None,
                 video_frame: None,
                 video_frame_key: None,
+                recorder: None,
             },
-            notice: if args.error_notice {
-                Some(Notice::error_detailed(
-                    "Export failed: the export worker stopped.",
-                    "channel closed before the export finished",
-                    "chat export",
-                ))
-            } else {
-                None
-            },
-            error_copied_at: None,
-            crash_report: core::crash::unseen_report(&backend::data_dir().join("crashes")),
-            crash_details_open: false,
-            crash_copied: false,
-            saturation: args.saturation,
-            contrast: args.contrast,
-            treatment_override: args.treatment_override,
-            link_previews: true,
-            link_previews_synced: None,
-            ui_confirm: None,
-            clear_keep_starred: true,
-            motion: crate::motion::MotionSetting::Full,
-            anim: AnimState {
-                picker: None,
-                chat_fade: None,
-                send_pulse: None,
-                picker_was_open: false,
-                picker_tab_was: String::new(),
-                picker_closing: false,
-                chat_fade_pending: false,
-                started: 0,
-                viewer_reveal: None,
-                screen_fade: None,
-                screen_key: None,
-                settings_fade: None,
-                settings_key: None,
-            },
-            recorder: None,
-            disappearing_open: false,
-            debug: DebugState {
-                mode: args.debug,
-                trace: core::debug::TraceRing::default(),
-                flow_start: std::time::Instant::now(),
-                export_open: false,
-                include_bodies: false,
-                reveal_bodies: false,
-            },
-            notify_snapshot: None,
         };
         app.load_persisted_state();
-        app.tokens = app.base_tokens();
+        app.shell.tokens = app.base_tokens();
         crate::update::cleanup_stale_backup();
         if !args.live {
             // Demo data exercises the chat list's two transient
@@ -3260,7 +2869,7 @@ impl App {
                 .chat_drafts
                 .insert(6, "Can we move the block cleanup to Saturday?".to_owned());
         }
-        if app.debug.mode {
+        if app.shell.debug.mode {
             core::debug::set_debug(true);
             app.trace_push("ui", "debug mode on (banner + inspector + tracing)", None);
         }
@@ -3271,7 +2880,7 @@ impl App {
                 // the backend reports a linked session; the
                 // Connected event then moves to Chats on its own
                 // (see live.rs). An explicit --screen always wins.
-                app.screen = Screen::Connect;
+                app.shell.screen = Screen::Connect;
                 // Session-restore gate: with a
                 // stored session, the link screen's pairing
                 // composition must never paint, not even for one
@@ -3350,7 +2959,7 @@ impl App {
         if args.disappearing {
             // QA hook: open the profile dock on the
             // disappearing-messages panel.
-            app.disappearing_open = true;
+            app.shell.disappearing_open = true;
             app.panels.profile_open = true;
         }
         if let Some(path) = &args.stage {
@@ -3550,11 +3159,11 @@ impl App {
     pub(crate) fn select_chat_now(&mut self, id: u64) {
         // The switch fade is armed here; the conversation draw
         // starts it on the next frame (it owns the egui clock).
-        self.anim.chat_fade_pending = true;
+        self.shell.anim.chat_fade_pending = true;
         // Selecting a chat opens it: in the single-pane layout
         // this is what brings the conversation on screen over
         // the list (the two-pane layout ignores the flag).
-        self.conversation_open = true;
+        self.shell.conversation_open = true;
         // The composer state belongs to the chat being left:
         // park it and restore the target chat's before anything
         // else observes the new selection.
@@ -3657,7 +3266,7 @@ impl App {
         if let Ok(value) = result {
             Some(value)
         } else {
-            self.notice = Some(Notice::error(format!(
+            self.shell.notice = Some(Notice::error(format!(
                 "The {feature_id} feature crashed. \
                  The rest of WhatsHeaven is unaffected."
             )));
@@ -3666,7 +3275,7 @@ impl App {
     }
 
     pub(crate) fn tokens(&self) -> Tokens {
-        self.tokens
+        self.shell.tokens
     }
 
     /// The token set the current Appearance state resolves to:
@@ -3674,10 +3283,10 @@ impl App {
     /// sliders and the app's glow stamp applied.
     pub(crate) fn base_tokens(&self) -> Tokens {
         resolve_tokens(
-            self.theme_choice.resolve(true) == ThemeId::Dark,
-            self.saturation,
-            self.contrast,
-            self.treatment_override,
+            self.shell.theme_choice.resolve(true) == ThemeId::Dark,
+            self.settings.saturation,
+            self.settings.contrast,
+            self.settings.treatment_override,
         )
     }
 
@@ -3687,18 +3296,18 @@ impl App {
         // (design standard): the shell blends tokens from the
         // current set to the target across frames. Motion Off
         // snaps, as it does for every animation.
-        if self.motion == crate::motion::MotionSetting::Off {
-            self.tokens = target;
-            self.theme_fade_from = None;
-            self.theme_fade_target = None;
-            self.theme_fade_start = None;
+        if self.settings.motion == crate::motion::MotionSetting::Off {
+            self.shell.tokens = target;
+            self.shell.theme_fade_from = None;
+            self.shell.theme_fade_target = None;
+            self.shell.theme_fade_start = None;
         } else {
-            self.theme_fade_from = Some(self.tokens);
-            self.theme_fade_target = Some(target);
-            self.theme_fade_start = Some(std::time::Instant::now());
+            self.shell.theme_fade_from = Some(self.shell.tokens);
+            self.shell.theme_fade_target = Some(target);
+            self.shell.theme_fade_start = Some(std::time::Instant::now());
             ctx.request_repaint();
         }
-        apply_visuals(ctx, self.tokens);
+        apply_visuals(ctx, self.shell.tokens);
     }
 
     /// Advances the theme crossfade by one frame, called from
@@ -3706,26 +3315,27 @@ impl App {
     /// rest it is a no-op.
     pub(crate) fn step_theme_fade(&mut self, ctx: &egui::Context) {
         let (Some(from), Some(target), Some(start)) =
-            (self.theme_fade_from, self.theme_fade_target, self.theme_fade_start)
+            (self.shell.theme_fade_from, self.shell.theme_fade_target, self.shell.theme_fade_start)
         else {
             return;
         };
         // The span runs through the motion setting, so Reduced
         // shortens the crossfade and Off finishes it at once,
         // like every other duration in the app.
-        let span = self.motion.duration(crate::motion::dur::THEME) / 1000.0;
+        let span = self.settings.motion.duration(crate::motion::dur::THEME) / 1000.0;
         let p = if span <= 0.0 {
             1.0
         } else {
             (start.elapsed().as_secs_f64() / span).clamp(0.0, 1.0) as f32
         };
         if p >= 1.0 {
-            self.tokens = target;
-            self.theme_fade_from = None;
-            self.theme_fade_target = None;
-            self.theme_fade_start = None;
+            self.shell.tokens = target;
+            self.shell.theme_fade_from = None;
+            self.shell.theme_fade_target = None;
+            self.shell.theme_fade_start = None;
         } else {
-            self.tokens = from.blend(&target, crate::motion::ease_out_cubic(f64::from(p)) as f32);
+            self.shell.tokens =
+                from.blend(&target, crate::motion::ease_out_cubic(f64::from(p)) as f32);
             ctx.request_repaint();
         }
     }
@@ -3755,10 +3365,10 @@ impl App {
     /// itself is never changed by this check, so returning to
     /// the plain Chats list reopens the same chat.
     pub(crate) fn selection_in_current_filter(&self) -> bool {
-        if !self.screen.is_filtered_list() {
+        if !self.shell.screen.is_filtered_list() {
             return true;
         }
-        let filter = self.screen.filter();
+        let filter = self.shell.screen.filter();
         self.chatlist
             .chats
             .iter()
@@ -4012,13 +3622,13 @@ mod tests {
         let mut args = Args::parse();
         args.live = false;
         let mut app = App::new(args, &ctx);
-        app.notice = Some(Notice::busy("Sending…"));
+        app.shell.notice = Some(Notice::busy("Sending…"));
         app.clear_busy_notice();
-        assert!(app.notice.is_none(), "the Busy marker goes with its work");
-        app.notice = Some(Notice::error("Export failed: disk full"));
+        assert!(app.shell.notice.is_none(), "the Busy marker goes with its work");
+        app.shell.notice = Some(Notice::error("Export failed: disk full"));
         app.clear_busy_notice();
         assert_eq!(app.notice_str(), Some("Export failed: disk full"));
-        app.notice = Some(Notice::info("Saved to /tmp/x.pdf"));
+        app.shell.notice = Some(Notice::info("Saved to /tmp/x.pdf"));
         app.clear_busy_notice();
         assert_eq!(app.notice_str(), Some("Saved to /tmp/x.pdf"));
     }
@@ -4129,7 +3739,7 @@ mod tests {
         drive_frames(&mut app, &ctx, 5, &mut time);
         app.panels.community_home_from_overview = false;
         app.panels.open_community = None;
-        app.screen = Screen::Communities;
+        app.shell.screen = Screen::Communities;
         drive_frames(&mut app, &ctx, 3, &mut time);
         assert_eq!(conversation_snapshot(&app), before, "the overview detour disturbed state");
     }
@@ -4143,26 +3753,26 @@ mod tests {
     #[test]
     fn selection_membership_follows_the_filtered_screen() {
         let mut app = demo_app();
-        app.screen = Screen::Chats;
+        app.shell.screen = Screen::Chats;
         app.chatlist.selected_chat = 1;
         assert!(app.selection_in_current_filter());
-        app.screen = Screen::Channels;
+        app.shell.screen = Screen::Channels;
         app.chatlist.filter = ChatFilter::Channels;
         assert!(!app.selection_in_current_filter(), "a group is not a channel");
         app.chatlist.selected_chat = 5;
         assert!(app.selection_in_current_filter());
-        app.screen = Screen::Groups;
+        app.shell.screen = Screen::Groups;
         app.chatlist.filter = ChatFilter::Groups;
         assert!(!app.selection_in_current_filter(), "a channel is not a group");
         app.chatlist.selected_chat = 1;
         assert!(app.selection_in_current_filter());
-        app.screen = Screen::Archived;
+        app.shell.screen = Screen::Archived;
         app.chatlist.filter = ChatFilter::Archived;
         app.chatlist.selected_chat = 2;
         assert!(!app.selection_in_current_filter(), "an unarchived chat is not archived");
         app.chatlist.selected_chat = 11;
         assert!(app.selection_in_current_filter());
-        app.screen = Screen::Starred;
+        app.shell.screen = Screen::Starred;
         app.chatlist.selected_chat = 2;
         assert!(app.selection_in_current_filter());
     }
@@ -4200,7 +3810,7 @@ mod tests {
         args.live = false;
         let mut app = App::new(args, &ctx);
         // The statements the Appearance radio row runs.
-        app.theme_choice = ThemeId::Light;
+        app.shell.theme_choice = ThemeId::Light;
         app.apply_theme_choice(&ctx);
         let doc = app.settings_json();
         assert_eq!(doc["theme"], serde_json::json!("Light"));
@@ -4208,15 +3818,17 @@ mod tests {
         let mut fresh = reload_from_document(&doc);
         // Isolate from whatever the real settings file seeded:
         // start from a different choice, then load.
-        fresh.theme_choice = ThemeId::Dark;
+        fresh.shell.theme_choice = ThemeId::Dark;
         fresh.apply_settings_document(&doc);
-        assert_eq!(fresh.theme_choice, ThemeId::Light);
+        assert_eq!(fresh.shell.theme_choice, ThemeId::Light);
         // App::new recomputes the tokens from the loaded choice
         // right after the settings load; run that same apply.
         fresh.apply_theme_choice(&ctx);
         assert_eq!(
-            fresh.tokens,
-            Tokens::light().adjust(fresh.saturation, fresh.contrast).with_glow(false),
+            fresh.shell.tokens,
+            Tokens::light()
+                .adjust(fresh.settings.saturation, fresh.settings.contrast)
+                .with_glow(false),
             "the loaded choice resolves to the light token set at startup"
         );
     }
@@ -4228,32 +3840,32 @@ mod tests {
     #[test]
     fn list_panel_split_round_trips_through_the_settings_document() {
         let mut app = demo_app();
-        app.list_panel_pref = Some(350.0);
+        app.shell.list_panel_pref = Some(350.0);
         let doc = app.settings_json();
         assert_eq!(doc["list_panel_width"], serde_json::json!(350.0));
 
         let mut fresh = reload_from_document(&doc);
-        fresh.list_panel_pref = None;
+        fresh.shell.list_panel_pref = None;
         fresh.apply_settings_document(&doc);
-        assert_eq!(fresh.list_panel_pref, Some(350.0));
+        assert_eq!(fresh.shell.list_panel_pref, Some(350.0));
 
         // A hand-edited position outside the bounds loads
         // clamped, never verbatim.
         let mut wild = doc.clone();
         wild["list_panel_width"] = serde_json::json!(900.0);
         fresh.apply_settings_document(&wild);
-        assert_eq!(fresh.list_panel_pref, Some(super::LIST_PANEL_MAX));
+        assert_eq!(fresh.shell.list_panel_pref, Some(super::LIST_PANEL_MAX));
 
         // No drag, no key, no stored position. The fixture
         // is cleared explicitly first: demo_app loads the
         // real settings file, which may carry a split the
         // developer dragged outside the test suite.
         let mut plain = demo_app();
-        plain.list_panel_pref = None;
+        plain.shell.list_panel_pref = None;
         let doc = plain.settings_json();
         assert!(doc["list_panel_width"].is_null());
         fresh.apply_settings_document(&doc);
-        assert_eq!(fresh.list_panel_pref, None);
+        assert_eq!(fresh.shell.list_panel_pref, None);
     }
 
     /// A settings document written while presets existed
@@ -4270,24 +3882,28 @@ mod tests {
     #[test]
     fn retired_preset_documents_fall_back_to_the_builtin_scheme() {
         let mut fresh = demo_app();
-        fresh.theme_choice = ThemeId::Light;
+        fresh.shell.theme_choice = ThemeId::Light;
         fresh.apply_settings_document(&serde_json::json!({
             "theme": "Dark",
             "theme_preset": "nord",
         }));
-        assert_eq!(fresh.theme_choice, ThemeId::Dark);
+        assert_eq!(fresh.shell.theme_choice, ThemeId::Dark);
         assert_eq!(
             fresh.base_tokens(),
-            Tokens::dark().adjust(fresh.saturation, fresh.contrast).with_glow(false),
+            Tokens::dark()
+                .adjust(fresh.settings.saturation, fresh.settings.contrast)
+                .with_glow(false),
             "a retired preset key must not move the resolved tokens off the built-in scheme"
         );
         // The legacy form: the preset's name in the theme
         // field itself (older versions stored "Nord" there).
         fresh.apply_settings_document(&serde_json::json!({ "theme": "Nord" }));
-        assert_eq!(fresh.theme_choice, ThemeId::Dark);
+        assert_eq!(fresh.shell.theme_choice, ThemeId::Dark);
         assert_eq!(
             fresh.base_tokens(),
-            Tokens::dark().adjust(fresh.saturation, fresh.contrast).with_glow(false)
+            Tokens::dark()
+                .adjust(fresh.settings.saturation, fresh.settings.contrast)
+                .with_glow(false)
         );
         // And the document the app writes now carries no
         // preset key at all.
@@ -4380,7 +3996,7 @@ mod tests {
             "motion": "reduced",
         }));
         assert_eq!(
-            fresh.motion,
+            fresh.settings.motion,
             crate::motion::MotionSetting::Reduced,
             "known keys in the same document still apply"
         );
@@ -4454,17 +4070,17 @@ mod tests {
     fn chats_page_toggles_round_trip_through_the_settings_document() {
         let mut app = demo_app();
         // The statements page_chats runs when a switch flips.
-        app.enter_sends = false;
+        app.settings.enter_sends = false;
         app.chatlist.keep_archived = false;
         let doc = app.settings_json();
         assert_eq!(doc["enter_sends"], serde_json::json!(false));
         assert_eq!(doc["keep_archived"], serde_json::json!(false));
 
         let mut fresh = reload_from_document(&doc);
-        fresh.enter_sends = true;
+        fresh.settings.enter_sends = true;
         fresh.chatlist.keep_archived = true;
         fresh.apply_settings_document(&doc);
-        assert!(!fresh.enter_sends, "Enter sends survives the restart");
+        assert!(!fresh.settings.enter_sends, "Enter sends survives the restart");
         assert!(!fresh.chatlist.keep_archived, "Keep chats archived survives the restart");
     }
 
@@ -4625,14 +4241,14 @@ mod tests {
     #[test]
     fn default_timer_seeds_groups_created_in_demo() {
         let mut app = demo_app();
-        app.default_ephemeral_secs = 86_400;
+        app.settings.default_ephemeral_secs = 86_400;
         app.panels.groups.create_name = "Timer Test Group".to_owned();
         app.panels.groups.create_members = String::new();
         assert!(app.do_create_group());
         let created = app.chatlist.chats.iter().find(|c| c.title == "Timer Test Group").unwrap();
         assert_eq!(created.ephemeral_secs, 86_400, "the new group starts with the default timer");
         // With the default off, a group starts with no timer.
-        app.default_ephemeral_secs = 0;
+        app.settings.default_ephemeral_secs = 0;
         app.panels.groups.create_name = "Plain Group".to_owned();
         assert!(app.do_create_group());
         let created = app.chatlist.chats.iter().find(|c| c.title == "Plain Group").unwrap();
@@ -4971,7 +4587,7 @@ mod tests {
         assert!(!engaged, "a refused send is not an engagement");
         assert!(app.conversation.composer.staged.is_empty(), "the foreign stage is dropped");
         assert_eq!(app.conversation.composer.staged_chat, None);
-        assert!(app.notice.is_some(), "the refusal is surfaced, not silent");
+        assert!(app.shell.notice.is_some(), "the refusal is surfaced, not silent");
         assert_eq!(
             app.chatlist.chats.iter().find(|c| c.id == 3).unwrap().messages.len(),
             stored_before,
@@ -4995,9 +4611,9 @@ mod tests {
         app.select_chat_now(1);
         // One second of captured audio stands in for a take in
         // progress (tests have no microphone to record from).
-        app.recorder = Some(crate::recorder::Recorder::for_test(&vec![0; 48_000]));
+        app.media.recorder = Some(crate::recorder::Recorder::for_test(&vec![0; 48_000]));
         app.select_chat_now(2);
-        assert!(app.recorder.is_none(), "the switch must cancel the recording");
+        assert!(app.media.recorder.is_none(), "the switch must cancel the recording");
         // Nothing of the take can be sent afterwards: finishing
         // is a no-op, no voice note lands in the newly opened
         // chat, and no send is counted.
@@ -5014,15 +4630,15 @@ mod tests {
     fn a_recording_finished_in_its_own_chat_still_sends() {
         let mut app = demo_app();
         app.select_chat_now(1);
-        app.recorder = Some(crate::recorder::Recorder::for_test(&vec![0; 48_000]));
+        app.media.recorder = Some(crate::recorder::Recorder::for_test(&vec![0; 48_000]));
         // Re-selecting the chat already open is not a switch:
         // the take survives it.
         app.select_chat_now(1);
-        assert!(app.recorder.is_some(), "staying in the chat must keep the recording");
+        assert!(app.media.recorder.is_some(), "staying in the chat must keep the recording");
         let before = app.conversation.conversation.len();
         let mut engaged = false;
         app.finish_recording(&mut engaged);
-        assert!(app.recorder.is_none(), "finishing consumes the recorder");
+        assert!(app.media.recorder.is_none(), "finishing consumes the recorder");
         assert!(engaged);
         assert_eq!(
             app.conversation.conversation.len(),
@@ -5204,33 +4820,33 @@ mod tests {
     #[test]
     fn portrait_chrome_follows_the_screen() {
         let mut app = demo_app();
-        app.portrait = true;
-        app.single_pane = true;
-        app.screen = Screen::Chats;
+        app.shell.portrait = true;
+        app.shell.single_pane = true;
+        app.shell.screen = Screen::Chats;
         assert!(app.bottom_nav_visible());
         assert!(app.portrait_fab_visible());
-        app.screen = Screen::Updates;
+        app.shell.screen = Screen::Updates;
         assert!(app.bottom_nav_visible());
         assert!(!app.portrait_fab_visible());
-        app.screen = Screen::Settings;
+        app.shell.screen = Screen::Settings;
         assert!(!app.bottom_nav_visible());
-        app.screen = Screen::Chats;
-        app.conversation_open = true;
+        app.shell.screen = Screen::Chats;
+        app.shell.conversation_open = true;
         assert!(!app.bottom_nav_visible(), "an open conversation hides the bar");
         assert!(!app.portrait_fab_visible());
         // A landscape single-pane window (no portrait flag)
         // gets the bar on its tab screens too; the FAB stays
         // portrait-only.
-        app.portrait = false;
-        app.conversation_open = false;
+        app.shell.portrait = false;
+        app.shell.conversation_open = false;
         assert!(app.bottom_nav_visible());
         assert!(!app.portrait_fab_visible());
-        app.conversation_open = true;
+        app.shell.conversation_open = true;
         assert!(!app.bottom_nav_visible(), "an open conversation hides the bar");
         // Two-pane: no bar on any screen.
-        app.single_pane = false;
-        app.conversation_open = false;
-        app.screen = Screen::Chats;
+        app.shell.single_pane = false;
+        app.shell.conversation_open = false;
+        app.shell.screen = Screen::Chats;
         assert!(!app.bottom_nav_visible());
         assert_eq!(Screen::parse("updates"), Some(Screen::Updates));
         assert_eq!(Screen::parse("status"), Some(Screen::Updates));
@@ -5379,12 +4995,12 @@ mod tests {
     #[test]
     fn selecting_a_chat_opens_the_conversation_pane() {
         let mut app = demo_app();
-        assert!(!app.conversation_open, "a fresh app shows the list pane");
+        assert!(!app.shell.conversation_open, "a fresh app shows the list pane");
         assert!(!app.content_visible());
         app.select_chat_now(2);
-        assert!(app.conversation_open, "selecting a chat opens its conversation");
+        assert!(app.shell.conversation_open, "selecting a chat opens its conversation");
         assert!(app.content_visible());
-        app.conversation_open = false;
+        app.shell.conversation_open = false;
         assert!(!app.content_visible(), "the back affordance returns to the list");
     }
 }

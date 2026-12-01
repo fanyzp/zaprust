@@ -102,10 +102,10 @@ impl App {
     /// Starred, Archived and Settings, which are full-screen
     /// pages, not tabs.
     pub(crate) fn bottom_nav_visible(&self) -> bool {
-        self.single_pane
+        self.shell.single_pane
             && !self.content_visible()
             && matches!(
-                self.screen,
+                self.shell.screen,
                 Screen::Chats
                     | Screen::Channels
                     | Screen::Groups
@@ -130,9 +130,9 @@ impl App {
     /// Whether the new-chat FAB floats over the chat list:
     /// portrait mode on a chats-family tab, no content open.
     pub(crate) fn portrait_fab_visible(&self) -> bool {
-        self.portrait
+        self.shell.portrait
             && !self.content_visible()
-            && matches!(self.screen, Screen::Chats | Screen::Channels | Screen::Groups)
+            && matches!(self.shell.screen, Screen::Chats | Screen::Channels | Screen::Groups)
     }
 
     /// Whether the new-call FAB floats over the Calls tab:
@@ -140,15 +140,15 @@ impl App {
     /// reference phone log carries its own call FAB, distinct
     /// from the chat list's compose FAB.
     pub(crate) fn portrait_calls_fab_visible(&self) -> bool {
-        self.portrait && !self.content_visible() && self.screen == Screen::Calls
+        self.shell.portrait && !self.content_visible() && self.shell.screen == Screen::Calls
     }
 
     /// Bottom-bar navigation: the rail button's state changes,
     /// minus the rail. Lands on the tab's list (an open
     /// conversation closes back to it) with the tab's filter.
     fn portrait_tab_go(&mut self, screen: Screen) {
-        self.screen = screen;
-        self.conversation_open = false;
+        self.shell.screen = screen;
+        self.shell.conversation_open = false;
         self.chatlist.filter = screen.filter();
         self.panels.open_community = None;
         self.panels.community_home_from_overview = false;
@@ -169,7 +169,7 @@ impl App {
     /// outline.
     pub(crate) fn draw_bottom_nav(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let motion = self.motion;
+        let motion = self.settings.motion;
         let unread = total_unread(&self.chatlist.chats);
         let mut go: Option<Screen> = None;
         let bar = nav_bar_rect(root.ctx().content_rect());
@@ -184,7 +184,7 @@ impl App {
                 painter.add(crate::theme::glass_shadow(t).as_shape(alloc, radius));
                 painter.rect_filled(alloc, radius, crate::theme::glass_bar_fill(t));
                 let chats_selected =
-                    matches!(self.screen, Screen::Chats | Screen::Channels | Screen::Groups);
+                    matches!(self.shell.screen, Screen::Chats | Screen::Channels | Screen::Groups);
                 let tabs = [
                     (
                         Screen::Chats,
@@ -203,7 +203,7 @@ impl App {
                             key: "nav.updates",
                             icon: crate::icons::Icon::Status,
                             label: crate::i18n::t("nav.updates"),
-                            selected: self.screen == Screen::Updates,
+                            selected: self.shell.screen == Screen::Updates,
                             badge: 0,
                             dot: self.updates_has_unviewed(),
                         },
@@ -214,7 +214,7 @@ impl App {
                             key: "nav.communities",
                             icon: crate::icons::Icon::Communities,
                             label: crate::i18n::t("nav.communities"),
-                            selected: self.screen == Screen::Communities,
+                            selected: self.shell.screen == Screen::Communities,
                             badge: 0,
                             dot: false,
                         },
@@ -225,7 +225,7 @@ impl App {
                             key: "nav.calls",
                             icon: crate::icons::Icon::Phone,
                             label: crate::i18n::t("nav.calls"),
-                            selected: self.screen == Screen::Calls,
+                            selected: self.shell.screen == Screen::Calls,
                             badge: 0,
                             dot: false,
                         },
@@ -248,7 +248,7 @@ impl App {
     /// header's compose action opens, never a second flow.
     pub(crate) fn draw_new_chat_fab(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let motion = self.motion;
+        let motion = self.settings.motion;
         let size = FAB_SIZE;
         let rect = fab_rect(root.ctx().content_rect(), size);
         let mut clicked = false;
@@ -291,7 +291,7 @@ impl App {
     /// the Calls header's new call button opens in the other modes.
     pub(crate) fn draw_calls_fab(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let motion = self.motion;
+        let motion = self.settings.motion;
         let size = FAB_SIZE;
         let rect = fab_rect(root.ctx().content_rect(), size);
         let mut clicked = false;

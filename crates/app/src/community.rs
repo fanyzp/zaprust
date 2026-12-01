@@ -1149,7 +1149,7 @@ impl App {
                 // assignment just makes that explicit).
                 self.panels.community_home_from_overview = false;
                 self.panels.open_community = None;
-                self.screen = crate::state::Screen::Communities;
+                self.shell.screen = crate::state::Screen::Communities;
             } else {
                 self.panels.open_community = None;
             }
@@ -1162,7 +1162,7 @@ impl App {
             let joined_title = other_owned.iter().find(|c| c.id == id).map(|c| c.title.clone());
             self.join_community_group(id);
             if let Some(title) = joined_title {
-                self.notice =
+                self.shell.notice =
                     Some(Notice::info(crate::i18n::tf("community.joined", "name", &title)));
             }
         }
@@ -1182,7 +1182,7 @@ impl App {
         if intents.copy_invite {
             if let Some(link) = &invite_owned {
                 root.ctx().copy_text(link.clone());
-                self.notice = Some(Notice::info(crate::i18n::t("profile.link_copied")));
+                self.shell.notice = Some(Notice::info(crate::i18n::t("profile.link_copied")));
             }
         }
         if intents.toggle_link_picker {
@@ -1197,7 +1197,7 @@ impl App {
                 .find(|c| c.id == id)
                 .map(|c| c.title.clone())
                 .unwrap_or_default();
-            self.ui_confirm = Some(crate::state::UiConfirm::UnlinkCommunityGroup {
+            self.shell.ui_confirm = Some(crate::state::UiConfirm::UnlinkCommunityGroup {
                 parent_id: announcement_id,
                 group_id: id,
                 name,
@@ -1210,14 +1210,14 @@ impl App {
             self.group_participant_op(announcement_id, Some(address), op);
         }
         if let Some((address, name)) = intents.remove_member {
-            self.ui_confirm = Some(crate::state::UiConfirm::RemoveCommunityMember {
+            self.shell.ui_confirm = Some(crate::state::UiConfirm::RemoveCommunityMember {
                 parent_id: announcement_id,
                 address,
                 name,
             });
         }
         if intents.deactivate {
-            self.ui_confirm = Some(crate::state::UiConfirm::DeactivateCommunity {
+            self.shell.ui_confirm = Some(crate::state::UiConfirm::DeactivateCommunity {
                 parent_id: announcement_id,
                 name: community.name.clone(),
             });
@@ -1574,7 +1574,8 @@ impl App {
             return;
         }
         self.add_session_community(name.to_owned(), chat_id);
-        self.notice = Some(Notice::info(crate::i18n::tf("community.created_notice", "name", name)));
+        self.shell.notice =
+            Some(Notice::info(crate::i18n::tf("community.created_notice", "name", name)));
     }
 
     /// Links one group into a community (the home's link
@@ -1592,7 +1593,7 @@ impl App {
             group_jids: vec![group_jid],
         }) {
             self.panels.community_link_picker_open = false;
-            self.notice = Some(Notice::busy(crate::i18n::t("community.linking")));
+            self.shell.notice = Some(Notice::busy(crate::i18n::t("community.linking")));
         }
     }
 
@@ -1610,7 +1611,7 @@ impl App {
             community_jid: parent_jid,
             group_jids: vec![group_jid],
         }) {
-            self.notice = Some(Notice::busy(crate::i18n::t("community.unlinking")));
+            self.shell.notice = Some(Notice::busy(crate::i18n::t("community.unlinking")));
         }
     }
 
@@ -1620,7 +1621,7 @@ impl App {
     pub(crate) fn create_community_subgroup(&mut self, parent_id: u64) {
         let name = self.panels.community_subgroup_name.trim().to_owned();
         if name.is_empty() {
-            self.notice = Some(Notice::info(crate::i18n::t("community.name_required")));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("community.name_required")));
             return;
         }
         let Some(parent_jid) = self.live_jid(parent_id) else {
@@ -1631,7 +1632,7 @@ impl App {
             name,
         }) {
             self.panels.community_subgroup_name.clear();
-            self.notice = Some(Notice::busy(crate::i18n::t("community.creating_subgroup")));
+            self.shell.notice = Some(Notice::busy(crate::i18n::t("community.creating_subgroup")));
         }
     }
 
@@ -1647,7 +1648,7 @@ impl App {
             community_jid: parent_jid,
             participants: vec![address],
         }) {
-            self.notice = Some(Notice::busy(crate::i18n::t("notice.updating_members")));
+            self.shell.notice = Some(Notice::busy(crate::i18n::t("notice.updating_members")));
         }
     }
 
@@ -1661,7 +1662,7 @@ impl App {
         if self.send_backend_outcome(backend::BackendCommand::DeactivateCommunity {
             community_jid: parent_jid,
         }) {
-            self.notice = Some(Notice::busy(crate::i18n::t("community.deactivating")));
+            self.shell.notice = Some(Notice::busy(crate::i18n::t("community.deactivating")));
         }
     }
 
@@ -1694,7 +1695,7 @@ impl App {
         self.apply_chat_deleted(parent_id, community_jid);
         self.panels.open_community = None;
         self.panels.community_home_from_overview = false;
-        self.notice = Some(Notice::info(crate::i18n::t("community.deactivated")));
+        self.shell.notice = Some(Notice::info(crate::i18n::t("community.deactivated")));
     }
 
     /// Executes the "New community" form. Returns false when
@@ -1717,7 +1718,8 @@ impl App {
                 return false;
             }
             self.panels.community_create_name.clear();
-            self.notice = Some(Notice::busy(crate::i18n::tf("community.creating", "name", &name)));
+            self.shell.notice =
+                Some(Notice::busy(crate::i18n::tf("community.creating", "name", &name)));
             return true;
         }
         self.panels.community_create_name.clear();
@@ -1732,7 +1734,7 @@ impl App {
             .unwrap_or(0)
             + 1;
         self.add_session_community(name.clone(), announcement_chat_id);
-        self.notice =
+        self.shell.notice =
             Some(Notice::info(crate::i18n::tf("community.created_notice", "name", &name)));
         true
     }
@@ -1746,7 +1748,7 @@ impl App {
             ctx,
             "create_community",
             self.panels.community_create_open,
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };

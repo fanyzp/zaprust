@@ -268,21 +268,21 @@ impl crate::state::App {
         output: &egui::text_edit::TextEditOutput,
         t: core::theme::Tokens,
     ) {
-        if self.spell_checker.is_none() {
-            self.spell_checker = SpellChecker::new(&self.spell_personal);
+        if self.settings.spell_checker.is_none() {
+            self.settings.spell_checker = SpellChecker::new(&self.settings.spell_personal);
         }
-        if self.spell_names_chat != Some(self.chatlist.selected_chat) {
-            self.spell_names_chat = Some(self.chatlist.selected_chat);
+        if self.settings.spell_names_chat != Some(self.chatlist.selected_chat) {
+            self.settings.spell_names_chat = Some(self.chatlist.selected_chat);
             let mut names: Vec<String> =
                 self.chatlist.chats.iter().map(|c| c.title.clone()).collect();
             if let Some(session) = &self.session.live {
                 names.extend(session.names.values().cloned());
             }
-            if let Some(checker) = &mut self.spell_checker {
+            if let Some(checker) = &mut self.settings.spell_checker {
                 checker.add_names(names);
             }
         }
-        let Some(checker) = &self.spell_checker else {
+        let Some(checker) = &self.settings.spell_checker else {
             return;
         };
         let draft = self.conversation.composer.draft.clone();

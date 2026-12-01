@@ -42,10 +42,10 @@ impl eframe::App for App {
         self.paint_resize_borders(&ctx);
         self.step_restore_gate();
         self.step_theme_fade(&ctx);
-        apply_visuals(&ctx, self.tokens);
+        apply_visuals(&ctx, self.shell.tokens);
         // The shared wash helpers read the Motion setting from
         // the frame (they are free functions without App access).
-        crate::anim::publish_motion(&ctx, self.motion);
+        crate::anim::publish_motion(&ctx, self.settings.motion);
         // The layout mode follows the window size in the
         // points the width budget spends: below the breakpoint
         // the panes take turns (single-pane), above it they
@@ -63,16 +63,16 @@ impl eframe::App for App {
         // portrait mode: every "not two-pane" behavior (pane
         // swapping, the back chevron, the full-width profile
         // dock) applies there too.
-        let density_now = if self.portrait {
+        let density_now = if self.shell.portrait {
             LayoutMode::Portrait.density_factor()
-        } else if self.single_pane {
+        } else if self.shell.single_pane {
             LayoutMode::SinglePane.density_factor()
         } else {
             LayoutMode::TwoPane.density_factor()
         };
         let mode = layout_mode_for_content(ctx.content_rect().size(), density_now);
-        self.single_pane = mode != LayoutMode::TwoPane;
-        self.portrait = mode == LayoutMode::Portrait;
+        self.shell.single_pane = mode != LayoutMode::TwoPane;
+        self.shell.portrait = mode == LayoutMode::Portrait;
         // The render scale: the user's font-size preference
         // composed with the mode's automatic density factor
         // (the small modes step down a touch; see state.rs),
@@ -82,7 +82,7 @@ impl eframe::App for App {
         // pixels-per-point discarded the display's own scaling,
         // so a fractionally scaled desktop rendered at 1.0 and
         // everything read too small).
-        ctx.set_zoom_factor(effective_pixels_per_point(self.zoom_percent, mode));
+        ctx.set_zoom_factor(effective_pixels_per_point(self.settings.zoom_percent, mode));
         self.poll_backend(&ctx);
         self.poll_workers(&ctx);
         // The device color-emoji font loads lazily behind the
@@ -116,10 +116,10 @@ impl eframe::App for App {
         // outlive the unlock that revealed it. (Archived chats
         // deliberately do not do this; a locked chat is a
         // privacy boundary, not a filing state.)
-        if self.screen != Screen::Locked && self.session.folder_unlocked {
+        if self.shell.screen != Screen::Locked && self.session.folder_unlocked {
             self.session.folder_unlocked = false;
             if self.chatlist.chats.iter().any(|c| c.id == self.chatlist.selected_chat && c.locked) {
-                self.conversation_open = false;
+                self.shell.conversation_open = false;
             }
         }
         // The app lock: the polls above keep the session live,
@@ -133,7 +133,7 @@ impl eframe::App for App {
         self.handle_shortcuts(&ctx);
         self.tray_frame(&ctx);
 
-        if self.debug.mode {
+        if self.shell.debug.mode {
             self.draw_debug_banner(ui);
         }
         if self.session.restore_gate.is_some() {
@@ -143,7 +143,7 @@ impl eframe::App for App {
             self.draw_restoring(ui);
             return;
         }
-        if self.screen == Screen::Connect {
+        if self.shell.screen == Screen::Connect {
             self.draw_connect(ui);
             let mut banners = self.banners_ui(ui);
             self.draw_banners_on_connect(&mut banners);
@@ -153,7 +153,7 @@ impl eframe::App for App {
             self.draw_ui_confirm(&ctx);
             return;
         }
-        if self.single_pane {
+        if self.shell.single_pane {
             // No rail in single-pane mode: the bottom
             // navigation bar takes its place. The bar is drawn
             // as an overlay after the screens, so single-pane
@@ -167,7 +167,7 @@ impl eframe::App for App {
         // split in the same frame (it self-guards to the
         // modes and screens that show the panel).
         self.draw_list_splitter(ui);
-        if self.screen.is_list_screen() {
+        if self.shell.screen.is_list_screen() {
             // The secondary screens swap the chat list for their
             // own left panel (Starred, Calls, the Communities
             // overview); the conversation on the right stays in
@@ -175,10 +175,10 @@ impl eframe::App for App {
             // In single-pane mode only one of the two is drawn:
             // the list, or the open conversation (or community
             // home) over it, never both squeezed side by side.
-            let show_list = !self.single_pane || !self.content_visible();
-            let show_content = !self.single_pane || self.content_visible();
+            let show_list = !self.shell.single_pane || !self.content_visible();
+            let show_content = !self.shell.single_pane || self.content_visible();
             if show_list {
-                match self.screen {
+                match self.shell.screen {
                     Screen::Starred => self.draw_starred_panel(ui),
                     Screen::Labels => self.draw_labels_panel(ui),
                     Screen::Calls => self.draw_calls_panel(ui),
@@ -197,14 +197,14 @@ impl eframe::App for App {
             if self.portrait_calls_fab_visible() {
                 self.draw_calls_fab(ui);
             }
-        } else if self.screen == Screen::Updates {
+        } else if self.shell.screen == Screen::Updates {
             self.draw_updates(ui);
-        } else if self.screen == Screen::Settings {
+        } else if self.shell.screen == Screen::Settings {
             // Settings fills the content area: nav and page side
             // by side in two-pane mode, one at a time in
             // single-pane mode (see draw_settings).
             self.draw_settings(ui);
-        } else if self.screen == Screen::Debug {
+        } else if self.shell.screen == Screen::Debug {
             self.draw_simple_list_panel(ui, "Debug");
             self.draw_debug_screen(ui);
         }
@@ -260,7 +260,7 @@ impl App {
     /// community's home) is the pane on screen in single-pane
     /// mode: a chat was opened, or a community home is up.
     pub(crate) fn content_visible(&self) -> bool {
-        self.conversation_open || self.panels.open_community.is_some()
+        self.shell.conversation_open || self.panels.open_community.is_some()
     }
 
     /// The Ui the banner pass draws into: the
@@ -549,17 +549,18 @@ impl App {
     /// Motion Off collapses the run to zero duration, so the
     /// switch is instant and no overlay is painted.
     fn paint_screen_fade(&mut self, ctx: &egui::Context) {
-        let key = (self.screen, self.single_pane && self.content_visible());
-        match self.anim.screen_key {
-            None => self.anim.screen_key = Some(key),
+        let key = (self.shell.screen, self.shell.single_pane && self.content_visible());
+        match self.shell.anim.screen_key {
+            None => self.shell.anim.screen_key = Some(key),
             Some(prev) if prev != key => {
-                self.anim.screen_key = Some(key);
-                self.anim.screen_fade = Some(self.fresh_anim(crate::motion::dur::SWITCH, ctx));
+                self.shell.anim.screen_key = Some(key);
+                self.shell.anim.screen_fade =
+                    Some(self.fresh_anim(crate::motion::dur::SWITCH, ctx));
             }
             _ => {}
         }
         let now = ctx.input(|i| i.time);
-        let p = crate::motion::Anim::drive(&mut self.anim.screen_fade, ctx, now);
+        let p = crate::motion::Anim::drive(&mut self.shell.anim.screen_fade, ctx, now);
         if p < 1.0 {
             let t = self.tokens();
             let alpha = ((1.0 - p) * 220.0) as u8;
@@ -590,12 +591,12 @@ impl App {
     /// bottom navigation bar there), since the list is then
     /// the only pane.
     pub(crate) fn list_panel(&self, root: &egui::Ui) -> egui::Panel {
-        if self.single_pane {
+        if self.shell.single_pane {
             egui::Panel::left("chat_list").exact_size(root.available_width())
         } else {
             egui::Panel::left("chat_list").exact_size(effective_list_width(
                 root.ctx().content_rect().width(),
-                self.list_panel_pref,
+                self.shell.list_panel_pref,
             ))
         }
     }
@@ -615,14 +616,14 @@ impl App {
     /// two-pane list screens and Updates, never in single-pane
     /// or portrait mode.
     pub(crate) fn draw_list_splitter(&mut self, root: &egui::Ui) {
-        if self.single_pane
-            || self.portrait
-            || !(self.screen.is_list_screen() || self.screen == Screen::Updates)
+        if self.shell.single_pane
+            || self.shell.portrait
+            || !(self.shell.screen.is_list_screen() || self.shell.screen == Screen::Updates)
         {
             return;
         }
         let ctx = root.ctx();
-        let width = effective_list_width(ctx.content_rect().width(), self.list_panel_pref);
+        let width = effective_list_width(ctx.content_rect().width(), self.shell.list_panel_pref);
         let avail = root.available_rect_before_wrap();
         let strip = egui::Rect::from_min_size(
             egui::pos2(avail.left() + width - 4.0, avail.top()),
@@ -656,9 +657,9 @@ impl App {
             // hidden difference.
             let next = (width + response.drag_delta().x)
                 .clamp(crate::state::LIST_PANEL_MIN, crate::state::LIST_PANEL_MAX);
-            self.list_panel_pref = Some(next);
+            self.shell.list_panel_pref = Some(next);
         }
-        if response.drag_stopped() && self.list_panel_pref.is_some() {
+        if response.drag_stopped() && self.shell.list_panel_pref.is_some() {
             self.persist_settings();
         }
         response.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
@@ -674,7 +675,7 @@ impl App {
     fn draw_content(&mut self, root: &mut egui::Ui) {
         if self.panels.open_community.is_some() {
             self.draw_community_home(root);
-        } else if !self.selection_in_current_filter() || !self.conversation_open {
+        } else if !self.selection_in_current_filter() || !self.shell.conversation_open {
             // No conversation is open in the pane: the
             // destination's own empty state takes the pane
             // (NUI-9), never a foreign chat and never the old
@@ -704,7 +705,7 @@ impl App {
             return;
         };
         let yielded = self.session.live_start_error.is_some()
-            || self.screen != Screen::Connect
+            || self.shell.screen != Screen::Connect
             || self.session.live.is_none()
             || self.session.live.as_ref().is_some_and(|session| {
                 session.status.is_linked()
@@ -758,7 +759,7 @@ impl App {
             self.tokens(),
             &mut self.panels.my_profile,
             self.panels.my_profile_open,
-            self.motion,
+            self.settings.motion,
             mode,
         );
         if intents.pick_photo {
@@ -838,13 +839,14 @@ impl App {
                         };
                         let dot = (screen == Screen::Updates && status_unviewed)
                             || (screen == Screen::Channels && channels_unread);
-                        if rail_button(ui, *icon, label, self.screen == screen, count, dot, t) {
-                            self.screen = screen;
+                        if rail_button(ui, *icon, label, self.shell.screen == screen, count, dot, t)
+                        {
+                            self.shell.screen = screen;
                             // Rail navigation lands on the new
                             // screen's list: in single-pane mode
                             // an open conversation closes back to
                             // it (the two-pane layout ignores this).
-                            self.conversation_open = false;
+                            self.shell.conversation_open = false;
                             self.chatlist.filter = screen.filter();
                             self.panels.open_community = None;
                             self.panels.community_home_from_overview = false;
@@ -858,7 +860,7 @@ impl App {
                         {
                             let (rect, resp) =
                                 ui.allocate_exact_size(Vec2::splat(38.0), Sense::click());
-                            self.profile_anchor = Some(rect.center());
+                            self.shell.profile_anchor = Some(rect.center());
                             // Pointer feedback: a halo wash
                             // behind the disc, crossfading on the
                             // shared factors like every other
@@ -910,8 +912,8 @@ impl App {
                                 // modal (profile, connection, log
                                 // out, quit) opens from the
                                 // Settings home's profile header.
-                                self.screen = Screen::Settings;
-                                self.conversation_open = false;
+                                self.shell.screen = Screen::Settings;
+                                self.shell.conversation_open = false;
                             }
                             resp.on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .on_hover_text(crate::i18n::t("nav.settings"));
@@ -944,7 +946,7 @@ impl App {
             root.ctx(),
             "photo_viewer",
             self.media.viewing_photo.is_some(),
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
@@ -969,12 +971,14 @@ impl App {
             root.ctx().data(|d| d.get_temp(egui::Id::unique("viewer_last_id")));
         let id_changed = open_now && was_open && last_id != Some(id);
         if open_now && (!was_open || id_changed) {
-            self.anim.viewer_reveal = Some(self.fresh_anim(crate::motion::dur::VIEWER, root.ctx()));
+            self.shell.anim.viewer_reveal =
+                Some(self.fresh_anim(crate::motion::dur::VIEWER, root.ctx()));
         }
         root.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("viewer_was_open"), open_now));
         root.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("viewer_last_id"), id));
         let now = root.ctx().input(|i| i.time);
-        let reveal_p = crate::motion::Anim::drive(&mut self.anim.viewer_reveal, root.ctx(), now);
+        let reveal_p =
+            crate::motion::Anim::drive(&mut self.shell.anim.viewer_reveal, root.ctx(), now);
         let (caption, view_once, is_photo, video_secs, sender_name, day_label, time_label) = self
             .conversation
             .conversation
@@ -1579,7 +1583,7 @@ impl App {
         if let Some(player) = self.media.video_player.as_mut().filter(|p| p.key == id) {
             has_player = true;
             player.pump();
-            if is_gif && self.animated_autoplay && player.ended {
+            if is_gif && self.settings.animated_autoplay && player.ended {
                 // The loop: an ended GIF starts over at once.
                 player.play();
             }
@@ -1721,7 +1725,7 @@ impl App {
                     .layout(egui::Layout::top_down(egui::Align::Center)),
             );
             crate::widgets::spinner(&mut slot, 28.0);
-        } else if has_player && is_gif && self.animated_autoplay {
+        } else if has_player && is_gif && self.settings.animated_autoplay {
             // A GIF wears no transport: it plays and loops. The
             // badge at the frame's corner is its whole chrome.
             // With animated autoplay off a GIF falls through
@@ -1916,9 +1920,9 @@ mod tests {
         // here and wants the plain demo shell.
         app.session.live = None;
         app.session.live_mode = false;
-        app.screen = crate::state::Screen::Chats;
-        app.motion = crate::motion::MotionSetting::Off;
-        app.account_menu_open = false;
+        app.shell.screen = crate::state::Screen::Chats;
+        app.settings.motion = crate::motion::MotionSetting::Off;
+        app.shell.account_menu_open = false;
         app
     }
 
@@ -1985,7 +1989,7 @@ mod tests {
     /// position the rail recorded.
     fn click_avatar(app: &mut App, ctx: &egui::Context, time: &mut f64) -> egui::Pos2 {
         run_empty(app, ctx, 3, time);
-        let avatar = app.profile_anchor.expect("the rail records the avatar centre");
+        let avatar = app.shell.profile_anchor.expect("the rail records the avatar centre");
         click_at(app, ctx, avatar, time);
         avatar
     }
@@ -1996,10 +2000,10 @@ mod tests {
     /// marker is cleared so the dismissal checks below read
     /// the test's clicks, not an opening one).
     fn open_account_menu(app: &mut App, ctx: &egui::Context, time: &mut f64) {
-        app.account_menu_open = true;
-        app.account_menu_open_frame = None;
+        app.shell.account_menu_open = true;
+        app.shell.account_menu_open_frame = None;
         run_empty(app, ctx, 2, time);
-        assert!(app.account_menu_open, "precondition: the menu is open");
+        assert!(app.shell.account_menu_open, "precondition: the menu is open");
     }
 
     /// The rail avatar is the Settings door, the reference
@@ -2012,11 +2016,11 @@ mod tests {
         let mut app = shell_app(&ctx);
         let mut time = 0.0;
         click_avatar(&mut app, &ctx, &mut time);
-        assert_eq!(app.screen, Screen::Settings, "the avatar click opens Settings");
-        assert!(!app.account_menu_open, "the account menu does not open");
+        assert_eq!(app.shell.screen, Screen::Settings, "the avatar click opens Settings");
+        assert!(!app.shell.account_menu_open, "the account menu does not open");
         run_empty(&mut app, &ctx, 3, &mut time);
-        assert_eq!(app.screen, Screen::Settings, "Settings stays up on later frames");
-        assert!(!app.account_menu_open, "the account menu stays closed");
+        assert_eq!(app.shell.screen, Screen::Settings, "Settings stays up on later frames");
+        assert!(!app.shell.account_menu_open, "the account menu stays closed");
     }
 
     /// A genuine outside click (well away from the centred
@@ -2028,7 +2032,7 @@ mod tests {
         let mut time = 0.0;
         open_account_menu(&mut app, &ctx, &mut time);
         click_at(&mut app, &ctx, egui::pos2(1000.0, 650.0), &mut time);
-        assert!(!app.account_menu_open, "an outside click closes the account menu");
+        assert!(!app.shell.account_menu_open, "an outside click closes the account menu");
     }
 
     /// Escape still dismisses the menu.
@@ -2051,7 +2055,7 @@ mod tests {
             }],
             time,
         );
-        assert!(!app.account_menu_open, "Escape closes the account menu");
+        assert!(!app.shell.account_menu_open, "Escape closes the account menu");
     }
 
     /// On a filtered destination the conversation pane shows
@@ -2067,7 +2071,7 @@ mod tests {
         // fixture's own chat list depends on the machine's data
         // dir, so load the dataset explicitly.
         app.chatlist.chats = core::model::demo_chats();
-        app.screen = Screen::Channels;
+        app.shell.screen = Screen::Channels;
         app.chatlist.filter = core::filter::ChatFilter::Channels;
         // The shell app starts on chat 1, a group: foreign here.
         assert_eq!(app.chatlist.selected_chat, 1);
@@ -2089,9 +2093,9 @@ mod tests {
         let mut app = shell_app(&ctx);
         let mut time = 0.0;
         let avatar = click_avatar(&mut app, &ctx, &mut time);
-        assert_eq!(app.screen, Screen::Settings, "precondition: Settings is open");
+        assert_eq!(app.shell.screen, Screen::Settings, "precondition: Settings is open");
         click_at(&mut app, &ctx, avatar, &mut time);
-        assert_eq!(app.screen, Screen::Settings, "a second avatar click keeps Settings open");
-        assert!(!app.account_menu_open, "the account menu never opens");
+        assert_eq!(app.shell.screen, Screen::Settings, "a second avatar click keeps Settings open");
+        assert!(!app.shell.account_menu_open, "the account menu never opens");
     }
 }

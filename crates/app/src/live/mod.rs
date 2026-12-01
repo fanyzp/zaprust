@@ -3163,8 +3163,8 @@ impl crate::state::App {
     /// user hears about the loss once, not once per row.
     /// The next sync or edit writes the row again on its own.
     pub(crate) fn surface_archive_write_failure(&mut self, error: &store::StoreError) {
-        if self.notice.is_none() {
-            self.notice = Some(Notice::error(format!(
+        if self.shell.notice.is_none() {
+            self.shell.notice = Some(Notice::error(format!(
                 "A change could not be saved to the local archive ({error}). It is on screen, but it may not survive a restart."
             )));
         }

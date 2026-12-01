@@ -19,8 +19,8 @@ impl App {
             let name = self.settings_account_name();
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "account.name",
                 t,
                 &crate::i18n::t("account_page.name"),
@@ -33,8 +33,8 @@ impl App {
             let phone = self.own_phone_number();
             row_hl_wrapped_text(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "account.phone",
                 t,
                 &crate::i18n::t("account_page.phone"),
@@ -48,8 +48,8 @@ impl App {
                 divider(ui, t);
                 row_hl_wrapped_text(
                     ui,
-                    &mut self.settings_highlight,
-                    self.motion,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
                     "account.about",
                     t,
                     &crate::i18n::t("account_page.about"),
@@ -84,8 +84,8 @@ impl App {
         });
         paint_highlight(
             ui,
-            &mut self.settings_highlight,
-            self.motion,
+            &mut self.settings.settings_highlight,
+            self.settings.motion,
             "account.security_notifications",
             scoped.response.rect,
             t,
@@ -103,8 +103,8 @@ impl App {
         });
         paint_highlight(
             ui,
-            &mut self.settings_highlight,
-            self.motion,
+            &mut self.settings.settings_highlight,
+            self.settings.motion,
             "account.two_step",
             scoped.response.rect,
             t,

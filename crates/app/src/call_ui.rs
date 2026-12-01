@@ -116,7 +116,7 @@ pub(crate) enum CallMediaHalf {
 
 /// An incoming call that rang while another call held the
 /// card, waiting to be presented (see
-/// [`crate::state::CallsState::pending_incoming`]).
+/// [`crate::state::CallState::pending_incoming`]).
 #[derive(Debug, Clone)]
 pub(crate) struct PendingIncoming {
     pub call_id: String,
@@ -857,13 +857,13 @@ impl App {
     /// The shared start path (live and test mode only).
     fn start_call_inner(&mut self, video: bool, group: bool) {
         if !self.session.live_mode {
-            self.notice = Some(Notice::info(
+            self.shell.notice = Some(Notice::info(
                 "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
             ));
             return;
         }
         if self.calls.active.is_some() {
-            self.notice = Some(Notice::info("A call is already in progress.".to_owned()));
+            self.shell.notice = Some(Notice::info("A call is already in progress.".to_owned()));
             return;
         }
         match self.live_jid(self.chatlist.selected_chat) {
@@ -882,7 +882,8 @@ impl App {
                 }
             }
             None => {
-                self.notice = Some(Notice::info("Open a real chat to start a call.".to_owned()));
+                self.shell.notice =
+                    Some(Notice::info("Open a real chat to start a call.".to_owned()));
             }
         }
     }
@@ -892,13 +893,13 @@ impl App {
     /// the outgoing-link flag lets adoption recognize.
     pub(crate) fn join_call_link(&mut self, url: &str, video: bool) {
         if !self.session.live_mode {
-            self.notice = Some(Notice::info(
+            self.shell.notice = Some(Notice::info(
                 "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
             ));
             return;
         }
         if self.calls.active.is_some() {
-            self.notice = Some(Notice::info("A call is already in progress.".to_owned()));
+            self.shell.notice = Some(Notice::info("A call is already in progress.".to_owned()));
             return;
         }
         // The outgoing flags arm only when the join actually
@@ -1762,7 +1763,7 @@ impl App {
         let Some(call) = self.calls.active.clone() else {
             return;
         };
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let mut action: Option<String> = None;
         let media_stage = self.calls.media.stage_texture.clone();
         let media_preview = self.calls.media.preview_texture.clone();
@@ -2725,7 +2726,7 @@ impl App {
             self.calls.invite_open = false;
             return;
         };
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let mut close = false;
         let mut invite: Option<String> = None;
         egui::Window::new(crate::i18n::t("call.add_people"))

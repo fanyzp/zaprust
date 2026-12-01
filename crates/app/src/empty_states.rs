@@ -193,7 +193,7 @@ impl App {
     /// conversation header.
     pub(crate) fn draw_conversation_placeholder(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let screen = self.screen;
+        let screen = self.shell.screen;
         let mut action: Option<EmptyAction> = None;
         // The pane fill is the app background, not the chat
         // ground: the native empty right side measures #1D1F1F
@@ -203,7 +203,7 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
             root,
             |ui| {
-                if self.single_pane {
+                if self.shell.single_pane {
                     ui.horizontal(|ui| {
                         if crate::widgets::icon_button(
                             ui,
@@ -215,7 +215,7 @@ impl App {
                         )
                         .clicked()
                         {
-                            self.conversation_open = false;
+                            self.shell.conversation_open = false;
                         }
                     });
                 }

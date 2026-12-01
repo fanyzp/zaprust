@@ -347,7 +347,7 @@ pub(super) fn participant_add_refresh_dispatch_failure_strands_nothing() {
         "control: a dispatched add arms the awaiting state"
     );
     assert_eq!(
-        app.notice.as_ref().map(|n| n.text.as_str()),
+        app.shell.notice.as_ref().map(|n| n.text.as_str()),
         Some(crate::i18n::t("notice.updating_members").as_str()),
         "control: a dispatched add shows the Busy notice"
     );
@@ -430,7 +430,7 @@ pub(super) fn participant_add_refresh_dispatch_failure_strands_nothing() {
     );
     // The dispatch error the failed refresh surfaced must
     // stand: no Busy notice may overwrite it.
-    let notice = app.notice.as_ref().expect("a notice stands");
+    let notice = app.shell.notice.as_ref().expect("a notice stands");
     assert_eq!(
         notice.text,
         crate::i18n::t("notice.dispatch_failed"),
@@ -473,7 +473,7 @@ pub(super) fn a_participant_refusal_is_named_in_the_notice() {
             )],
         },
     );
-    let notice = app.notice.as_ref().expect("the refusal is spoken");
+    let notice = app.shell.notice.as_ref().expect("the refusal is spoken");
     assert_eq!(notice.kind, crate::state::NoticeKind::Error);
     assert_eq!(
         notice.text,
@@ -1088,7 +1088,7 @@ pub(super) fn the_my_profile_panel_fits_the_minimum_window() {
     tx.send(own_profile("Account Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
     let tokens = app.tokens();
-    let motion = app.motion;
+    let motion = app.settings.motion;
     let mode = app.my_profile_mode();
     let screen = eframe::egui::Rect::from_min_size(
         eframe::egui::Pos2::ZERO,
@@ -1240,7 +1240,7 @@ pub(super) fn settings_json_never_carries_the_blocked_set() {
 pub(super) fn settings_json_carries_the_font_size_preference() {
     let (mut app, _tx, _ctx, _cmd_rx) = live_app();
     for percent in [85_u32, 100, 115] {
-        app.zoom_percent = percent;
+        app.settings.zoom_percent = percent;
         assert_eq!(
             app.settings_json()["zoom_percent"],
             serde_json::json!(percent),
@@ -1273,7 +1273,7 @@ pub(super) fn server_read_receipts_setting_is_adopted() {
     // Set the starting flag explicitly: adoption persists,
     // and a parallel test's write must not leak into this
     // one's starting state through the settings file.
-    app.read_receipts = true;
+    app.settings.read_receipts = true;
 
     // The account has receipts off (changed on the phone):
     // the fetch adopts that.
@@ -1282,7 +1282,7 @@ pub(super) fn server_read_receipts_setting_is_adopted() {
     state.insert("readreceipts".to_owned(), "none".to_owned());
     tx.send(BackendEvent::PrivacyState(state)).unwrap();
     drain_all(&mut app, &ctx);
-    assert!(!app.read_receipts, "the server value drives the toggle");
+    assert!(!app.settings.read_receipts, "the server value drives the toggle");
     assert_eq!(
         app.settings_json()["read_receipts"],
         serde_json::json!(false),
@@ -1304,7 +1304,7 @@ pub(super) fn server_read_receipts_setting_is_adopted() {
     state.insert("readreceipts".to_owned(), "all".to_owned());
     tx.send(BackendEvent::PrivacyState(state)).unwrap();
     drain_all(&mut app, &ctx);
-    assert!(app.read_receipts);
+    assert!(app.settings.read_receipts);
     assert_eq!(app.settings_json()["read_receipts"], serde_json::json!(true));
 }
 
@@ -1314,19 +1314,19 @@ pub(super) fn server_read_receipts_setting_is_adopted() {
 #[test]
 pub(super) fn unrecognized_server_read_receipts_value_is_not_adopted() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
-    app.read_receipts = true;
+    app.settings.read_receipts = true;
 
     let mut state = std::collections::BTreeMap::new();
     state.insert("readreceipts".to_owned(), "contact_blacklist".to_owned());
     tx.send(BackendEvent::PrivacyState(state)).unwrap();
     drain_all(&mut app, &ctx);
-    assert!(app.read_receipts, "an unrepresentable value changes nothing");
+    assert!(app.settings.read_receipts, "an unrepresentable value changes nothing");
 
     let mut state = std::collections::BTreeMap::new();
     state.insert("last".to_owned(), "none".to_owned());
     tx.send(BackendEvent::PrivacyState(state)).unwrap();
     drain_all(&mut app, &ctx);
-    assert!(app.read_receipts, "a missing category changes nothing");
+    assert!(app.settings.read_receipts, "a missing category changes nothing");
 }
 
 /// The Privacy page toggle path: flipping the switch flips
@@ -1338,7 +1338,7 @@ pub(super) fn read_receipts_toggle_sends_set_privacy() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
 
     app.set_read_receipts(false);
-    assert!(!app.read_receipts, "the local gate flips at once");
+    assert!(!app.settings.read_receipts, "the local gate flips at once");
     assert_eq!(
         cmd_rx.try_recv(),
         Ok(BackendCommand::SetPrivacy {
@@ -1349,7 +1349,7 @@ pub(super) fn read_receipts_toggle_sends_set_privacy() {
     );
 
     app.set_read_receipts(true);
-    assert!(app.read_receipts);
+    assert!(app.settings.read_receipts);
     assert_eq!(
         cmd_rx.try_recv(),
         Ok(BackendCommand::SetPrivacy {
@@ -1386,10 +1386,10 @@ pub(super) fn rowless_privacy_categories_survive_into_app_state() {
 #[test]
 pub(super) fn server_default_timer_is_adopted() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
-    app.default_ephemeral_secs = 0;
+    app.settings.default_ephemeral_secs = 0;
     tx.send(BackendEvent::DefaultDisappearingTimerChanged { duration_secs: 86_400 }).unwrap();
     drain_all(&mut app, &ctx);
-    assert_eq!(app.default_ephemeral_secs, 86_400);
+    assert_eq!(app.settings.default_ephemeral_secs, 86_400);
     assert_eq!(
         app.settings_json()["default_ephemeral_secs"],
         serde_json::json!(86_400),
@@ -1409,15 +1409,15 @@ pub(super) fn leaving_contact_blacklist_asks_first() {
     app.session.privacy_state.insert("last".to_owned(), "contact_blacklist".to_owned());
     app.request_cycle_privacy("last", "Last seen");
     assert!(
-        matches!(app.ui_confirm, Some(crate::state::UiConfirm::ReplaceExceptionList { .. })),
+        matches!(app.shell.ui_confirm, Some(crate::state::UiConfirm::ReplaceExceptionList { .. })),
         "leaving the exception list parks a confirmation"
     );
     assert!(cmd_rx.try_recv().is_err(), "nothing is sent before the user confirms");
 
-    app.ui_confirm = None;
+    app.shell.ui_confirm = None;
     app.session.privacy_state.insert("last".to_owned(), "contacts".to_owned());
     app.request_cycle_privacy("last", "Last seen");
-    assert!(app.ui_confirm.is_none(), "an ordinary value cycles without asking");
+    assert!(app.shell.ui_confirm.is_none(), "an ordinary value cycles without asking");
     assert_eq!(
         cmd_rx.try_recv(),
         Ok(BackendCommand::SetPrivacy { category: "last".to_owned(), value: "none".to_owned() })
@@ -4688,7 +4688,7 @@ pub(super) fn download_releases_when_the_dispatch_fails() {
     app.download_media(mid);
     assert!(!app.media.downloads.contains(&mid), "no in-flight entry survives a failed dispatch");
     assert!(
-        app.notice.as_ref().is_none_or(|n| n.kind != crate::state::NoticeKind::Busy),
+        app.shell.notice.as_ref().is_none_or(|n| n.kind != crate::state::NoticeKind::Busy),
         "the Busy notice must not stand for a download that never left"
     );
 }
@@ -5186,7 +5186,7 @@ pub(super) fn a_group_picture_dispatch_failure_keeps_the_error() {
     let chat_id = jid_id(CHAT_JID);
     drop(cmd_rx);
     app.set_group_picture(chat_id, Some(vec![1, 2, 3]));
-    let notice = app.notice.as_ref().expect("the dispatch error stands");
+    let notice = app.shell.notice.as_ref().expect("the dispatch error stands");
     assert_eq!(
         notice.text,
         "That action could not be sent: the session is not running. Reconnect and try again."
@@ -8276,7 +8276,7 @@ pub(super) fn engagement_sends_the_read_patch_with_or_without_receipts() {
     drain_all(&mut app, &ctx);
     assert_eq!(chat_unread(&app), 1);
 
-    app.read_receipts = false;
+    app.settings.read_receipts = false;
     app.chatlist.selected_chat = chat_id;
     assert_eq!(app.note_read_engagement(), 1, "the queued message is marked");
     // Other commands (a presence subscription for the open
@@ -8307,7 +8307,7 @@ pub(super) fn engagement_sends_the_read_patch_with_or_without_receipts() {
     tx.send(arrival("u2", BASE_TS + 60)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(chat_unread(&app), 1);
-    app.read_receipts = true;
+    app.settings.read_receipts = true;
     assert_eq!(app.note_read_engagement(), 1);
     let sent: Vec<BackendCommand> = std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
     let patch_at = sent
@@ -9040,7 +9040,7 @@ pub(super) fn a_group_info_save_on_a_dead_channel_files_no_pending_snapshot_and_
         "a save that never left files no snapshot"
     );
     assert_eq!(
-        app.notice.as_ref().map(|n| n.kind),
+        app.shell.notice.as_ref().map(|n| n.kind),
         Some(crate::state::NoticeKind::Error),
         "the notice kind is the dispatch error"
     );
@@ -9122,7 +9122,7 @@ pub(super) fn a_clear_chat_on_a_dead_channel_arms_no_pending_clear() {
         "a clear that never left arms no pending clear"
     );
     assert_eq!(
-        app.notice.as_ref().map(|n| n.kind),
+        app.shell.notice.as_ref().map(|n| n.kind),
         Some(crate::state::NoticeKind::Error),
         "the notice is the dispatch error"
     );
@@ -9151,10 +9151,10 @@ pub(super) fn a_delete_chat_on_a_dead_channel_arms_no_pending_delete() {
 #[test]
 pub(super) fn a_read_receipts_toggle_on_a_dead_channel_keeps_the_known_value() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
-    assert!(app.read_receipts, "control: receipts start on");
+    assert!(app.settings.read_receipts, "control: receipts start on");
     drop(cmd_rx);
     app.set_read_receipts(false);
-    assert!(app.read_receipts, "a toggle that never left keeps the known value");
+    assert!(app.settings.read_receipts, "a toggle that never left keeps the known value");
 }
 
 /// The link-previews handover
@@ -9165,12 +9165,12 @@ pub(super) fn a_read_receipts_toggle_on_a_dead_channel_keeps_the_known_value() {
 #[test]
 pub(super) fn a_link_previews_handover_on_a_dead_channel_stays_unsynced() {
     let (mut app, _tx, ctx, cmd_rx) = live_app();
-    app.link_previews = true;
-    assert_eq!(app.link_previews_synced, None, "control: the session is untold");
+    app.settings.link_previews = true;
+    assert_eq!(app.settings.link_previews_synced, None, "control: the session is untold");
     drop(cmd_rx);
     app.poll_workers(&ctx);
     assert_eq!(
-        app.link_previews_synced, None,
+        app.settings.link_previews_synced, None,
         "a handover that never left stays unsynced, so a later frame retries"
     );
 }
@@ -10043,8 +10043,8 @@ pub(super) fn a_default_timer_pick_on_a_dead_channel_does_not_flip_or_persist() 
         out
     }
     let (mut app, _tx, ctx, cmd_rx) = live_app();
-    app.settings_tab = "Privacy & Security";
-    assert_eq!(app.default_ephemeral_secs, 0, "control: the default timer starts off");
+    app.settings.settings_tab = "Privacy & Security";
+    assert_eq!(app.settings.default_ephemeral_secs, 0, "control: the default timer starts off");
     let mut out = paint(&mut app, &ctx, Vec::new(), 0.05);
     for frame in 1..3 {
         out = paint(&mut app, &ctx, Vec::new(), 0.05 * f64::from(frame + 1));
@@ -10086,7 +10086,10 @@ pub(super) fn a_default_timer_pick_on_a_dead_channel_does_not_flip_or_persist() 
         }],
         0.25,
     );
-    assert_eq!(app.default_ephemeral_secs, 0, "a pick that never left keeps the known default");
+    assert_eq!(
+        app.settings.default_ephemeral_secs, 0,
+        "a pick that never left keeps the known default"
+    );
     assert_eq!(
         app.settings_json()["default_ephemeral_secs"],
         serde_json::json!(0),
@@ -12604,10 +12607,10 @@ pub(super) fn the_block_picker_row_fits_the_minimum_window() {
         app.chatlist.chats.iter().any(|c| c.title == CANDIDATE_NAME),
         "control: the candidate chat is on the roster"
     );
-    app.motion = crate::motion::MotionSetting::Off;
-    app.single_pane = true;
-    app.settings_page_open = true;
-    app.settings_tab = "Privacy & Security";
+    app.settings.motion = crate::motion::MotionSetting::Off;
+    app.shell.single_pane = true;
+    app.shell.settings_page_open = true;
+    app.settings.settings_tab = "Privacy & Security";
     app.panels.settings_blocked_open = true;
     app.panels.block_picker_open = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
@@ -12661,7 +12664,7 @@ pub(super) fn join_request_row_buttons_stay_on_screen_at_the_minimum_window() {
     app.panels.groups.join_requests =
         Some((chat_id, vec![(REQUESTER_JID.to_owned(), REQUESTER_NAME.to_owned())]));
     app.chatlist.selected_chat = chat_id;
-    app.motion = crate::motion::MotionSetting::Off;
+    app.settings.motion = crate::motion::MotionSetting::Off;
     let fill = crate::theme::rgb(app.tokens().bg_panel);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -12756,7 +12759,7 @@ pub(super) fn long_member_label_keeps_a_visible_member_name_in_the_profile_dock(
         );
     }
     app.chatlist.selected_chat = chat_id;
-    app.motion = crate::motion::MotionSetting::Off;
+    app.settings.motion = crate::motion::MotionSetting::Off;
     let fill = crate::theme::rgb(app.tokens().bg_panel);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -12845,8 +12848,8 @@ pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge
         Some(NAME),
         "control: the found channel carries the long server name"
     );
-    app.motion = crate::motion::MotionSetting::Off;
-    app.single_pane = true;
+    app.settings.motion = crate::motion::MotionSetting::Off;
+    app.shell.single_pane = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {
@@ -12935,7 +12938,7 @@ pub(super) fn channel_info_dialog_keeps_a_long_name_fully_on_screen() {
         },
     );
     app.panels.channel_info_for = Some(chat_id);
-    app.motion = crate::motion::MotionSetting::Off;
+    app.settings.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {
@@ -13024,7 +13027,7 @@ pub(super) fn channel_info_dialog_keeps_the_invite_link_on_screen() {
         },
     );
     app.panels.channel_info_for = Some(chat_id);
-    app.motion = crate::motion::MotionSetting::Off;
+    app.settings.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {
@@ -13116,8 +13119,8 @@ pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row(
         3,
         "control: the author's three statuses are in the feed"
     );
-    app.motion = crate::motion::MotionSetting::Off;
-    app.single_pane = true;
+    app.settings.motion = crate::motion::MotionSetting::Off;
+    app.shell.single_pane = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {
@@ -13217,7 +13220,7 @@ pub(super) fn channel_info_dialog_keeps_the_follower_sample_on_screen() {
         },
     );
     app.panels.channel_info_for = Some(chat_id);
-    app.motion = crate::motion::MotionSetting::Off;
+    app.settings.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {
@@ -13329,7 +13332,7 @@ pub(super) fn channel_poll_composer_keeps_cancel_and_send_on_screen_at_twelve_op
     app.panels.channel_poll_for = Some(chat_id);
     app.panels.channel_poll_question = "Lunch?".to_owned();
     app.panels.channel_poll_options = (1..=12).map(|n| format!("Option {n:02}")).collect();
-    app.motion = crate::motion::MotionSetting::Off;
+    app.settings.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {

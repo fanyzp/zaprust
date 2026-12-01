@@ -56,7 +56,7 @@ impl App {
         // list search, the settings search, any other text
         // field) is never stolen from. The in-chat search strip
         // counts as a surface here: it arms its own field.
-        let focus_block = if self.ui_confirm.is_some()
+        let focus_block = if self.shell.ui_confirm.is_some()
             || self.panels.my_profile_open
             || self.conversation.forward_from.is_some()
             || self.session.code_prompt.is_some()
@@ -68,7 +68,7 @@ impl App {
         } else if self.conversation.picker.open
             || self.conversation.composer.rich_menu_open
             || self.chatlist.header_menu_open
-            || self.account_menu_open
+            || self.shell.account_menu_open
             || self.conversation.chat_search.open
         {
             Some(ComposerFocusBlock::Surface)
@@ -357,7 +357,7 @@ impl App {
                                                         ui,
                                                         "staged_view_once",
                                                         on,
-                                                        self.motion,
+                                                        self.settings.motion,
                                                     );
                                                     if shown > 0.001 {
                                                         ui.painter().circle_filled(
@@ -560,12 +560,13 @@ impl App {
                                 // the pill shrinks back the frame
                                 // the draft does.
                                 let staged_active = !self.conversation.composer.staged.is_empty();
-                                let rec_secs = (self.motion.duration(crate::motion::dur::HOVER)
-                                    / 1000.0) as f32;
+                                let rec_secs =
+                                    (self.settings.motion.duration(crate::motion::dur::HOVER)
+                                        / 1000.0) as f32;
                                 let rec_p = crate::anim::scalar(
                                     ui,
                                     "rec_bar_p",
-                                    if self.recorder.is_some() { 1.0 } else { 0.0 },
+                                    if self.media.recorder.is_some() { 1.0 } else { 0.0 },
                                     rec_secs,
                                 );
                                 // The plus and emoji controls sit
@@ -766,7 +767,7 @@ impl App {
                                             // rect, so they track
                                             // wrapping and scrolling
                                             // exactly.
-                                            if self.spell_check && !staged_active {
+                                            if self.settings.spell_check && !staged_active {
                                                 self.paint_spell_underlines(ui, &edit_output, t);
                                             }
                                             // Replace text with emoji:
@@ -774,7 +775,7 @@ impl App {
                                             // the draft becomes its
                                             // emoji as the user types
                                             // (see `replace_emoticons`).
-                                            if self.replace_emoticons
+                                            if self.settings.replace_emoticons
                                                 && !staged_active
                                                 && response.changed()
                                             {
@@ -791,7 +792,7 @@ impl App {
                                             if response.gained_focus() || response.changed() {
                                                 *engaged = true;
                                             }
-                                            enter_send = self.enter_sends
+                                            enter_send = self.settings.enter_sends
                                                 && !qr_gate_open
                                                 && response.has_focus()
                                                 && ui.input(|i| {
@@ -837,7 +838,7 @@ impl App {
                     // bar, multi-line draft), and the pill never
                     // moves because its width already excludes
                     // the slot.
-                    let recording = self.recorder.is_some();
+                    let recording = self.media.recorder.is_some();
                     egui::Area::new(egui::Id::unique("composer_action"))
                         .fixed_pos(Pos2::new(pill_rect.right() + 8.0, pill_rect.bottom() - disc_d))
                         .order(egui::Order::Foreground)
@@ -863,7 +864,7 @@ impl App {
                             let sc = srect.center();
                             // Motion: the send button pulses once per send.
                             let pulse_p = crate::motion::Anim::drive(
-                                &mut self.anim.send_pulse,
+                                &mut self.shell.anim.send_pulse,
                                 ui.ctx(),
                                 now,
                             );
@@ -911,7 +912,7 @@ impl App {
                                     ui,
                                     "composer_send_swap",
                                     has_text,
-                                    self.motion,
+                                    self.settings.motion,
                                 );
                                 if swap < 0.999 {
                                     let mic_a = 1.0 - swap;
@@ -1043,7 +1044,7 @@ impl App {
                         self.start_recording();
                     }
                     if has_text && (send_clicked || enter_send) && !recording {
-                        self.anim.send_pulse =
+                        self.shell.anim.send_pulse =
                             Some(self.fresh_anim(crate::motion::dur::PULSE, ui.ctx()));
                     }
                     if !recording && (send_clicked || (enter_send && has_text)) {
@@ -1201,7 +1202,7 @@ impl App {
                     // A recording that ran into the cap auto-sends:
                     // the capture stopped growing, so the honest end
                     // of the note is sending it, not dropping audio.
-                    if self.recorder.as_ref().is_some_and(crate::recorder::Recorder::capped) {
+                    if self.media.recorder.as_ref().is_some_and(crate::recorder::Recorder::capped) {
                         self.finish_recording(engaged);
                     }
                     // Focus affordance: while the input
@@ -1236,10 +1237,10 @@ impl App {
         // height instead of jumping a whole line in one
         // frame. Motion Off stores the measurement as-is.
         let measured_stack_h = composer_area.response.rect.height();
-        if self.motion == crate::motion::MotionSetting::Off {
+        if self.settings.motion == crate::motion::MotionSetting::Off {
             self.conversation.composer.stack_h = measured_stack_h;
         } else {
-            let secs = (self.motion.duration(crate::motion::dur::HOVER) / 1000.0) as f32;
+            let secs = (self.settings.motion.duration(crate::motion::dur::HOVER) / 1000.0) as f32;
             self.conversation.composer.stack_h =
                 crate::anim::scalar(ui, "composer_stack_h", measured_stack_h, secs);
         }
@@ -1255,7 +1256,7 @@ impl App {
         if self.session.live.is_some()
             && !self.panels.business.quick_replies.is_empty()
             && self.conversation.composer.staged.is_empty()
-            && self.recorder.is_none()
+            && self.media.recorder.is_none()
         {
             let caret = ui.ctx().data(|d| d.get_temp::<Option<usize>>(qr_caret_id())).flatten();
             let prefix = draft_prefix_at_caret(&self.conversation.composer.draft, caret);
@@ -1689,8 +1690,8 @@ fn fade(color: Color32, f: f32) -> Color32 {
 /// the level waveform as it fills, and cancel/stop controls. It
 /// draws in place of the composer input while a voice note records.
 fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64, engaged: &mut bool) {
-    let secs = app.recorder.as_ref().map_or(0, |r| r.elapsed_secs());
-    let levels = app.recorder.as_ref().map_or(Vec::new(), |r| r.levels(24));
+    let secs = app.media.recorder.as_ref().map_or(0, |r| r.elapsed_secs());
+    let levels = app.media.recorder.as_ref().map_or(Vec::new(), |r| r.levels(24));
     let mut cancel = false;
     let mut stop = false;
     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {

@@ -163,8 +163,8 @@ pub(super) fn try_apply(
                         .send(BackendCommand::ResolveTitles { jids: healable_titles });
                 }
             }
-            if app.screen == crate::state::Screen::Connect {
-                app.screen = crate::state::Screen::Chats;
+            if app.shell.screen == crate::state::Screen::Connect {
+                app.shell.screen = crate::state::Screen::Chats;
             }
         }
         BackendEvent::LoggedOut => {
@@ -178,11 +178,11 @@ pub(super) fn try_apply(
                 // must start on the number form.
                 app.session.pair_code_shown = false;
             }
-            app.notice = Some(Notice::info("The device was logged out.".to_owned()));
+            app.shell.notice = Some(Notice::info("The device was logged out.".to_owned()));
             // A logged-out client belongs on the link screen,
             // not on an empty chat list.
             if app.session.live_mode {
-                app.screen = crate::state::Screen::Connect;
+                app.shell.screen = crate::state::Screen::Connect;
             }
             if fake {
                 // The fake backend answers a disconnect with
@@ -422,7 +422,7 @@ pub(super) fn try_apply(
                 call.action_pending = false;
             }
             if zip_doc_wait.is_none() {
-                app.notice = Some(Notice::error(human_error(&message)));
+                app.shell.notice = Some(Notice::error(human_error(&message)));
             }
             // A download that failed reports through this
             // arm; its chip stops spinning either way.
@@ -449,7 +449,7 @@ pub(super) fn try_apply(
             }
         }
         BackendEvent::JoinRequestPending => {
-            app.notice = Some(Notice::info(
+            app.shell.notice = Some(Notice::info(
                 "Join request sent. The group appears here once an admin approves it.".to_owned(),
             ));
         }

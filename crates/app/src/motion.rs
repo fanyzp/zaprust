@@ -244,9 +244,9 @@ impl crate::state::App {
     /// Starts a fresh animation for a surface, honoring the Motion
     /// setting (Off produces an instantly-complete animation).
     pub(crate) fn fresh_anim(&mut self, base_ms: f64, ctx: &eframe::egui::Context) -> Anim {
-        self.anim.started += 1;
+        self.shell.anim.started += 1;
         let now = ctx.input(|i| i.time);
-        Anim::start(now, self.motion.duration(base_ms))
+        Anim::start(now, self.settings.motion.duration(base_ms))
     }
 }
 

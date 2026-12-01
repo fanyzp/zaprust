@@ -529,7 +529,7 @@ impl crate::state::App {
         }
         if self.session.live.is_none() {
             self.media.voice_fetch.insert(msg_id, crate::state::VoiceFetchState::Failed);
-            self.notice = Some(Notice::info(crate::i18n::t("voice.demo_unavailable")));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("voice.demo_unavailable")));
             return;
         }
         if self.media.voice_fetch.get(&msg_id) == Some(&crate::state::VoiceFetchState::Loading) {
@@ -607,7 +607,7 @@ impl crate::state::App {
             }
             Err(message) => {
                 self.media.voice_fetch.insert(msg_id, crate::state::VoiceFetchState::Failed);
-                self.notice = Some(Notice::error(message));
+                self.shell.notice = Some(Notice::error(message));
             }
         }
     }
@@ -692,7 +692,8 @@ impl crate::state::App {
                         self.drop_video_ref(id);
                     }
                 } else {
-                    self.notice = Some(Notice::info(crate::i18n::t("video.view_once_not_loaded")));
+                    self.shell.notice =
+                        Some(Notice::info(crate::i18n::t("video.view_once_not_loaded")));
                 }
             } else {
                 let spent = self.photo_demo_allowed() || self.media.view_once_shown == Some(id);
@@ -703,7 +704,8 @@ impl crate::state::App {
                         self.drop_photo_ref(id);
                     }
                 } else {
-                    self.notice = Some(Notice::info(crate::i18n::t("photo.view_once_not_loaded")));
+                    self.shell.notice =
+                        Some(Notice::info(crate::i18n::t("photo.view_once_not_loaded")));
                 }
             }
         }
@@ -1018,7 +1020,7 @@ impl crate::state::App {
         // autoplay off it does neither: the player stays
         // paused on its first frame and the stage gives it
         // the video transport instead.
-        if self.animated_autoplay
+        if self.settings.animated_autoplay
             && self.session.live.as_ref().is_some_and(|s| s.gif_videos.contains(&msg_id))
         {
             player.play();

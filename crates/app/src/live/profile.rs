@@ -26,8 +26,8 @@ impl crate::state::App {
     pub(super) fn apply_privacy_state(&mut self, map: std::collections::BTreeMap<String, String>) {
         if self.session.live_mode {
             if let Some(on) = server_read_receipts(map.get("readreceipts")) {
-                if on != self.read_receipts {
-                    self.read_receipts = on;
+                if on != self.settings.read_receipts {
+                    self.settings.read_receipts = on;
                     self.persist_settings();
                 }
             }
@@ -310,7 +310,7 @@ impl crate::state::App {
         match self.my_profile_mode() {
             crate::profile::MyProfileMode::Demo => {
                 self.persist_settings();
-                self.notice = Some(Notice::info(crate::i18n::t("profile.my_saved")));
+                self.shell.notice = Some(Notice::info(crate::i18n::t("profile.my_saved")));
                 self.panels.my_profile_open = false;
             }
             crate::profile::MyProfileMode::Live => match self.panels.my_profile.pending_update() {
@@ -328,7 +328,7 @@ impl crate::state::App {
                     self.panels.my_profile_open = false;
                 }
                 Err(message) => {
-                    self.notice = Some(Notice::error(message));
+                    self.shell.notice = Some(Notice::error(message));
                 }
             },
             crate::profile::MyProfileMode::NotLinked => {}
@@ -391,7 +391,7 @@ impl crate::state::App {
         if was_saving {
             self.panels.my_profile.save_phase = crate::profile::SavePhase::Idle;
             self.panels.my_profile.adopt_account(account);
-            self.notice = Some(Notice::info(crate::i18n::t("profile.my_saved")));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("profile.my_saved")));
         } else if !dirty {
             self.panels.my_profile.adopt_account(account);
         } else {
@@ -430,8 +430,8 @@ impl crate::state::App {
     /// reconciliation channel, the same server-wins rule as
     /// [`App::apply_privacy_state`]. Demo mode never adopts.
     pub(super) fn apply_default_disappearing_timer(&mut self, duration_secs: u32) {
-        if self.session.live_mode && duration_secs != self.default_ephemeral_secs {
-            self.default_ephemeral_secs = duration_secs;
+        if self.session.live_mode && duration_secs != self.settings.default_ephemeral_secs {
+            self.settings.default_ephemeral_secs = duration_secs;
             self.persist_settings();
         }
     }
@@ -556,7 +556,7 @@ impl crate::state::App {
                 return;
             }
         }
-        self.read_receipts = on;
+        self.settings.read_receipts = on;
         self.persist_settings();
     }
 
@@ -593,7 +593,7 @@ impl crate::state::App {
     pub(crate) fn request_cycle_privacy(&mut self, category: &str, label: &str) {
         let current = self.session.privacy_state.get(category).cloned().unwrap_or_default();
         if current == "contact_blacklist" {
-            self.ui_confirm = Some(crate::state::UiConfirm::ReplaceExceptionList {
+            self.shell.ui_confirm = Some(crate::state::UiConfirm::ReplaceExceptionList {
                 category: category.to_owned(),
                 label: label.to_owned(),
             });

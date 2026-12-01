@@ -149,7 +149,13 @@ entry only shrinks from there.
   moved to the `state/mod.rs` path at the measured size.
   Step 3b landed: `state/chatlist.rs`, `state/conversation.rs`,
   and `state/panels.rs` hold 13 + 56 + 47 more fields; the root
-  struct is down to 62 fields. Step 3c partitions the rest.
+  struct is down to 62 fields. Step 3c completed the partition:
+  `state/settings.rs` (26 fields), `state/shell.rs` (28),
+  `state/calls.rs` (the `CallState`, renamed from `CallsState`),
+  and `state/media.rs` (`MediaState`, which also absorbed the
+  root `recorder` field). The root `App` struct now holds
+  exactly the nine domain fields: session, services, chatlist,
+  conversation, calls, panels, settings, media, shell.
   Measurement rule (learned at 3b): access-path lengthening
   makes rustfmt reflow lines, so a step's manifest entries are
   re-measured on the final formatted tree, never before the

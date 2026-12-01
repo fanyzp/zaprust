@@ -161,7 +161,7 @@ impl App {
                             // shows a reaction the server does
                             // not have.
                             self.fetch_channel_page(&jid, None);
-                            self.notice = Some(Notice::info(
+                            self.shell.notice = Some(Notice::info(
                                 "Loading this channel's updates. Try the reaction again in a moment."
                                     .to_owned(),
                             ));
@@ -352,7 +352,7 @@ impl App {
     /// here: its choice dialog performs the picked form
     /// itself, like the official client's delete dialog.)
     pub(crate) fn request_delete_message(&mut self, msg_id: u64, everyone: bool) {
-        self.ui_confirm = Some(if everyone {
+        self.shell.ui_confirm = Some(if everyone {
             UiConfirm::DeleteMessageEveryone { msg_id }
         } else {
             UiConfirm::DeleteMessageForMe { msg_id }
@@ -592,7 +592,8 @@ impl App {
     /// as SpamReported or SpamReportFailed.
     pub(crate) fn report_spam(&mut self, chat_id: u64, msg_id: u64) {
         let Some(jid) = self.live_jid(chat_id) else {
-            self.notice = Some(Notice::error(crate::i18n::t("notice.report_needs_connection")));
+            self.shell.notice =
+                Some(Notice::error(crate::i18n::t("notice.report_needs_connection")));
             return;
         };
         let Some(pid) = self.session.protocol_ids.get(&msg_id).cloned() else {
@@ -600,7 +601,7 @@ impl App {
             // case below: a report that cannot name its message
             // is an error the user hears about, never a silent
             // no-op behind a confirmed modal.
-            self.notice = Some(Notice::error(crate::i18n::t("notice.report_unavailable")));
+            self.shell.notice = Some(Notice::error(crate::i18n::t("notice.report_unavailable")));
             return;
         };
         let timestamp = self.session.live.as_ref().and_then(|s| {
@@ -609,7 +610,7 @@ impl App {
             rows.iter().find(|(m, _)| m.id == pid).map(|(m, _)| m.timestamp)
         });
         let Some(message_timestamp) = timestamp else {
-            self.notice = Some(Notice::error(crate::i18n::t("notice.report_unavailable")));
+            self.shell.notice = Some(Notice::error(crate::i18n::t("notice.report_unavailable")));
             return;
         };
         let sender_jid = if jid.ends_with("@g.us") {
@@ -633,11 +634,12 @@ impl App {
     /// MessageReportedToAdmins or ReportToAdminsFailed.
     pub(crate) fn report_to_admins(&mut self, chat_id: u64, msg_id: u64) {
         let Some(jid) = self.live_jid(chat_id) else {
-            self.notice = Some(Notice::error(crate::i18n::t("notice.report_needs_connection")));
+            self.shell.notice =
+                Some(Notice::error(crate::i18n::t("notice.report_needs_connection")));
             return;
         };
         let Some(pid) = self.session.protocol_ids.get(&msg_id).cloned() else {
-            self.notice = Some(Notice::error(crate::i18n::t("notice.report_unavailable")));
+            self.shell.notice = Some(Notice::error(crate::i18n::t("notice.report_unavailable")));
             return;
         };
         self.send_backend(backend::BackendCommand::ReportMessageToAdmins {
@@ -655,7 +657,7 @@ impl App {
     /// message menu, so a permanent pill under every starred
     /// message would read as a debug annotation, not product UI.
     pub(crate) fn draw_message_strip(&self, ui: &mut egui::Ui, msg: &Message) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let mine = msg.sender.is_none();
         // Flag chips carry an icon-font glyph beside the word,
         // never an emoji: the strip is permanent chrome, and
@@ -756,10 +758,11 @@ impl App {
     /// coordinates, centered like the poll builder it sits next to.
     fn draw_location_dialog(&mut self, ctx: &egui::Context) {
         let open = self.conversation.composer.location_draft.is_some();
-        let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open, self.motion) else {
+        let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open, self.settings.motion)
+        else {
             return;
         };
-        let t = self.tokens;
+        let t = self.shell.tokens;
         egui::Area::new(egui::Id::unique("location_dialog"))
             .anchor(Align2::CENTER_CENTER, Vec2::new(0.0, -40.0))
             .order(egui::Order::Foreground)
@@ -846,12 +849,12 @@ impl App {
             ctx,
             "contact_picker",
             self.panels.contact_picker_open,
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
         let exiting = !self.panels.contact_picker_open;
-        let t = self.tokens;
+        let t = self.shell.tokens;
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.panels.contact_picker_open = false;
         }
@@ -938,19 +941,22 @@ impl App {
     /// the click that asked (a dock row, a kebab menu item) can
     /// never be the click that fires it.
     pub(crate) fn draw_ui_confirm(&mut self, ctx: &egui::Context) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         // Snapshot the parked action while it exists, like the
         // other popups: the phase machine keeps drawing through
         // the exit after the decision clears the field.
-        if let Some(confirm) = &self.ui_confirm {
+        if let Some(confirm) = &self.shell.ui_confirm {
             ctx.data_mut(|d| d.insert_temp(egui::Id::unique("ui_confirm_snap"), confirm.clone()));
         }
-        let Some(p) =
-            crate::anim::modal_phase(ctx, "ui_confirm", self.ui_confirm.is_some(), self.motion)
-        else {
+        let Some(p) = crate::anim::modal_phase(
+            ctx,
+            "ui_confirm",
+            self.shell.ui_confirm.is_some(),
+            self.settings.motion,
+        ) else {
             return;
         };
-        let exiting = self.ui_confirm.is_none();
+        let exiting = self.shell.ui_confirm.is_none();
         let Some(confirm) =
             ctx.data(|d| d.get_temp::<UiConfirm>(egui::Id::unique("ui_confirm_snap")))
         else {
@@ -1101,7 +1107,7 @@ impl App {
                             // here, not a default taken for them.
                             ui.add_space(SP_1_5);
                             ui.checkbox(
-                                &mut self.clear_keep_starred,
+                                &mut self.shell.clear_keep_starred,
                                 crate::i18n::t("chat.keep_starred"),
                             );
                         }
@@ -1149,7 +1155,7 @@ impl App {
         match decision {
             Some(true) => self.execute_ui_confirm(ctx),
             Some(false) => {
-                self.ui_confirm = None;
+                self.shell.ui_confirm = None;
             }
             None => {}
         }
@@ -1161,7 +1167,7 @@ impl App {
     /// Split from the modal's draw so a test can drive a
     /// confirmation without painting the modal.
     pub(crate) fn execute_ui_confirm(&mut self, ctx: &egui::Context) {
-        match self.ui_confirm.take() {
+        match self.shell.ui_confirm.take() {
             Some(UiConfirm::RemoveMember { chat_id, address, .. }) => {
                 self.group_participant_op(chat_id, Some(address), backend::ParticipantOp::Remove);
             }
@@ -1184,7 +1190,7 @@ impl App {
                 self.start_fresh(ctx);
             }
             Some(UiConfirm::ClearChat { chat_id, .. }) => {
-                let keep_starred = self.clear_keep_starred;
+                let keep_starred = self.shell.clear_keep_starred;
                 self.clear_chat(chat_id, keep_starred);
             }
             Some(UiConfirm::DeleteChat { chat_id, .. }) => {
@@ -1224,11 +1230,12 @@ impl App {
                 // button silently do nothing.
                 match stickers::delete_pack(&dir) {
                     Ok(()) => {
-                        self.notice = Some(Notice::info(crate::i18n::t("stickers.pack_deleted")));
+                        self.shell.notice =
+                            Some(Notice::info(crate::i18n::t("stickers.pack_deleted")));
                         self.refresh_sticker_packs();
                     }
                     Err(e) => {
-                        self.notice = Some(Notice::error(e));
+                        self.shell.notice = Some(Notice::error(e));
                         // A delete that failed partway may
                         // still have removed files; the
                         // cache re-reads so what is listed
@@ -1250,7 +1257,7 @@ impl App {
     fn popup_frame(&self) -> egui::Frame {
         // The one shared frame lives in theme.rs so dialogs
         // outside this module frame identically.
-        crate::theme::popup_frame(self.tokens)
+        crate::theme::popup_frame(self.shell.tokens)
     }
 }
 
@@ -1299,7 +1306,8 @@ impl App {
         // also hides Forward for these; this is the backstop for
         // every other entry point, and the backend refuses too.)
         if msg.is_view_once() {
-            self.notice = Some(Notice::info("View-once media cannot be forwarded.".to_owned()));
+            self.shell.notice =
+                Some(Notice::info("View-once media cannot be forwarded.".to_owned()));
             return;
         }
         if self.session.live.is_some() {
@@ -1308,7 +1316,7 @@ impl App {
                 self.live_jid(target_chat),
                 self.session.protocol_ids.get(&msg_id).cloned(),
             ) else {
-                self.notice = Some(Notice::info(
+                self.shell.notice = Some(Notice::info(
                     "That message cannot be forwarded in this session.".to_owned(),
                 ));
                 return;
@@ -1328,7 +1336,7 @@ impl App {
             // The forward is in flight: its upsert in
             // the target chat (or the failure event) is the
             // outcome; until then the Busy marker stands.
-            self.notice = Some(Notice::busy(crate::i18n::t("notice.forwarding")));
+            self.shell.notice = Some(Notice::busy(crate::i18n::t("notice.forwarding")));
             // No optimistic copy: the forwarded message appears when
             // the backend confirms it with its own upsert. A local
             // copy used a synthetic id the real message never
@@ -1363,7 +1371,7 @@ impl App {
             chat.messages.push(copy);
             chat.preview = msg.preview_text();
         }
-        self.notice = Some(Notice::info("Message forwarded.".to_owned()));
+        self.shell.notice = Some(Notice::info("Message forwarded.".to_owned()));
     }
 
     /// Stars/unstars one message: local state + archive flag +
@@ -1557,7 +1565,7 @@ impl App {
             .find(|m| m.id == msg_id)
             .is_some_and(|m| m.is_view_once())
         {
-            self.notice = Some(Notice::info("View-once media cannot be saved.".to_owned()));
+            self.shell.notice = Some(Notice::info("View-once media cannot be saved.".to_owned()));
             return;
         }
         if self.media.downloads.contains(&msg_id) {
@@ -1584,10 +1592,10 @@ impl App {
                     .and_then(|s| s.document_refs.get(&msg_id).cloned()),
             }) {
                 self.media.downloads.insert(msg_id);
-                self.notice = Some(Notice::busy("Downloading…".to_owned()));
+                self.shell.notice = Some(Notice::busy("Downloading…".to_owned()));
             }
         } else {
-            self.notice =
+            self.shell.notice =
                 Some(Notice::info("That media is not available in this session.".to_owned()));
         }
     }
@@ -1634,7 +1642,7 @@ impl App {
             // outcome, so the banner never reads "Creating…"
             // after the group exists.
             self.panels.groups.create_pending = true;
-            self.notice = Some(Notice::busy(format!("Creating group \"{name}\"…")));
+            self.shell.notice = Some(Notice::busy(format!("Creating group \"{name}\"…")));
             return true;
         }
         self.panels.groups.create_name.clear();
@@ -1674,11 +1682,11 @@ impl App {
                 // The account default timer from Settings >
                 // Privacy applies to groups created here, the
                 // same rule WhatsApp applies to new chats.
-                ephemeral_secs: self.default_ephemeral_secs,
+                ephemeral_secs: self.settings.default_ephemeral_secs,
                 messages: Vec::new(),
             },
         );
-        self.notice = Some(Notice::info(format!("Group \"{name}\" created (demo).")));
+        self.shell.notice = Some(Notice::info(format!("Group \"{name}\" created (demo).")));
         true
     }
 }

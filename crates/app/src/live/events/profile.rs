@@ -287,11 +287,12 @@ pub(super) fn try_apply(
                 .collect();
             for chat_id in confirmed {
                 app.conversation.pending_blocks.remove(&chat_id);
-                app.notice = Some(Notice::info(if app.session.blocked_chats.contains(&chat_id) {
-                    "Contact blocked.".to_owned()
-                } else {
-                    "Contact unblocked.".to_owned()
-                }));
+                app.shell.notice =
+                    Some(Notice::info(if app.session.blocked_chats.contains(&chat_id) {
+                        "Contact blocked.".to_owned()
+                    } else {
+                        "Contact unblocked.".to_owned()
+                    }));
             }
         }
         BackendEvent::VerifiedNameResult { jid, name } => {

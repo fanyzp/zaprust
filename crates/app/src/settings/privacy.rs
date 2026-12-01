@@ -7,38 +7,38 @@ impl App {
         page_header(ui, &crate::i18n::t("settings.privacy"));
         group_label(ui, t, &crate::i18n::t("privacy.receipts_group"));
         settings_card(ui, t, |ui| {
-            let mut v = self.read_receipts;
+            let mut v = self.settings.read_receipts;
             switch_row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "privacy.read_receipts",
                 t,
                 &crate::i18n::t("privacy.read_receipts"),
                 &crate::i18n::t("privacy.read_receipts_caption"),
                 &mut v,
             );
-            if v != self.read_receipts {
+            if v != self.settings.read_receipts {
                 self.set_read_receipts(v);
             }
             divider(ui, t);
-            let mut lp = self.link_previews;
+            let mut lp = self.settings.link_previews;
             switch_row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "privacy.link_previews",
                 t,
                 &crate::i18n::t("privacy.link_previews"),
                 &crate::i18n::t("privacy.link_previews_caption"),
                 &mut lp,
             );
-            if lp != self.link_previews {
+            if lp != self.settings.link_previews {
                 // Persisted here; the per-frame sync in
                 // `poll_workers` hands the new value to the
                 // running backend, and to the next session when
                 // none is running.
-                self.link_previews = lp;
+                self.settings.link_previews = lp;
                 self.persist_settings();
             }
         });
@@ -57,7 +57,14 @@ impl App {
                         divider_inset(ui, t, 34.0);
                     }
                     let label = crate::extras::ephemeral_duration_label(secs);
-                    if radio_row(ui, t, self.default_ephemeral_secs == secs, None, &label, "") {
+                    if radio_row(
+                        ui,
+                        t,
+                        self.settings.default_ephemeral_secs == secs,
+                        None,
+                        &label,
+                        "",
+                    ) {
                         // Dispatch first: the flip
                         // and its persist land only once the
                         // command has left, so a dead channel
@@ -70,7 +77,7 @@ impl App {
                                 },
                             );
                         if sent {
-                            self.default_ephemeral_secs = secs;
+                            self.settings.default_ephemeral_secs = secs;
                             self.persist_settings();
                         }
                     }
@@ -79,8 +86,8 @@ impl App {
         });
         paint_highlight(
             ui,
-            &mut self.settings_highlight,
-            self.motion,
+            &mut self.settings.settings_highlight,
+            self.settings.motion,
             "privacy.default_timer",
             scoped.response.rect,
             t,
@@ -288,8 +295,8 @@ impl App {
             for id in ["privacy.call_adds", "privacy.messages_row", "privacy.defense_mode"] {
                 paint_highlight(
                     ui,
-                    &mut self.settings_highlight,
-                    self.motion,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
                     id,
                     scoped.response.rect,
                     t,
@@ -331,8 +338,8 @@ impl App {
             let mut open = false;
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "privacy.blocked",
                 t,
                 &crate::i18n::t("privacy.blocked"),
@@ -363,8 +370,8 @@ impl App {
         });
         paint_highlight(
             ui,
-            &mut self.settings_highlight,
-            self.motion,
+            &mut self.settings.settings_highlight,
+            self.settings.motion,
             "privacy.lock_code",
             scoped.response.rect,
             t,
@@ -439,8 +446,8 @@ impl App {
         });
         paint_highlight(
             ui,
-            &mut self.settings_highlight,
-            self.motion,
+            &mut self.settings.settings_highlight,
+            self.settings.motion,
             "privacy.status_privacy",
             scoped.response.rect,
             t,
@@ -528,8 +535,8 @@ impl App {
                 let mut v = self.session.app_lock_enabled;
                 switch_row_hl(
                     ui,
-                    &mut self.settings_highlight,
-                    self.motion,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
                     "privacy.app_lock",
                     t,
                     &crate::i18n::t("privacy.app_lock"),
@@ -565,7 +572,7 @@ impl App {
                     self.persist_settings();
                     self.session.lock_new_entry.clear();
                     self.session.lock_form_error = None;
-                    self.notice = Some(Notice::info(crate::i18n::t("privacy.lock_set")));
+                    self.shell.notice = Some(Notice::info(crate::i18n::t("privacy.lock_set")));
                 }
             }
             Some("change") => {
@@ -586,7 +593,7 @@ impl App {
                     self.session.lock_current_entry.clear();
                     self.session.lock_new_entry.clear();
                     self.session.lock_form_error = None;
-                    self.notice = Some(Notice::info(crate::i18n::t("privacy.lock_changed")));
+                    self.shell.notice = Some(Notice::info(crate::i18n::t("privacy.lock_changed")));
                 }
             }
             Some("remove") => {
@@ -604,7 +611,7 @@ impl App {
                     self.session.lock_current_entry.clear();
                     self.session.lock_new_entry.clear();
                     self.session.lock_form_error = None;
-                    self.notice = Some(Notice::info(crate::i18n::t("privacy.lock_removed")));
+                    self.shell.notice = Some(Notice::info(crate::i18n::t("privacy.lock_removed")));
                 }
             }
             Some("lock_now") => {

@@ -787,8 +787,8 @@ impl App {
 
     pub(crate) fn draw_settings(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        self.settings_painted_frame = Some(root.ctx().cumulative_frame_nr());
-        if self.single_pane {
+        self.shell.settings_painted_frame = Some(root.ctx().cumulative_frame_nr());
+        if self.shell.single_pane {
             self.draw_settings_single_pane(root, t);
             return;
         }
@@ -799,7 +799,7 @@ impl App {
         // picked (the native landing state).
         let width = crate::state::effective_list_width(
             root.ctx().content_rect().width(),
-            self.list_panel_pref,
+            self.shell.list_panel_pref,
         );
         let panel = egui::Panel::left("settings_panel")
             .exact_size(width)
@@ -812,7 +812,7 @@ impl App {
                 self.settings_panel_body(ui, t);
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
-        if self.settings_dest_open || self.panels.settings_blocked_open {
+        if self.shell.settings_dest_open || self.panels.settings_blocked_open {
             egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
                 root,
                 |ui| {
@@ -840,7 +840,7 @@ impl App {
     /// two-step pattern the old full-screen settings used,
     /// generalized to the panel.
     fn draw_settings_single_pane(&mut self, root: &mut egui::Ui, t: core::theme::Tokens) {
-        if !self.settings_page_open {
+        if !self.shell.settings_page_open {
             egui::CentralPanel::default()
                 .frame(
                     egui::Frame::new()
@@ -858,14 +858,14 @@ impl App {
                     )
                     .clicked()
                     {
-                        self.screen = crate::state::Screen::Chats;
+                        self.shell.screen = crate::state::Screen::Chats;
                     }
                     self.settings_panel_body(ui, t);
                 });
             // A panel frame ends the page visit: clearing the
             // painted frame makes the next page frame count as
             // a reopen in draw_settings.
-            self.settings_painted_frame = None;
+            self.shell.settings_painted_frame = None;
             return;
         }
         egui::CentralPanel::default()
@@ -886,11 +886,11 @@ impl App {
                     )
                     .clicked()
                     {
-                        self.settings_page_open = false;
+                        self.shell.settings_page_open = false;
                     }
                     ui.add_space(SP_1);
                     ui.label(
-                        RichText::new(tab_label(self.settings_tab))
+                        RichText::new(tab_label(self.settings.settings_tab))
                             .font(crate::theme::semibold(19.0)),
                     );
                 });
@@ -947,12 +947,12 @@ impl App {
         crate::widgets::text_field(
             ui,
             t,
-            &mut self.settings_search,
+            &mut self.settings.settings_search,
             &crate::i18n::t("settings.panel_search"),
             ui.available_width().max(120.0),
         );
         ui.add_space(SP_2);
-        let query = self.settings_search.trim().to_lowercase();
+        let query = self.settings.settings_search.trim().to_lowercase();
         // The Log out row pins to the panel's bottom; the
         // scroll area above it takes what remains.
         let logout_h = 52.0;
@@ -968,23 +968,23 @@ impl App {
                 }
                 let rows = panel_rows_for_query(&query);
                 for row in rows {
-                    let selected = self.settings_dest_open
+                    let selected = self.shell.settings_dest_open
                         && row.tab.is_some()
-                        && row.tab == Some(self.settings_tab);
+                        && row.tab == Some(self.settings.settings_tab);
                     let dot = row.id == "help" && self.update_available();
                     if settings_panel_row(ui, t, row, selected, dot) {
                         match row.tab {
                             Some(tab) => {
-                                self.settings_tab = tab;
+                                self.settings.settings_tab = tab;
                                 // Row navigation leaves the blocked
                                 // page: it belongs to Privacy &
                                 // Security's flow, not to the panel.
                                 self.panels.settings_blocked_open = false;
-                                self.settings_dest_open = true;
+                                self.shell.settings_dest_open = true;
                                 // In single-pane mode this swaps the
                                 // panel for the page (ignored in
                                 // two-pane mode).
-                                self.settings_page_open = true;
+                                self.shell.settings_page_open = true;
                             }
                             None => {
                                 // The Profile row opens the profile
@@ -1034,7 +1034,7 @@ impl App {
         );
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && self.can_log_out()
         {
-            self.ui_confirm = Some(crate::state::UiConfirm::LogOut);
+            self.shell.ui_confirm = Some(crate::state::UiConfirm::LogOut);
         }
     }
 
@@ -1116,8 +1116,8 @@ impl App {
             t,
         );
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            self.account_menu_open = true;
-            self.account_menu_open_frame = Some(ui.ctx().cumulative_frame_nr());
+            self.shell.account_menu_open = true;
+            self.shell.account_menu_open_frame = Some(ui.ctx().cumulative_frame_nr());
         }
     }
 
@@ -1208,18 +1208,18 @@ impl App {
         // The key is compared before the page draws, and the nav
         // is drawn earlier in the same frame, so a click's first
         // frame of the new page already starts at zero.
-        let key = (self.settings_tab, self.panels.settings_blocked_open);
-        match self.anim.settings_key {
-            None => self.anim.settings_key = Some(key),
+        let key = (self.settings.settings_tab, self.panels.settings_blocked_open);
+        match self.shell.anim.settings_key {
+            None => self.shell.anim.settings_key = Some(key),
             Some(prev) if prev != key => {
-                self.anim.settings_key = Some(key);
-                self.anim.settings_fade =
+                self.shell.anim.settings_key = Some(key);
+                self.shell.anim.settings_fade =
                     Some(self.fresh_anim(crate::motion::dur::SWITCH, ui.ctx()));
             }
             _ => {}
         }
         let now = ui.ctx().input(|i| i.time);
-        let fade_p = crate::motion::Anim::drive(&mut self.anim.settings_fade, ui.ctx(), now);
+        let fade_p = crate::motion::Anim::drive(&mut self.shell.anim.settings_fade, ui.ctx(), now);
         crate::widgets::show_scroll_area(
             ui,
             "settings_page",
@@ -1242,8 +1242,8 @@ impl App {
                     // showing any other page re-arms the page's
                     // once-per-visit raise of the shortcuts
                     // dialog.
-                    if self.settings_tab != "Shortcuts" {
-                        self.shortcuts_page_seen = false;
+                    if self.settings.settings_tab != "Shortcuts" {
+                        self.shell.shortcuts_page_seen = false;
                     }
                     if self.panels.settings_blocked_open {
                         // The blocked-contacts page lives inside
@@ -1260,7 +1260,7 @@ impl App {
                         // right edge. The blocked page above is a
                         // list panel and keeps the list geometry.
                         egui::Frame::new().inner_margin(Margin::symmetric(24, 0)).show(ui, |ui| {
-                            match self.settings_tab {
+                            match self.settings.settings_tab {
                                 "Account" => self.page_account(ui, t),
                                 "Appearance" => self.page_appearance(ui, t),
                                 "Chats" => self.page_chats(ui, t),
@@ -1283,12 +1283,13 @@ impl App {
     /// single-pane mode the page replaces the category list),
     /// arm the row highlight, and clear the search field.
     pub(crate) fn open_setting(&mut self, tab: &'static str, id: &'static str, now: f64) {
-        self.settings_tab = tab;
+        self.settings.settings_tab = tab;
         self.panels.settings_blocked_open = false;
-        self.settings_dest_open = true;
-        self.settings_page_open = true;
-        self.settings_highlight = Some(SettingHighlight { id, started: now, scroll: true });
-        self.settings_search.clear();
+        self.shell.settings_dest_open = true;
+        self.shell.settings_page_open = true;
+        self.settings.settings_highlight =
+            Some(SettingHighlight { id, started: now, scroll: true });
+        self.settings.settings_search.clear();
     }
 }
 
@@ -2211,15 +2212,15 @@ mod tests {
         // here and wants the plain demo shell.
         app.session.live = None;
         app.session.live_mode = false;
-        app.settings_search = "gelap".to_owned();
+        app.settings.settings_search = "gelap".to_owned();
         app.open_setting("Appearance", "appearance.theme", 2.5);
-        assert_eq!(app.settings_tab, "Appearance");
-        assert!(app.settings_page_open);
-        let hl = app.settings_highlight.expect("the jump arms a highlight");
+        assert_eq!(app.settings.settings_tab, "Appearance");
+        assert!(app.shell.settings_page_open);
+        let hl = app.settings.settings_highlight.expect("the jump arms a highlight");
         assert_eq!(hl.id, "appearance.theme");
         assert_eq!(hl.started, 2.5);
         assert!(hl.scroll);
-        assert!(app.settings_search.is_empty(), "the search field clears after a jump");
+        assert!(app.settings.settings_search.is_empty(), "the search field clears after a jump");
     }
 
     #[test]

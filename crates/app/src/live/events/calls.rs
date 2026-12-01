@@ -44,10 +44,10 @@ pub(super) fn try_apply(
                     app.calls.active.as_ref().map(|call| call.title.clone()).unwrap_or_default();
                 let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id);
                 let settings = crate::notify::NotifySettings {
-                    messages: app.notify_messages,
-                    groups: app.notify_groups,
-                    sound: app.notify_sound,
-                    preview: app.notify_preview,
+                    messages: app.settings.notify_messages,
+                    groups: app.settings.notify_groups,
+                    sound: app.settings.notify_sound,
+                    preview: app.settings.notify_preview,
                 };
                 let req = crate::notify::NotifyRequest {
                     chat_id,
@@ -105,7 +105,7 @@ pub(super) fn try_apply(
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("call audio toggle failed: {message}");
             app.on_call_audio_failed(control);
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::CallChanged { call_id, chat_jid, phase, seconds, reason } => {
             let chat_id = jid_id(&chat_jid);
@@ -168,7 +168,7 @@ pub(super) fn try_apply(
         BackendEvent::CallLinkFailed { message } => {
             app.calls.link_busy = false;
             let message = core::crash::scrub_for_display(&message);
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::CallControlFailed { control, message } => {
             // Same discipline as CallAudioFailed: the
@@ -177,7 +177,7 @@ pub(super) fn try_apply(
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("call control failed: {message}");
             app.on_call_control_failed(control);
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::CallMissed { call_id, chat_jid, at } => {
             record_missed_call(app, &call_id, &chat_jid, at);
@@ -195,7 +195,7 @@ pub(super) fn try_apply(
                 .find(|c| c.id == jid_id(&chat_jid))
                 .map(|c| c.title.as_str())
                 .filter(|title| !title.is_empty());
-            app.notice = Some(Notice::info(match title {
+            app.shell.notice = Some(Notice::info(match title {
                 Some(title) => format!("Missed call from {title}"),
                 None => "Missed call".to_owned(),
             }));

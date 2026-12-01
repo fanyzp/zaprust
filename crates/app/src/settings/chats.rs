@@ -23,14 +23,14 @@ impl App {
         group_label(ui, t, &crate::i18n::t("chats_page.display"));
         let mut jump: Option<(&'static str, &'static str)> = None;
         settings_card(ui, t, |ui| {
-            let theme_value = match self.theme_choice {
+            let theme_value = match self.shell.theme_choice {
                 ThemeId::Auto => crate::i18n::t("chats_page.theme_system_default"),
                 choice => choice.label().to_owned(),
             };
             if nav_row(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "chats.theme",
                 t,
                 &crate::i18n::t("appearance.theme"),
@@ -41,8 +41,8 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "chats.chat_background",
                 t,
                 &crate::i18n::t("chats_page.chat_background"),
@@ -54,22 +54,22 @@ impl App {
         ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("chats_page.chat_settings"));
         settings_card(ui, t, |ui| {
-            let mut v = self.spell_check;
+            let mut v = self.settings.spell_check;
             switch_row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "chats.spell_check",
                 t,
                 &crate::i18n::t("chats_page.spell_check"),
                 &crate::i18n::t("chats_page.spell_check_caption"),
                 &mut v,
             );
-            if v != self.spell_check {
-                self.spell_check = v;
+            if v != self.settings.spell_check {
+                self.settings.spell_check = v;
                 self.persist_settings();
             }
-            if self.spell_check {
+            if self.settings.spell_check {
                 divider(ui, t);
                 ui.label(
                     egui::RichText::new(crate::i18n::t("chats_page.spell_personal"))
@@ -79,7 +79,7 @@ impl App {
                 let response = crate::widgets::text_field(
                     ui,
                     t,
-                    &mut self.spell_personal_text,
+                    &mut self.settings.spell_personal_text,
                     &crate::i18n::t("chats_page.spell_personal_hint"),
                     ui.available_width(),
                 );
@@ -89,6 +89,7 @@ impl App {
                     // sorted and deduplicated, and the live
                     // checker follows at once.
                     let mut words: Vec<String> = self
+                        .settings
                         .spell_personal_text
                         .split(|c: char| c == ',' || c.is_whitespace())
                         .map(|w| w.trim().to_owned())
@@ -96,59 +97,59 @@ impl App {
                         .collect();
                     words.sort();
                     words.dedup();
-                    self.spell_personal = words;
-                    if let Some(checker) = &mut self.spell_checker {
-                        checker.set_personal(&self.spell_personal);
+                    self.settings.spell_personal = words;
+                    if let Some(checker) = &mut self.settings.spell_checker {
+                        checker.set_personal(&self.settings.spell_personal);
                     }
                     self.persist_settings();
                 }
             }
             divider(ui, t);
-            let mut v = self.replace_emoticons;
+            let mut v = self.settings.replace_emoticons;
             switch_row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "chats.replace_emoticons",
                 t,
                 &crate::i18n::t("chats_page.replace_emoticons"),
                 &crate::i18n::t("chats_page.replace_emoticons_caption"),
                 &mut v,
             );
-            if v != self.replace_emoticons {
-                self.replace_emoticons = v;
+            if v != self.settings.replace_emoticons {
+                self.settings.replace_emoticons = v;
                 self.persist_settings();
             }
             divider(ui, t);
-            let mut v = self.enter_sends;
+            let mut v = self.settings.enter_sends;
             switch_row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "chats.enter_sends",
                 t,
                 &crate::i18n::t("chats_page.enter_sends"),
                 &crate::i18n::t("chats_page.enter_sends_caption"),
                 &mut v,
             );
-            if v != self.enter_sends {
-                self.enter_sends = v;
+            if v != self.settings.enter_sends {
+                self.settings.enter_sends = v;
                 self.persist_settings();
             }
             divider(ui, t);
-            let mut v = self.animated_autoplay;
+            let mut v = self.settings.animated_autoplay;
             switch_row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "chats.animated_autoplay",
                 t,
                 &crate::i18n::t("chats_page.animated_autoplay"),
                 &crate::i18n::t("chats_page.animated_autoplay_caption"),
                 &mut v,
             );
-            if v != self.animated_autoplay {
-                self.animated_autoplay = v;
+            if v != self.settings.animated_autoplay {
+                self.settings.animated_autoplay = v;
                 self.persist_settings();
             }
         });

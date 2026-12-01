@@ -20,7 +20,7 @@ impl App {
     /// button (or Enter in a field) submits, so the click that
     /// asked can never be the click that opens the gate.
     pub(crate) fn draw_code_prompt(&mut self, ctx: &egui::Context) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         if let Some(prompt) = &self.session.code_prompt {
             ctx.data_mut(|d| d.insert_temp(egui::Id::unique("code_prompt_snap"), prompt.clone()));
         }
@@ -28,7 +28,7 @@ impl App {
             ctx,
             "code_prompt",
             self.session.code_prompt.is_some(),
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };

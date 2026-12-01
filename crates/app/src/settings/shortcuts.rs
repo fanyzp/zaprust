@@ -17,12 +17,13 @@ impl App {
         // modal once per visit (any other page ends the visit,
         // see settings_page), and a settings-search jump to a
         // shortcut row raises it again for that visit.
-        if !self.shortcuts_page_seen {
-            self.shortcuts_page_seen = true;
-            self.shortcuts_open = true;
+        if !self.shell.shortcuts_page_seen {
+            self.shell.shortcuts_page_seen = true;
+            self.shell.shortcuts_open = true;
         }
-        if self.settings_highlight.as_ref().is_some_and(|h| h.id.starts_with("shortcut_")) {
-            self.shortcuts_open = true;
+        if self.settings.settings_highlight.as_ref().is_some_and(|h| h.id.starts_with("shortcut_"))
+        {
+            self.shell.shortcuts_open = true;
         }
         settings_card(ui, t, |ui| {
             let (rect, response) =
@@ -50,7 +51,7 @@ impl App {
                 rgb(t.text_secondary),
             );
             if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                self.shortcuts_open = true;
+                self.shell.shortcuts_open = true;
             }
         });
     }
@@ -63,7 +64,7 @@ impl App {
     /// Escape half lives in the shortcut handler, which stands
     /// down for everything else while the dialog is open.
     pub(crate) fn draw_shortcuts_dialog(&mut self, ctx: &egui::Context) {
-        if !self.shortcuts_open {
+        if !self.shell.shortcuts_open {
             return;
         }
         let t = self.tokens();
@@ -112,8 +113,8 @@ impl App {
                                 shortcut_columns(
                                     ui,
                                     t,
-                                    &mut self.settings_highlight,
-                                    self.motion,
+                                    &mut self.settings.settings_highlight,
+                                    self.settings.motion,
                                     &main,
                                 );
                                 ui.add_space(SP_4);
@@ -130,8 +131,8 @@ impl App {
                                 shortcut_columns(
                                     ui,
                                     t,
-                                    &mut self.settings_highlight,
-                                    self.motion,
+                                    &mut self.settings.settings_highlight,
+                                    self.settings.motion,
                                     &calls,
                                 );
                             });
@@ -151,7 +152,7 @@ impl App {
                     });
             });
         if close {
-            self.shortcuts_open = false;
+            self.shell.shortcuts_open = false;
         }
     }
 }

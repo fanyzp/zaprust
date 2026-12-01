@@ -278,7 +278,7 @@ impl crate::state::App {
     /// the code passes, so this raises the prompt (the entry
     /// form, or the create form when no code exists yet).
     pub(crate) fn request_locked_folder(&mut self) {
-        self.screen = crate::state::Screen::Locked;
+        self.shell.screen = crate::state::Screen::Locked;
         self.chatlist.filter = core::filter::ChatFilter::Locked;
         if !self.session.folder_unlocked {
             self.open_code_prompt(if self.session.lock_code.is_some() {
@@ -505,7 +505,7 @@ impl crate::state::App {
                 return;
             }
             self.conversation.pending_clears.insert(chat_id, keep_starred);
-            self.notice = Some(Notice::busy(crate::i18n::t("notice.clearing_chat")));
+            self.shell.notice = Some(Notice::busy(crate::i18n::t("notice.clearing_chat")));
         } else if !self.session.live_mode {
             // Demo mode: the chat's messages live in the model
             // itself; the same keep-starred rule applies.
@@ -532,7 +532,7 @@ impl crate::state::App {
                 return;
             }
             self.conversation.pending_chat_deletes.insert(chat_id);
-            self.notice = Some(Notice::busy(crate::i18n::t("notice.deleting_chat")));
+            self.shell.notice = Some(Notice::busy(crate::i18n::t("notice.deleting_chat")));
         } else if self.session.live_mode {
             // A live session whose address book does not know
             // this chat: nothing to delete against, and no
@@ -647,7 +647,8 @@ impl crate::state::App {
                     // send_backend_outcome set must stand: no
                     // event can arrive to clear a Busy for a
                     // command that never left.
-                    self.notice = Some(Notice::busy(crate::i18n::t("notice.sending_contact")));
+                    self.shell.notice =
+                        Some(Notice::busy(crate::i18n::t("notice.sending_contact")));
                 }
             }
         } else if !self.session.live_mode {
@@ -1755,7 +1756,7 @@ mod channel_tests {
             other => panic!("expected the poll, got {other:?}"),
         }
         assert_eq!(
-            app.notice.as_ref().map(|n| n.kind),
+            app.shell.notice.as_ref().map(|n| n.kind),
             Some(crate::state::NoticeKind::Error),
             "the failure reaches the banner"
         );
@@ -1944,20 +1945,20 @@ mod channel_tests {
             "enter_sends": false,
         });
         app.apply_settings_document(&doc);
-        assert!(!app.enter_sends, "the keys this build knows still apply");
-        assert!(!app.spell_check, "the pre-removal spell choice applies again");
-        assert_eq!(app.spell_personal, ["whatsheaven", "folk"]);
-        assert_eq!(app.spell_personal_text, "whatsheaven, folk");
+        assert!(!app.settings.enter_sends, "the keys this build knows still apply");
+        assert!(!app.settings.spell_check, "the pre-removal spell choice applies again");
+        assert_eq!(app.settings.spell_personal, ["whatsheaven", "folk"]);
+        assert_eq!(app.settings.spell_personal_text, "whatsheaven, folk");
         let saved = app.settings_json();
         assert_eq!(saved["spell_check"], serde_json::json!(false));
         assert_eq!(saved["spell_personal"], serde_json::json!(["whatsheaven", "folk"]));
         // The removal-era document: no spell keys at all.
         let (mut fresh, _tx2, _ctx2, _rx2) = live_app();
         fresh.apply_settings_document(&serde_json::json!({ "enter_sends": false }));
-        assert!(fresh.spell_check, "an absent spell key defaults to on");
-        assert!(fresh.spell_personal.is_empty());
-        assert!(fresh.replace_emoticons, "an absent emoticon key defaults to on");
-        assert!(fresh.animated_autoplay, "an absent autoplay key defaults to on");
+        assert!(fresh.settings.spell_check, "an absent spell key defaults to on");
+        assert!(fresh.settings.spell_personal.is_empty());
+        assert!(fresh.settings.replace_emoticons, "an absent emoticon key defaults to on");
+        assert!(fresh.settings.animated_autoplay, "an absent autoplay key defaults to on");
         let saved = fresh.settings_json();
         assert_eq!(saved["spell_check"], serde_json::json!(true));
         assert_eq!(saved["replace_emoticons"], serde_json::json!(true));

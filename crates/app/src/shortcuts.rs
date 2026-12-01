@@ -431,14 +431,14 @@ impl App {
     /// before the screens draw, and never while the app is
     /// locked (the shell draws the lock screen instead).
     pub(crate) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.session.code_prompt.is_some() || self.ui_confirm.is_some() {
+        if self.session.code_prompt.is_some() || self.shell.ui_confirm.is_some() {
             return;
         }
         // The shortcuts dialog is modal: while it stands, the
         // only key it answers is Escape, which closes it.
-        if self.shortcuts_open {
+        if self.shell.shortcuts_open {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-                self.shortcuts_open = false;
+                self.shell.shortcuts_open = false;
             }
             return;
         }
@@ -465,7 +465,7 @@ impl App {
                 // Escape closes the open chat only when no
                 // surface above the conversation is standing:
                 // those surfaces answer Escape themselves.
-                if self.conversation_open
+                if self.shell.conversation_open
                     && self.calls.active.is_none()
                     && !self.conversation.picker.open
                     && !self.conversation.composer.rich_menu_open
@@ -477,7 +477,7 @@ impl App {
                     && self.media.viewing_photo.is_none()
                     && self.panels.business.label_picker.is_none()
                 {
-                    self.conversation_open = false;
+                    self.shell.conversation_open = false;
                 }
             }
             ShortcutAction::ToggleArchive => {
@@ -531,29 +531,29 @@ impl App {
                 // id the chat list draws it under. The request
                 // is made before the screens draw this frame, so
                 // the field takes focus in this same pass.
-                self.screen = crate::state::Screen::Chats;
-                self.conversation_open = false;
+                self.shell.screen = crate::state::Screen::Chats;
+                self.shell.conversation_open = false;
                 ctx.memory_mut(|m| m.request_focus(egui::Id::unique("chat_search")));
             }
             ShortcutAction::SearchChat => {
-                if self.conversation_open {
+                if self.shell.conversation_open {
                     self.conversation.chat_search.open = true;
                     self.conversation.chat_search.focus_armed = true;
                 }
             }
             ShortcutAction::OpenSettings => {
-                self.screen = crate::state::Screen::Settings;
+                self.shell.screen = crate::state::Screen::Settings;
             }
             ShortcutAction::ProfileAbout => {
                 self.open_my_profile();
             }
             ShortcutAction::ChatInfo => {
-                if self.conversation_open {
+                if self.shell.conversation_open {
                     self.panels.profile_open = true;
                 }
             }
             ShortcutAction::AttachOptions => {
-                if self.conversation_open {
+                if self.shell.conversation_open {
                     if self.conversation.composer.rich_menu_open {
                         self.conversation.composer.rich_menu_open = false;
                     } else {
@@ -563,12 +563,12 @@ impl App {
                 }
             }
             ShortcutAction::EmojiPanel => {
-                if self.conversation_open {
+                if self.shell.conversation_open {
                     self.open_picker_tab("emoji");
                 }
             }
             ShortcutAction::StickerPanel => {
-                if self.conversation_open {
+                if self.shell.conversation_open {
                     self.open_picker_tab(stickers::TAB_ID);
                 }
             }
@@ -583,13 +583,13 @@ impl App {
                 }
             }
             ShortcutAction::SendPtt => {
-                if self.recorder.is_some() {
+                if self.media.recorder.is_some() {
                     let mut engaged = false;
                     self.finish_recording(&mut engaged);
                 }
             }
             ShortcutAction::EditLastMessage => {
-                if self.conversation_open {
+                if self.shell.conversation_open {
                     let last_own = self
                         .conversation
                         .conversation

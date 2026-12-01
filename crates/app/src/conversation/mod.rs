@@ -131,7 +131,7 @@ impl App {
             ctx,
             "header_menu",
             self.chatlist.header_menu_open,
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
@@ -395,7 +395,7 @@ impl App {
                 close = true;
             }
             Some("unfollow") => {
-                self.ui_confirm = Some(crate::state::UiConfirm::UnfollowChannel {
+                self.shell.ui_confirm = Some(crate::state::UiConfirm::UnfollowChannel {
                     chat_id: chat.id,
                     name: chat.title.clone(),
                 });
@@ -416,7 +416,7 @@ impl App {
             }
             Some("disappearing") => {
                 self.panels.profile_open = true;
-                self.disappearing_open = true;
+                self.shell.disappearing_open = true;
                 close = true;
             }
             Some("favorite") => {
@@ -424,7 +424,7 @@ impl App {
                 close = true;
             }
             Some("closechat") => {
-                self.conversation_open = false;
+                self.shell.conversation_open = false;
                 close = true;
             }
             Some("calllink") => {
@@ -454,15 +454,15 @@ impl App {
                 close = true;
             }
             Some("clear") => {
-                self.clear_keep_starred = true;
-                self.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
+                self.shell.clear_keep_starred = true;
+                self.shell.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
                     chat_id: chat.id,
                     name: chat.title.clone(),
                 });
                 close = true;
             }
             Some("delete") => {
-                self.ui_confirm = Some(crate::state::UiConfirm::DeleteChat {
+                self.shell.ui_confirm = Some(crate::state::UiConfirm::DeleteChat {
                     chat_id: chat.id,
                     name: chat.title.clone(),
                 });
@@ -813,11 +813,12 @@ impl App {
         let mut pending_actions: Vec<BubbleAction> = Vec::new();
         let chat = self.selected().clone();
         // Motion: a short fade covers the switch between chats.
-        if self.anim.chat_fade_pending {
-            self.anim.chat_fade_pending = false;
-            self.anim.chat_fade = Some(self.fresh_anim(crate::motion::dur::SWITCH, root.ctx()));
+        if self.shell.anim.chat_fade_pending {
+            self.shell.anim.chat_fade_pending = false;
+            self.shell.anim.chat_fade =
+                Some(self.fresh_anim(crate::motion::dur::SWITCH, root.ctx()));
         }
-        let switch_p = crate::motion::Anim::drive(&mut self.anim.chat_fade, root.ctx(), now);
+        let switch_p = crate::motion::Anim::drive(&mut self.shell.anim.chat_fade, root.ctx(), now);
         // Read-by-action engagement detected during this draw
         // (scroll to the newest messages, composer use, a sent
         // reply). Flushed after the panel; see live.rs.
@@ -834,7 +835,7 @@ impl App {
         // the conversation column keeps a usable share instead
         // of being squeezed to a sliver.
         let dock_target = if self.panels.profile_open {
-            if self.single_pane {
+            if self.shell.single_pane {
                 // Single-pane: the dock is the only thing on
                 // screen, so it takes the whole content width
                 // instead of squeezing the conversation beside it.
@@ -845,7 +846,7 @@ impl App {
         } else {
             0.0
         };
-        let dock_secs = (self.motion.duration(crate::motion::dur::SLIDE) / 1000.0) as f32;
+        let dock_secs = (self.settings.motion.duration(crate::motion::dur::SLIDE) / 1000.0) as f32;
         let dock_w = crate::anim::scalar(root, "profile_dock_w", dock_target, dock_secs);
         if dock_w > 0.5 {
             let dock_exiting = !self.panels.profile_open;
@@ -896,7 +897,7 @@ impl App {
                             // chat was entered through a community
                             // home: that one leads back to the
                             // home, whose own back reaches the list.
-                            if self.single_pane
+                            if self.shell.single_pane
                                 && self.panels.community_origin.is_none()
                                 && crate::widgets::icon_button(
                                     ui,
@@ -908,7 +909,7 @@ impl App {
                                 )
                                 .clicked()
                             {
-                                self.conversation_open = false;
+                                self.shell.conversation_open = false;
                             }
                             // Entered through a community home:
                             // a way back to it, offered while the
@@ -1247,7 +1248,8 @@ impl App {
     /// crash mid-write cannot leave a truncated export behind.
     pub(crate) fn export_current_chat(&mut self) {
         if self.session.export_rx.is_some() {
-            self.notice = Some(Notice::info(crate::i18n::t("export.already_running").to_owned()));
+            self.shell.notice =
+                Some(Notice::info(crate::i18n::t("export.already_running").to_owned()));
             return;
         }
         let chat = self.selected().clone();
@@ -1279,9 +1281,10 @@ impl App {
                 // The write runs on its worker; until its result
                 // lands in the poll, the export reads as in
                 // flight instead of as silence.
-                self.notice = Some(Notice::busy(crate::i18n::t("export.exporting").to_owned()));
+                self.shell.notice =
+                    Some(Notice::busy(crate::i18n::t("export.exporting").to_owned()));
             }
-            Err(e) => self.notice = Some(Notice::error(format!("Export failed: {e}"))),
+            Err(e) => self.shell.notice = Some(Notice::error(format!("Export failed: {e}"))),
         }
     }
 
@@ -1300,7 +1303,7 @@ impl App {
             || self.session.zip_export_rx.is_some()
             || self.session.zip_gather.is_some()
         {
-            self.notice = Some(Notice::info("An export is already in progress.".to_owned()));
+            self.shell.notice = Some(Notice::info("An export is already in progress.".to_owned()));
             return;
         }
         let chat = self.selected().clone();
@@ -1370,7 +1373,7 @@ impl App {
             waiting: None,
             wait_started: 0.0,
         };
-        self.notice = Some(Notice::busy("Exporting chat with media…".to_owned()));
+        self.shell.notice = Some(Notice::busy("Exporting chat with media…".to_owned()));
         if self.session.live_mode {
             self.session.zip_gather = Some(gather);
         } else {

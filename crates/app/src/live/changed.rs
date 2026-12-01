@@ -1207,7 +1207,7 @@ mod star_pin_tests {
     }
 
     pub(super) fn notice_kind(app: &App) -> Option<crate::state::NoticeKind> {
-        app.notice.as_ref().map(|n| n.kind)
+        app.shell.notice.as_ref().map(|n| n.kind)
     }
 
     pub(super) fn mirror_flag(app: &App, chat_id: u64, mid: u64, pin: bool) -> bool {
@@ -1459,7 +1459,7 @@ mod star_pin_tests {
         let _ = sent_commands(&cmd_rx);
         app.request_delete_message(mid, true);
         assert_eq!(
-            app.ui_confirm,
+            app.shell.ui_confirm,
             Some(crate::state::UiConfirm::DeleteMessageEveryone { msg_id: mid }),
             "the ask parks the everyone confirmation"
         );
@@ -1469,7 +1469,7 @@ mod star_pin_tests {
         );
         assert!(sent_commands(&cmd_rx).is_empty(), "no command leaves before the confirm");
         app.execute_ui_confirm(&ctx);
-        assert!(app.ui_confirm.is_none(), "the confirmation is consumed");
+        assert!(app.shell.ui_confirm.is_none(), "the confirmation is consumed");
         assert!(
             app.conversation.conversation.iter().find(|m| m.id == mid).is_some_and(|m| m.deleted),
             "the confirm performs the deletion"
@@ -1495,7 +1495,7 @@ mod star_pin_tests {
         let _ = sent_commands(&cmd_rx);
         app.request_delete_message(mid, false);
         assert_eq!(
-            app.ui_confirm,
+            app.shell.ui_confirm,
             Some(crate::state::UiConfirm::DeleteMessageForMe { msg_id: mid }),
             "the ask parks the for-me confirmation"
         );
@@ -1841,16 +1841,16 @@ mod star_pin_tests {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         let _mid = open_message(&mut app, &tx, &ctx, alice_dm_message());
         let chat_id = jid_id(DM_JID);
-        app.notice = None;
+        app.shell.notice = None;
         app.toggle_block_contact(chat_id);
         assert!(app.session.blocked_chats.contains(&chat_id), "the set flips at once");
-        assert!(app.notice.is_none(), "no success is claimed before the server answers");
+        assert!(app.shell.notice.is_none(), "no success is claimed before the server answers");
         tx.send(BackendEvent::Blocklist(vec![DM_JID.to_owned()])).unwrap();
         drain_all(&mut app, &ctx);
         assert!(
             app.notice_str() == Some("Contact blocked."),
             "the confirmation speaks the success: {:?}",
-            app.notice
+            app.shell.notice
         );
         // Unblock, then fail it: the contact stays blocked.
         app.toggle_block_contact(chat_id);
@@ -1879,14 +1879,14 @@ mod star_pin_tests {
         let old_title = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().title.clone();
         app.panels.group_subject_edit = "Renamed Group".to_owned();
         app.panels.group_desc_edit = String::new();
-        app.notice = None;
+        app.shell.notice = None;
         app.save_group_info(chat_id);
         assert_eq!(
             app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().title,
             old_title,
             "the title does not move at click time"
         );
-        assert!(app.notice.is_none(), "nothing is claimed at click time");
+        assert!(app.shell.notice.is_none(), "nothing is claimed at click time");
         tx.send(BackendEvent::GroupInfoFailed {
             chat_jid: GROUP_JID.to_owned(),
             message: "Saving the group info failed: connection lost".to_owned(),
@@ -2421,12 +2421,12 @@ mod star_pin_tests {
         app.report_chat(chat_id);
         assert!(
             matches!(
-                app.ui_confirm,
+                app.shell.ui_confirm,
                 Some(crate::state::UiConfirm::ReportSpam { chat_id: c, msg_id: m, .. })
                     if c == chat_id && m == mid
             ),
             "the confirmation names the latest incoming message: {:?}",
-            app.ui_confirm.as_ref().map(|_| "other")
+            app.shell.ui_confirm.as_ref().map(|_| "other")
         );
         // A chat with no incoming message: an honest refusal,
         // no modal that could only fail.
@@ -2436,7 +2436,7 @@ mod star_pin_tests {
         mine.from_me = true;
         let _ = open_message(&mut app2, &tx2, &ctx2, mine);
         app2.report_chat(chat_id);
-        assert!(app2.ui_confirm.is_none(), "no confirmation opens");
+        assert!(app2.shell.ui_confirm.is_none(), "no confirmation opens");
         assert!(
             notice_kind(&app2) == Some(crate::state::NoticeKind::Error),
             "the refusal is spoken"

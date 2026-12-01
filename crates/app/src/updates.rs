@@ -95,7 +95,7 @@ impl App {
     /// portrait bottom bar's second tab lands here too).
     pub(crate) fn draw_updates(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        if self.single_pane {
+        if self.shell.single_pane {
             egui::CentralPanel::default()
                 .frame(
                     egui::Frame::new()
@@ -303,11 +303,11 @@ impl App {
         if header_privacy {
             // Status privacy lives on the Settings privacy
             // page: land there, not on the Settings root.
-            self.screen = crate::state::Screen::Settings;
-            self.settings_tab = "Privacy & Security";
-            self.settings_page_open = true;
-            self.settings_dest_open = true;
-            self.conversation_open = false;
+            self.shell.screen = crate::state::Screen::Settings;
+            self.settings.settings_tab = "Privacy & Security";
+            self.shell.settings_page_open = true;
+            self.shell.settings_dest_open = true;
+            self.shell.conversation_open = false;
         }
         ui.add_space(SP_2);
         // The My Status row: my avatar with the add badge, the
@@ -920,7 +920,7 @@ impl App {
         if self.panels.updates.viewed.contains(&status.id) {
             return;
         }
-        if self.session.live.is_some() && self.read_receipts {
+        if self.session.live.is_some() && self.settings.read_receipts {
             // The viewed mark is spent only once the receipt
             // has left, so a failed dispatch can be retried on
             // a later opening instead of stranding the view.
@@ -1035,7 +1035,7 @@ impl App {
         self.panels.updates.draft.clear();
         self.panels.updates.staged = None;
         self.panels.updates.error = None;
-        self.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
+        self.shell.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
     }
 
     /// A media post landed (the backend's
@@ -1052,7 +1052,7 @@ impl App {
         self.panels.updates.draft.clear();
         self.panels.updates.staged = None;
         self.panels.updates.error = None;
-        self.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
+        self.shell.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
     }
 
     /// A live status post failed (the backend's
@@ -1085,7 +1085,7 @@ impl App {
             viewer.deleting = false;
             viewer.error = None;
         }
-        self.notice = Some(Notice::info(crate::i18n::t("updates.deleted")));
+        self.shell.notice = Some(Notice::info(crate::i18n::t("updates.deleted")));
     }
 
     /// A delete failed (the backend's `StatusDeleteFailed`):
@@ -1098,7 +1098,7 @@ impl App {
             viewer.deleting = false;
             viewer.error = Some(crate::live::human_error(&message));
         } else {
-            self.notice = Some(Notice::error(crate::live::human_error(&message)));
+            self.shell.notice = Some(Notice::error(crate::live::human_error(&message)));
         }
     }
 
@@ -1308,7 +1308,7 @@ impl App {
         self.panels.updates.posting = false;
         self.panels.updates.composer_open = false;
         self.panels.updates.draft.clear();
-        self.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
+        self.shell.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
     }
 
     /// The account's status contacts: the saved contacts the
@@ -1505,7 +1505,7 @@ impl App {
             // The success words only when the command
             // actually left; on a dispatch failure the
             // error notice stands.
-            self.notice = Some(Notice::info(crate::i18n::t("updates.reply_sent")));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("updates.reply_sent")));
         }
     }
 
@@ -1704,7 +1704,7 @@ impl App {
             ctx,
             "status_composer",
             self.panels.updates.composer_open,
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
@@ -1896,7 +1896,7 @@ impl App {
             ctx,
             "status_viewer",
             self.panels.updates.viewer.is_some(),
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
@@ -2423,7 +2423,7 @@ impl App {
             self.react_to_status(&status, &emoji);
         }
         if ask_delete {
-            self.ui_confirm =
+            self.shell.ui_confirm =
                 Some(crate::state::UiConfirm::DeleteStatus { message_id: status.id.clone() });
         }
         if toggle_viewers {
@@ -2543,7 +2543,7 @@ mod tests {
         // here (the calls tests' pattern).
         let mut app = App::new(Args::parse(), ctx);
         app.session.live = None;
-        app.screen = Screen::Updates;
+        app.shell.screen = Screen::Updates;
         app
     }
 

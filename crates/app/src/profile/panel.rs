@@ -144,7 +144,7 @@ impl App {
             // flags stage the gallery.
             if matches!(self.panels.profile_form_for, Some(prev) if prev != chat.id) {
                 self.panels.gallery_section = None;
-                self.disappearing_open = false;
+                self.shell.disappearing_open = false;
             }
             self.panels.profile_form_for = Some(chat.id);
             self.panels.group_subject_edit = chat.title.clone();
@@ -336,8 +336,9 @@ impl App {
             && user_id_line
                 .as_deref()
                 .is_some_and(|jid| self.panels.business.catalog_open_for.as_deref() == Some(jid));
-        let takeover =
-            catalog_takeover || self.disappearing_open || self.panels.gallery_section.is_some();
+        let takeover = catalog_takeover
+            || self.shell.disappearing_open
+            || self.panels.gallery_section.is_some();
         // The header row is allocated at a fixed height (the
         // buttons' 28 px): a bare `with_layout` would hand the
         // child the panel's whole remaining rect and centre the
@@ -398,15 +399,17 @@ impl App {
         // unless the confirmation modal is up: there Escape
         // belongs to the modal (it cancels the action, and the
         // dock stays where it was).
-        if !exiting && self.ui_confirm.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        if !exiting
+            && self.shell.ui_confirm.is_none()
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
         {
             // With the gallery open, Escape steps back to the
             // profile first; only the profile's Escape closes
             // the dock.
             if self.panels.business.catalog_open_for.is_some() {
                 self.panels.business.catalog_open_for = None;
-            } else if self.disappearing_open {
-                self.disappearing_open = false;
+            } else if self.shell.disappearing_open {
+                self.shell.disappearing_open = false;
             } else if self.panels.gallery_section.is_some() {
                 self.panels.gallery_section = None;
             } else if self.panels.profile_verify {
@@ -442,7 +445,7 @@ impl App {
                         }
                     }
                 }
-                if self.disappearing_open {
+                if self.shell.disappearing_open {
                     // The disappearing-messages panel takes the
                     // dock body over, like the gallery; its back
                     // row returns to the profile.
@@ -792,7 +795,7 @@ impl App {
                                                 )
                                                 .clicked()
                                             {
-                                                self.ui_confirm =
+                                                self.shell.ui_confirm =
                                                     Some(UiConfirm::RemoveGroupPhoto {
                                                         chat_id: chat.id,
                                                         name: chat.title.clone(),
@@ -968,7 +971,7 @@ impl App {
                                                 .clicked()
                                                 {
                                                     ui.ctx().copy_text(link.clone());
-                                                    self.notice = Some(Notice::info(
+                                                    self.shell.notice = Some(Notice::info(
                                                         crate::i18n::t("profile.link_copied"),
                                                     ));
                                                 }
@@ -1612,7 +1615,7 @@ impl App {
                                         self.group_participant_op(chat.id, Some(address), op);
                                     }
                                     Some(MemberAction::Remove(address, name)) => {
-                                        self.ui_confirm = Some(UiConfirm::RemoveMember {
+                                        self.shell.ui_confirm = Some(UiConfirm::RemoveMember {
                                             chat_id: chat.id,
                                             address,
                                             name,
@@ -1661,7 +1664,7 @@ impl App {
                                                 !self.panels.add_member_open;
                                             self.panels.add_participant_input.clear();
                                         } else {
-                                            self.notice = Some(Notice::info(crate::i18n::t(
+                                            self.shell.notice = Some(Notice::info(crate::i18n::t(
                                                 "profile.add_member_caption",
                                             )));
                                         }
@@ -1750,7 +1753,7 @@ impl App {
             return;
         }
         if disappearing_actions.back {
-            self.disappearing_open = false;
+            self.shell.disappearing_open = false;
         }
         if let Some(secs) = disappearing_actions.pick {
             self.set_disappearing_timer(chat.id, secs);
@@ -1759,9 +1762,9 @@ impl App {
             // The footer's link lands on the default-timer row
             // of Settings > Privacy & Security, the real
             // account default this panel's footer names.
-            self.disappearing_open = false;
+            self.shell.disappearing_open = false;
             self.panels.profile_open = false;
-            self.screen = crate::state::Screen::Settings;
+            self.shell.screen = crate::state::Screen::Settings;
             self.open_setting("Privacy & Security", "privacy.default_timer", ctx.input(|i| i.time));
         }
         if gallery_actions.back {
@@ -1794,7 +1797,7 @@ impl App {
             self.panels.profile_verify = true;
         }
         if intents.open_starred {
-            self.screen = crate::state::Screen::Starred;
+            self.shell.screen = crate::state::Screen::Starred;
             close = true;
         }
         if intents.toggle_favorite {
@@ -1804,15 +1807,15 @@ impl App {
             self.request_lock_chat(chat.id, !chat.locked);
         }
         if intents.clear_chat {
-            self.ui_confirm =
+            self.shell.ui_confirm =
                 Some(UiConfirm::ClearChat { chat_id: chat.id, name: chat.title.clone() });
         }
         if intents.delete_chat {
-            self.ui_confirm =
+            self.shell.ui_confirm =
                 Some(UiConfirm::DeleteChat { chat_id: chat.id, name: chat.title.clone() });
         }
         if intents.exit_group {
-            self.ui_confirm =
+            self.shell.ui_confirm =
                 Some(UiConfirm::LeaveGroup { chat_id: chat.id, name: chat.title.clone() });
         }
         if let Some(secs) = intents.ephemeral_pick {
@@ -1851,10 +1854,11 @@ impl App {
                 match std::fs::read(&path) {
                     Ok(bytes) => match super::my_profile::prepare_profile_jpeg(&bytes) {
                         Ok(jpeg) => self.set_group_picture(chat.id, Some(jpeg)),
-                        Err(e) => self.notice = Some(Notice::error(e)),
+                        Err(e) => self.shell.notice = Some(Notice::error(e)),
                     },
                     Err(e) => {
-                        self.notice = Some(Notice::error(format!("Could not read that file: {e}")));
+                        self.shell.notice =
+                            Some(Notice::error(format!("Could not read that file: {e}")));
                     }
                 }
             }
@@ -1884,7 +1888,7 @@ impl App {
             self.panels.profile_open = false;
             self.panels.business.catalog_open_for = None;
             self.panels.gallery_section = None;
-            self.disappearing_open = false;
+            self.shell.disappearing_open = false;
             self.panels.profile_form_for = None;
             self.panels.groups.members_requested.remove(&chat.id);
             if let Some(jid) = self.live_jid(chat.id) {
@@ -2073,7 +2077,7 @@ impl App {
         {
             return;
         }
-        self.notice = Some(Notice::busy(crate::i18n::t(if removing {
+        self.shell.notice = Some(Notice::busy(crate::i18n::t(if removing {
             "profile.group_picture_removing"
         } else {
             "profile.group_picture_updating"
@@ -2093,7 +2097,8 @@ impl App {
         };
         let target = address.unwrap_or_else(|| self.panels.add_participant_input.trim().to_owned());
         if target.is_empty() {
-            self.notice = Some(Notice::info("Type a phone number or address first.".to_owned()));
+            self.shell.notice =
+                Some(Notice::info("Type a phone number or address first.".to_owned()));
             return;
         }
         let is_add = matches!(op, backend::ParticipantOp::Add);
@@ -2120,7 +2125,8 @@ impl App {
                 }) {
                     self.panels.groups.participant_add_awaiting = Some((chat_id, target));
                     self.panels.groups.live_members.remove(&chat_id);
-                    self.notice = Some(Notice::busy(crate::i18n::t("notice.updating_members")));
+                    self.shell.notice =
+                        Some(Notice::busy(crate::i18n::t("notice.updating_members")));
                 }
             }
             return;
@@ -2153,7 +2159,7 @@ impl App {
             self.panels.groups.participant_add_awaiting = Some((chat_id, target));
         }
         self.panels.groups.live_members.remove(&chat_id);
-        self.notice = Some(Notice::busy(crate::i18n::t("notice.updating_members")));
+        self.shell.notice = Some(Notice::busy(crate::i18n::t("notice.updating_members")));
     }
 
     /// The shareable history records for a group, from this
@@ -2267,7 +2273,7 @@ impl App {
             }
         }
         if self.session.live.is_none() {
-            self.notice = Some(Notice::info("You left the group.".to_owned()));
+            self.shell.notice = Some(Notice::info("You left the group.".to_owned()));
         }
     }
 
@@ -2285,7 +2291,8 @@ impl App {
     /// said.
     pub(crate) fn report_chat(&mut self, chat_id: u64) {
         if self.session.live.is_none() {
-            self.notice = Some(Notice::error(crate::i18n::t("notice.report_needs_connection")));
+            self.shell.notice =
+                Some(Notice::error(crate::i18n::t("notice.report_needs_connection")));
             return;
         }
         let candidate = self
@@ -2296,7 +2303,7 @@ impl App {
             .and_then(|msgs| msgs.iter().rev().find(|(_, m)| m.sender.is_some()).map(|(_, m)| m.id))
             .filter(|id| self.session.protocol_ids.contains_key(id));
         let Some(msg_id) = candidate else {
-            self.notice = Some(Notice::error(crate::i18n::t("notice.report_unavailable")));
+            self.shell.notice = Some(Notice::error(crate::i18n::t("notice.report_unavailable")));
             return;
         };
         let name = self
@@ -2306,7 +2313,7 @@ impl App {
             .find(|c| c.id == chat_id)
             .map(|c| c.title.clone())
             .unwrap_or_else(|| "this contact".to_owned());
-        self.ui_confirm = Some(crate::state::UiConfirm::ReportSpam { chat_id, msg_id, name });
+        self.shell.ui_confirm = Some(crate::state::UiConfirm::ReportSpam { chat_id, msg_id, name });
     }
 
     /// Blocks/unblocks a DM contact: local state plus the backend
@@ -2346,7 +2353,7 @@ impl App {
         // backend's connect-time blocklist fetch.
         self.persist_blocked_chats();
         if !sent {
-            self.notice = Some(Notice::info(if now_blocked {
+            self.shell.notice = Some(Notice::info(if now_blocked {
                 "Contact blocked.".to_owned()
             } else {
                 "Contact unblocked.".to_owned()

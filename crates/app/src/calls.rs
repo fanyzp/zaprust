@@ -530,7 +530,7 @@ impl App {
     /// Portrait mode draws the phone slice instead (see
     /// [`App::draw_calls_panel_portrait`]).
     pub(crate) fn draw_calls_panel(&mut self, root: &mut egui::Ui) {
-        if self.portrait {
+        if self.shell.portrait {
             self.draw_calls_panel_portrait(root);
             return;
         }
@@ -754,7 +754,7 @@ impl App {
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         // The encryption note at the foot of the Calls panel,
         // in its calls variant (NUI-9).
-        if !self.single_pane {
+        if !self.shell.single_pane {
             crate::empty_states::paint_panel_e2ee_footer(
                 root,
                 panel.response.rect,
@@ -922,10 +922,13 @@ impl App {
     /// pointer is over it, never at rest. Works in both modes
     /// because it lists chats, not call history.
     fn draw_call_picker(&mut self, ctx: &egui::Context, panel_rect: egui::Rect) {
-        let t = self.tokens;
-        let Some(p) =
-            crate::anim::popup_phase(ctx, "call_picker", self.calls.picker_open, self.motion)
-        else {
+        let t = self.shell.tokens;
+        let Some(p) = crate::anim::popup_phase(
+            ctx,
+            "call_picker",
+            self.calls.picker_open,
+            self.settings.motion,
+        ) else {
             return;
         };
         let exiting = !self.calls.picker_open;
@@ -1146,7 +1149,7 @@ impl App {
             // Already selected is not already presented: in
             // single-pane the conversation pane appears only when
             // a selection path opens it.
-            self.conversation_open = true;
+            self.shell.conversation_open = true;
             return;
         }
         if !self.session.live_mode {
@@ -1198,7 +1201,7 @@ impl App {
     }
 
     fn draw_link_create_dialog(&mut self, ctx: &egui::Context) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let mut close = false;
         let mut create = false;
         let mut copy: Option<String> = None;
@@ -1338,7 +1341,7 @@ impl App {
     }
 
     fn draw_link_join_dialog(&mut self, ctx: &egui::Context) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let mut close = false;
         let mut preview = false;
         let mut join: Option<(String, bool)> = None;
@@ -1786,11 +1789,11 @@ mod tests {
         app.session.live_mode = false;
         app.chatlist.chats = core::model::demo_chats();
         app.chatlist.selected_chat = 2;
-        app.notice = None;
+        app.shell.notice = None;
         app.call_chat(4, CallKind::Voice);
         assert_eq!(app.chatlist.selected_chat, 4);
         assert!(app.calls.active.is_none(), "no call is simulated in demo mode");
-        assert!(app.notice.is_none(), "no notice claims a call happened");
+        assert!(app.shell.notice.is_none(), "no notice claims a call happened");
     }
 
     /// Whether any painted shape in the frame is a mesh
@@ -1868,7 +1871,7 @@ mod tests {
         // A real live session, not the fake backend's test
         // mode: demo fixtures may not stand in as content.
         app.session.live.as_mut().unwrap().fake = false;
-        app.portrait = false;
+        app.shell.portrait = false;
         app.session
             .live
             .as_mut()
@@ -1896,7 +1899,7 @@ mod tests {
         let mut app = App::new(Args::parse(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        app.portrait = false;
+        app.shell.portrait = false;
         app.chatlist.chats = core::model::demo_chats();
         app.calls.entries = super::demo_call_log(1_700_000_000);
         let photo =

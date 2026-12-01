@@ -214,3 +214,91 @@ the store, and the clock are not root fields: they live inside
 | `app.community_link_picker_open` | `app.panels.community_link_picker_open` |
 | `app.community_subgroup_name` | `app.panels.community_subgroup_name` |
 | `app.starred_memo` | `app.panels.starred_memo` |
+
+## Step 3c (landed): calls, settings, media, shell
+
+### `app.settings` (SettingsState, `crates/app/src/state/settings.rs`)
+
+| Old path | New path |
+|---|---|
+| `app.settings_search` | `app.settings.settings_search` |
+| `app.settings_highlight` | `app.settings.settings_highlight` |
+| `app.zoom_percent` | `app.settings.zoom_percent` |
+| `app.enter_sends` | `app.settings.enter_sends` |
+| `app.spell_check` | `app.settings.spell_check` |
+| `app.spell_personal` | `app.settings.spell_personal` |
+| `app.spell_personal_text` | `app.settings.spell_personal_text` |
+| `app.spell_checker` | `app.settings.spell_checker` |
+| `app.spell_names_chat` | `app.settings.spell_names_chat` |
+| `app.replace_emoticons` | `app.settings.replace_emoticons` |
+| `app.animated_autoplay` | `app.settings.animated_autoplay` |
+| `app.settings_tab` | `app.settings.settings_tab` |
+| `app.notify_messages` | `app.settings.notify_messages` |
+| `app.notify_groups` | `app.settings.notify_groups` |
+| `app.notify_sound` | `app.settings.notify_sound` |
+| `app.notify_preview` | `app.settings.notify_preview` |
+| `app.read_receipts` | `app.settings.read_receipts` |
+| `app.default_ephemeral_secs` | `app.settings.default_ephemeral_secs` |
+| `app.chat_doodle` | `app.settings.chat_doodle` |
+| `app.saturation` | `app.settings.saturation` |
+| `app.contrast` | `app.settings.contrast` |
+| `app.treatment_override` | `app.settings.treatment_override` |
+| `app.link_previews` | `app.settings.link_previews` |
+| `app.link_previews_synced` | `app.settings.link_previews_synced` |
+| `app.motion` | `app.settings.motion` |
+| `app.notify_snapshot` | `app.settings.notify_snapshot` |
+
+### `app.shell` (ShellState, `crates/app/src/state/shell.rs`)
+
+| Old path | New path |
+|---|---|
+| `app.screen` | `app.shell.screen` |
+| `app.theme_choice` | `app.shell.theme_choice` |
+| `app.tokens` | `app.shell.tokens` |
+| `app.theme_fade_from` | `app.shell.theme_fade_from` |
+| `app.theme_fade_target` | `app.shell.theme_fade_target` |
+| `app.theme_fade_start` | `app.shell.theme_fade_start` |
+| `app.single_pane` | `app.shell.single_pane` |
+| `app.portrait` | `app.shell.portrait` |
+| `app.list_panel_pref` | `app.shell.list_panel_pref` |
+| `app.conversation_open` | `app.shell.conversation_open` |
+| `app.settings_page_open` | `app.shell.settings_page_open` |
+| `app.settings_dest_open` | `app.shell.settings_dest_open` |
+| `app.shortcuts_open` | `app.shell.shortcuts_open` |
+| `app.shortcuts_page_seen` | `app.shell.shortcuts_page_seen` |
+| `app.settings_painted_frame` | `app.shell.settings_painted_frame` |
+| `app.account_menu_open` | `app.shell.account_menu_open` |
+| `app.account_menu_open_frame` | `app.shell.account_menu_open_frame` |
+| `app.profile_anchor` | `app.shell.profile_anchor` |
+| `app.notice` | `app.shell.notice` |
+| `app.error_copied_at` | `app.shell.error_copied_at` |
+| `app.crash_report` | `app.shell.crash_report` |
+| `app.crash_details_open` | `app.shell.crash_details_open` |
+| `app.crash_copied` | `app.shell.crash_copied` |
+| `app.ui_confirm` | `app.shell.ui_confirm` |
+| `app.clear_keep_starred` | `app.shell.clear_keep_starred` |
+| `app.anim` | `app.shell.anim` |
+| `app.disappearing_open` | `app.shell.disappearing_open` |
+| `app.debug` | `app.shell.debug` |
+
+### `app.media` (MediaState, `crates/app/src/state/media.rs`)
+
+The `media` field already held the partition struct; its
+definition moved out of `state/mod.rs` and one root field
+folded into it:
+
+| Old path | New path |
+|---|---|
+| `app.recorder` | `app.media.recorder` |
+
+### `app.calls` (CallState, `crates/app/src/state/calls.rs`)
+
+No access path changed: the `calls` field already held the
+partition struct. Its type was renamed `CallsState` ->
+`CallState` and the definition moved out of `state/mod.rs`.
+Its 21 fields are frozen as `CallState` in the manifest.
+
+After step 3c the root `App` struct holds exactly the nine
+domain fields: `session`, `services`, `chatlist`,
+`conversation`, `calls`, `panels`, `settings`, `media`,
+`shell`.

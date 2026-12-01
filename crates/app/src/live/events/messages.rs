@@ -39,7 +39,7 @@ pub(super) fn try_apply(
                     app.restore_failed_text_draft(jid_id(&chat_jid), &failed.body);
                 }
             }
-            app.notice = Some(Notice::error(send_failure_message(failure)));
+            app.shell.notice = Some(Notice::error(send_failure_message(failure)));
         }
         BackendEvent::Receipt { chat_jid, message_ids, kind, at, actor }
             if chat_jid == STATUS_BROADCAST_JID =>
@@ -450,7 +450,7 @@ pub(super) fn try_apply(
                     }
                     app.apply_my_reaction_to_actors(chat_id, mid, previous.as_deref());
                 }
-                app.notice = Some(Notice::error(human_error(&message)));
+                app.shell.notice = Some(Notice::error(human_error(&message)));
             }
         }
         BackendEvent::StarFailed { chat_jid, message_id: pid, message } => {
@@ -469,7 +469,7 @@ pub(super) fn try_apply(
                 // report takes.
                 app.apply_star_changed(chat_id, mid, &pid, previous);
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::PinFailed { chat_jid, message_id: pid, message } => {
             let chat_id = jid_id(&chat_jid);
@@ -483,7 +483,7 @@ pub(super) fn try_apply(
                 // the pin back to what it was before it.
                 app.apply_pin_restored(chat_id, mid, &pid, previous);
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::MessageKept { chat_jid, message_id: pid, kept } => {
             let chat_id = jid_id(&chat_jid);
@@ -502,7 +502,7 @@ pub(super) fn try_apply(
                 // the kept state back to what it was.
                 app.apply_keep_changed(chat_id, mid, &pid, previous);
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::PollVoteFailed { chat_jid, message_id: pid, message } => {
             let chat_id = jid_id(&chat_jid);
@@ -520,7 +520,7 @@ pub(super) fn try_apply(
                 app.apply_poll_vote(&chat_jid, &pid, "", true, &previous);
                 app.sync_poll_from_mirror(chat_id, mid);
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::EditMessageFailed { chat_jid, message_id: pid, message } => {
             let chat_id = jid_id(&chat_jid);
@@ -545,7 +545,7 @@ pub(super) fn try_apply(
                     app.sync_conversation();
                 }
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::RevokeMessageFailed { chat_jid, message_id: pid, message } => {
             let chat_id = jid_id(&chat_jid);
@@ -569,7 +569,7 @@ pub(super) fn try_apply(
                     app.sync_conversation();
                 }
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::DeleteForMeFailed { chat_jid, message_id: pid, message } => {
             let chat_id = jid_id(&chat_jid);
@@ -587,7 +587,7 @@ pub(super) fn try_apply(
                     app.restore_deleted_for_me(chat_id, &row, flags);
                 }
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::SpamReported { chat_jid } => {
             let chat_id = jid_id(&chat_jid);
@@ -598,13 +598,13 @@ pub(super) fn try_apply(
                 .find(|c| c.id == chat_id)
                 .map(|c| c.title.clone())
                 .unwrap_or_default();
-            app.notice =
+            app.shell.notice =
                 Some(Notice::info(format!("{} {}", crate::i18n::t("notice.report_sent"), name)));
         }
         BackendEvent::SpamReportFailed { message } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("spam report failed: {message}");
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::StatusPosted { text, message_id } => {
             app.apply_status_posted(text, message_id);
@@ -675,7 +675,7 @@ pub(super) fn try_apply(
                 }
                 app.sync_event_from_mirror(chat_id, mid);
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::EventEdited {
             chat_jid,
@@ -758,7 +758,7 @@ pub(super) fn try_apply(
                 // session mirror and the open view alike.
                 app.apply_event_edit(&chat_jid, &pid, chat_id, mid, previous);
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::MessageEdited { chat_jid, message_id: pid, new_body } => {
             let chat_id = jid_id(&chat_jid);
@@ -906,7 +906,7 @@ pub(super) fn try_apply(
                 // correction).
                 app.set_ephemeral_state(chat_id, previous);
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::DefaultDisappearingTimerChanged { duration_secs } => {
             app.apply_default_disappearing_timer(duration_secs);
@@ -1023,7 +1023,7 @@ pub(super) fn try_apply(
                 // the mirror and the archive alike.
                 app.restore_chat_action(chat_id, group, snapshot);
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ClearChatFailed { chat_jid, message } => {
             let chat_id = jid_id(&chat_jid);
@@ -1034,7 +1034,7 @@ pub(super) fn try_apply(
             // entry and its Busy notice are all that go.
             app.conversation.pending_clears.remove(&chat_id);
             app.clear_busy_notice();
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::DeleteChatFailed { chat_jid, message } => {
             let chat_id = jid_id(&chat_jid);
@@ -1042,7 +1042,7 @@ pub(super) fn try_apply(
             tracing::warn!("delete chat failed: {message}");
             app.conversation.pending_chat_deletes.remove(&chat_id);
             app.clear_busy_notice();
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::MarkReadFailed { message, .. } => {
             // The chat stays read here (the read really
@@ -1051,7 +1051,7 @@ pub(super) fn try_apply(
             // nothing to roll back, just the notice.
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("mark read failed: {message}");
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::MarkUnreadFailed { chat_jid, message } => {
             let chat_id = jid_id(&chat_jid);
@@ -1066,7 +1066,7 @@ pub(super) fn try_apply(
                     app.apply_chat_read_changed(chat_id, false, previous);
                 }
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::BlockFailed { chat_jid, message } => {
             let chat_id = jid_id(&chat_jid);
@@ -1082,7 +1082,7 @@ pub(super) fn try_apply(
                 }
                 app.persist_blocked_chats();
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::MediaSaved { chat_jid, message_id: pid, path } => {
             // The download is done: its chip stops spinning.
@@ -1096,7 +1096,7 @@ pub(super) fn try_apply(
             if for_export {
                 app.zip_collect_file(mid, ZipKind::Document, std::path::PathBuf::from(&path));
             } else {
-                app.notice = Some(Notice::info(format!("Saved to {path}")));
+                app.shell.notice = Some(Notice::info(format!("Saved to {path}")));
             }
         }
         BackendEvent::PhotoBytes { chat_jid, message_id: pid, bytes } => {
@@ -1206,7 +1206,7 @@ pub(super) fn try_apply(
                 session.history.remove(&id);
             }
             if app.chatlist.selected_chat == id && app.session.live_mode {
-                app.notice = Some(Notice::error(message));
+                app.shell.notice = Some(Notice::error(message));
             }
         }
         BackendEvent::MediaRefreshed { chat_jid, message_id: pid, direct_path } => {
@@ -1302,7 +1302,7 @@ pub(super) fn try_apply(
                         // fetch, never silent playback.
                         app.media.voice_fetch.insert(mid, crate::state::VoiceFetchState::Failed);
                         app.media.voice_pending_seek.remove(&mid);
-                        app.notice = Some(Notice::error(message));
+                        app.shell.notice = Some(Notice::error(message));
                     }
                 }
             }
@@ -1318,7 +1318,7 @@ pub(super) fn try_apply(
                 if app.media.voice_wanted == Some(mid) {
                     app.media.voice_fetch.insert(mid, crate::state::VoiceFetchState::Failed);
                     app.media.voice_pending_seek.remove(&mid);
-                    app.notice = Some(Notice::error(message));
+                    app.shell.notice = Some(Notice::error(message));
                 }
             }
         }
@@ -1353,7 +1353,7 @@ pub(super) fn try_apply(
             // and offers a retry.
             if app.media.video_fetch.get(&mid) == Some(&crate::state::PhotoFetchState::Loading) {
                 app.media.video_fetch.insert(mid, crate::state::PhotoFetchState::Failed);
-                app.notice = Some(Notice::error(message));
+                app.shell.notice = Some(Notice::error(message));
             }
         }
         BackendEvent::VideoPosterBytes { chat_jid, message_id: pid, bytes } => {

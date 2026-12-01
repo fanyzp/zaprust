@@ -255,7 +255,8 @@ impl crate::state::App {
                 self.session.zip_export_rx = Some(rx);
             }
             Err(e) => {
-                self.notice = Some(crate::state::Notice::error(format!("Export failed: {e}")));
+                self.shell.notice =
+                    Some(crate::state::Notice::error(format!("Export failed: {e}")));
             }
         }
     }

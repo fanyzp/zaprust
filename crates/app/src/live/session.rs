@@ -35,11 +35,11 @@ impl crate::state::App {
         match move_stranded_data_aside(&data_dir) {
             Ok(_) => {
                 self.session.live_start_error = None;
-                self.notice = None;
+                self.shell.notice = None;
                 self.start_live(ctx, false, false);
             }
             Err(e) => {
-                self.notice = Some(Notice::info(format!(
+                self.shell.notice = Some(Notice::info(format!(
                     "WhatsHeaven could not set the old data aside, so nothing was changed. {e}"
                 )));
             }
@@ -76,7 +76,7 @@ impl crate::state::App {
                 // and the screen behind it must not fall through
                 // to a demo QR with a waiting-for-scan status).
                 self.session.live_start_error = Some(message.clone());
-                self.notice = Some(Notice::error(message));
+                self.shell.notice = Some(Notice::error(message));
                 return;
             }
         };
@@ -275,7 +275,7 @@ impl crate::state::App {
         self.session.live_start_error = None;
         self.session.logged_out = false;
         if let Some(e) = conversion_error {
-            self.notice = Some(Notice::error(format!(
+            self.shell.notice = Some(Notice::error(format!(
                 "WhatsHeaven could not convert the stored session to its encrypted form: {e}"
             )));
         }
@@ -287,7 +287,7 @@ impl crate::state::App {
             // state (which the connect screen presents) and
             // posted as an error, never an info note.
             self.session.live_start_error = Some(note.clone());
-            self.notice = Some(Notice::error(note));
+            self.shell.notice = Some(Notice::error(note));
         }
         self.session.live_mode = true;
         // A new session never inherits a recording: cancel any
@@ -430,7 +430,7 @@ impl crate::state::App {
         }
         let message = format!("Chat archive unavailable: {reason}");
         self.session.live_start_error = Some(message.clone());
-        self.notice = Some(Notice::error(message));
+        self.shell.notice = Some(Notice::error(message));
     }
 
     /// Begins installing one archive snapshot into the mirror:
@@ -672,7 +672,7 @@ impl crate::state::App {
             // A partial load: the archive opened and the rest
             // loaded, but something was lost on the way in and
             // the user hears about it exactly once.
-            self.notice = Some(Notice::error(format!(
+            self.shell.notice = Some(Notice::error(format!(
                 "Some saved data could not be read: {}. Everything else loaded normally.",
                 problems.join("; ")
             )));
@@ -881,7 +881,7 @@ impl crate::state::App {
     /// command that never left the app must not sit at
     /// Sending forever.
     pub(crate) fn send_backend_outcome(&mut self, cmd: BackendCommand) -> bool {
-        if self.debug.mode {
+        if self.shell.debug.mode {
             let name = format!("{cmd:?}");
             let name = name.split([' ', '{', '(']).next().unwrap_or("Command");
             self.trace_push("command", &format!("Command {name} sent to backend"), None);
@@ -897,8 +897,8 @@ impl crate::state::App {
             if session.channels.commands.send(cmd).is_err() {
                 tracing::warn!("backend command could not be dispatched (worker gone)");
                 let text = crate::i18n::t("notice.dispatch_failed");
-                if self.notice.as_ref().map(|n| n.text.as_str()) != Some(text.as_str()) {
-                    self.notice = Some(Notice::error(text));
+                if self.shell.notice.as_ref().map(|n| n.text.as_str()) != Some(text.as_str()) {
+                    self.shell.notice = Some(Notice::error(text));
                 }
                 return false;
             }
@@ -956,7 +956,7 @@ impl crate::state::App {
         // The logout plays out on the connect screen: its status
         // line names the in-flight state, then the logged-out
         // state once the session is gone.
-        self.screen = crate::state::Screen::Connect;
+        self.shell.screen = crate::state::Screen::Connect;
     }
 
     /// Releases every in-flight operation whose outcome was
@@ -1269,7 +1269,7 @@ impl crate::state::App {
         self.panels.business.own_profile_failed = None;
         self.session.app_locked_now = false;
         self.session.lock_logout_armed = false;
-        self.screen = crate::state::Screen::Connect;
+        self.shell.screen = crate::state::Screen::Connect;
     }
 
     /// Keeps the presence watch on the open conversation. The
@@ -1378,7 +1378,7 @@ impl crate::state::App {
     pub(crate) fn request_pair_code(&mut self) -> bool {
         let digits: String = self.session.pair_phone.chars().filter(char::is_ascii_digit).collect();
         if digits.is_empty() {
-            self.notice = Some(Notice::info(
+            self.shell.notice = Some(Notice::info(
                 "Type your phone number first (digits, with country code).".to_owned(),
             ));
             return false;
@@ -2550,9 +2550,9 @@ mod logout_tests {
     pub(super) fn asking_and_cancelling_send_no_disconnect() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
         assert!(app.can_log_out());
-        app.ui_confirm = Some(UiConfirm::LogOut);
+        app.shell.ui_confirm = Some(UiConfirm::LogOut);
         assert!(sent_commands(&cmd_rx).is_empty(), "asking must not send");
-        app.ui_confirm = None;
+        app.shell.ui_confirm = None;
         assert!(sent_commands(&cmd_rx).is_empty(), "cancelling must not send");
         assert!(app.can_log_out(), "the session is untouched");
     }
@@ -2570,7 +2570,7 @@ mod logout_tests {
         let session = app.session.live.as_ref().unwrap();
         assert!(session.logout_requested);
         assert!(matches!(session.status, LinkStatus::LoggingOut));
-        assert_eq!(app.screen, Screen::Connect);
+        assert_eq!(app.shell.screen, Screen::Connect);
         assert!(!app.can_log_out(), "no second offer while one is in flight");
         app.log_out();
         assert!(sent_commands(&cmd_rx).is_empty(), "no second disconnect");
@@ -2620,7 +2620,7 @@ mod logout_tests {
         );
         assert!(app.session.live.is_none(), "the session is dropped");
         assert!(app.session.logged_out);
-        assert_eq!(app.screen, Screen::Connect);
+        assert_eq!(app.shell.screen, Screen::Connect);
         assert!(app.chatlist.chats.is_empty(), "no stale chats presented as live");
         assert!(
             matches!(app.connect_qr(), ConnectQr::LoggedOut),
@@ -2654,7 +2654,7 @@ mod logout_tests {
         );
         assert!(app.session.live.is_none(), "the ended session is dropped");
         assert!(app.session.logged_out);
-        assert_eq!(app.screen, Screen::Connect);
+        assert_eq!(app.shell.screen, Screen::Connect);
     }
 
     /// A logout from the phone side carries no local request:

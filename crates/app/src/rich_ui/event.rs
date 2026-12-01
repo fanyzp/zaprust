@@ -234,7 +234,7 @@ impl App {
                 // Busy while the create is in flight;
                 // the event's own upsert (or the failure event)
                 // replaces it.
-                self.notice = Some(Notice::busy(crate::i18n::t("notice.creating_event")));
+                self.shell.notice = Some(Notice::busy(crate::i18n::t("notice.creating_event")));
             }
             return;
         }
@@ -469,7 +469,7 @@ impl App {
     }
 
     fn draw_event_form_popup(&mut self, ctx: &egui::Context, edit: bool) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let (phase_key, snap_key, area_key) = if edit {
             ("event_edit", "event_edit_snap", "event_edit_area")
         } else {
@@ -493,7 +493,8 @@ impl App {
                 ctx.data_mut(|d| d.insert_temp(egui::Id::unique(snap_key), snap));
             }
         }
-        let Some(menu_p) = crate::anim::popup_phase(ctx, phase_key, open, self.motion) else {
+        let Some(menu_p) = crate::anim::popup_phase(ctx, phase_key, open, self.settings.motion)
+        else {
             return;
         };
         let exiting = !open;
@@ -512,7 +513,7 @@ impl App {
                 if menu_p < 0.999 {
                     ui.set_opacity(menu_p);
                 }
-                show_popup(self.popup_frame(), self.tokens, ui, |ui| {
+                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                     ui.set_width(300.0);
                     ui.label(
                         RichText::new(crate::i18n::t(if edit {

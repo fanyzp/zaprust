@@ -16,7 +16,7 @@ impl App {
                 let row_count = ThemeId::ALL.len();
                 for (i, id) in ThemeId::ALL.iter().enumerate() {
                     let tokens = id.tokens();
-                    let selected = self.theme_choice == *id;
+                    let selected = self.shell.theme_choice == *id;
                     if radio_row(
                         ui,
                         t,
@@ -25,7 +25,7 @@ impl App {
                         id.label(),
                         "",
                     ) {
-                        self.theme_choice = *id;
+                        self.shell.theme_choice = *id;
                         self.apply_theme_choice(ui.ctx());
                         self.persist_settings();
                     }
@@ -37,8 +37,8 @@ impl App {
         });
         paint_highlight(
             ui,
-            &mut self.settings_highlight,
-            self.motion,
+            &mut self.settings.settings_highlight,
+            self.settings.motion,
             "appearance.theme",
             scoped.response.rect,
             t,
@@ -60,7 +60,8 @@ impl App {
                     .map(|key| crate::i18n::t(key))
                     .collect();
             let options: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let selected = percents.iter().position(|p| *p == self.zoom_percent).unwrap_or(1);
+            let selected =
+                percents.iter().position(|p| *p == self.settings.zoom_percent).unwrap_or(1);
             let (clicked, rect) = choice_row(
                 ui,
                 t,
@@ -72,8 +73,8 @@ impl App {
             );
             paint_highlight(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "appearance.font_size",
                 rect,
                 t,
@@ -83,7 +84,7 @@ impl App {
                 // composes the preference with the layout
                 // mode's density factor) and persists like
                 // every other Appearance choice.
-                self.zoom_percent = percents[i];
+                self.settings.zoom_percent = percents[i];
                 self.persist_settings();
             }
             divider(ui, t);
@@ -98,7 +99,7 @@ impl App {
                     .map(|key| crate::i18n::t(key))
                     .collect();
             let options: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let selected = settings.iter().position(|s| *s == self.motion).unwrap_or(0);
+            let selected = settings.iter().position(|s| *s == self.settings.motion).unwrap_or(0);
             let (clicked, rect) = choice_row(
                 ui,
                 t,
@@ -110,30 +111,30 @@ impl App {
             );
             paint_highlight(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "appearance.motion",
                 rect,
                 t,
             );
             if let Some(i) = clicked {
-                self.motion = settings[i];
+                self.settings.motion = settings[i];
                 self.persist_settings();
             }
             divider(ui, t);
-            let mut doodle = self.chat_doodle;
+            let mut doodle = self.settings.chat_doodle;
             switch_row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "appearance.doodle",
                 t,
                 &crate::i18n::t("appearance.doodle"),
                 &crate::i18n::t("appearance.doodle_caption"),
                 &mut doodle,
             );
-            if doodle != self.chat_doodle {
-                self.chat_doodle = doodle;
+            if doodle != self.settings.chat_doodle {
+                self.settings.chat_doodle = doodle;
                 self.persist_settings();
             }
         });

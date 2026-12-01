@@ -644,7 +644,7 @@ impl App {
             self.panels.starred_search = search_local;
         }
         if back {
-            self.screen = Screen::Chats;
+            self.shell.screen = Screen::Chats;
             self.chatlist.filter = ChatFilter::All;
         }
         if let Some((id, msg_id)) = open {
@@ -667,7 +667,7 @@ impl App {
                 // Already the open chat: selecting its row
                 // still presents the conversation in
                 // single-pane mode.
-                self.conversation_open = true;
+                self.shell.conversation_open = true;
             }
             // Locate the starred message in the stream: scroll it
             // into view and flash the highlight over its bubble.
@@ -692,7 +692,7 @@ mod tests {
         let mut app = crate::state::App::new(crate::state::Args::parse(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        app.notice = None;
+        app.shell.notice = None;
         let mut chats = core::model::demo_chats();
         for chat in &mut chats {
             chat.messages = core::model::demo_messages_for(chat.id);

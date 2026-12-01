@@ -5,39 +5,39 @@
 # afterwards edited by hand as split steps shrink the debt.
 
 # Oversize files: path, current line count (its ceiling).
-file crates/app/src/attach.rs 1578
+file crates/app/src/attach.rs 1582
 file crates/app/src/bubble.rs 4764
-file crates/app/src/call_ui.rs 3422
-file crates/app/src/calls.rs 1966
-file crates/app/src/channels.rs 1023
-file crates/app/src/chat_list.rs 3155
-file crates/app/src/community.rs 2191
-file crates/app/src/connect.rs 1796
-file crates/app/src/conversation/composer.rs 1876
-file crates/app/src/conversation/mod.rs 1802
+file crates/app/src/call_ui.rs 3423
+file crates/app/src/calls.rs 1969
+file crates/app/src/channels.rs 1024
+file crates/app/src/chat_list.rs 3157
+file crates/app/src/community.rs 2193
+file crates/app/src/connect.rs 1800
+file crates/app/src/conversation/composer.rs 1877
+file crates/app/src/conversation/mod.rs 1805
 file crates/app/src/conversation/stream.rs 2620
 file crates/app/src/doodle.rs 2355
-file crates/app/src/extras.rs 1386
-file crates/app/src/live/actions.rs 2149
-file crates/app/src/live/business.rs 1722
+file crates/app/src/extras.rs 1387
+file crates/app/src/live/actions.rs 2150
+file crates/app/src/live/business.rs 1724
 file crates/app/src/live/changed.rs 2566
 file crates/app/src/live/events/burst_drain_tests.rs 7775
-file crates/app/src/live/events/chat_state_routing_tests.rs 13365
+file crates/app/src/live/events/chat_state_routing_tests.rs 13368
 file crates/app/src/live/events/messages.rs 1404
 file crates/app/src/live/events/mod.rs 2054
-file crates/app/src/live/media.rs 1049
+file crates/app/src/live/media.rs 1051
 file crates/app/src/live/messages.rs 3680
 file crates/app/src/live/mod.rs 3559
 file crates/app/src/live/session.rs 3405
 file crates/app/src/markdown.rs 1118
 file crates/app/src/profile/dock.rs 1293
-file crates/app/src/profile/panel.rs 2356
-file crates/app/src/rich_ui/menus.rs 2925
-file crates/app/src/rich_ui/mod.rs 1684
-file crates/app/src/rich_ui/pickers.rs 1443
-file crates/app/src/settings/mod.rs 2342
-file crates/app/src/shell.rs 2097
-file crates/app/src/state/mod.rs 5390
+file crates/app/src/profile/panel.rs 2363
+file crates/app/src/rich_ui/menus.rs 2926
+file crates/app/src/rich_ui/mod.rs 1692
+file crates/app/src/rich_ui/pickers.rs 1446
+file crates/app/src/settings/mod.rs 2343
+file crates/app/src/shell.rs 2101
+file crates/app/src/state/mod.rs 5006
 file crates/app/src/updates.rs 2912
 file crates/app/src/video.rs 2483
 file crates/backend/src/fake.rs 9228
@@ -112,68 +112,15 @@ implapp crates/app/src/updates.rs
 
 # Root App struct fields (frozen set; new state goes to
 # the owning domain partition, never to root App).
-appfield screen
-appfield theme_choice
-appfield tokens
-appfield theme_fade_from
-appfield theme_fade_target
-appfield theme_fade_start
 appfield calls
-appfield settings_search
-appfield settings_highlight
-appfield zoom_percent
-appfield enter_sends
-appfield spell_check
-appfield spell_personal
-appfield spell_personal_text
-appfield spell_checker
-appfield spell_names_chat
-appfield replace_emoticons
-appfield animated_autoplay
-appfield single_pane
-appfield portrait
-appfield list_panel_pref
-appfield conversation_open
-appfield settings_page_open
-appfield settings_dest_open
-appfield settings_tab
-appfield shortcuts_open
-appfield shortcuts_page_seen
-appfield settings_painted_frame
-appfield account_menu_open
-appfield account_menu_open_frame
-appfield profile_anchor
-appfield notify_messages
-appfield notify_groups
-appfield notify_sound
-appfield notify_preview
-appfield read_receipts
-appfield default_ephemeral_secs
-appfield chat_doodle
 appfield media
-appfield notice
-appfield error_copied_at
-appfield crash_report
-appfield crash_details_open
-appfield crash_copied
-appfield saturation
-appfield contrast
-appfield treatment_override
-appfield link_previews
-appfield link_previews_synced
-appfield ui_confirm
-appfield clear_keep_starred
-appfield motion
-appfield anim
-appfield recorder
-appfield disappearing_open
-appfield debug
-appfield notify_snapshot
 appfield session
 appfield services
 appfield chatlist
 appfield conversation
 appfield panels
+appfield settings
+appfield shell
 
 # Oversize functions: path, name, current line count.
 bigfn crates/app/src/attach.rs draw_photo_editor 146
@@ -181,35 +128,35 @@ bigfn crates/app/src/attach.rs editor_preview 184
 bigfn crates/app/src/business.rs draw_order_dialog 160
 bigfn crates/app/src/call_ui.rs draw_call_overlay 866
 bigfn crates/app/src/call_ui.rs draw_invite_picker 140
-bigfn crates/app/src/calls.rs draw_call_picker 215
+bigfn crates/app/src/calls.rs draw_call_picker 218
 bigfn crates/app/src/calls.rs draw_calls_panel 243
 bigfn crates/app/src/calls.rs draw_calls_panel_portrait 123
 bigfn crates/app/src/calls.rs draw_link_create_dialog 139
 bigfn crates/app/src/calls.rs draw_link_join_dialog 119
 bigfn crates/app/src/channels.rs draw_channel_info_dialog 162
 bigfn crates/app/src/channels.rs draw_channel_poll_composer 122
-bigfn crates/app/src/channels.rs draw_channels_panel 231
-bigfn crates/app/src/chat_list.rs draw_chat_list 1171
+bigfn crates/app/src/channels.rs draw_channels_panel 232
+bigfn crates/app/src/chat_list.rs draw_chat_list 1173
 bigfn crates/app/src/chat_list.rs draw_global_search_results 111
 bigfn crates/app/src/chat_list.rs refresh_global_search 105
 bigfn crates/app/src/community.rs draw_communities_panel 247
 bigfn crates/app/src/community.rs draw_community_home 315
-bigfn crates/app/src/connect.rs connect_code_panel 165
+bigfn crates/app/src/connect.rs connect_code_panel 166
 bigfn crates/app/src/connect.rs connect_status_line 114
-bigfn crates/app/src/connect.rs draw_account_menu 300
+bigfn crates/app/src/connect.rs draw_account_menu 303
 bigfn crates/app/src/connect.rs draw_connect 106
 bigfn crates/app/src/connect.rs draw_country_picker 154
 bigfn crates/app/src/conversation/mod.rs draw_chat_search_strip 190
-bigfn crates/app/src/conversation/mod.rs draw_conversation 437
+bigfn crates/app/src/conversation/mod.rs draw_conversation 438
 bigfn crates/app/src/conversation/mod.rs draw_header_menu 350
 bigfn crates/app/src/conversation/stream.rs build_stream_prepass 139
-bigfn crates/app/src/crash_ui.rs draw_banners_impl 204
+bigfn crates/app/src/crash_ui.rs draw_banners_impl 208
 bigfn crates/app/src/crash_ui.rs draw_crash_details 119
 bigfn crates/app/src/debug_ui.rs trace_event 214
 bigfn crates/app/src/doodle.rs build_stamps 199
 bigfn crates/app/src/doodle.rs draw_glyph 1222
 bigfn crates/app/src/empty_states.rs draw_conversation_placeholder 274
-bigfn crates/app/src/extras.rs apply_settings_document 152
+bigfn crates/app/src/extras.rs apply_settings_document 153
 bigfn crates/app/src/extras.rs expire_disappearing_messages 259
 bigfn crates/app/src/extras.rs poll_workers 113
 bigfn crates/app/src/labels.rs draw_label_editor 115
@@ -234,13 +181,13 @@ bigfn crates/app/src/live/events/chat_state_routing_tests.rs media_fetches_in_fl
 bigfn crates/app/src/live/events/chat_state_routing_tests.rs media_fetches_in_flight_at_session_end_are_released_and_refetchable 124
 bigfn crates/app/src/live/events/chat_state_routing_tests.rs participant_add_refresh_dispatch_failure_strands_nothing 125
 bigfn crates/app/src/live/events/chat_state_routing_tests.rs two_failed_event_edits_restore_the_original_event_fields 142
-bigfn crates/app/src/live/events/groups.rs try_apply 714
+bigfn crates/app/src/live/events/groups.rs try_apply 715
 bigfn crates/app/src/live/events/messages.rs try_apply 1395
 bigfn crates/app/src/live/events/mod.rs apply_chat_upsert 390
 bigfn crates/app/src/live/events/mod.rs apply_sender_named 137
 bigfn crates/app/src/live/events/mod.rs finish_event_batch 908
 bigfn crates/app/src/live/events/mod.rs poll_backend 210
-bigfn crates/app/src/live/events/profile.rs try_apply 427
+bigfn crates/app/src/live/events/profile.rs try_apply 428
 bigfn crates/app/src/live/events/sync.rs try_apply 450
 bigfn crates/app/src/live/messages.rs apply_message_upsert 798
 bigfn crates/app/src/live/mod.rs to_kind 176
@@ -252,37 +199,37 @@ bigfn crates/app/src/live/session.rs start_live 285
 bigfn crates/app/src/lock_ui.rs draw_code_prompt 155
 bigfn crates/app/src/lock_ui.rs draw_lock_screen 118
 bigfn crates/app/src/markdown.rs parse_mentions 101
-bigfn crates/app/src/profile/panel.rs draw_profile_dock 1849
+bigfn crates/app/src/profile/panel.rs draw_profile_dock 1853
 bigfn crates/app/src/recorder.rs start 191
-bigfn crates/app/src/rich_ui/event.rs draw_event_form_popup 112
-bigfn crates/app/src/rich_ui/menus.rs draw_context_menu 535
+bigfn crates/app/src/rich_ui/event.rs draw_event_form_popup 113
+bigfn crates/app/src/rich_ui/menus.rs draw_context_menu 536
 bigfn crates/app/src/rich_ui/menus.rs draw_create_group_dialog 115
 bigfn crates/app/src/rich_ui/menus.rs draw_menu_choice 185
 bigfn crates/app/src/rich_ui/menus.rs draw_message_info 126
 bigfn crates/app/src/rich_ui/menus.rs draw_new_chat_panel 184
 bigfn crates/app/src/rich_ui/menus.rs draw_rich_menu 180
 bigfn crates/app/src/rich_ui/mod.rs apply_reaction 179
-bigfn crates/app/src/rich_ui/mod.rs draw_ui_confirm 217
+bigfn crates/app/src/rich_ui/mod.rs draw_ui_confirm 220
 bigfn crates/app/src/rich_ui/pickers.rs draw_forward_picker 167
 bigfn crates/app/src/rich_ui/pickers.rs draw_picker 102
-bigfn crates/app/src/rich_ui/pickers.rs picker_stickers_tab 212
+bigfn crates/app/src/rich_ui/pickers.rs picker_stickers_tab 214
 bigfn crates/app/src/settings/about.rs page_about 178
 bigfn crates/app/src/settings/about.rs updates_section 223
-bigfn crates/app/src/settings/appearance.rs page_appearance 135
+bigfn crates/app/src/settings/appearance.rs page_appearance 136
 bigfn crates/app/src/settings/blocked.rs page_blocked 233
-bigfn crates/app/src/settings/chats.rs page_chats 139
+bigfn crates/app/src/settings/chats.rs page_chats 140
 bigfn crates/app/src/settings/help.rs page_help 117
 bigfn crates/app/src/settings/mod.rs settings_panel_body 103
 bigfn crates/app/src/settings/notifications.rs page_notifications 102
 bigfn crates/app/src/settings/privacy.rs lock_code_section 158
-bigfn crates/app/src/settings/privacy.rs page_privacy 376
-bigfn crates/app/src/shell.rs draw_photo_viewer 559
-bigfn crates/app/src/shell.rs draw_rail 137
+bigfn crates/app/src/settings/privacy.rs page_privacy 383
+bigfn crates/app/src/shell.rs draw_photo_viewer 561
+bigfn crates/app/src/shell.rs draw_rail 138
 bigfn crates/app/src/shell.rs draw_titlebar 155
 bigfn crates/app/src/shell.rs ui 208
 bigfn crates/app/src/shortcuts.rs handle_shortcuts 184
 bigfn crates/app/src/starred.rs draw_starred_panel 279
-bigfn crates/app/src/state/mod.rs new 678
+bigfn crates/app/src/state/mod.rs new 682
 bigfn crates/app/src/state/mod.rs parse 302
 bigfn crates/app/src/theme.rs apply_visuals 112
 bigfn crates/app/src/theme.rs font_definitions 135
@@ -502,3 +449,110 @@ statefield PanelState starred_search
 statefield PanelState updates
 bigfn crates/app/src/starred.rs build_starred_memo 105
 bigfn crates/app/src/live/events/chat_state_routing_tests.rs a_crash_releases_every_in_flight_snapshot_and_latch 103
+
+statefield SettingsState animated_autoplay
+statefield SettingsState chat_doodle
+statefield SettingsState contrast
+statefield SettingsState default_ephemeral_secs
+statefield SettingsState enter_sends
+statefield SettingsState link_previews
+statefield SettingsState link_previews_synced
+statefield SettingsState motion
+statefield SettingsState notify_groups
+statefield SettingsState notify_messages
+statefield SettingsState notify_preview
+statefield SettingsState notify_snapshot
+statefield SettingsState notify_sound
+statefield SettingsState read_receipts
+statefield SettingsState replace_emoticons
+statefield SettingsState saturation
+statefield SettingsState settings_highlight
+statefield SettingsState settings_search
+statefield SettingsState settings_tab
+statefield SettingsState spell_check
+statefield SettingsState spell_checker
+statefield SettingsState spell_names_chat
+statefield SettingsState spell_personal
+statefield SettingsState spell_personal_text
+statefield SettingsState treatment_override
+statefield SettingsState zoom_percent
+statefield ShellState account_menu_open
+statefield ShellState account_menu_open_frame
+statefield ShellState anim
+statefield ShellState clear_keep_starred
+statefield ShellState conversation_open
+statefield ShellState crash_copied
+statefield ShellState crash_details_open
+statefield ShellState crash_report
+statefield ShellState debug
+statefield ShellState disappearing_open
+statefield ShellState error_copied_at
+statefield ShellState list_panel_pref
+statefield ShellState notice
+statefield ShellState portrait
+statefield ShellState profile_anchor
+statefield ShellState screen
+statefield ShellState settings_dest_open
+statefield ShellState settings_page_open
+statefield ShellState settings_painted_frame
+statefield ShellState shortcuts_open
+statefield ShellState shortcuts_page_seen
+statefield ShellState single_pane
+statefield ShellState theme_choice
+statefield ShellState theme_fade_from
+statefield ShellState theme_fade_start
+statefield ShellState theme_fade_target
+statefield ShellState tokens
+statefield ShellState ui_confirm
+statefield CallState active
+statefield CallState entries
+statefield CallState invite_open
+statefield CallState link_busy
+statefield CallState link_create_open
+statefield CallState link_create_video
+statefield CallState link_created
+statefield CallState link_input
+statefield CallState link_join_open
+statefield CallState link_preview
+statefield CallState live_entries
+statefield CallState media
+statefield CallState missed_only
+statefield CallState outgoing_link
+statefield CallState outgoing_video
+statefield CallState pending_incoming
+statefield CallState picker_open
+statefield CallState picker_search
+statefield CallState recorded_ids
+statefield CallState search
+statefield CallState search_open
+statefield MediaState avatar_decode_failed
+statefield MediaState avatar_textures
+statefield MediaState downloads
+statefield MediaState embedded_textures
+statefield MediaState live_avatar_textures
+statefield MediaState opened_view_once
+statefield MediaState photo_fetch
+statefield MediaState photo_texture
+statefield MediaState photo_thumb_textures
+statefield MediaState poster_fetch
+statefield MediaState recorder
+statefield MediaState sticker_fetch
+statefield MediaState textures
+statefield MediaState thumb_decode_failed
+statefield MediaState video_bytes
+statefield MediaState video_fetch
+statefield MediaState video_files
+statefield MediaState video_frame
+statefield MediaState video_frame_key
+statefield MediaState video_player
+statefield MediaState video_presented
+statefield MediaState video_textures
+statefield MediaState view_once_shown
+statefield MediaState viewing_photo
+statefield MediaState voice_fetch
+statefield MediaState voice_pcm
+statefield MediaState voice_pending_seek
+statefield MediaState voice_player
+statefield MediaState voice_rates
+statefield MediaState voice_sink
+statefield MediaState voice_wanted

@@ -295,7 +295,7 @@ impl App {
                 refused.len(),
                 refused_problems.join(", ")
             ));
-            self.notice = Some(notice);
+            self.shell.notice = Some(notice);
         }
         // The stage belongs to the chat it was attached in;
         // `send_staged` refuses to send it anywhere else.
@@ -325,7 +325,7 @@ impl App {
             }
             self.conversation.composer.staged_caption.clear();
             self.conversation.composer.staged_chat = None;
-            self.notice = Some(Notice::info(
+            self.shell.notice = Some(Notice::info(
                 "Those files were attached in a different chat and were not sent.".to_owned(),
             ));
             return;
@@ -401,13 +401,13 @@ impl App {
     /// finishes, never silently dropped.
     fn dispatch_staged_send(&mut self, engaged: &mut bool) {
         if self.conversation.staged_send.is_some() {
-            self.notice = Some(Notice::info(crate::i18n::t("attach.still_sending")));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("attach.still_sending")));
             return;
         }
         let Some(jid) = self.live_jid(self.chatlist.selected_chat) else {
             // Nothing is taken: the stage stays put for a retry
             // once a live chat is open.
-            self.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
             return;
         };
         let staged = std::mem::take(&mut self.conversation.composer.staged);
@@ -443,7 +443,7 @@ impl App {
         // send completes), the send reads as in flight instead
         // of as silence. The completion in
         // poll_staged_send clears or replaces this.
-        self.notice = Some(Notice::busy(crate::i18n::t("attach.sending")));
+        self.shell.notice = Some(Notice::busy(crate::i18n::t("attach.sending")));
         // A failed spawn leaves the receiver disconnected, so
         // the poll reports every file as unreadable instead of
         // hanging or dropping the album silently.
@@ -529,7 +529,7 @@ impl App {
                     discard_pasted_temp(&entry.item.path);
                 }
                 if let Some(notice) = staged_send_summary(send.sent, &send.failed) {
-                    self.notice = Some(Notice::error(notice));
+                    self.shell.notice = Some(Notice::error(notice));
                 }
                 // A clean finish has no summary; the Busy
                 // marker from the send's start goes with it.
@@ -605,12 +605,12 @@ impl App {
         let lon = draft.longitude.trim().parse::<f64>().ok();
         let (Some(lat), Some(lon)) = (lat, lon) else {
             self.conversation.composer.location_draft = Some(draft);
-            self.notice = Some(Notice::info(crate::i18n::t("attach.location_needs_numbers")));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("attach.location_needs_numbers")));
             return;
         };
         if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
             self.conversation.composer.location_draft = Some(draft);
-            self.notice = Some(Notice::info(crate::i18n::t("attach.location_needs_numbers")));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("attach.location_needs_numbers")));
             return;
         }
         let name = draft.name.trim().to_owned();
@@ -621,7 +621,7 @@ impl App {
                 .as_ref()
                 .and_then(|s| s.jids.get(&self.chatlist.selected_chat).cloned())
             else {
-                self.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
+                self.shell.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
                 return;
             };
             let proto_id = backend::mint_message_id();
@@ -678,7 +678,7 @@ impl App {
         let _ = std::fs::create_dir_all(&dir);
         let path = pasted_image_path_in(&dir);
         if let Err(e) = rgba.save(&path) {
-            self.notice = Some(Notice::error_detailed(
+            self.shell.notice = Some(Notice::error_detailed(
                 format!("Could not save the pasted image: {e}"),
                 e.to_string(),
                 "attach: save pasted image",
@@ -697,26 +697,26 @@ impl App {
     /// Starts a voice recording (the composer's mic button). An
     /// unavailable microphone surfaces an honest notice.
     pub(crate) fn start_recording(&mut self) {
-        if self.recorder.is_some() {
+        if self.media.recorder.is_some() {
             return;
         }
         match crate::recorder::Recorder::start() {
-            Ok(rec) => self.recorder = Some(rec),
-            Err(e) => self.notice = Some(Notice::error(e)),
+            Ok(rec) => self.media.recorder = Some(rec),
+            Err(e) => self.shell.notice = Some(Notice::error(e)),
         }
     }
 
     /// Cancels the recording: the recorder's Drop stops the thread
     /// and discards the audio.
     pub(crate) fn cancel_recording(&mut self) {
-        self.recorder = None;
+        self.media.recorder = None;
     }
 
     /// Stops and encodes the recording, then sends it as a voice
     /// note (live: Ogg/Opus through the backend; demo: the local
     /// voice bubble with the recorded waveform).
     pub(crate) fn finish_recording(&mut self, engaged: &mut bool) {
-        let Some(rec) = self.recorder.take() else { return };
+        let Some(rec) = self.media.recorder.take() else { return };
         let levels = rec.levels(28);
         match rec.finish() {
             Ok((bytes, secs)) => {
@@ -728,7 +728,8 @@ impl App {
                         .as_ref()
                         .and_then(|s| s.jids.get(&self.chatlist.selected_chat).cloned())
                     else {
-                        self.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
+                        self.shell.notice =
+                            Some(Notice::info(crate::i18n::t("attach.open_live_first")));
                         return;
                     };
                     let proto_id = backend::mint_message_id();
@@ -772,7 +773,7 @@ impl App {
                 }
                 *engaged = true;
             }
-            Err(e) => self.notice = Some(Notice::error(e)),
+            Err(e) => self.shell.notice = Some(Notice::error(e)),
         }
     }
 }
@@ -900,7 +901,7 @@ impl App {
                 });
             }
             Err(_) => {
-                self.notice =
+                self.shell.notice =
                     Some(Notice::error("That photo could not be opened for editing.".to_owned()));
             }
         }
@@ -917,7 +918,7 @@ impl App {
         let valid = self.conversation.composer.staged_chat == Some(editor.chat_id)
             && self.conversation.composer.staged.get(editor.staged_index).is_some();
         if !valid {
-            self.notice = Some(Notice::error(
+            self.shell.notice = Some(Notice::error(
                 "That photo is no longer staged, so the edit was dropped.".to_owned(),
             ));
             return;
@@ -933,18 +934,21 @@ impl App {
         let encoded =
             cropped.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg);
         if encoded.is_err() {
-            self.notice = Some(Notice::error("The edited photo could not be written.".to_owned()));
+            self.shell.notice =
+                Some(Notice::error("The edited photo could not be written.".to_owned()));
             return;
         }
         let dir = pasted_dir();
         if std::fs::create_dir_all(&dir).is_err() {
-            self.notice = Some(Notice::error("The edited photo could not be written.".to_owned()));
+            self.shell.notice =
+                Some(Notice::error("The edited photo could not be written.".to_owned()));
             return;
         }
         let mut path = pasted_image_path_in(&dir);
         path.set_extension("jpg");
         if std::fs::write(&path, &bytes).is_err() {
-            self.notice = Some(Notice::error("The edited photo could not be written.".to_owned()));
+            self.shell.notice =
+                Some(Notice::error("The edited photo could not be written.".to_owned()));
             return;
         }
         let item = &mut self.conversation.composer.staged[editor.staged_index];

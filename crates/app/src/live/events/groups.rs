@@ -22,7 +22,7 @@ pub(super) fn try_apply(
             // linked group; this arm only speaks for the
             // groups the server refused.
             if !failed.is_empty() {
-                app.notice = Some(Notice::info(crate::i18n::tf(
+                app.shell.notice = Some(Notice::info(crate::i18n::tf(
                     "community.link_failed",
                     "count",
                     &failed.len().to_string(),
@@ -31,7 +31,7 @@ pub(super) fn try_apply(
         }
         BackendEvent::CommunityGroupsUnlinked { failed, .. } => {
             if !failed.is_empty() {
-                app.notice = Some(Notice::info(crate::i18n::tf(
+                app.shell.notice = Some(Notice::info(crate::i18n::tf(
                     "community.unlink_failed",
                     "count",
                     &failed.len().to_string(),
@@ -103,7 +103,7 @@ pub(super) fn try_apply(
         BackendEvent::ChannelUnfollowFailed { message, .. } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel unfollow failed: {message}");
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ChannelCreated { channel } => {
             if let Some(session) = &mut app.session.live {
@@ -186,7 +186,7 @@ pub(super) fn try_apply(
                     app.set_message_reactions(chat_id, mid, counts);
                 }
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ChannelPollCreated { jid, .. } => {
             // No local echo exists for a channel poll:
@@ -201,7 +201,7 @@ pub(super) fn try_apply(
         BackendEvent::ChannelPollFailed { message, .. } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel poll create failed: {message}");
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ChannelPollVoted { jid, server_id } => {
             let chat_id = jid_id(&jid);
@@ -232,7 +232,7 @@ pub(super) fn try_apply(
                     app.set_poll_my_votes(chat_id, mid, &previous);
                 }
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ChannelUpdateEdited { jid, .. } => {
             // Converge on the backend's record of the
@@ -267,7 +267,7 @@ pub(super) fn try_apply(
                     app.sync_conversation();
                 }
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ChannelUpdateRevoked { jid, message_id: pid } => {
             let chat_id = jid_id(&jid);
@@ -294,7 +294,7 @@ pub(super) fn try_apply(
                     app.sync_conversation();
                 }
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ChannelInfoFetched { info } => {
             if let Some(session) = &mut app.session.live {
@@ -306,7 +306,7 @@ pub(super) fn try_apply(
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel info failed: {message}");
             app.panels.channel_info_for = None;
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ChannelMuteSet { jid, muted } => {
             let chat_id = jid_id(&jid);
@@ -322,7 +322,7 @@ pub(super) fn try_apply(
         BackendEvent::ChannelMuteFailed { message, .. } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel mute failed: {message}");
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::GroupInfoSaved { chat_jid } => {
             let chat_id = jid_id(&chat_jid);
@@ -374,7 +374,7 @@ pub(super) fn try_apply(
                         }
                     }
                 }
-                app.notice = Some(Notice::info("Group info saved.".to_owned()));
+                app.shell.notice = Some(Notice::info("Group info saved.".to_owned()));
             }
         }
         BackendEvent::GroupInfoFailed { chat_jid, message } => {
@@ -399,7 +399,7 @@ pub(super) fn try_apply(
             if drained {
                 app.conversation.pending_group_info.remove(&chat_id);
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::LeaveGroupFailed { chat_jid, message } => {
             let chat_id = jid_id(&chat_jid);
@@ -422,17 +422,17 @@ pub(super) fn try_apply(
                 }
                 app.persist_chat_row(chat_id);
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::GroupPictureChanged { chat_jid } => {
             // Our own picture write landed (section 23):
             // reconcile through the avatar pipeline, never
             // by painting the picked bytes as server state.
             app.drop_avatar(&chat_jid);
-            app.notice = Some(Notice::info(crate::i18n::t("profile.group_picture_updated")));
+            app.shell.notice = Some(Notice::info(crate::i18n::t("profile.group_picture_updated")));
         }
         BackendEvent::GroupPictureFailed { message, .. } => {
-            app.notice = Some(Notice::error(message));
+            app.shell.notice = Some(Notice::error(message));
         }
         BackendEvent::GroupChanged { chat_jid } => {
             // The cached member list for this group is
@@ -535,7 +535,8 @@ pub(super) fn try_apply(
             }
             if !parts.is_empty() {
                 let text = parts.join(" ");
-                app.notice = Some(if failed { Notice::error(text) } else { Notice::info(text) });
+                app.shell.notice =
+                    Some(if failed { Notice::error(text) } else { Notice::info(text) });
             }
         }
         BackendEvent::ParticipantsRefused { op, refused, .. } => {
@@ -558,7 +559,7 @@ pub(super) fn try_apply(
                 })
                 .collect();
             if !lines.is_empty() {
-                app.notice = Some(Notice::error(lines.join(" ")));
+                app.shell.notice = Some(Notice::error(lines.join(" ")));
             }
         }
         BackendEvent::MemberLabelSet { chat_jid, label } => {
@@ -568,10 +569,10 @@ pub(super) fn try_apply(
             }
             if label.is_empty() {
                 app.panels.groups.own_member_labels.remove(&chat_id);
-                app.notice = Some(Notice::info(crate::i18n::t("group.member_label_cleared")));
+                app.shell.notice = Some(Notice::info(crate::i18n::t("group.member_label_cleared")));
             } else {
                 app.panels.groups.own_member_labels.insert(chat_id, label);
-                app.notice = Some(Notice::info(crate::i18n::t("group.member_label_set")));
+                app.shell.notice = Some(Notice::info(crate::i18n::t("group.member_label_set")));
             }
         }
         BackendEvent::MemberLabelFailed { chat_jid, message } => {
@@ -579,7 +580,7 @@ pub(super) fn try_apply(
             if app.panels.groups.member_label_pending == Some(chat_id) {
                 app.panels.groups.member_label_pending = None;
             }
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::MemberLabelChanged { chat_jid, member_jid, label } => {
             // Another member's label changed (or our own,
@@ -592,10 +593,10 @@ pub(super) fn try_apply(
             }
         }
         BackendEvent::MessageReportedToAdmins { chat_jid: _, message_id: _ } => {
-            app.notice = Some(Notice::info(crate::i18n::t("group.report_sent")));
+            app.shell.notice = Some(Notice::info(crate::i18n::t("group.report_sent")));
         }
         BackendEvent::ReportToAdminsFailed { message, .. } => {
-            app.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ReportedMessages { chat_jid, reports } => {
             let chat_id = jid_id(&chat_jid);

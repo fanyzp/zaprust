@@ -85,7 +85,7 @@ impl App {
         });
         if back {
             self.panels.settings_blocked_open = false;
-            self.settings_tab = "Privacy & Security";
+            self.settings.settings_tab = "Privacy & Security";
             return;
         }
         ui.add_space(SP_4);
@@ -309,7 +309,7 @@ mod tests {
         let mut app = crate::state::App::new(crate::state::Args::parse(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        app.notice = None;
+        app.shell.notice = None;
         app.chatlist.chats = core::model::demo_chats();
         app
     }

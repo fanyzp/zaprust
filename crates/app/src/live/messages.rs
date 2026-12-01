@@ -3360,7 +3360,7 @@ mod reaction_tests {
         let draft = app.conversation.composer.poll_draft.as_ref().expect("the draft is restored");
         assert_eq!(draft.question, "Lunch?");
         assert_eq!(draft.options.len(), 2);
-        let notice = app.notice.as_ref().expect("a notice stands");
+        let notice = app.shell.notice.as_ref().expect("a notice stands");
         assert_ne!(notice.kind, crate::state::NoticeKind::Busy, "the Busy notice must not stand");
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
@@ -3376,7 +3376,7 @@ mod reaction_tests {
         app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
         drop(cmd_rx);
         app.send_contact_card(chat_id, "Ada", "+62000");
-        let notice = app.notice.as_ref().expect("a notice stands");
+        let notice = app.shell.notice.as_ref().expect("a notice stands");
         assert_ne!(notice.kind, crate::state::NoticeKind::Busy, "the Busy notice must not stand");
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
@@ -3425,7 +3425,7 @@ mod reaction_tests {
         app.panels.updates.viewer.as_mut().unwrap().reply = "hi".to_owned();
         drop(cmd_rx);
         app.send_status_reply();
-        let notice = app.notice.as_ref().expect("a notice stands");
+        let notice = app.shell.notice.as_ref().expect("a notice stands");
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
 
@@ -3443,7 +3443,7 @@ mod reaction_tests {
         assert!(!app.panels.groups.create_pending);
         assert_eq!(app.panels.groups.create_name, "Study");
         assert_eq!(app.panels.groups.create_members, "+62000");
-        let notice = app.notice.as_ref().expect("a notice stands");
+        let notice = app.shell.notice.as_ref().expect("a notice stands");
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
 
@@ -3456,7 +3456,7 @@ mod reaction_tests {
         drop(cmd_rx);
         assert!(!app.do_create_community(), "the dialog stays open on a dispatch failure");
         assert_eq!(app.panels.community_create_name, "Study");
-        let notice = app.notice.as_ref().expect("a notice stands");
+        let notice = app.shell.notice.as_ref().expect("a notice stands");
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
 
@@ -3476,7 +3476,7 @@ mod reaction_tests {
         drop(cmd_rx);
         app.create_community_subgroup(parent_id);
         assert_eq!(app.panels.community_subgroup_name, "Announcements");
-        let notice = app.notice.as_ref().expect("a notice stands");
+        let notice = app.shell.notice.as_ref().expect("a notice stands");
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
 
@@ -3496,25 +3496,25 @@ mod reaction_tests {
         drop(cmd_rx);
         app.link_community_group(parent_id, group_id);
         assert_eq!(
-            app.notice.as_ref().expect("a notice stands").text,
+            app.shell.notice.as_ref().expect("a notice stands").text,
             crate::i18n::t("notice.dispatch_failed"),
             "link leg"
         );
         app.unlink_community_group(parent_id, group_id);
         assert_eq!(
-            app.notice.as_ref().expect("a notice stands").text,
+            app.shell.notice.as_ref().expect("a notice stands").text,
             crate::i18n::t("notice.dispatch_failed"),
             "unlink leg"
         );
         app.remove_community_member(parent_id, "+62000".to_owned());
         assert_eq!(
-            app.notice.as_ref().expect("a notice stands").text,
+            app.shell.notice.as_ref().expect("a notice stands").text,
             crate::i18n::t("notice.dispatch_failed"),
             "remove leg"
         );
         app.deactivate_community(parent_id);
         assert_eq!(
-            app.notice.as_ref().expect("a notice stands").text,
+            app.shell.notice.as_ref().expect("a notice stands").text,
             crate::i18n::t("notice.dispatch_failed"),
             "deactivate leg"
         );
@@ -3574,7 +3574,7 @@ mod reaction_tests {
         drop(cmd_rx);
         app.group_participant_op(chat_id, Some("+62000".to_owned()), backend::ParticipantOp::Add);
         assert_eq!(app.panels.groups.participant_add_awaiting, None);
-        let notice = app.notice.as_ref().expect("a notice stands");
+        let notice = app.shell.notice.as_ref().expect("a notice stands");
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
 

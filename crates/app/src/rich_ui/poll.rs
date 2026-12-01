@@ -119,7 +119,7 @@ impl App {
         });
         let Some(server_id) = server_id else {
             self.fetch_channel_page(&jid, None);
-            self.notice = Some(Notice::info(
+            self.shell.notice = Some(Notice::info(
                 "Loading this channel's updates. Try the vote again in a moment.".to_owned(),
             ));
             return;
@@ -198,7 +198,7 @@ impl App {
             .map(|o| (o, 0))
             .collect();
         if draft.question.trim().is_empty() || options.len() < 2 {
-            self.notice =
+            self.shell.notice =
                 Some(Notice::info("A poll needs a question and at least two options.".to_owned()));
             self.conversation.composer.poll_draft = Some(draft);
             return;
@@ -227,7 +227,7 @@ impl App {
                 // Busy while the create is in flight;
                 // the poll's own upsert (or the failure event)
                 // replaces it.
-                self.notice = Some(Notice::busy(crate::i18n::t("notice.creating_poll")));
+                self.shell.notice = Some(Notice::busy(crate::i18n::t("notice.creating_poll")));
             }
             return;
         }
@@ -251,7 +251,7 @@ impl App {
     }
 
     pub(crate) fn draw_poll_builder(&mut self, ctx: &egui::Context) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         // Snapshot the draft while the builder is open: the exit
         // animation keeps drawing it for a few frames after the
         // draft itself has been sent or discarded.
@@ -262,7 +262,7 @@ impl App {
             ctx,
             "poll_builder",
             self.conversation.composer.poll_draft.is_some(),
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
@@ -282,7 +282,7 @@ impl App {
                 if menu_p < 0.999 {
                     ui.set_opacity(menu_p);
                 }
-                show_popup(self.popup_frame(), self.tokens, ui, |ui| {
+                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                     ui.set_width(300.0);
                     ui.label(
                         RichText::new(crate::i18n::t("poll.create_title")).size(15.0).strong(),

@@ -273,7 +273,7 @@ impl App {
                 );
             });
         if back {
-            self.screen = Screen::Chats;
+            self.shell.screen = Screen::Chats;
         }
         if new_label {
             self.panels.business.label_editor =
@@ -295,7 +295,7 @@ impl App {
         }
         if let Some(id) = filter_by {
             self.panels.business.label_filter = Some(id);
-            self.screen = Screen::Chats;
+            self.shell.screen = Screen::Chats;
             self.chatlist.filter = core::filter::ChatFilter::All;
         }
     }

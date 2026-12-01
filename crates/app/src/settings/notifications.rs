@@ -7,60 +7,60 @@ impl App {
         page_header(ui, &crate::i18n::t("settings.notifications"));
         group_label(ui, t, &crate::i18n::t("notifications.alerts"));
         settings_card(ui, t, |ui| {
-            let mut v = self.notify_messages;
+            let mut v = self.settings.notify_messages;
             switch_row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "notifications.messages",
                 t,
                 "Message notifications",
                 "",
                 &mut v,
             );
-            self.notify_messages = v;
+            self.settings.notify_messages = v;
             divider(ui, t);
-            let mut v = self.notify_groups;
+            let mut v = self.settings.notify_groups;
             switch_row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "notifications.groups",
                 t,
                 "Group notifications",
                 "Including @mentions and replies",
                 &mut v,
             );
-            self.notify_groups = v;
+            self.settings.notify_groups = v;
         });
         ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("notifications.sound_preview"));
         settings_card(ui, t, |ui| {
-            let mut v = self.notify_sound;
+            let mut v = self.settings.notify_sound;
             switch_row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "notifications.sound",
                 t,
                 "Sound",
                 "",
                 &mut v,
             );
-            self.notify_sound = v;
+            self.settings.notify_sound = v;
             divider(ui, t);
-            let mut v = self.notify_preview;
+            let mut v = self.settings.notify_preview;
             switch_row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "notifications.preview",
                 t,
                 "Show preview",
                 "Message text inside the notification (less private)",
                 &mut v,
             );
-            self.notify_preview = v;
+            self.settings.notify_preview = v;
         });
         // Linux-only: the tray lives on StatusNotifier over
         // D-Bus, which macOS and Windows hosts do not run. The
@@ -73,8 +73,8 @@ impl App {
             let mut v = self.services.tray_residence;
             switch_row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "notifications.tray",
                 t,
                 &crate::i18n::t("notifications.tray"),
@@ -88,19 +88,19 @@ impl App {
         });
         // (Persistence: toggles write through in the card above
         // via persist-on-change, see the snapshot below.)
-        if self.notify_snapshot
+        if self.settings.notify_snapshot
             != Some((
-                self.notify_messages,
-                self.notify_groups,
-                self.notify_sound,
-                self.notify_preview,
+                self.settings.notify_messages,
+                self.settings.notify_groups,
+                self.settings.notify_sound,
+                self.settings.notify_preview,
             ))
         {
-            self.notify_snapshot = Some((
-                self.notify_messages,
-                self.notify_groups,
-                self.notify_sound,
-                self.notify_preview,
+            self.settings.notify_snapshot = Some((
+                self.settings.notify_messages,
+                self.settings.notify_groups,
+                self.settings.notify_sound,
+                self.settings.notify_preview,
             ));
             self.persist_settings();
         }

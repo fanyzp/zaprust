@@ -467,7 +467,7 @@ impl App {
         match std::process::Command::new(&target).spawn() {
             Ok(_) => std::process::exit(0),
             Err(_) => {
-                self.notice = Some(Notice::error(
+                self.shell.notice = Some(Notice::error(
                     "The update is installed, but the new copy could not be started. \
                      Please reopen WhatsHeaven yourself."
                         .to_owned(),

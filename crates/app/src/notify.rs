@@ -261,10 +261,10 @@ impl App {
             return;
         }
         let settings = NotifySettings {
-            messages: self.notify_messages,
-            groups: self.notify_groups,
-            sound: self.notify_sound,
-            preview: self.notify_preview,
+            messages: self.settings.notify_messages,
+            groups: self.settings.notify_groups,
+            sound: self.settings.notify_sound,
+            preview: self.settings.notify_preview,
         };
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
         let looking_at = focused.then_some(self.chatlist.selected_chat);

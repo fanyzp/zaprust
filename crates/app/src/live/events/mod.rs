@@ -449,7 +449,7 @@ impl crate::state::App {
                     if matches!(session.status, LinkStatus::CodeReady) {
                         session.status = LinkStatus::WaitingQr;
                     }
-                    self.notice = Some(Notice::info(
+                    self.shell.notice = Some(Notice::info(
                         "That pairing code expired. Request a new one.".to_owned(),
                     ));
                 }
@@ -1667,7 +1667,7 @@ impl crate::state::App {
             // (P2-31): the group exists now, so the Busy banner
             // becomes the Info outcome.
             self.panels.groups.create_pending = false;
-            self.notice = Some(Notice::info(crate::i18n::t("notice.group_created")));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("notice.group_created")));
         }
         if live.jid == "status@broadcast" {
             // The status broadcast address is not a chat (see

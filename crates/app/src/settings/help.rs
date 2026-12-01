@@ -20,8 +20,8 @@ impl App {
         settings_card(ui, t, |ui| {
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "help.help_center",
                 t,
                 &crate::i18n::t("help_page.help_center"),
@@ -33,8 +33,8 @@ impl App {
             divider(ui, t);
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "help.contact_us",
                 t,
                 &crate::i18n::t("help_page.contact_us"),
@@ -50,8 +50,8 @@ impl App {
             divider(ui, t);
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "help.privacy_policy",
                 t,
                 &crate::i18n::t("help_page.privacy_policy"),
@@ -74,8 +74,8 @@ impl App {
         settings_card(ui, t, |ui| {
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "about.version",
                 t,
                 "Version",
@@ -87,8 +87,8 @@ impl App {
             divider(ui, t);
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "about.license",
                 t,
                 "License",
@@ -100,8 +100,8 @@ impl App {
             divider(ui, t);
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "about.created_by",
                 t,
                 "Created by",

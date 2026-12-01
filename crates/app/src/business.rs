@@ -185,7 +185,7 @@ impl App {
         if let Some(report) = &failed_report {
             if copy_report {
                 ctx.copy_text(report.to_text());
-                self.error_copied_at = Some(std::time::Instant::now());
+                self.shell.error_copied_at = Some(std::time::Instant::now());
             } else if send_report {
                 crate::crash_ui::open_or_copy_ctx(self, ctx, &report.issue_url());
             }

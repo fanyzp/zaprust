@@ -28,7 +28,7 @@ impl App {
         // the messages sit directly on it. The doodle field,
         // when the Appearance setting is on, paints over the
         // fill and under the messages, fixed while they scroll.
-        if self.chat_doodle {
+        if self.settings.chat_doodle {
             crate::doodle::paint(ui.painter(), full_rect, rgb(t.doodle));
         }
         let col_margin = side_margin(full_rect.width());
@@ -520,9 +520,9 @@ impl App {
                             chat.id,
                             msg.id,
                             idx + 3 >= total,
-                            self.motion.fades(),
+                            self.settings.motion.fades(),
                         );
-                        let rise = if self.motion.slides() { rise } else { 0.0 };
+                        let rise = if self.settings.motion.slides() { rise } else { 0.0 };
                         iter_rise = rise;
                         if rise > 0.01 {
                             ui.add_space(rise);
@@ -1008,11 +1008,11 @@ impl App {
                         chat.id,
                         msg.id,
                         idx + 3 >= total,
-                        self.motion.fades(),
+                        self.settings.motion.fades(),
                     );
                     // The Motion setting's contract: Reduced
                     // keeps fades but drops slides.
-                    let rise = if self.motion.slides() { rise } else { 0.0 };
+                    let rise = if self.settings.motion.slides() { rise } else { 0.0 };
                     iter_rise = rise;
                     if rise > 0.01 {
                         ui.add_space(rise);

@@ -160,7 +160,7 @@ pub(super) fn viewed_status(id: &str, author_jid: &str) -> backend::LiveStatus {
 #[test]
 fn status_view_sends_no_receipt_when_read_receipts_are_off() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
-    app.read_receipts = false;
+    app.settings.read_receipts = false;
     let status = viewed_status("st-off", CHAT_JID);
     app.mark_status_viewed(&status);
     assert!(
@@ -180,7 +180,7 @@ fn status_view_sends_no_receipt_when_read_receipts_are_off() {
 #[test]
 fn status_view_sends_one_receipt_when_read_receipts_are_on() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
-    app.read_receipts = true;
+    app.settings.read_receipts = true;
     let status = viewed_status("st-on", CHAT_JID);
     app.mark_status_viewed(&status);
     match cmd_rx.try_recv() {
@@ -208,14 +208,14 @@ fn status_view_sends_one_receipt_when_read_receipts_are_on() {
 #[test]
 fn a_status_view_whose_receipt_dispatch_fails_is_not_marked_viewed() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
-    app.read_receipts = true;
+    app.settings.read_receipts = true;
     drop(cmd_rx);
     app.mark_status_viewed(&viewed_status("st-dead", CHAT_JID));
     assert!(
         !app.panels.updates.viewed.contains("st-dead"),
         "a view whose receipt never left must not spend the once-guard"
     );
-    let notice = app.notice.as_ref().expect("a notice stands");
+    let notice = app.shell.notice.as_ref().expect("a notice stands");
     assert_eq!(
         notice.text,
         crate::i18n::t("notice.dispatch_failed"),
@@ -232,7 +232,7 @@ fn a_status_view_whose_receipt_dispatch_fails_is_not_marked_viewed() {
 #[test]
 fn a_status_read_self_receipt_marks_the_feed_status_viewed() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
-    app.read_receipts = true;
+    app.settings.read_receipts = true;
     app.apply_status_received(viewed_status("st-phone", CHAT_JID));
     tx.send(BackendEvent::Receipt {
         chat_jid: crate::live::STATUS_BROADCAST_JID.to_owned(),
@@ -2804,7 +2804,7 @@ pub(super) fn missed_call_event_names_the_caller_in_a_notice() {
         .map(|c| c.title.clone())
         .expect("the upsert created the chat");
     assert!(!title.is_empty());
-    app.notice = None;
+    app.shell.notice = None;
     tx.send(BackendEvent::CallMissed {
         call_id: "call-missed-1".to_owned(),
         chat_jid: CHAT_JID.to_owned(),
@@ -2818,7 +2818,7 @@ pub(super) fn missed_call_event_names_the_caller_in_a_notice() {
         "the notice names the caller"
     );
     assert_eq!(
-        app.notice.as_ref().map(|n| n.kind),
+        app.shell.notice.as_ref().map(|n| n.kind),
         Some(crate::state::NoticeKind::Info),
         "a missed call is a fact, not a failure"
     );
@@ -3441,7 +3441,7 @@ pub(super) fn voice_failures_mark_the_note_failed() {
         "undecodable bytes are a failed fetch, not playback"
     );
     assert!(app.media.voice_player.is_none());
-    assert!(app.notice.is_some(), "the decode failure is said out loud");
+    assert!(app.shell.notice.is_some(), "the decode failure is said out loud");
 }
 
 /// In demo (test) mode a voice note has no audio
@@ -3475,7 +3475,7 @@ pub(super) fn view_once_close_without_shown_pixels_keeps_the_view() {
 
     app.close_photo_viewer(mid, true);
     assert!(!app.media.opened_view_once.contains(&mid), "an unshown photo has not been viewed");
-    assert!(app.notice.is_some(), "the kept view is said out loud");
+    assert!(app.shell.notice.is_some(), "the kept view is said out loud");
     assert!(app.media.viewing_photo.is_none(), "the viewer still closes");
     let session = app.session.live.as_ref().unwrap();
     assert!(session.photo_refs.contains_key(&mid), "the reference survives for a retry");
@@ -3755,7 +3755,7 @@ pub(super) fn poster_fetch_failure_stays_neutral() {
     app.ensure_poster_fetch(mid);
     // Whatever the harness raised before is not this test's
     // concern; the failure event must add nothing.
-    app.notice = None;
+    app.shell.notice = None;
     tx.send(BackendEvent::VideoPosterFetchFailed {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "vid-p".to_owned(),
@@ -3765,7 +3765,7 @@ pub(super) fn poster_fetch_failure_stays_neutral() {
     drain_all(&mut app, &ctx);
     assert_eq!(app.media.poster_fetch.get(&mid), Some(&crate::state::PhotoFetchState::Failed));
     assert_eq!(app.video_tile(mid), crate::media::VideoTile::Neutral);
-    assert!(app.notice.is_none(), "a poster failure never raises a notice");
+    assert!(app.shell.notice.is_none(), "a poster failure never raises a notice");
 }
 
 pub(super) fn sticker_message(id: &str, view_once: bool) -> LiveMessage {
@@ -4309,7 +4309,7 @@ pub(super) fn view_once_video_close_without_presentation_keeps_the_view() {
 
     app.close_photo_viewer(mid, true);
     assert!(!app.media.opened_view_once.contains(&mid), "an unpresented video has not been viewed");
-    assert!(app.notice.is_some(), "the kept view is said out loud");
+    assert!(app.shell.notice.is_some(), "the kept view is said out loud");
     assert_eq!(app.notice_str(), Some(crate::i18n::t("video.view_once_not_loaded").as_str()));
     let session = app.session.live.as_ref().unwrap();
     assert!(session.video_refs.contains_key(&mid), "the reference survives for a retry");
@@ -6872,7 +6872,7 @@ pub(super) fn history_fetch_state_moves_with_the_outcome_events() {
         "a failure idles the chat"
     );
     assert_eq!(
-        app.notice.as_ref().map(|n| n.kind),
+        app.shell.notice.as_ref().map(|n| n.kind),
         Some(crate::state::NoticeKind::Error),
         "the failure is surfaced for the open chat"
     );
@@ -7188,7 +7188,7 @@ pub(super) fn group_picture_events_invalidate_and_report() {
         );
     }
     assert_eq!(
-        app.notice.as_ref().map(|n| n.kind),
+        app.shell.notice.as_ref().map(|n| n.kind),
         Some(crate::state::NoticeKind::Info),
         "the landed write confirms"
     );
@@ -7198,7 +7198,7 @@ pub(super) fn group_picture_events_invalidate_and_report() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let notice = app.notice.as_ref().expect("the failure surfaces");
+    let notice = app.shell.notice.as_ref().expect("the failure surfaces");
     assert_eq!(notice.kind, crate::state::NoticeKind::Error);
     assert_eq!(notice.text, "refused");
 }

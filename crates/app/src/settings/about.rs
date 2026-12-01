@@ -60,8 +60,8 @@ impl App {
                 if super::single_control_row_stacks(ui.available_width(), title_w, control_w) {
                     super::row_hl_stacked(
                         ui,
-                        &mut self.settings_highlight,
-                        self.motion,
+                        &mut self.settings.settings_highlight,
+                        self.settings.motion,
                         "about.status",
                         t,
                         "Status",
@@ -71,8 +71,8 @@ impl App {
                 } else {
                     row_hl(
                         ui,
-                        &mut self.settings_highlight,
-                        self.motion,
+                        &mut self.settings.settings_highlight,
+                        self.settings.motion,
                         "about.status",
                         t,
                         "Status",
@@ -83,8 +83,8 @@ impl App {
             } else {
                 row_hl_wrapped_text(
                     ui,
-                    &mut self.settings_highlight,
-                    self.motion,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
                     "about.status",
                     t,
                     "Status",
@@ -128,8 +128,8 @@ impl App {
             if super::single_control_row_stacks(ui.available_width(), title_w, button_w) {
                 super::row_hl_stacked(
                     ui,
-                    &mut self.settings_highlight,
-                    self.motion,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
                     "about.check_updates",
                     t,
                     "Version check",
@@ -139,8 +139,8 @@ impl App {
             } else {
                 row_hl(
                     ui,
-                    &mut self.settings_highlight,
-                    self.motion,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
                     "about.check_updates",
                     t,
                     "Version check",
@@ -152,8 +152,8 @@ impl App {
             let mut auto = self.services.update.auto_check;
             switch_row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "about.auto_check",
                 t,
                 "Automatic checks",
@@ -270,8 +270,8 @@ impl App {
             divider(ui, t);
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "about.version",
                 t,
                 "Version",
@@ -283,8 +283,8 @@ impl App {
             divider(ui, t);
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "about.license",
                 t,
                 "License",
@@ -306,8 +306,8 @@ impl App {
             if super::single_control_row_stacks(ui.available_width(), title_w, link_w) {
                 super::row_hl_stacked(
                     ui,
-                    &mut self.settings_highlight,
-                    self.motion,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
                     "about.repository",
                     t,
                     "Repository",
@@ -317,8 +317,8 @@ impl App {
             } else {
                 row_hl(
                     ui,
-                    &mut self.settings_highlight,
-                    self.motion,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
                     "about.repository",
                     t,
                     "Repository",
@@ -341,8 +341,8 @@ impl App {
             // to action.
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "about.created_by",
                 t,
                 "Created by",
@@ -354,8 +354,8 @@ impl App {
             divider(ui, t);
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "about.report_bug",
                 t,
                 "Report a bug",

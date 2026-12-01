@@ -59,7 +59,7 @@ fn receipt_state_row(
 
 impl App {
     pub(crate) fn draw_context_menu(&mut self, ctx: &egui::Context) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         // While the menu is open, snapshot its message into temp
         // data: the exit animation keeps drawing the menu for a
         // few frames after `bubble_menu` clears, and by then the
@@ -77,7 +77,7 @@ impl App {
             ctx,
             "bubble_menu",
             self.conversation.bubble_menu.is_some(),
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
@@ -198,7 +198,7 @@ impl App {
             if menu_p < 0.999 {
                 ui.set_opacity(menu_p);
             }
-            show_popup(self.popup_frame(), self.tokens, ui, |ui| {
+            show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                 ui.set_width(220.0);
                 ui.add_enabled_ui(!exiting, |ui| {
                     // A failed own message whose payload the
@@ -309,11 +309,12 @@ impl App {
                             )
                             .clicked()
                             {
-                                self.ui_confirm = Some(crate::state::UiConfirm::CancelEvent {
-                                    chat_id: self.chatlist.selected_chat,
-                                    msg_id: msg.id,
-                                    name: event_name.clone(),
-                                });
+                                self.shell.ui_confirm =
+                                    Some(crate::state::UiConfirm::CancelEvent {
+                                        chat_id: self.chatlist.selected_chat,
+                                        msg_id: msg.id,
+                                        name: event_name.clone(),
+                                    });
                                 close = true;
                             }
                         }
@@ -521,7 +522,7 @@ impl App {
                         )
                         .clicked()
                     {
-                        self.ui_confirm = Some(crate::state::UiConfirm::ReportSpam {
+                        self.shell.ui_confirm = Some(crate::state::UiConfirm::ReportSpam {
                             chat_id: self.chatlist.selected_chat,
                             msg_id: msg.id,
                             name: msg
@@ -543,7 +544,7 @@ impl App {
                         )
                         .clicked()
                     {
-                        self.ui_confirm = Some(crate::state::UiConfirm::ReportToAdmins {
+                        self.shell.ui_confirm = Some(crate::state::UiConfirm::ReportToAdmins {
                             chat_id: self.chatlist.selected_chat,
                             msg_id: msg.id,
                             name: self
@@ -603,7 +604,7 @@ impl App {
     /// wears the confirmation modal's frame language (dim,
     /// elevated card) because it carries the same weight.
     pub(crate) fn draw_menu_choice(&mut self, ctx: &egui::Context) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         // Snapshot the choice while it is open, like the other
         // popups: the exit animation outlives the state.
         if let Some(choice) = self.conversation.menu_choice {
@@ -613,7 +614,7 @@ impl App {
             ctx,
             "menu_choice",
             self.conversation.menu_choice.is_some(),
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
@@ -789,7 +790,7 @@ impl App {
     }
 
     pub(crate) fn draw_reaction_picker(&mut self, ctx: &egui::Context) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         // Snapshot the target id while open, like the context
         // menu: the exit animation outlives the state.
         if let Some(id) = self.conversation.reaction_picker_id {
@@ -799,7 +800,7 @@ impl App {
             ctx,
             "reaction_picker",
             self.conversation.reaction_picker_id.is_some(),
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
@@ -818,7 +819,7 @@ impl App {
                 if pick_p < 0.999 {
                     ui.set_opacity(pick_p);
                 }
-                show_popup(self.popup_frame(), self.tokens, ui, |ui| {
+                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                     ui.add_enabled_ui(!exiting, |ui| {
                         ui.horizontal(|ui| {
                             for emoji in QUICK_REACTIONS {
@@ -869,7 +870,7 @@ impl App {
             ctx,
             "message_info",
             self.conversation.message_info_id.is_some(),
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
@@ -881,7 +882,7 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let delivery =
             self.conversation.conversation.iter().find(|m| m.id == msg_id).and_then(|m| m.delivery);
         let entries = self.session.receipt_log.get(&msg_id).cloned().unwrap_or_default();
@@ -893,7 +894,7 @@ impl App {
                 if info_p < 0.999 {
                     ui.set_opacity(info_p);
                 }
-                show_popup(self.popup_frame(), self.tokens, ui, |ui| {
+                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                     ui.set_width(240.0);
                     ui.add_enabled_ui(!exiting, |ui| {
                         ui.label(
@@ -989,12 +990,12 @@ impl App {
     }
 
     pub(crate) fn draw_rich_menu(&mut self, ctx: &egui::Context) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let Some(menu_p) = crate::anim::popup_phase(
             ctx,
             "rich_menu",
             self.conversation.composer.rich_menu_open,
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
@@ -1038,7 +1039,7 @@ impl App {
                 if menu_p < 0.999 {
                     ui.set_opacity(menu_p);
                 }
-                show_popup(self.popup_frame(), self.tokens, ui, |ui| {
+                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                     ui.set_width(230.0);
                     ui.add_enabled_ui(!exiting, |ui| {
                         // In a channel, the attach menu keeps
@@ -1178,12 +1179,12 @@ impl App {
             ctx,
             "create_group",
             self.panels.groups.create_open,
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
         let exiting = !self.panels.groups.create_open;
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let mut create = false;
         let mut close = false;
         egui::Area::new(egui::Id::unique("create_group"))
@@ -1194,7 +1195,7 @@ impl App {
                 if grp_p < 0.999 {
                     ui.set_opacity(grp_p);
                 }
-                show_popup(self.popup_frame(), self.tokens, ui, |ui| {
+                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                     ui.set_width(300.0);
                     ui.add_enabled_ui(!exiting, |ui| {
                         ui.label(
@@ -1314,12 +1315,12 @@ impl App {
             ctx,
             "join_group",
             self.panels.groups.join_link_open,
-            self.motion,
+            self.settings.motion,
         ) else {
             return;
         };
         let exiting = !self.panels.groups.join_link_open;
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let mut join = false;
         let mut close = false;
         egui::Area::new(egui::Id::unique("join_group"))
@@ -1330,7 +1331,7 @@ impl App {
                 if grp_p < 0.999 {
                     ui.set_opacity(grp_p);
                 }
-                show_popup(self.popup_frame(), self.tokens, ui, |ui| {
+                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                     ui.set_width(300.0);
                     ui.add_enabled_ui(!exiting, |ui| {
                         ui.label(
@@ -1561,7 +1562,7 @@ impl App {
         }
         if open_community {
             self.close_new_chat();
-            self.screen = crate::state::Screen::Communities;
+            self.shell.screen = crate::state::Screen::Communities;
             self.panels.community_create_open = true;
         }
         if open_dialpad {
@@ -2231,7 +2232,7 @@ mod tests {
         // here and wants the plain demo shell.
         app.session.live = None;
         app.session.live_mode = false;
-        app.motion = crate::motion::MotionSetting::Off;
+        app.settings.motion = crate::motion::MotionSetting::Off;
         app
     }
 

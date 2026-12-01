@@ -200,7 +200,7 @@ impl App {
                     );
                     ui.add_space(SP_2);
                     ui.label(
-                        RichText::new("ZapRust")
+                        RichText::new("WhatsHaven")
                             .font(crate::theme::semibold(19.0))
                             .color(rgb(t.text_primary)),
                     );

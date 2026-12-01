@@ -407,7 +407,7 @@ pub fn build_bundle(inputs: &BundleInputs) -> Vec<u8> {
         }
         add(
             "README.txt",
-            "ZapRust debug bundle. Message bodies are excluded unless the \
+            "WhatsHaven debug bundle. Message bodies are excluded unless the \
              exporter explicitly opted in. Attach this file manually to a \
              GitHub issue if you choose to report the problem.",
         );
@@ -492,17 +492,17 @@ mod tests {
         let inputs = BundleInputs {
             timeline_json: "[{\"summary\":\"pair_code=ABCD2345\"}]".to_owned(),
             logs: vec![(
-                "zaprust.log".to_owned(),
+                "whatshaven.log".to_owned(),
                 "login sk-MySecretKey999 from 15550134472".to_owned(),
             )],
-            build_info: "zaprust 0.20.0".to_owned(),
+            build_info: "whatshaven 0.20.0".to_owned(),
             crash_report: Some("panic at src/lib.rs".to_owned()),
         };
         let bytes = build_bundle(&inputs);
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let names: Vec<String> = zip.file_names().map(ToOwned::to_owned).collect();
         assert!(names.iter().any(|n| n == "timeline.json"));
-        assert!(names.iter().any(|n| n == "logs/zaprust.log"));
+        assert!(names.iter().any(|n| n == "logs/whatshaven.log"));
         assert!(names.iter().any(|n| n == "crash-report.txt"));
         for name in &names {
             let mut f = zip.by_name(name).unwrap();
@@ -603,9 +603,9 @@ mod tests {
     fn scrub_writer_redacts_the_home_prefix() {
         let sink = SharedBuf::default();
         let mut w = ScrubWriter::with_home(sink.clone(), PathBuf::from("/home/rifan"));
-        w.write_all(b"open /home/rifan/zaprust/archive.db failed\n").unwrap();
+        w.write_all(b"open /home/rifan/whatshaven/archive.db failed\n").unwrap();
         let out = sink.text();
         assert!(!out.contains("/home/rifan"), "home path leaked: {out}");
-        assert!(out.contains("~/zaprust/archive.db"), "{out}");
+        assert!(out.contains("~/whatshaven/archive.db"), "{out}");
     }
 }

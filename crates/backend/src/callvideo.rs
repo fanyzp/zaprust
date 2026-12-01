@@ -124,7 +124,7 @@ impl CallVideo {
             let events = events.clone();
             let dropped = dropped_frames.clone();
             std::thread::Builder::new()
-                .name("zaprust-video-out".to_owned())
+                .name("whatshaven-video-out".to_owned())
                 .spawn(move || {
                     while let Ok(frame) = frame_rx.recv_blocking() {
                         let event = BackendEvent::CallVideoAu {
@@ -153,7 +153,7 @@ impl CallVideo {
         let thread = {
             let au_tx = au_tx.clone();
             let kf = force_keyframe.clone();
-            std::thread::Builder::new().name("zaprust-video-in".to_owned()).spawn(move || {
+            std::thread::Builder::new().name("whatshaven-video-in".to_owned()).spawn(move || {
                 capture_thread(au_tx, events, kf, capture_stop, setup_tx);
             })
         };

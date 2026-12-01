@@ -1,7 +1,7 @@
 [package]
 name = "export-chat"
 version.workspace = true
-description = "ZapRust native feature: chat export to Markdown and files."
+description = "WhatsHaven native feature: chat export to Markdown and files."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

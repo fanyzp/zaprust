@@ -1,4 +1,4 @@
-//! Stickers, a native ZapRust feature.
+//! Stickers, a native WhatsHaven feature.
 //!
 //! Provides the **Stickers** tab of the composer's media picker.
 //! Two kinds of stickers:
@@ -385,10 +385,10 @@ pub(crate) fn render_bundled_sticker(index: usize) -> Vec<u8> {
 /// (first run). Returns the pack dir.
 pub fn ensure_default_pack(root: &Path) -> Result<PathBuf, String> {
     let packs = list_packs(root)?;
-    if let Some(existing) = packs.iter().find(|p| p.name == "ZapRust Faces") {
+    if let Some(existing) = packs.iter().find(|p| p.name == "WhatsHaven Faces") {
         return Ok(existing.dir.clone());
     }
-    let dir = create_pack(root, "ZapRust Faces")?;
+    let dir = create_pack(root, "WhatsHaven Faces")?;
     for i in 0..6 {
         std::fs::write(dir.join(format!("face-{i}.png")), render_bundled_sticker(i))
             .map_err(|e| e.to_string())?;
@@ -401,8 +401,11 @@ mod tests {
     use super::*;
 
     fn temp_root(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("zaprust-stickers-{}-{}", std::process::id(), tag));
+        let dir = std::env::temp_dir().join(format!(
+            "whatshaven-stickers-{}-{}",
+            std::process::id(),
+            tag
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir");
         dir

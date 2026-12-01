@@ -1,6 +1,6 @@
 //! Build script for the core crate.
 //!
-//! Declares the custom `zaprust_perf_bench` cfg so the compiler
+//! Declares the custom `whatshaven_perf_bench` cfg so the compiler
 //! knows it is a legitimate configuration name. The cfg is set
 //! only by the documented perf_search_bench invocation (via
 //! RUSTFLAGS) and, together with the perf-bench feature, gates
@@ -9,5 +9,5 @@
 //! under -D warnings.
 
 fn main() {
-    println!("cargo::rustc-check-cfg=cfg(zaprust_perf_bench)");
+    println!("cargo::rustc-check-cfg=cfg(whatshaven_perf_bench)");
 }

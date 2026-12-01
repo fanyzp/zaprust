@@ -2,7 +2,7 @@
 name = "camera"
 version.workspace = true
 publish = false
-description = "Camera capture for ZapRust: a small safe API over Video4Linux2. This crate is the one place raw device ioctls live; the rest of the workspace forbids unsafe code."
+description = "Camera capture for WhatsHaven: a small safe API over Video4Linux2. This crate is the one place raw device ioctls live; the rest of the workspace forbids unsafe code."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

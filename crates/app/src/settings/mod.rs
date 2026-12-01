@@ -304,7 +304,7 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         id: "about.created_by",
         tab: "About",
         title_en: "Created by",
-        keywords: "author fanyzp",
+        keywords: "author t3z4",
     },
     SettingEntry {
         id: "about.report_bug",
@@ -467,9 +467,9 @@ impl App {
                     ui.horizontal(|ui| {
                         avatar(ui, false, 46.0, t);
                         ui.vertical(|ui| {
-                            ui.label(RichText::new("fanyzp").font(crate::theme::semibold(15.0)));
+                            ui.label(RichText::new("t3z4").font(crate::theme::semibold(15.0)));
                             ui.label(
-                                RichText::new("Hey there! I am using ZapRust.")
+                                RichText::new("Hey there! I am using WhatsHaven.")
                                     .size(12.0)
                                     .color(rgb(t.text_secondary)),
                             );
@@ -1682,7 +1682,7 @@ mod tests {
     impl TempTree {
         fn new(name: &str) -> Self {
             let dir = std::env::temp_dir()
-                .join(format!("zaprust-settings-test-{}-{name}", std::process::id()));
+                .join(format!("whatshaven-settings-test-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             Self(dir)
@@ -1810,7 +1810,7 @@ mod tests {
 
     #[test]
     fn measure_storage_of_a_missing_dir_is_all_zero() {
-        let missing = std::env::temp_dir().join("zaprust-settings-test-not-a-dir");
+        let missing = std::env::temp_dir().join("whatshaven-settings-test-not-a-dir");
         assert_eq!(measure_storage(&missing), (0, 0, 0));
     }
 

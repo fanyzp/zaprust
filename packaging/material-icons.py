@@ -122,7 +122,7 @@ AXES = {"FILL": 0, "GRAD": 0, "opsz": 24, "wght": 500}
 
 
 def fetch(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "zaprust-icon-build"})
+    req = urllib.request.Request(url, headers={"User-Agent": "whatshaven-icon-build"})
     with urllib.request.urlopen(req, timeout=300) as resp:
         return resp.read()
 

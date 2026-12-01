@@ -512,7 +512,7 @@ fn demux_track(data: &[u8], mdia: &[u8]) -> Result<DemuxedVideo, Option<String>>
     if entry.kind != fourcc("avc1") {
         let name = String::from_utf8_lossy(&entry.kind.to_be_bytes()).into_owned();
         return Err(Some(format!(
-            "This video uses the {name} codec, which ZapRust cannot play yet."
+            "This video uses the {name} codec, which WhatsHaven cannot play yet."
         )));
     }
     let entry_payload = &stsd[entry.payload.clone()];
@@ -1277,7 +1277,7 @@ impl VideoAudioPlayer {
         let thread_stop = Arc::clone(&stop);
         let rate = audio.sample_rate;
         let thread = std::thread::Builder::new()
-            .name("zaprust-video-audio".into())
+            .name("whatshaven-video-audio".into())
             .spawn(move || match sink {
                 AudioSink::Null => {
                     let _ = ready_tx.send(Ok(()));
@@ -1692,8 +1692,9 @@ impl VideoPlayer {
                 }
             }
             AudioReport::Unsupported { codec } => {
-                self.audio_note =
-                    Some(format!("This video uses {codec} audio, which ZapRust cannot play yet."));
+                self.audio_note = Some(format!(
+                    "This video uses {codec} audio, which WhatsHaven cannot play yet."
+                ));
             }
             AudioReport::Failed(message) => self.audio_note = Some(message),
         }

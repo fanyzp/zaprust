@@ -2845,7 +2845,7 @@ pub(crate) struct App {
     /// Whether the blocked page's block-a-contact picker is
     /// open.
     pub(crate) block_picker_open: bool,
-    /// Whether ZapRust stays resident in the system tray when
+    /// Whether WhatsHaven stays resident in the system tray when
     /// its window closes (Settings > Notifications; Linux
     /// only, and only while a tray host answers).
     pub(crate) tray_residence: bool,
@@ -4323,7 +4323,7 @@ impl App {
         } else {
             self.notice = Some(Notice::error(format!(
                 "The {feature_id} feature crashed. \
-                 The rest of ZapRust is unaffected."
+                 The rest of WhatsHaven is unaffected."
             )));
             None
         }

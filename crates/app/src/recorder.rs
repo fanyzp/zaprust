@@ -121,7 +121,7 @@ impl Recorder {
         let config: cpal::StreamConfig = supported.into();
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
         let thread = std::thread::Builder::new()
-            .name("zaprust-recorder".into())
+            .name("whatshaven-recorder".into())
             .spawn(move || match sample_format {
                 cpal::SampleFormat::F32 => {
                     let mut conv = ToTarget::new(rate, channels);
@@ -568,7 +568,7 @@ fn opus_head(channels: u8, rate: u32) -> Vec<u8> {
 fn opus_tags() -> Vec<u8> {
     let mut tags = Vec::new();
     tags.extend_from_slice(b"OpusTags");
-    let vendor = b"zaprust";
+    let vendor = b"whatshaven";
     tags.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
     tags.extend_from_slice(vendor);
     tags.extend_from_slice(&0u32.to_le_bytes()); // comment count
@@ -734,9 +734,9 @@ mod tests {
         let tags = opus_tags();
         assert_eq!(&tags[..8], b"OpusTags");
         let vendor_len = u32::from_le_bytes([tags[8], tags[9], tags[10], tags[11]]);
-        assert_eq!(vendor_len, 7);
-        assert_eq!(&tags[12..19], b"zaprust");
-        let comments = u32::from_le_bytes([tags[19], tags[20], tags[21], tags[22]]);
+        assert_eq!(vendor_len, 10);
+        assert_eq!(&tags[12..22], b"whatshaven");
+        let comments = u32::from_le_bytes([tags[22], tags[23], tags[24], tags[25]]);
         assert_eq!(comments, 0);
     }
 

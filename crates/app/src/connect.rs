@@ -1126,7 +1126,7 @@ impl App {
                                             .unwrap_or_default();
                                         (name, sub)
                                     } else {
-                                        ("fanyzp".to_owned(), "Demo account, not linked".to_owned())
+                                        ("t3z4".to_owned(), "Demo account, not linked".to_owned())
                                     };
                                     ui.label(RichText::new(name).size(15.0).strong());
                                     ui.label(

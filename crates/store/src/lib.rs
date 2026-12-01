@@ -1,4 +1,4 @@
-//! Store, ZapRust's own chat archive.
+//! Store, WhatsHaven's own chat archive.
 //!
 //! The protocol library's session store holds device keys and
 //! protocol state only; it is not a chat database. This crate is the
@@ -1591,7 +1591,7 @@ impl Store {
         // write and once per app-side flag fold, so re-parsing
         // the SQL on every call was a measurable share of a
         // history-sync burst's cost (see the first-sync profile
-        // on fanyzp/fix-first-sync).
+        // on t3z4/fix-first-sync).
         let mut stmt =
             conn.prepare_cached("SELECT flags FROM messages WHERE chat_jid = ?1 AND id = ?2")?;
         let flags: Option<i64> =
@@ -4001,8 +4001,8 @@ mod tests {
     use backend::fake::{scripted_chats, scripted_messages};
 
     fn temp_db_path(tag: &str) -> std::path::PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("zaprust-store-test-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir()
+            .join(format!("whatshaven-store-test-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("archive.db")
     }
@@ -5716,7 +5716,8 @@ mod tests {
 
     #[test]
     fn file_backed_store_survives_reopen() {
-        let dir = std::env::temp_dir().join(format!("zaprust-store-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("whatshaven-store-test-{}", std::process::id()));
         let path = dir.join("archive.db");
         {
             let store = Store::open(&path, &[1u8; 32]).unwrap();

@@ -613,14 +613,14 @@ pub(crate) fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefin
     // packaging/material-icons.py (about 5 KB): the icons are a real
     // icon font now, not hand-drawn paths (see icons.rs).
     fonts.font_data.insert(
-        "zaprust-material".to_owned(),
+        "whatshaven-material".to_owned(),
         std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
             "../assets/fonts/material-symbols.ttf"
         ))),
     );
     fonts.families.insert(
-        egui::FontFamily::Name("zaprust-material".into()),
-        vec!["zaprust-material".to_owned()],
+        egui::FontFamily::Name("whatshaven-material".into()),
+        vec!["whatshaven-material".to_owned()],
     );
     fonts
 }

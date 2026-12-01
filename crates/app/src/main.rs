@@ -1,4 +1,4 @@
-//! ZapRust, a fast, native WhatsApp client in Rust and egui.
+//! WhatsHaven, a fast, native WhatsApp client in Rust and egui.
 //!
 //! The binary is organised by domain, one module per area:
 //!
@@ -109,7 +109,7 @@ fn scrub_log_writer<W: std::io::Write>(inner: W) -> core::debug::ScrubWriter<W> 
 /// Initializes structured tracing to rotating daily log files
 /// under the app data dir's debug/ folder (only with --debug).
 /// The writer guard is leaked on purpose: logging lives as long
-/// as the process. Level filter: ZAPRUST_LOG (e.g. "debug").
+/// as the process. Level filter: WHATSHAVEN_LOG (e.g. "debug").
 fn init_debug_tracing() {
     let dir = backend::data_dir().join("debug");
     let _ = std::fs::create_dir_all(&dir);
@@ -125,7 +125,7 @@ fn init_debug_tracing() {
             let _ = std::fs::remove_file(files.remove(0));
         }
     }
-    let appender = tracing_appender::rolling::daily(&dir, "zaprust-debug.log");
+    let appender = tracing_appender::rolling::daily(&dir, "whatshaven-debug.log");
     // The appender creates today's file eagerly, after the
     // startup hardening pass has already run, so tighten the
     // debug dir again now that the fresh file exists. A file created by a midnight rotation during a
@@ -136,7 +136,7 @@ fn init_debug_tracing() {
     let (writer, guard) = tracing_appender::non_blocking(appender);
     std::mem::forget(guard);
     let writer = scrub_log_writer(writer);
-    let filter = std::env::var("ZAPRUST_LOG").unwrap_or_else(|_| "info".to_owned());
+    let filter = std::env::var("WHATSHAVEN_LOG").unwrap_or_else(|_| "info".to_owned());
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(move || writer.clone())
@@ -244,11 +244,11 @@ fn main() -> eframe::Result {
     let _instance_lock = match acquire_instance_lock_in(&backend::data_dir()) {
         LockOutcome::Acquired(lock) => lock,
         LockOutcome::Held => {
-            eprintln!("ZapRust is already running; not starting a second instance.");
+            eprintln!("WhatsHaven is already running; not starting a second instance.");
             return Ok(());
         }
         LockOutcome::Failed(error) => {
-            eprintln!("ZapRust could not take its instance lock: {error}");
+            eprintln!("WhatsHaven could not take its instance lock: {error}");
             std::process::exit(1);
         }
     };
@@ -283,19 +283,19 @@ fn main() -> eframe::Result {
         // have provided, on every platform, so the shell's
         // top edge is the same everywhere.
         .with_decorations(false)
-        .with_title("ZapRust")
+        .with_title("WhatsHaven")
         // The app id must match the desktop file basename
-        // (packaging/zaprust.desktop): on Wayland the shell
+        // (packaging/whatshaven.desktop): on Wayland the shell
         // resolves the running window's icon and grouping
         // through that file, not through the window icon, so
         // without it the dock shows a generic placeholder.
-        .with_app_id("zaprust");
+        .with_app_id("whatshaven");
     if let Some(icon) = window_icon() {
         viewport = viewport.with_icon(icon);
     }
     let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native(
-        "ZapRust",
+        "WhatsHaven",
         options,
         Box::new(move |cc| {
             crate::theme::install_fonts(&cc.egui_ctx);
@@ -325,11 +325,11 @@ fn main() -> eframe::Result {
 /// decoded from the bundled PNG. The plate form is the
 /// OS-facing variant because a window icon sits on panel colors
 /// the app cannot know. Without it the window wears the
-/// toolkit's default icon, which is not ZapRust's mark. A
+/// toolkit's default icon, which is not WhatsHaven's mark. A
 /// decode failure is not fatal: the app starts without a custom
 /// icon rather than not starting at all.
 fn window_icon() -> Option<std::sync::Arc<eframe::egui::IconData>> {
-    const BYTES: &[u8] = include_bytes!("../../../packaging/icons/zaprust-plate-256.png");
+    const BYTES: &[u8] = include_bytes!("../../../packaging/icons/whatshaven-plate-256.png");
     let img = image::load_from_memory(BYTES).ok()?.to_rgba8();
     let (width, height) = img.dimensions();
     Some(std::sync::Arc::new(eframe::egui::IconData { rgba: img.into_raw(), width, height }))
@@ -364,13 +364,13 @@ fn install_panic_hook() {
         let home = directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf());
         match report.clone().write_to(&crash_dir, home.as_deref()) {
             Ok(path) => {
-                eprintln!("zaprust: panic captured, crash report written to {}", path.display());
+                eprintln!("whatshaven: panic captured, crash report written to {}", path.display());
             }
             Err(e) => {
-                eprintln!("zaprust: panic captured, could not write crash report: {e}");
+                eprintln!("whatshaven: panic captured, could not write crash report: {e}");
             }
         }
-        eprintln!("zaprust: panic: {}", report.summary());
+        eprintln!("whatshaven: panic: {}", report.summary());
     }));
 }
 
@@ -412,7 +412,8 @@ mod tests {
     /// at permissive default modes.
     #[test]
     fn hardening_reaches_nested_session_db_and_crash_reports() {
-        let root = std::env::temp_dir().join(format!("zaprust-harden-test-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("whatshaven-harden-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let account = root.join("accounts").join("default");
         let crashes = root.join("crashes");
@@ -445,10 +446,10 @@ mod tests {
     #[test]
     fn fresh_debug_log_is_tightened_after_appender_creation() {
         let dir =
-            std::env::temp_dir().join(format!("zaprust-debuglog-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("whatshaven-debuglog-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("debug dir");
-        let _appender = tracing_appender::rolling::daily(&dir, "zaprust-debug.log");
+        let _appender = tracing_appender::rolling::daily(&dir, "whatshaven-debug.log");
         let logs: Vec<std::path::PathBuf> =
             std::fs::read_dir(&dir).expect("read dir").flatten().map(|e| e.path()).collect();
         assert_eq!(logs.len(), 1, "the appender creates today's file eagerly: {logs:?}");
@@ -468,8 +469,8 @@ mod instance_lock_tests {
     /// is not.
     #[test]
     fn a_second_acquire_fails_while_the_first_lock_lives() {
-        let dir =
-            std::env::temp_dir().join(format!("zaprust-instance-lock-test-{}", std::process::id()));
+        let dir = std::env::temp_dir()
+            .join(format!("whatshaven-instance-lock-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let first = acquire_instance_lock_in(&dir);
         assert!(matches!(first, LockOutcome::Acquired(_)), "the first acquire takes the lock");
@@ -494,7 +495,7 @@ mod instance_lock_tests {
     #[test]
     fn an_unopenable_lock_file_is_a_failure_not_a_second_instance() {
         let dir = std::env::temp_dir()
-            .join(format!("zaprust-instance-lock-broken-{}", std::process::id()));
+            .join(format!("whatshaven-instance-lock-broken-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("instance.lock")).unwrap();
         let outcome = acquire_instance_lock_in(&dir);

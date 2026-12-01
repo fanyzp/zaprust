@@ -1,5 +1,4 @@
 /target
-*.zapx
 screenshots/local/
 .DS_Store
 .idea/
@@ -9,8 +8,7 @@ screenshots/local/
 .env*
 !.env.example
 # Runtime artefacts (normally outside the repo, under the app data dir)
-/.zaprust/
-/.zaplite/
+/.whatshaven/
 *.db
 secrets.json
 crashes/

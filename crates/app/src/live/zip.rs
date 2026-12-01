@@ -245,7 +245,7 @@ impl crate::state::App {
         let base = gather.file_base.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         let spawned =
-            std::thread::Builder::new().name("zaprust-export-zip".to_owned()).spawn(move || {
+            std::thread::Builder::new().name("whatshaven-export-zip".to_owned()).spawn(move || {
                 let result = crate::conversation::write_zip_export(&dir, &base, &gather);
                 let _ = tx.send(result);
             });

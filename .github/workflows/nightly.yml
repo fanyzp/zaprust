@@ -23,20 +23,20 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            artifact: zaprust-linux-x86_64
-            binary: target/release/zaprust
+            artifact: whatshaven-linux-x86_64
+            binary: target/release/whatshaven
           - os: ubuntu-24.04-arm
-            artifact: zaprust-linux-arm64
-            binary: target/release/zaprust
+            artifact: whatshaven-linux-arm64
+            binary: target/release/whatshaven
           - os: windows-latest
-            artifact: zaprust-windows-x86_64.exe
-            binary: target/release/zaprust.exe
+            artifact: whatshaven-windows-x86_64.exe
+            binary: target/release/whatshaven.exe
           - os: windows-11-arm
-            artifact: zaprust-windows-arm64.exe
-            binary: target/release/zaprust.exe
+            artifact: whatshaven-windows-arm64.exe
+            binary: target/release/whatshaven.exe
           - os: macos-latest
-            artifact: zaprust-macos-arm64
-            binary: target/release/zaprust
+            artifact: whatshaven-macos-arm64
+            binary: target/release/whatshaven
     steps:
       - uses: actions/checkout@v4
         with:
@@ -108,7 +108,7 @@ jobs:
           tag_name: nightly
           name: "Nightly, ${{ steps.ver.outputs.version }}"
           body: |
-            Rolling nightly build of Zaprust from `nightly` (beta).
+            Rolling nightly build of Whatshaven from `nightly` (beta).
             Version: ${{ steps.ver.outputs.version }}
             Unstable by definition; for the current stable build see the versioned releases.
           prerelease: true

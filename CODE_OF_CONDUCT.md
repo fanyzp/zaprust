@@ -2,7 +2,7 @@
 
 ## Our pledge
 
-We pledge to make participation in the ZapRust community a welcoming,
+We pledge to make participation in the WhatsHaven community a welcoming,
 harassment-free experience for everyone, regardless of background or
 experience level. We are here to build a fast, honest piece of software
 together.
@@ -14,7 +14,7 @@ Examples of behaviour that contributes to a positive environment:
 - Giving and gracefully accepting constructive feedback.
 - Reviewing the work, never attacking the person.
 - Being patient with first-time contributors, everyone wrote a first PR once.
-- Keeping discussions about ZapRust in ZapRust's spaces.
+- Keeping discussions about WhatsHaven in WhatsHaven's spaces.
 
 Examples of unacceptable behaviour:
 
@@ -26,7 +26,7 @@ Examples of unacceptable behaviour:
 ## Enforcement
 
 Maintainers may remove comments, close issues/PRs, or ban participants
-who violate this code. Reports go to the project owner (fanyzp)
+who violate this code. Reports go to the project owner (t3z4)
 through a private channel listed on the repository profile. All reports
 are handled discreetly.
 

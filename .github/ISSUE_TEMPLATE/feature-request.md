@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest something ZapRust should do
+about: Suggest something WhatsHaven should do
 labels: enhancement
 ---
 

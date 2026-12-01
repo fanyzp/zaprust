@@ -78,7 +78,7 @@ pub(crate) struct ProfileIntents {
     /// An AI suggestion chip was clicked: put this text in the
     /// composer draft.
     pub suggestion: Option<String>,
-    /// An audio/video action was clicked: ZapRust has no calls
+    /// An audio/video action was clicked: WhatsHaven has no calls
     /// surface yet, so the shell answers with a notice.
     pub start_call: bool,
     /// The export action cell was clicked (user variant, when the

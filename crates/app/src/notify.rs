@@ -98,7 +98,7 @@ pub(crate) fn compose(settings: NotifySettings, req: &NotifyRequest) -> (String,
     if req.locked {
         // A locked chat notifies without identifying itself:
         // the app name and the plain body, nothing else.
-        return ("ZapRust".to_owned(), "New message".to_owned());
+        return ("WhatsHaven".to_owned(), "New message".to_owned());
     }
     let summary = match (&req.sender, req.kind) {
         (Some(sender), ChatKind::Group) => format!("{sender} in {}", req.title),
@@ -175,7 +175,7 @@ pub(crate) fn plan_popups(
     if !tail.is_empty() {
         let messages: usize = tail.iter().map(|(_, count)| count).sum();
         popups.push((
-            "ZapRust".to_owned(),
+            "WhatsHaven".to_owned(),
             format!("{messages} new messages in {} chats", tail.len()),
         ));
     }
@@ -191,7 +191,7 @@ fn popup_for(settings: NotifySettings, rep: &NotifyRequest, count: usize) -> (St
     if count == 1 {
         compose(settings, rep)
     } else if rep.locked {
-        ("ZapRust".to_owned(), format!("{count} new messages"))
+        ("WhatsHaven".to_owned(), format!("{count} new messages"))
     } else {
         (rep.title.clone(), format!("{count} new messages"))
     }
@@ -234,11 +234,11 @@ pub(crate) fn fire_os_notification(summary: String, body: String, sound: bool) {
 fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool)> {
     let (tx, rx) = std::sync::mpsc::sync_channel::<(String, String, bool)>(16);
     std::thread::Builder::new()
-        .name("zaprust-notify".to_owned())
+        .name("whatshaven-notify".to_owned())
         .spawn(move || {
             while let Ok((summary, body, sound)) = rx.recv() {
                 let mut n = notify_rust::Notification::new();
-                n.appname("ZapRust").summary(&summary).body(&body);
+                n.appname("WhatsHaven").summary(&summary).body(&body);
                 if sound {
                     n.sound_name("message-new-instant");
                 }
@@ -276,7 +276,7 @@ impl App {
             // popup, whatever the preview toggle says.
             if !popups.is_empty() {
                 fire_os_notification(
-                    "ZapRust".to_owned(),
+                    "WhatsHaven".to_owned(),
                     "New message".to_owned(),
                     settings.sound,
                 );
@@ -361,12 +361,12 @@ mod tests {
         // Preview on, a sender named, a body present: none of
         // it may reach the popup.
         let (summary, body) = compose(settings(), &r);
-        assert_eq!(summary, "ZapRust");
+        assert_eq!(summary, "WhatsHaven");
         assert_eq!(body, "New message");
         let popups = plan_popups(settings(), &[r.clone(), r], None);
         assert_eq!(
             popups,
-            vec![("ZapRust".to_owned(), "2 new messages".to_owned())],
+            vec![("WhatsHaven".to_owned(), "2 new messages".to_owned())],
             "even the coalesced count popup hides the chat's title"
         );
     }

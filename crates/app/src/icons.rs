@@ -1,5 +1,5 @@
 //! Google Material icons, drawn as text from the bundled subset
-//! icon font (family `zaprust-material`, registered in theme.rs).
+//! icon font (family `whatshaven-material`, registered in theme.rs).
 //! The font is built by `packaging/material-icons.py` from Material
 //! Symbols Rounded, pinned to the outline instance (FILL 0, GRAD 0,
 //! opsz 24, wght 500) and subset to the glyphs below. One consistent,
@@ -223,7 +223,7 @@ pub(crate) fn draw(
         center,
         Align2::CENTER_CENTER,
         glyph(icon),
-        FontId::new(size * optical(icon), FontFamily::Name("zaprust-material".into())),
+        FontId::new(size * optical(icon), FontFamily::Name("whatshaven-material".into())),
         color,
     );
 }

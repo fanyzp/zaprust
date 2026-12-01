@@ -1,6 +1,6 @@
 # Themes
 
-ZapRust has two theme layers:
+WhatsHaven has two theme layers:
 
 - **Built-in: the dynamic system.** There are no fixed built-in
   palettes. Pick a mode (Dark, Light, or System / Auto) and one seed

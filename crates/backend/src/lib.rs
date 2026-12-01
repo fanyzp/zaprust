@@ -1,8 +1,8 @@
-//! Backend, the WhatsApp protocol boundary of ZapRust.
+//! Backend, the WhatsApp protocol boundary of WhatsHaven.
 //!
 //! The app never talks to a protocol library directly. It talks to
 //! this crate through two channels and a small vocabulary of
-//! [`BackendCommand`]s and [`BackendEvent`]s expressed in ZapRust's
+//! [`BackendCommand`]s and [`BackendEvent`]s expressed in WhatsHaven's
 //! own terms (JIDs as strings, unix timestamps, plain text). No
 //! protocol-library type appears in this crate's public API, so the
 //! library can be upgraded, or replaced, behind the [`Backend`]
@@ -105,108 +105,15 @@ pub fn stored_session_exists(config: &BackendConfig) -> bool {
     std::fs::metadata(config.session_db_path()).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
-/// The platform data directory for ZapRust, via the `directories`
+/// The platform data directory for WhatsHaven, via the `directories`
 /// crate (XDG on Linux, AppData on Windows, Application Support on
-/// macOS). Falls back to a `.zaprust` folder under the current
+/// macOS). Falls back to a `.whatshaven` folder under the current
 /// directory if the platform reports no data dir.
 #[must_use]
 pub fn data_dir() -> PathBuf {
-    let dir = directories::ProjectDirs::from("", "", "Zaprust")
-        .map_or_else(|| PathBuf::from(".zaprust"), |d| d.data_dir().to_path_buf());
-    adopt_legacy_data_dir(&dir);
+    let dir = directories::ProjectDirs::from("", "", "Whatshaven")
+        .map_or_else(|| PathBuf::from(".whatshaven"), |d| d.data_dir().to_path_buf());
     dir
-}
-
-/// The platform data directory from before the rename (the app
-/// shipped as Zaplite until 1.0.0). The fallback mirrors
-/// [`data_dir`]'s: a `.zaplite` folder under the current directory
-/// when the platform reports no data dir.
-fn legacy_data_dir() -> PathBuf {
-    directories::ProjectDirs::from("", "", "Zaplite")
-        .map_or_else(|| PathBuf::from(".zaplite"), |d| d.data_dir().to_path_buf())
-}
-
-/// One-time adoption of the data directory from before the rename.
-/// On the first run after the rename the ZapRust directory does
-/// not exist yet; if the legacy one does, its contents are copied
-/// over, so the session, archive, and settings carry across. The
-/// copy is staged in a sibling directory and renamed into place,
-/// so an interrupted copy never leaves a half-populated directory
-/// that a later run would mistake for a completed adoption. The
-/// legacy directory itself stays in place for now: it is removed
-/// by [`remove_legacy_data_dir`] once the app has proven it runs
-/// from the new directory. Later runs see the ZapRust directory
-/// in place and do nothing.
-fn adopt_legacy_data_dir(new_dir: &std::path::Path) {
-    adopt_legacy_dir(new_dir, &legacy_data_dir());
-}
-
-/// The adoption itself, split out from the platform path lookup
-/// so tests can drive it with temporary directories.
-fn adopt_legacy_dir(new_dir: &std::path::Path, legacy: &std::path::Path) {
-    if new_dir.exists() || !legacy.is_dir() {
-        return;
-    }
-    // Stage the copy next to its destination and rename it into
-    // place: the rename is atomic on the destination filesystem,
-    // so the new directory either appears complete or not at all.
-    let Some(parent) = new_dir.parent() else {
-        return;
-    };
-    let Some(name) = new_dir.file_name().and_then(|n| n.to_str()) else {
-        return;
-    };
-    let staging = parent.join(format!(".{name}.adopting"));
-    let _ = std::fs::remove_dir_all(&staging);
-    if copy_dir_contents(legacy, &staging).is_err() {
-        let _ = std::fs::remove_dir_all(&staging);
-        return;
-    }
-    if std::fs::rename(&staging, new_dir).is_err() && new_dir.exists() {
-        // Another starter won the race and adopted first; the
-        // staged copy is a duplicate and must not linger either.
-        let _ = std::fs::remove_dir_all(&staging);
-    }
-}
-
-/// Removes the legacy (pre-rename) data directory, once the app
-/// has proven it runs from the current one.
-///
-/// The adoption in [`data_dir`] copies the legacy directory and
-/// deliberately leaves the original in place, so a first run that
-/// goes wrong loses nothing. But the leftover is a complete second
-/// copy of the user's data, and any database in it predates the
-/// SQLCipher conversion: never adopted copies stay in
-/// plaintext forever, outside the current directory's lifecycle,
-/// permission hardening, and pruning. Callers invoke this only
-/// after the current directory's archive has opened successfully,
-/// which is the proof that the app runs from the new location.
-/// The removal is best-effort and never fails startup; a later
-/// start retries whatever it could not do.
-///
-/// The rails, all checked against canonical paths: nothing happens
-/// when there is no legacy directory, when the current directory
-/// does not exist (adoption never completed), or when the two
-/// resolve to the same place or one inside the other, so the
-/// current directory is never deleted, in whole or in part.
-pub fn remove_legacy_data_dir() {
-    let _ = remove_legacy_dir(&data_dir(), &legacy_data_dir());
-}
-
-/// The cleanup itself, split out from the platform path lookup
-/// so tests can drive it with temporary directories. Returns
-/// whether the legacy directory was removed.
-fn remove_legacy_dir(current: &std::path::Path, legacy: &std::path::Path) -> bool {
-    if !legacy.is_dir() || !current.is_dir() {
-        return false;
-    }
-    let (Ok(current), Ok(legacy)) = (current.canonicalize(), legacy.canonicalize()) else {
-        return false;
-    };
-    if current.starts_with(&legacy) || legacy.starts_with(&current) {
-        return false;
-    }
-    std::fs::remove_dir_all(&legacy).is_ok()
 }
 
 /// Normalizes a phone number as typed into the digit string
@@ -349,22 +256,6 @@ fn remove_downloads_matching(dir: &std::path::Path, prefix: &str, one: bool) -> 
         }
     }
     removed
-}
-
-/// Recursive file copy used by the legacy data-dir adoption above.
-fn copy_dir_contents(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let from = entry.path();
-        let to = dst.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_dir_contents(&from, &to)?;
-        } else {
-            std::fs::copy(&from, &to)?;
-        }
-    }
-    Ok(())
 }
 
 /// The signed-in account's own profile, as read back from the
@@ -5977,7 +5868,7 @@ where
     let (evt_tx, evt_rx) = std::sync::mpsc::sync_channel::<BackendEvent>(EVENT_CHANNEL_CAPACITY);
     let sink = EventSink { tx: evt_tx, wake };
     std::thread::Builder::new()
-        .name("zaprust-backend".to_owned())
+        .name("whatshaven-backend".to_owned())
         .spawn(move || supervise(factory, &config, cmd_rx, sink))
         .expect("spawning the backend thread cannot fail in practice");
     BackendChannels { commands: cmd_tx, events: evt_rx }
@@ -6023,7 +5914,7 @@ fn supervise<F>(
     let pump_shared = shared.clone();
     let pump_dead = queue_dead.clone();
     let pump =
-        std::thread::Builder::new().name("zaprust-backend-pump".to_owned()).spawn(move || {
+        std::thread::Builder::new().name("whatshaven-backend-pump".to_owned()).spawn(move || {
             // recv_timeout, not recv: the pump must notice the dead
             // flag even while no command is arriving, so it can drop
             // the outer receiver and close the channel.
@@ -6055,7 +5946,7 @@ fn supervise<F>(
         });
     if pump.is_err() {
         sink.emit(BackendEvent::Error {
-            message: "The connection could not start. Restart ZapRust.".to_owned(),
+            message: "The connection could not start. Restart WhatsHaven.".to_owned(),
         });
         return;
     }
@@ -6068,42 +5959,44 @@ fn supervise<F>(
     let drain_shared = shared.clone();
     let drain_dead = queue_dead.clone();
     let _drainer =
-        std::thread::Builder::new().name("zaprust-backend-drain".to_owned()).spawn(move || loop {
-            if drain_dead.load(Ordering::SeqCst) {
-                // The supervisor gave up; nothing will register a
-                // new run target, so stop instead of waiting on a
-                // queue that is being shut down.
-                return;
-            }
-            let (cmd, gen, tx) = {
-                let (m, cv) = &*drain_shared;
-                let mut state = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                loop {
-                    if drain_dead.load(Ordering::SeqCst) {
-                        return;
-                    }
-                    if let (true, Some((gen, tx))) = (!state.0.is_empty(), state.1.clone()) {
-                        let cmd = state.0.pop_front().expect("non-empty checked");
-                        break (cmd, gen, tx);
-                    }
-                    // wait_timeout, not wait, so the dead flag is
-                    // re-checked even when nobody notifies.
-                    let waited = cv
-                        .wait_timeout(state, std::time::Duration::from_millis(50))
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    state = waited.0;
+        std::thread::Builder::new().name("whatshaven-backend-drain".to_owned()).spawn(move || {
+            loop {
+                if drain_dead.load(Ordering::SeqCst) {
+                    // The supervisor gave up; nothing will register a
+                    // new run target, so stop instead of waiting on a
+                    // queue that is being shut down.
+                    return;
                 }
-            };
-            if let Err(std::sync::mpsc::SendError(cmd)) = tx.send(cmd) {
-                // The run died between the check and the send:
-                // requeue at the front and clear the dead target.
-                let (m, cv) = &*drain_shared;
-                let mut state = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                state.0.push_front(cmd);
-                if state.1.as_ref().is_some_and(|(g, _)| *g == gen) {
-                    state.1 = None;
+                let (cmd, gen, tx) = {
+                    let (m, cv) = &*drain_shared;
+                    let mut state = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    loop {
+                        if drain_dead.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        if let (true, Some((gen, tx))) = (!state.0.is_empty(), state.1.clone()) {
+                            let cmd = state.0.pop_front().expect("non-empty checked");
+                            break (cmd, gen, tx);
+                        }
+                        // wait_timeout, not wait, so the dead flag is
+                        // re-checked even when nobody notifies.
+                        let waited = cv
+                            .wait_timeout(state, std::time::Duration::from_millis(50))
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        state = waited.0;
+                    }
+                };
+                if let Err(std::sync::mpsc::SendError(cmd)) = tx.send(cmd) {
+                    // The run died between the check and the send:
+                    // requeue at the front and clear the dead target.
+                    let (m, cv) = &*drain_shared;
+                    let mut state = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    state.0.push_front(cmd);
+                    if state.1.as_ref().is_some_and(|(g, _)| *g == gen) {
+                        state.1 = None;
+                    }
+                    cv.notify_all();
                 }
-                cv.notify_all();
             }
         });
 
@@ -6171,7 +6064,7 @@ fn supervise<F>(
             sink.emit(BackendEvent::Crashed { summary, restarted: false });
             sink.emit(BackendEvent::Error {
                 message: "The connection failed twice and stopped. \
-                          Restart ZapRust to reconnect."
+                          Restart WhatsHaven to reconnect."
                     .to_owned(),
             });
             return;
@@ -6292,7 +6185,8 @@ mod tests {
 
     #[test]
     fn stored_session_probe_needs_a_nonempty_store_file() {
-        let dir = std::env::temp_dir().join(format!("zaprust-probe-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("whatshaven-probe-test-{}", std::process::id()));
         let cfg = BackendConfig {
             data_dir: dir.clone(),
             account_id: "default".to_owned(),
@@ -6372,7 +6266,7 @@ mod tests {
             let home = std::env::var("HOME").unwrap_or_default();
             panic!(
                 "auth failed: Bearer <redacted> key sk-proj-0123456789abcdef \
-                 for +62 812-3456-7890 at {home}/zaprust/session.db"
+                 for +62 812-3456-7890 at {home}/whatshaven/session.db"
             );
         }
     }
@@ -6395,7 +6289,7 @@ mod tests {
             if !home.is_empty() && home != "/" {
                 assert!(!summary.contains(&home), "home path leaked into the summary: {summary}");
                 assert!(
-                    summary.contains("~/zaprust/session.db"),
+                    summary.contains("~/whatshaven/session.db"),
                     "the home prefix should be replaced with ~: {summary}"
                 );
             }
@@ -6799,7 +6693,7 @@ mod tests {
         fn new(tag: &str) -> Self {
             static COUNTER: AtomicUsize = AtomicUsize::new(0);
             let dir = std::env::temp_dir().join(format!(
-                "zaprust-backend-test-{tag}-{}-{}",
+                "whatshaven-backend-test-{tag}-{}-{}",
                 std::process::id(),
                 COUNTER.fetch_add(1, Ordering::SeqCst)
             ));
@@ -6817,19 +6711,6 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
-    }
-
-    /// A legacy tree shaped like a pre-rename install: an archive,
-    /// a per-account session store, and settings.
-    fn seed_legacy_tree(legacy: &std::path::Path) {
-        std::fs::create_dir_all(legacy.join("accounts").join("default")).expect("seed dirs");
-        std::fs::write(legacy.join("archive.db"), b"plaintext archive").expect("seed archive");
-        std::fs::write(
-            legacy.join("accounts").join("default").join("session.db"),
-            b"plaintext session",
-        )
-        .expect("seed session");
-        std::fs::write(legacy.join("settings.json"), b"{}").expect("seed settings");
     }
 
     /// Seeds a downloads folder the way the download path names
@@ -6950,83 +6831,6 @@ mod tests {
         assert!(dir2.join("c.mp4").exists(), "the just-landed file is never evicted");
     }
 
-    #[test]
-    fn adoption_then_cleanup_removes_the_legacy_tree() {
-        let root = TempTree::new("adopt-clean");
-        let legacy = root.path().join("zaplite");
-        let current = root.path().join("zaprust");
-        seed_legacy_tree(&legacy);
-
-        adopt_legacy_dir(&current, &legacy);
-        // The adoption copies and leaves the original in place.
-        assert_eq!(
-            std::fs::read(current.join("archive.db")).expect("copied archive"),
-            b"plaintext archive"
-        );
-        assert!(legacy.join("archive.db").exists(), "adoption alone must not remove the legacy");
-
-        // Once the app runs from the new directory, the cleanup
-        // removes the whole legacy tree and nothing else.
-        assert!(remove_legacy_dir(&current, &legacy));
-        assert!(!legacy.exists(), "the legacy copy must be gone");
-        assert_eq!(
-            std::fs::read(current.join("archive.db")).expect("current archive survives"),
-            b"plaintext archive"
-        );
-        assert!(current.join("accounts").join("default").join("session.db").exists());
-        // A later start finds nothing to do and does not error.
-        assert!(!remove_legacy_dir(&current, &legacy));
-    }
-
-    #[test]
-    fn cleanup_refuses_when_current_is_the_legacy_dir() {
-        let root = TempTree::new("clean-self");
-        let legacy = root.path().join("zaplite");
-        seed_legacy_tree(&legacy);
-        // The app still runs from the legacy directory itself:
-        // removing it would delete the live data.
-        assert!(!remove_legacy_dir(&legacy, &legacy));
-        assert_eq!(
-            std::fs::read(legacy.join("archive.db")).expect("legacy archive survives"),
-            b"plaintext archive"
-        );
-    }
-
-    #[test]
-    fn cleanup_refuses_when_current_is_inside_legacy() {
-        let root = TempTree::new("clean-nested");
-        let legacy = root.path().join("zaplite");
-        seed_legacy_tree(&legacy);
-        let nested = legacy.join("zaprust");
-        std::fs::create_dir_all(&nested).expect("nested current");
-        // Removing the legacy tree would remove the current
-        // directory with it; the nesting rail refuses.
-        assert!(!remove_legacy_dir(&nested, &legacy));
-        assert!(legacy.join("archive.db").exists());
-        assert!(nested.exists());
-    }
-
-    #[test]
-    fn cleanup_waits_until_adoption_has_completed() {
-        let root = TempTree::new("clean-early");
-        let legacy = root.path().join("zaplite");
-        seed_legacy_tree(&legacy);
-        let current = root.path().join("zaprust");
-        // The new directory does not exist: adoption never
-        // completed, so the legacy copy is the only one and stays.
-        assert!(!remove_legacy_dir(&current, &legacy));
-        assert!(legacy.join("archive.db").exists());
-    }
-
-    #[test]
-    fn cleanup_without_a_legacy_dir_is_a_no_op() {
-        let root = TempTree::new("clean-none");
-        let current = root.path().join("zaprust");
-        std::fs::create_dir_all(&current).expect("current dir");
-        assert!(!remove_legacy_dir(&current, &root.path().join("zaplite")));
-        assert!(current.exists());
-    }
-
     /// The app-minted protocol ID must be indistinguishable in
     /// form from the library's own: the library generates
     /// "3EB0" plus 18 upper-case hex characters (22 total, its
@@ -7045,20 +6849,5 @@ mod tests {
             );
             assert!(seen.insert(id), "minted ids must not repeat");
         }
-    }
-
-    #[test]
-    fn cleanup_failure_is_reported_not_raised() {
-        let root = TempTree::new("clean-fail");
-        let current = root.path().join("zaprust");
-        std::fs::create_dir_all(&current).expect("current dir");
-        // A legacy path that is a file, not a directory: the
-        // cleanup skips it and reports false instead of failing,
-        // which is what keeps a stuck legacy copy from ever
-        // blocking startup.
-        let legacy_file = root.path().join("zaplite");
-        std::fs::write(&legacy_file, b"not a directory").expect("legacy file");
-        assert!(!remove_legacy_dir(&current, &legacy_file));
-        assert_eq!(std::fs::read(&legacy_file).expect("file survives"), b"not a directory");
     }
 }

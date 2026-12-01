@@ -2,7 +2,7 @@
 name = "store"
 version.workspace = true
 publish = false
-description = "ZapRust chat archive: the app's own SQLite store for chats and messages (the protocol library stores only session state)."
+description = "WhatsHaven chat archive: the app's own SQLite store for chats and messages (the protocol library stores only session state)."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

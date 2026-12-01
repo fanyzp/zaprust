@@ -1,6 +1,6 @@
-# ZapRust, workspace root
-# A WhatsApp Client built natively with Rust. Every feature is native.
-# Built from scratch by fanyzp.
+# WhatsHaven, workspace root
+# A modern WhatsApp client, crafted in Rust. Every feature is native.
+# An original project by t3z4.
 
 [workspace]
 resolver = "2"
@@ -16,11 +16,11 @@ members = [
 
 [workspace.package]
 edition = "2021"
-version = "1.0.3"
+version = "1.0.0"
 rust-version = "1.85"
 license = "MIT"
-authors = ["fanyzp"]
-repository = "https://github.com/fanyzp/zaprust"
+authors = ["t3z4"]
+repository = "https://github.com/t3z4/whatshaven"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

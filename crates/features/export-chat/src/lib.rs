@@ -1,4 +1,4 @@
-//! Export Chat, a native ZapRust feature.
+//! Export Chat, a native WhatsHaven feature.
 //!
 //! Renders a conversation to Markdown. The host owns the destination
 //! (it writes the file and tells the user where), and calls
@@ -156,7 +156,7 @@ pub fn export_filename(chat: &Chat) -> String {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("-");
-    format!("zaprust-chat-{slug}.md")
+    format!("whatshaven-chat-{slug}.md")
 }
 
 #[cfg(test)]
@@ -192,7 +192,7 @@ mod tests {
         // No brand stamp: the official client's export files
         // carry no attribution line.
         assert!(md.contains("2026-11-14 · 3 messages"), "{md}");
-        assert!(!md.contains("ZapRust"), "brand stamp in the export: {md}");
+        assert!(!md.contains("WhatsHaven"), "brand stamp in the export: {md}");
         // Order is preserved.
         let a = md.find("schedule moved").expect("first");
         let b = md.find("this message was deleted").expect("second");
@@ -243,7 +243,7 @@ mod tests {
         let md = export_markdown(&chats[0], &msgs, "2026-11-14");
         // Only the ordinary photo and the text message are exported.
         assert!(md.contains("2026-11-14 · 2 messages"), "{md}");
-        assert!(!md.contains("ZapRust"), "brand stamp in the export: {md}");
+        assert!(!md.contains("WhatsHaven"), "brand stamp in the export: {md}");
         assert!(md.contains("[photo: hello]"), "{md}");
         assert!(md.contains("see you at eight"), "{md}");
         // No trace of the view-once messages: no caption, no
@@ -262,6 +262,6 @@ mod tests {
     fn filename_is_filesystem_safe() {
         let chats = demo_chats();
         let showcase = chats.iter().find(|c| c.id == 1).expect("the showcase chat exists");
-        assert_eq!(export_filename(showcase), "zaprust-chat-lake-house-christmas.md");
+        assert_eq!(export_filename(showcase), "whatshaven-chat-lake-house-christmas.md");
     }
 }

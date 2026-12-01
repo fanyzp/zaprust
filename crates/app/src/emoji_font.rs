@@ -120,12 +120,12 @@ pub(crate) fn load_system_color_emoji() -> Option<Vec<u8>> {
             Ok(bytes) if looks_like_font(&bytes) => return Some(bytes),
             Ok(_) => {
                 eprintln!(
-                    "zaprust: {} exists but is not a readable font, ignoring it",
+                    "whatshaven: {} exists but is not a readable font, ignoring it",
                     path.display()
                 );
             }
             Err(e) => {
-                eprintln!("zaprust: could not read {}: {e}", path.display());
+                eprintln!("whatshaven: could not read {}: {e}", path.display());
             }
         }
     }
@@ -160,11 +160,11 @@ pub(crate) fn poll_lazy_install(ctx: &egui::Context) {
         LazyEmoji::Done => {}
         LazyEmoji::NotStarted => {
             let (tx, rx) = std::sync::mpsc::channel();
-            let spawned = std::thread::Builder::new().name("zaprust-emoji-font".to_owned()).spawn(
-                move || {
+            let spawned = std::thread::Builder::new()
+                .name("whatshaven-emoji-font".to_owned())
+                .spawn(move || {
                     let _ = tx.send(load_system_color_emoji());
-                },
-            );
+                });
             *state = match spawned {
                 Ok(_) => LazyEmoji::Loading(rx),
                 Err(_) => LazyEmoji::Done,

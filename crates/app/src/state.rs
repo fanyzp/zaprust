@@ -1475,6 +1475,8 @@ pub(crate) enum NewChatStep {
     Picker,
     /// The new-contact form.
     ContactForm,
+    /// The phone-number dialpad.
+    Dialpad,
 }
 
 /// One row of the new-chat popup's contact list: a person the
@@ -1492,6 +1494,11 @@ pub(crate) struct NewChatContact {
     pub(crate) name: String,
     /// The person's phone number digits, when known.
     pub(crate) phone: String,
+    /// The person's @username, when the model carries one
+    /// (the app model currently has no username source, so
+    /// this is empty in practice; the picker search matches
+    /// it whenever a future source fills it).
+    pub(crate) username: String,
     /// The roster chat to select on click, when one exists.
     pub(crate) chat_id: Option<u64>,
 }

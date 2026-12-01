@@ -184,6 +184,7 @@ impl eframe::App for App {
                     Screen::Calls => self.draw_calls_panel(ui),
                     Screen::Channels => self.draw_channels_panel(ui),
                     Screen::Communities => self.draw_communities_panel(ui),
+                    _ if self.new_chat.open => self.draw_new_chat_panel(ui),
                     _ => self.draw_chat_list(ui),
                 }
             }

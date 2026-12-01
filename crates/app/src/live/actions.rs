@@ -1142,7 +1142,12 @@ impl crate::state::App {
                 }
                 None => String::new(),
             };
-            out.push(crate::state::NewChatContact { name, phone, chat_id: Some(chat.id) });
+            out.push(crate::state::NewChatContact {
+                name,
+                phone,
+                username: String::new(),
+                chat_id: Some(chat.id),
+            });
         }
         if let Some(s) = session {
             for (jid, name) in &s.saved_contacts {
@@ -1156,7 +1161,12 @@ impl crate::state::App {
                 } else {
                     String::new()
                 };
-                out.push(crate::state::NewChatContact { name: name.clone(), phone, chat_id: None });
+                out.push(crate::state::NewChatContact {
+                    name: name.clone(),
+                    phone,
+                    username: String::new(),
+                    chat_id: None,
+                });
             }
         }
         out.sort_by(|a, b| {
@@ -1300,6 +1310,8 @@ pub(crate) fn filter_new_chat_contacts(
         .iter()
         .filter(|c| {
             c.name.to_lowercase().contains(&needle)
+                || (!c.username.is_empty()
+                    && c.username.to_lowercase().contains(needle.trim_start_matches('@')))
                 || (!digits.is_empty() && c.phone.contains(&digits))
         })
         .cloned()
@@ -1948,7 +1960,12 @@ mod new_chat_tests {
     use crate::state::{App, Args, NewChatContact};
 
     fn contact(name: &str, phone: &str, chat_id: Option<u64>) -> NewChatContact {
-        NewChatContact { name: name.to_owned(), phone: phone.to_owned(), chat_id }
+        NewChatContact {
+            name: name.to_owned(),
+            phone: phone.to_owned(),
+            username: String::new(),
+            chat_id,
+        }
     }
 
     /// The picker search matches names case-insensitively

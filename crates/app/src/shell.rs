@@ -740,18 +740,21 @@ impl App {
         );
     }
 
-    /// The empty conversation placeholder: the chat background
-    /// with the product name and one quiet GitHub link centred
-    /// on it, the same presentation the pane takes when no chat
-    /// is selected at all. Shown on the
+    /// The empty conversation placeholder: the product name and
+    /// one quiet GitHub link centred on the empty right side,
+    /// the same presentation the pane takes when no chat is
+    /// selected at all. Shown on the
     /// filtered list destinations while the selection sits
     /// outside the filter; the selection is left untouched, so
     /// it never opens, marks read, or disturbs the foreign chat.
     /// In single-pane mode a back chevron at the top returns to
     /// the filtered list, mirroring the conversation header.
+    /// The fill is the app background, not the chat ground: the
+    /// native empty right side measures #1D1F1F (the rail rung),
+    /// while the open conversation's ground measures #161717.
     pub(crate) fn draw_conversation_placeholder(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_chat))).show(
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
             root,
             |ui| {
                 if self.single_pane {

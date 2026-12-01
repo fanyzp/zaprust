@@ -115,6 +115,11 @@ WANTED = [
     ("ScreenShare", ["screen_share"]),
     ("GroupAdd", ["group_add"]),
     ("Eye", ["visibility"]),
+    ("Heart", ["favorite_border"]),
+    ("Cancel", ["cancel"]),
+    ("RemoveCircleOutline", ["remove_circle_outline"]),
+    ("Timer", ["timer"]),
+    ("ArrowBack", ["arrow_back"]),
 ]
 
 # Variable font axes pinned for the Rounded route.

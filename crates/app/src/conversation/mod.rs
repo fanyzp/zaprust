@@ -185,26 +185,29 @@ impl App {
                             action = Some(key);
                         }
                     };
-                    // The same row in the danger colour, for
-                    // the destructive entries (section 24).
-                    // It reports the click instead of writing
-                    // `action` itself: two closures may not
-                    // hold the same mutable capture.
-                    let row_danger =
-                        |ui: &mut egui::Ui, icon: crate::icons::Icon, label: &str| -> bool {
-                            crate::widgets::menu_item_danger(ui, t, icon, label).clicked()
-                                && !exiting
-                        };
+                    // Every row in this menu is the neutral
+                    // row, Clear and Delete included: the
+                    // native menu paints all of its rows in
+                    // the primary text colour, so the danger
+                    // treatment stays in the info panels,
+                    // where native carries it.
                     // Native order for this menu: Contact
-                    // info, Search, the mute choices,
-                    // Disappearing messages, Add to favorites,
-                    // Export chat, Close chat, a separator, the
-                    // call rows, a separator, Clear chat and
-                    // Delete chat. Rows with no real action in
-                    // this client (Select messages, Chat theme,
-                    // Add to list) are omitted instead of shown
-                    // dead; Pin, Lock, Labels and Mark as unread
-                    // live in the chat-list row menu, not here.
+                    // info, Search, Disappearing messages,
+                    // Add to favorites, Export chat, Close
+                    // chat, a separator, the call rows, a
+                    // separator, Clear chat and Delete chat.
+                    // Mute is not a row here: native keeps it
+                    // in the info panels, and this client's
+                    // info dock carries the working mute row.
+                    // Rows with no real action in this client
+                    // are omitted instead of shown dead:
+                    // Select messages (this client has no
+                    // message multi-select mode for it to
+                    // enter), Chat theme (deferred by owner
+                    // decision) and Add to list (there is no
+                    // Lists feature). Pin, Lock, Labels and
+                    // Mark as unread live in the chat-list row
+                    // menu, not here.
                     let separator = |ui: &mut egui::Ui| {
                         ui.add_space(SP_HALF);
                         let (r, _) = ui.allocate_exact_size(
@@ -250,6 +253,10 @@ impl App {
                             );
                         }
                     } else if chat.muted {
+                        // A muted chat keeps its Unmute row
+                        // here (the state inverse); the mute
+                        // durations themselves are not menu
+                        // rows, they live in the info dock.
                         row(
                             ui,
                             crate::icons::Icon::Bell,
@@ -274,33 +281,11 @@ impl App {
                                 .color(rgb(t.text_secondary)),
                             );
                         }
-                    } else {
-                        // The duration is chosen at mute time
-                        // (section 24): 8 hours, 1 week, or
-                        // always, the choices WhatsApp offers.
-                        row(
-                            ui,
-                            crate::icons::Icon::BellOff,
-                            &crate::i18n::t("conversation.mute_8_hours"),
-                            "mute8h",
-                        );
-                        row(
-                            ui,
-                            crate::icons::Icon::BellOff,
-                            &crate::i18n::t("conversation.mute_1_week"),
-                            "mute1w",
-                        );
-                        row(
-                            ui,
-                            crate::icons::Icon::BellOff,
-                            &crate::i18n::t("conversation.mute_always"),
-                            "mute",
-                        );
                     }
                     if !is_channel {
                         row(
                             ui,
-                            crate::icons::Icon::Schedule,
+                            crate::icons::Icon::Timer,
                             &crate::i18n::t("profile.disappearing"),
                             "disappearing",
                         );
@@ -309,7 +294,7 @@ impl App {
                         } else {
                             crate::i18n::t("conversation.add_to_favorites")
                         };
-                        row(ui, crate::icons::Icon::Star, &fav_label, "favorite");
+                        row(ui, crate::icons::Icon::Heart, &fav_label, "favorite");
                         row(
                             ui,
                             crate::icons::Icon::Download,
@@ -318,7 +303,7 @@ impl App {
                         );
                         row(
                             ui,
-                            crate::icons::Icon::X,
+                            crate::icons::Icon::Cancel,
                             &crate::i18n::t("conversation.close_chat"),
                             "closechat",
                         );
@@ -339,10 +324,11 @@ impl App {
                         }
                         separator(ui);
                     }
-                    // Destructive rows carry the danger
-                    // colour on icon and label alike (design
-                    // standard section 24); the neutral row
-                    // closure above must not render them.
+                    // The destructive rows are neutral here
+                    // too (see the row note above): Clear
+                    // carries the circled-minus glyph, Delete
+                    // the trash glyph, and a channel's
+                    // unfollow reads like every other row.
                     if is_channel {
                         // A channel's destructive action
                         // is leaving it: unfollow, behind
@@ -356,28 +342,27 @@ impl App {
                                 backend::LiveChannelRole::Follower
                                     | backend::LiveChannelRole::Admin
                             )
-                        ) && row_danger(
-                            ui,
-                            crate::icons::Icon::Delete,
-                            &crate::i18n::t("channels.unfollow"),
                         ) {
-                            action = Some("unfollow");
+                            row(
+                                ui,
+                                crate::icons::Icon::Delete,
+                                &crate::i18n::t("channels.unfollow"),
+                                "unfollow",
+                            );
                         }
                     } else {
-                        if row_danger(
+                        row(
                             ui,
-                            crate::icons::Icon::Delete,
+                            crate::icons::Icon::RemoveCircleOutline,
                             &crate::i18n::t("chat.clear_title"),
-                        ) {
-                            action = Some("clear");
-                        }
-                        if row_danger(
+                            "clear",
+                        );
+                        row(
                             ui,
                             crate::icons::Icon::Delete,
                             &crate::i18n::t("chat.delete_title"),
-                        ) {
-                            action = Some("delete");
-                        }
+                            "delete",
+                        );
                     }
                 });
             });
@@ -452,30 +437,17 @@ impl App {
                 close = true;
             }
             Some("mute") => {
-                if chat.muted {
-                    // Unmute: through apply_chat_action, like
-                    // pin: the flip applies locally at once and,
-                    // in live mode, the backend command follows,
-                    // so the account's mute state changes too
-                    // instead of only this window's. The detached
-                    // announcement chat is covered by the same
-                    // call's detached fallback (local-only, as
-                    // before).
-                    self.apply_chat_action(chat.id, chat.archived, chat.pinned, false);
-                } else {
-                    // "Mute always" is one of the duration
-                    // choices (section 24) and goes through the
-                    // same path as the timed ones.
-                    self.apply_mute_for(chat.id, crate::live::MuteChoice::Always);
-                }
-                close = true;
-            }
-            Some("mute8h") => {
-                self.apply_mute_for(chat.id, crate::live::MuteChoice::Hours8);
-                close = true;
-            }
-            Some("mute1w") => {
-                self.apply_mute_for(chat.id, crate::live::MuteChoice::Week);
+                // Unmute (the only mute row this menu still
+                // carries, for an already-muted chat): through
+                // apply_chat_action, like pin: the flip applies
+                // locally at once and, in live mode, the backend
+                // command follows, so the account's mute state
+                // changes too instead of only this window's. The
+                // detached announcement chat is covered by the
+                // same call's detached fallback (local-only, as
+                // before). Muting itself lives in the info
+                // dock's mute row.
+                self.apply_chat_action(chat.id, chat.archived, chat.pinned, false);
                 close = true;
             }
             Some("clear") => {

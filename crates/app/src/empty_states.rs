@@ -338,28 +338,25 @@ impl App {
                 // state is the circles row alone (the owner's
                 // screenshots), so nothing is invented above it
                 // here. Calls has none either: the tiles alone.
-                let (pictogram, heading, sub): (
-                    Option<Pictogram>,
-                    Option<String>,
-                    Option<String>,
-                ) = match screen {
-                    Screen::Updates => (
-                        Some(Pictogram::Status),
-                        Some(crate::i18n::t("empty.status_title")),
-                        Some(crate::i18n::t("empty.status_sub")),
-                    ),
-                    Screen::Channels => (
-                        Some(Pictogram::Channels),
-                        Some(crate::i18n::t("empty.channels_title")),
-                        Some(crate::i18n::t("empty.channels_sub")),
-                    ),
-                    Screen::Communities => (
-                        Some(Pictogram::Communities),
-                        Some(crate::i18n::t("empty.communities_title")),
-                        Some(crate::i18n::t("empty.communities_sub")),
-                    ),
-                    _ => (None, None, None),
-                };
+                let (pictogram, heading, sub): (Option<Pictogram>, Option<String>, Option<String>) =
+                    match screen {
+                        Screen::Updates => (
+                            Some(Pictogram::Status),
+                            Some(crate::i18n::t("empty.status_title")),
+                            Some(crate::i18n::t("empty.status_sub")),
+                        ),
+                        Screen::Channels => (
+                            Some(Pictogram::Channels),
+                            Some(crate::i18n::t("empty.channels_title")),
+                            Some(crate::i18n::t("empty.channels_sub")),
+                        ),
+                        Screen::Communities => (
+                            Some(Pictogram::Communities),
+                            Some(crate::i18n::t("empty.communities_title")),
+                            Some(crate::i18n::t("empty.communities_sub")),
+                        ),
+                        _ => (None, None, None),
+                    };
                 // Vertical budget: pictogram, heading,
                 // subheading, then the action row; the block is
                 // centred as one.
@@ -391,17 +388,14 @@ impl App {
                 // The pane footer (Calls, Communities) reserves
                 // its strip at the foot; the block centres in
                 // what remains above it.
-                let has_pane_footer =
-                    matches!(screen, Screen::Calls | Screen::Communities);
+                let has_pane_footer = matches!(screen, Screen::Calls | Screen::Communities);
                 let avail_h = rect.height() - if has_pane_footer { 30.0 } else { 0.0 };
                 let mut y = rect.top() + ((avail_h - block_h) / 2.0).max(0.0);
                 if let Some(p) = pictogram {
                     let size = p.display_size();
                     if let Some(tex) = pictogram_texture(ui.ctx(), p) {
-                        let prect = egui::Rect::from_min_size(
-                            Pos2::new(cx - size.x / 2.0, y),
-                            size,
-                        );
+                        let prect =
+                            egui::Rect::from_min_size(Pos2::new(cx - size.x / 2.0, y), size);
                         ui.painter().image(
                             tex,
                             prect,
@@ -631,7 +625,8 @@ impl App {
             .map(|jid| jid.chars().take_while(|c| c.is_ascii_digit()).collect())
             .unwrap_or_default();
         if number.is_empty() {
-            self.notice = Some(crate::state::Notice::info(crate::i18n::t("empty.invite_unavailable")));
+            self.notice =
+                Some(crate::state::Notice::info(crate::i18n::t("empty.invite_unavailable")));
         } else {
             let link = format!("https://wa.me/{number}");
             ctx.copy_text(link.clone());

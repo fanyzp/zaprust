@@ -1103,6 +1103,8 @@ mod tests {
         assert_eq!(plan.len(), SYNCED_STICKER_FETCH_BUDGET);
         assert_eq!(plan[0].0, "hash-2", "skipped hashes consume no budget");
         assert!(plan.iter().all(|(h, _)| h != "hash-0" && h != "hash-1"));
+    }
+
     use crate::state::{App, Args};
 
     /// A demo-mode app with the popup motion off, so the

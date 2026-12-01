@@ -1658,50 +1658,60 @@ impl App {
             ui.add_space(SP_1);
             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
         }
-        // The self-chat entry: the account's own name with
-        // the (You) suffix, over the message-yourself line.
-        // (The native panel shows the account's @username
-        // here; the app model carries no username for the
-        // account, so the name form stands until one exists.)
+        // The self-chat entry: always present, as in the
+        // native panel. Its title is the native "@username
+        // (You)" form when the account carries a username
+        // (demo mode seeds one; the live backend model has no
+        // username field, see `App::own_username`), else the
+        // account's own name with the (You) suffix, else its
+        // own number, over the message-yourself line.
         let own_name = self.own_display_name();
+        let own_username = self.own_username();
         let own_jids = self.own_jids();
-        if !own_name.is_empty() || !own_jids.is_empty() {
-            let title = if own_name.is_empty() {
-                own_jids
-                    .iter()
-                    .find(|j| j.ends_with("@s.whatsapp.net"))
-                    .map(|j| format!("+{}", j.split('@').next().unwrap_or("")))
-                    .unwrap_or_default()
-            } else {
-                crate::chat_list::self_chat_title("", &own_name, &crate::i18n::t("chat.you_suffix"))
-            };
-            let row = crate::widgets::list_row_std(
-                ui,
-                t,
-                ("new_chat_self", title.clone()),
-                false,
-                egui::Sense::click(),
-            );
-            crate::widgets::paint_own_avatar(ui.painter(), row.avatar_center(), 25.0);
-            crate::widgets::paint_row_title(
-                ui,
-                &row,
-                &title,
-                crate::theme::medium(17.0),
-                rgb(t.text_primary),
-                row.rect.width() - 86.0,
-            );
-            crate::widgets::paint_row_snippet(
-                ui,
-                &row,
-                &crate::i18n::t("chats.message_yourself"),
-                egui::FontId::proportional(14.0),
-                rgb(t.text_secondary),
-                row.rect.right() - 14.0,
-            );
-            if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                *open_self = true;
-            }
+        let you_suffix = crate::i18n::t("chat.you_suffix");
+        let title = if !own_username.is_empty() {
+            crate::chat_list::self_chat_title("", &format!("@{own_username}"), &you_suffix)
+        } else if !own_name.is_empty() {
+            crate::chat_list::self_chat_title("", &own_name, &you_suffix)
+        } else if let Some(pn) = own_jids
+            .iter()
+            .find(|j| j.ends_with("@s.whatsapp.net"))
+            .map(|j| j.split('@').next().unwrap_or(""))
+        {
+            crate::chat_list::self_chat_title("", &format!("+{pn}"), &you_suffix)
+        } else {
+            // No identity has landed yet (a live session whose
+            // profile read-back is still in flight): the row
+            // still renders, under the profile editor's
+            // default name for the unnamed account.
+            crate::i18n::t("profile.my_default_name")
+        };
+        let row = crate::widgets::list_row_std(
+            ui,
+            t,
+            ("new_chat_self", title.clone()),
+            false,
+            egui::Sense::click(),
+        );
+        crate::widgets::paint_own_avatar_new_chat(ui.painter(), row.avatar_center(), 25.0);
+        crate::widgets::paint_row_title(
+            ui,
+            &row,
+            &title,
+            crate::theme::medium(17.0),
+            rgb(t.text_primary),
+            row.rect.width() - 86.0,
+        );
+        crate::widgets::paint_row_snippet(
+            ui,
+            &row,
+            &crate::i18n::t("chats.message_yourself"),
+            egui::FontId::proportional(14.0),
+            rgb(t.text_secondary),
+            row.rect.right() - 14.0,
+        );
+        if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            *open_self = true;
         }
         let contacts =
             crate::live::filter_new_chat_contacts(&self.new_chat_contacts(), &self.new_chat.search);

@@ -132,6 +132,19 @@ pub(crate) fn paint_own_avatar(painter: &egui::Painter, center: Pos2, radius: f3
     );
 }
 
+/// The own account's avatar as the native new-chat panel paints
+/// it: a light teal silhouette on a dark teal disc, measured
+/// from the native panel's self row (disc #092D2F, glyph
+/// #42C7B8). Panel-local on purpose: the Settings surfaces keep
+/// the neutral gray pair (see [`own_avatar_pair`]), this panel's
+/// native evidence carries the teal pair.
+pub(crate) fn paint_own_avatar_new_chat(painter: &egui::Painter, center: Pos2, radius: f32) {
+    let disc = Color32::from_rgb(0x09, 0x2D, 0x2F);
+    let glyph = Color32::from_rgb(0x42, 0xC7, 0xB8);
+    painter.circle_filled(center, radius, disc);
+    crate::icons::draw(painter, crate::icons::Icon::Person, center, radius * 1.1, glyph, disc);
+}
+
 /// The group default avatar: the group glyph in the identity's
 /// tint pair inside a rounded square, with two plainer gray
 /// squares fanned behind its left edge, WhatsApp's stacked

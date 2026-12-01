@@ -13,7 +13,7 @@
 //! with typed Fetched/Failed pairs and are never optimistic.
 
 use super::*;
-use crate::state::{OrderDialog, OrderDialogState, OwnBusinessDayForm, OwnBusinessForm};
+use crate::state::{OrderDialog, OrderDialogState};
 
 /// The cutoff a fresh removal of `filehash` is recorded
 /// with: the newest archived occurrence's timestamp when
@@ -549,10 +549,6 @@ impl crate::state::App {
         deleted: bool,
     ) {
         self.business.pending_quick_saves.remove(&reply.id);
-        if self.business.quick_editor.as_ref().is_some_and(|f| f.id.as_deref() == Some(&reply.id)) {
-            self.business.quick_editor = None;
-            self.business.quick_editor_error = None;
-        }
         if deleted {
             self.business.quick_replies.retain(|r| r.id != reply.id);
             if let Some(store) = self.business_store() {
@@ -580,11 +576,7 @@ impl crate::state::App {
                 None => self.business.quick_replies.retain(|r| r.id != id),
             }
         }
-        if self.business.quick_editor.is_some() {
-            self.business.quick_editor_error = Some(message);
-        } else {
-            self.notice = Some(crate::state::Notice::error(message));
-        }
+        self.notice = Some(crate::state::Notice::error(message));
     }
 
     /// The quick reply delete ack.
@@ -599,97 +591,6 @@ impl crate::state::App {
     /// A quick reply delete the server refused.
     pub(super) fn apply_quick_reply_delete_failed(&mut self, message: String) {
         self.notice = Some(crate::state::Notice::error(message));
-    }
-
-    /// Submits the quick reply editor: validates, applies at
-    /// once with a snapshot, and sends the save.
-    pub(crate) fn submit_quick_editor(&mut self) {
-        let (draft_shortcut, draft_message, draft_keywords, draft_id) =
-            match &self.business.quick_editor {
-                Some(form) => (
-                    form.shortcut.clone(),
-                    form.message.clone(),
-                    form.keywords.clone(),
-                    form.id.clone(),
-                ),
-                None => return,
-            };
-        let shortcut = draft_shortcut.trim().trim_start_matches('/').to_owned();
-        let message = draft_message.trim().to_owned();
-        if shortcut.is_empty() || message.is_empty() {
-            self.business.quick_editor_error = Some(crate::i18n::t("business.quick_required"));
-            return;
-        }
-        if self
-            .business
-            .quick_replies
-            .iter()
-            .any(|r| r.shortcut.eq_ignore_ascii_case(&shortcut) && Some(&r.id) != draft_id.as_ref())
-        {
-            self.business.quick_editor_error = Some(crate::i18n::t("business.quick_duplicate"));
-            return;
-        }
-        let keywords: Vec<String> = draft_keywords
-            .split(',')
-            .map(str::trim)
-            .filter(|k| !k.is_empty())
-            .map(str::to_owned)
-            .collect();
-        let (id, count) = match &draft_id {
-            Some(id) => (
-                id.clone(),
-                self.business.quick_replies.iter().find(|r| &r.id == id).map_or(0, |r| r.count),
-            ),
-            None => (self.next_business_id("qr"), 0),
-        };
-        // Dispatch first, the label editor's
-        // discipline.
-        if !self.send_backend_outcome(backend::BackendCommand::SaveQuickReply {
-            id: id.clone(),
-            shortcut: shortcut.clone(),
-            message: message.clone(),
-            keywords: keywords.clone(),
-            count,
-        }) {
-            return;
-        }
-        let reply = backend::LiveQuickReply {
-            id: id.clone(),
-            shortcut: shortcut.clone(),
-            message: message.clone(),
-            keywords: keywords.clone(),
-            count,
-        };
-        let previous = self.business.quick_replies.iter().find(|r| r.id == id).cloned();
-        match self.business.quick_replies.iter_mut().find(|r| r.id == id) {
-            Some(slot) => *slot = reply,
-            None => self.business.quick_replies.push(reply),
-        }
-        // The first in-flight save's snapshot stands, as
-        // on the label path.
-        self.business.pending_quick_saves.entry(id.clone()).or_insert(previous);
-        self.business.quick_editor_error = None;
-        if let Some(form) = &mut self.business.quick_editor {
-            form.id = Some(id.clone());
-        }
-    }
-
-    /// Asks for the delete confirmation for one quick reply.
-    pub(crate) fn request_delete_quick_reply(&mut self, id: &str) {
-        let shortcut = self
-            .business
-            .quick_replies
-            .iter()
-            .find(|r| r.id == id)
-            .map_or_else(|| id.to_owned(), |r| r.shortcut.clone());
-        self.ui_confirm =
-            Some(crate::state::UiConfirm::DeleteQuickReply { id: id.to_owned(), shortcut });
-    }
-
-    /// Sends the confirmed quick reply deletion (ack-gated,
-    /// like the label deletion).
-    pub(crate) fn delete_quick_reply_confirmed(&mut self, id: &str) {
-        self.send_backend(backend::BackendCommand::DeleteQuickReply { id: id.to_owned() });
     }
 
     // Business profiles, catalogs, orders: fetches
@@ -936,7 +837,8 @@ impl crate::state::App {
     // Own business profile
 
     /// Asks for the account's own business profile unless it
-    /// is already here. Called when Settings > Business opens.
+    /// is already here. Called when the own profile is
+    /// re-read after a save landed.
     pub(crate) fn ensure_own_business_profile(&mut self) {
         // The in-flight flag and the failure latch gate
         // the ask: the caller runs every frame
@@ -956,9 +858,7 @@ impl crate::state::App {
         }
     }
 
-    /// Adopts the own business profile answer. An open editor
-    /// is rebuilt from the fresh profile: the server's state
-    /// is what the form edits.
+    /// Adopts the own business profile answer.
     pub(super) fn apply_own_business_fetched(
         &mut self,
         profile: Option<backend::LiveBusinessProfile>,
@@ -966,10 +866,6 @@ impl crate::state::App {
         self.business.own_profile_fetching = false;
         self.business.own_profile_failed = None;
         self.business.own_profile = Some(profile);
-        if self.business.own_form.is_some() {
-            self.business.own_form =
-                self.business.own_profile.as_ref().and_then(|p| p.as_ref()).map(own_business_form);
-        }
     }
 
     /// Records the own profile fetch failure.
@@ -978,52 +874,20 @@ impl crate::state::App {
         self.business.own_profile_failed = Some(message);
     }
 
-    /// The own profile save landed: the editor closes and the
-    /// profile is re-read, so the page shows what the server
-    /// kept.
+    /// The own profile save landed (a save sent from
+    /// another device): the profile is re-read, so the
+    /// app shows what the server kept.
     pub(super) fn apply_own_business_saved(&mut self) {
-        self.business.own_saving = false;
-        self.business.own_form = None;
-        self.business.own_error = None;
         self.business.own_profile = None;
         self.business.own_profile_failed = None;
         self.notice = Some(crate::state::Notice::info(crate::i18n::t("business.profile_saved")));
         self.ensure_own_business_profile();
     }
 
-    /// The own profile save failed: the editor stays, with
-    /// the failure inline.
+    /// The own profile save failed (a save sent from
+    /// another device): the failure is spoken as a notice.
     pub(super) fn apply_own_business_save_failed(&mut self, message: String) {
-        self.business.own_saving = false;
-        self.business.own_error = Some(message);
-    }
-
-    /// Opens the own profile editor from the fetched profile.
-    pub(crate) fn open_own_business_form(&mut self) {
-        if let Some(profile) = self.business.own_profile.as_ref().and_then(|p| p.as_ref()) {
-            self.business.own_form = Some(own_business_form(profile));
-            self.business.own_error = None;
-        }
-    }
-
-    /// Submits the own profile editor: builds the delta
-    /// against the fetched profile and sends only what
-    /// changed. An unchanged form just closes.
-    pub(crate) fn submit_own_business_form(&mut self) {
-        let (Some(form), Some(profile)) = (
-            self.business.own_form.clone(),
-            self.business.own_profile.as_ref().and_then(|p| p.clone()),
-        ) else {
-            return;
-        };
-        let Some(update) = own_business_delta(&form, &profile) else {
-            self.business.own_form = None;
-            return;
-        };
-        if self.send_backend_outcome(backend::BackendCommand::UpdateOwnBusinessProfile { update }) {
-            self.business.own_saving = true;
-            self.business.own_error = None;
-        }
+        self.notice = Some(crate::state::Notice::error(message));
     }
 }
 
@@ -1137,118 +1001,6 @@ pub(crate) fn format_money(amount_1000: i64, currency: &str) -> String {
         format!("{sign}{amount}")
     } else {
         format!("{currency} {sign}{amount}")
-    }
-}
-
-/// The seven form days, Monday first, by wire spelling.
-const FORM_DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-
-/// Formats minutes past midnight as `HH:MM` for the form.
-fn minutes_text(minutes: u32) -> String {
-    format!("{:02}:{:02}", minutes / 60, minutes % 60)
-}
-
-/// Parses an `HH:MM` field back to minutes past midnight.
-fn parse_minutes(text: &str) -> Option<u32> {
-    let (h, m) = text.trim().split_once(':')?;
-    let hours: u32 = h.parse().ok()?;
-    let minutes: u32 = m.parse().ok()?;
-    if hours > 24 || minutes > 59 || (hours == 24 && minutes > 0) {
-        return None;
-    }
-    Some(hours * 60 + minutes)
-}
-
-/// Builds the editor draft from a fetched profile.
-pub(crate) fn own_business_form(profile: &backend::LiveBusinessProfile) -> OwnBusinessForm {
-    OwnBusinessForm {
-        description: profile.description.clone(),
-        email: profile.email.clone().unwrap_or_default(),
-        address: profile.address.clone().unwrap_or_default(),
-        websites: profile.websites.join("\n"),
-        kept_categories: profile.categories.iter().map(|c| c.id.clone()).collect(),
-        timezone: profile.hours_timezone.clone().unwrap_or_default(),
-        days: FORM_DAYS
-            .iter()
-            .map(|day| {
-                let stated = profile.hours.iter().find(|h| h.day == *day);
-                OwnBusinessDayForm {
-                    day,
-                    mode: stated.map_or_else(|| "closed".to_owned(), |h| h.mode.clone()),
-                    open: stated
-                        .and_then(|h| h.open_minutes)
-                        .map_or_else(|| "08:00".to_owned(), minutes_text),
-                    close: stated
-                        .and_then(|h| h.close_minutes)
-                        .map_or_else(|| "17:00".to_owned(), minutes_text),
-                }
-            })
-            .collect(),
-    }
-}
-
-/// Builds the save delta from the draft against the fetched
-/// profile: `None` when nothing changed. Text fields map
-/// the form's empty string to a clear, exactly the
-/// contract's semantics.
-pub(crate) fn own_business_delta(
-    form: &OwnBusinessForm,
-    profile: &backend::LiveBusinessProfile,
-) -> Option<backend::LiveBusinessProfileUpdate> {
-    let mut update = backend::LiveBusinessProfileUpdate::default();
-    let text_delta = |typed: &str, current: Option<&str>| -> Option<Option<String>> {
-        let typed = typed.trim();
-        if typed == current.unwrap_or("") {
-            None
-        } else if typed.is_empty() {
-            Some(None)
-        } else {
-            Some(Some(typed.to_owned()))
-        }
-    };
-    if form.description.trim() != profile.description {
-        update.description = Some(if form.description.trim().is_empty() {
-            None
-        } else {
-            Some(form.description.trim().to_owned())
-        });
-    }
-    update.email = text_delta(&form.email, profile.email.as_deref());
-    update.address = text_delta(&form.address, profile.address.as_deref());
-    let websites: Vec<String> = form
-        .websites
-        .split(['\n', ','])
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(str::to_owned)
-        .collect();
-    if websites != profile.websites {
-        update.websites = Some(websites);
-    }
-    let current_categories: Vec<String> = profile.categories.iter().map(|c| c.id.clone()).collect();
-    if form.kept_categories != current_categories {
-        update.categories = Some(form.kept_categories.clone());
-    }
-    let days: Vec<backend::LiveBusinessDayHours> = form
-        .days
-        .iter()
-        .filter(|d| d.mode != "closed")
-        .map(|d| backend::LiveBusinessDayHours {
-            day: d.day.to_owned(),
-            mode: d.mode.clone(),
-            open_minutes: if d.mode == "specific_hours" { parse_minutes(&d.open) } else { None },
-            close_minutes: if d.mode == "specific_hours" { parse_minutes(&d.close) } else { None },
-        })
-        .collect();
-    let timezone =
-        if form.timezone.trim().is_empty() { None } else { Some(form.timezone.trim().to_owned()) };
-    if days != profile.hours || timezone != profile.hours_timezone {
-        update.hours = Some(backend::LiveBusinessHoursUpdate { timezone, note: None, days });
-    }
-    if update == backend::LiveBusinessProfileUpdate::default() {
-        None
-    } else {
-        Some(update)
     }
 }
 
@@ -1765,35 +1517,6 @@ mod tests {
     /// the quick-reply editor follows the same
     /// double-save rule.
     #[test]
-    fn a_double_quick_save_failure_restores_the_original() {
-        let mut app = bare_app();
-        app.business.quick_replies.push(backend::LiveQuickReply {
-            id: "q1".into(),
-            shortcut: "hi".into(),
-            message: "Hello".into(),
-            keywords: Vec::new(),
-            count: 0,
-        });
-        app.business.quick_editor = Some(crate::state::QuickReplyForm {
-            id: Some("q1".into()),
-            shortcut: "hi".into(),
-            message: "Hello v2".into(),
-            keywords: String::new(),
-        });
-        app.submit_quick_editor();
-        app.business.quick_editor = Some(crate::state::QuickReplyForm {
-            id: Some("q1".into()),
-            shortcut: "hi".into(),
-            message: "Hello v3".into(),
-            keywords: String::new(),
-        });
-        app.submit_quick_editor();
-        app.apply_quick_reply_failed("q1".into(), "nope".into());
-        app.apply_quick_reply_failed("q1".into(), "nope".into());
-        assert_eq!(app.business.quick_replies[0].message, "Hello");
-    }
-
-    #[test]
     fn label_echo_settles_the_pending_save() {
         let mut app = bare_app();
         app.business.pending_label_saves.insert("l1".into(), None);
@@ -1801,54 +1524,6 @@ mod tests {
         assert_eq!(app.business.labels.len(), 1);
         assert_eq!(app.business.labels[0].color, 5);
         assert!(app.business.pending_label_saves.is_empty());
-    }
-
-    #[test]
-    fn quick_reply_failure_keeps_the_editor_open() {
-        let mut app = bare_app();
-        app.business.quick_editor = Some(crate::state::QuickReplyForm {
-            id: None,
-            shortcut: "hi".into(),
-            message: "Hello".into(),
-            keywords: String::new(),
-        });
-        app.apply_quick_reply_failed("qr-x".into(), "nope".into());
-        assert!(app.business.quick_editor.is_some());
-        assert_eq!(app.business.quick_editor_error.as_deref(), Some("nope"));
-    }
-
-    #[test]
-    fn own_business_delta_names_only_what_changed() {
-        let profile = backend::LiveBusinessProfile {
-            description: "Coffee and beans".into(),
-            email: Some("hi@example.com".into()),
-            websites: vec!["https://example.com".into()],
-            categories: vec![
-                backend::LiveBusinessCategory { id: "c1".into(), name: "Cafe".into() },
-                backend::LiveBusinessCategory { id: "c2".into(), name: "Bakery".into() },
-            ],
-            address: Some("1 Main St".into()),
-            hours_timezone: Some("Asia/Makassar".into()),
-            hours: Vec::new(),
-        };
-        // An untouched form produces no delta at all.
-        let form = own_business_form(&profile);
-        assert!(own_business_delta(&form, &profile).is_none());
-        // A retyped description and a dropped category are
-        // the delta; everything else stays out of it.
-        let mut form = own_business_form(&profile);
-        form.description = "Coffee, beans, and cake".into();
-        form.kept_categories.retain(|id| id != "c2");
-        let delta = own_business_delta(&form, &profile).expect("a delta");
-        assert_eq!(delta.description, Some(Some("Coffee, beans, and cake".into())));
-        assert_eq!(delta.categories, Some(vec!["c1".to_string()]));
-        assert_eq!(delta.email, None);
-        assert_eq!(delta.websites, None);
-        // Clearing a text field is a clear, not an omission.
-        let mut form = own_business_form(&profile);
-        form.email = String::new();
-        let delta = own_business_delta(&form, &profile).expect("a delta");
-        assert_eq!(delta.email, Some(None));
     }
 
     #[test]

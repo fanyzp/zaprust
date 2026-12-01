@@ -1209,10 +1209,6 @@ impl<K: PartialEq> TextureCache<K> {
         self.entries.retain(|(k, _, _)| k.borrow() != key);
         self.entries.len() != before
     }
-
-    pub(crate) fn clear(&mut self) {
-        self.entries.clear();
-    }
 }
 
 #[cfg(test)]
@@ -1289,7 +1285,7 @@ mod tests {
     }
 
     #[test]
-    fn texture_cache_reinsert_replaces_and_clear_empties() {
+    fn texture_cache_reinsert_replaces() {
         let ctx = egui::Context::default();
         let mut cache = TextureCache::new(2);
         cache.insert("key".to_owned(), test_texture(&ctx, "a"));
@@ -1298,9 +1294,6 @@ mod tests {
         cache.insert("key".to_owned(), second);
         assert_eq!(cache.get("key").map(|h| h.id()), Some(second_id));
         assert!(cache.contains_key("key"));
-        cache.clear();
-        assert!(cache.get("key").is_none());
-        assert!(!cache.contains_key("key"));
     }
 
     #[test]

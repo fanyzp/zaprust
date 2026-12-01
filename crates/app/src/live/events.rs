@@ -14614,32 +14614,6 @@ mod chat_state_routing_tests {
         );
     }
 
-    /// The Settings cache-clear must empty every in-memory
-    /// cache, including the media and avatar texture caches.
-    #[test]
-    pub(super) fn cache_clear_covers_all_caches() {
-        let (mut app, _tx, ctx, _cmd_rx) = live_app();
-        let handle = ctx.load_texture(
-            "test",
-            egui::ColorImage::new([1, 1], vec![egui::Color32::RED]),
-            egui::TextureOptions::NEAREST,
-        );
-        app.media.textures.insert(1, handle.clone());
-        app.media.avatar_textures.insert("Sender".to_owned(), handle.clone());
-        app.picker.sticker_textures.insert(std::path::PathBuf::from("sticker.png"), handle);
-
-        app.clear_in_memory_caches();
-
-        assert!(app.media.textures.get(&1).is_none());
-        assert!(app.media.avatar_textures.get("Sender").is_none());
-        assert!(app
-            .picker
-            .sticker_textures
-            .get(&std::path::PathBuf::from("sticker.png"))
-            .is_none());
-        assert!(app.cache_cleared);
-    }
-
     /// A pin change the server reports (another device, or a
     /// full sync) adopts unconditionally, even over a local
     /// optimistic toggle: the server value is the truth the
@@ -18105,7 +18079,6 @@ mod chat_state_routing_tests {
             .pending_message_labels
             .insert(("l1".to_owned(), CHAT_JID.to_owned(), "m1".to_owned()), false);
         app.business.pending_quick_saves.insert("q1".to_owned(), None);
-        app.business.own_saving = true;
         app.business.order_dialog = Some(crate::state::OrderDialog {
             chat_jid: CHAT_JID.to_owned(),
             order_id: "o1".to_owned(),
@@ -18152,7 +18125,6 @@ mod chat_state_routing_tests {
         assert!(app.business.pending_chat_labels.is_empty(), "chat label snapshot released");
         assert!(app.business.pending_message_labels.is_empty(), "message label snapshot released");
         assert!(app.business.pending_quick_saves.is_empty(), "quick reply snapshot released");
-        assert!(!app.business.own_saving, "own profile save flag released");
         assert!(app.business.order_dialog.is_none(), "the order dialog's Loading state released");
         assert!(!app.groups.create_pending, "the group create claim released");
         assert!(app.groups.participant_add_awaiting.is_none(), "the participant add wait released");
@@ -22267,58 +22239,6 @@ mod chat_state_routing_tests {
         chat_id
     }
 
-    /// A failed
-    /// own-business fetch is retried when the business
-    /// settings reopen. The failure latch releases when
-    /// another settings page shows (the settings page's
-    /// per-visit release, the storage sizes pattern), so
-    /// switching away and back asks again, the way the
-    /// contact profile's latch re-asks on dock reopen.
-    #[test]
-    pub(super) fn a_failed_own_business_fetch_is_retried_when_the_business_settings_reopen() {
-        let (mut app, _tx, ctx, cmd_rx) = live_app();
-        app.ensure_own_business_profile();
-        match cmd_rx.try_recv() {
-            Ok(BackendCommand::FetchOwnBusinessProfile) => {}
-            other => panic!("expected a FetchOwnBusinessProfile command, got {other:?}"),
-        }
-        app.apply_own_business_fetch_failed("boom".to_owned());
-        assert!(app.business.own_profile_failed.is_some(), "control: the failure latched");
-        // Leaving Settings > Business for another page ends
-        // the visit and releases the latch.
-        app.settings_tab = "About";
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(480.0, 800.0));
-        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
-        let mut out = ctx.run_pass(input, |ctx| {
-            let mut root = egui::Ui::new(
-                ctx.clone(),
-                egui::Id::unique("own-biz-away-root"),
-                egui::UiBuilder::new().max_rect(screen),
-            );
-            app.settings_dest_open = true;
-            app.draw_settings(&mut root);
-        });
-        out.textures_delta.clear();
-        assert!(app.business.own_profile_failed.is_none(), "leaving the page releases the latch");
-        // Re-entering Business paints the own profile
-        // section, whose ensure asks again.
-        app.settings_tab = "Business";
-        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
-        let mut out = ctx.run_pass(input, |ctx| {
-            let mut root = egui::Ui::new(
-                ctx.clone(),
-                egui::Id::unique("own-biz-back-root"),
-                egui::UiBuilder::new().max_rect(screen),
-            );
-            app.settings_dest_open = true;
-            app.draw_settings(&mut root);
-        });
-        out.textures_delta.clear();
-        match cmd_rx.try_recv() {
-            Ok(BackendCommand::FetchOwnBusinessProfile) => {}
-            other => panic!("expected a retried FetchOwnBusinessProfile, got {other:?}"),
-        }
-    }
     /// A clear whose dispatch fails
     /// arms no pending clear. The entry is removed only by
     /// the ChatCleared / ClearChatFailed arms, which a
@@ -23135,49 +23055,6 @@ mod chat_state_routing_tests {
         let archive_unread =
             store.chats().unwrap().into_iter().find(|c| c.jid == DM_JID).map_or(9, |c| c.unread);
         assert_eq!(archive_unread, 0, "the archive row rolls back to 0 too");
-    }
-
-    /// Closing
-    /// Settings on the Business tab and reopening straight
-    /// onto Business ends the visit too, so the failed own
-    /// business fetch is asked again on the reopen.
-    #[test]
-    pub(super) fn a_failed_own_business_fetch_is_retried_when_settings_reopen_straight_onto_business(
-    ) {
-        let (mut app, _tx, ctx, cmd_rx) = live_app();
-        app.ensure_own_business_profile();
-        match cmd_rx.try_recv() {
-            Ok(BackendCommand::FetchOwnBusinessProfile) => {}
-            other => panic!("expected a FetchOwnBusinessProfile command, got {other:?}"),
-        }
-        app.apply_own_business_fetch_failed("boom".to_owned());
-        assert!(app.business.own_profile_failed.is_some(), "control: the failure latched");
-        app.settings_tab = "Business";
-        // Close Settings the way the back button does, then
-        // reopen it the way the rail button does; no other
-        // tab is ever assigned in between.
-        app.screen = crate::state::Screen::Chats;
-        app.screen = crate::state::Screen::Settings;
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(480.0, 800.0));
-        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
-        let mut out = ctx.run_pass(input, |ctx| {
-            let mut root = egui::Ui::new(
-                ctx.clone(),
-                egui::Id::unique("own-biz-reopen-c19-root"),
-                egui::UiBuilder::new().max_rect(screen),
-            );
-            app.settings_dest_open = true;
-            app.draw_settings(&mut root);
-        });
-        out.textures_delta.clear();
-        assert!(
-            app.business.own_profile_failed.is_none(),
-            "reopening straight onto Business releases the latch"
-        );
-        match cmd_rx.try_recv() {
-            Ok(BackendCommand::FetchOwnBusinessProfile) => {}
-            other => panic!("expected a retried FetchOwnBusinessProfile, got {other:?}"),
-        }
     }
 
     /// The order dialog's line
@@ -25802,57 +25679,6 @@ mod chat_state_routing_tests {
             }
             _ => None,
         })
-    }
-
-    /// The reopen detection never
-    /// fires for the single-pane leave-and-return gesture.
-    /// Backing out of the Business page to the category list
-    /// and re-entering Business runs only nav frames in
-    /// between, each of which advances
-    /// settings_painted_frame, so the re-entry frame is
-    /// last + 1 and the failed own-business fetch is never
-    /// retried. Unlike the shipped test, this paints
-    /// Settings before the failure, so the frame arithmetic
-    /// leg is the one exercised.
-    #[test]
-    pub(super) fn a_failed_own_business_fetch_is_retried_after_a_single_pane_list_round_trip() {
-        let (mut app, _tx, ctx, cmd_rx) = live_app();
-        app.single_pane = true;
-        app.settings_tab = "Business";
-        app.settings_page_open = true;
-        let paint = |app: &mut App| {
-            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(480.0, 800.0));
-            let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
-            let mut out = ctx.run_pass(input, |ctx| {
-                let mut root = egui::Ui::new(
-                    ctx.clone(),
-                    egui::Id::unique("own-biz-round-trip-c20-root"),
-                    egui::UiBuilder::new().max_rect(screen),
-                );
-                app.draw_settings(&mut root);
-            });
-            out.textures_delta.clear();
-        };
-        paint(&mut app);
-        assert!(
-            app.settings_painted_frame.is_some(),
-            "control: the first paint establishes the painted frame"
-        );
-        while cmd_rx.try_recv().is_ok() {}
-        app.apply_own_business_fetch_failed("boom".to_owned());
-        assert!(app.business.own_profile_failed.is_some(), "control: the failure latched");
-        app.settings_page_open = false;
-        paint(&mut app);
-        app.settings_page_open = true;
-        paint(&mut app);
-        assert!(
-            app.business.own_profile_failed.is_none(),
-            "the list round trip ends the Business visit and releases the latch"
-        );
-        match cmd_rx.try_recv() {
-            Ok(BackendCommand::FetchOwnBusinessProfile) => {}
-            other => panic!("expected a retried FetchOwnBusinessProfile, got {other:?}"),
-        }
     }
 
     /// The blocked-contacts picker paints

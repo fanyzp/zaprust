@@ -21,21 +21,21 @@
 //! never renders a second copy of a control.
 //!
 //! Everything here is built into the app; there is no plugin
-//! system. The page modules are appearance, chats,
-//! notifications, privacy, storage and about.
+//! system. The page modules are account, appearance, chats,
+//! notifications, privacy, shortcuts, about and help.
 
 mod about;
+mod account;
 mod appearance;
 mod blocked;
-mod business;
 mod chats;
+mod help;
 mod notifications;
 mod privacy;
 mod shortcuts;
-mod storage;
 
 use crate::state::{App, Notice};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_SECTION};
+use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_SECTION};
 use crate::widgets::radio_row;
 use core::theme::ThemeId;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
@@ -379,22 +379,52 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "keyboard shortcut ctrl alt w call end",
     },
     SettingEntry {
-        id: "storage.archive",
-        tab: "Data & Storage",
-        title_en: "Archive database & messages",
-        keywords: "storage size",
+        id: "account.name",
+        tab: "Account",
+        title_en: "Name",
+        keywords: "account info profile name",
     },
     SettingEntry {
-        id: "storage.session",
-        tab: "Data & Storage",
-        title_en: "Linked account data",
-        keywords: "storage session size",
+        id: "account.phone",
+        tab: "Account",
+        title_en: "Phone number",
+        keywords: "account info jid number",
     },
     SettingEntry {
-        id: "storage.other",
-        tab: "Data & Storage",
-        title_en: "Feature data, settings & logs",
-        keywords: "storage size",
+        id: "account.about",
+        tab: "Account",
+        title_en: "About",
+        keywords: "account info status text",
+    },
+    SettingEntry {
+        id: "account.security_notifications",
+        tab: "Account",
+        title_en: "Security notifications",
+        keywords: "security notifications account safety",
+    },
+    SettingEntry {
+        id: "account.two_step",
+        tab: "Account",
+        title_en: "Two-step verification",
+        keywords: "two step verification pin security",
+    },
+    SettingEntry {
+        id: "help.help_center",
+        tab: "Help",
+        title_en: "Help Center",
+        keywords: "help center faq support",
+    },
+    SettingEntry {
+        id: "help.contact_us",
+        tab: "Help",
+        title_en: "Contact us",
+        keywords: "contact us report a bug feedback",
+    },
+    SettingEntry {
+        id: "help.privacy_policy",
+        tab: "Help",
+        title_en: "Privacy Policy",
+        keywords: "privacy policy legal",
     },
     SettingEntry {
         id: "about.version",
@@ -574,27 +604,28 @@ pub(crate) struct SettingsPanelRow {
 }
 
 /// The native settings panel's rows, in the native order.
-/// Every row opens a real existing page or surface: Account
-/// and Privacy both land on the Privacy & Security page,
-/// whose account group carries the security notifications
-/// and account info and whose remaining groups carry the
-/// blocked contacts and disappearing-message rows the
-/// native Privacy row names; Help and feedback lands on
-/// the About page, the help content the app has.
+/// Every row opens a real page or surface of its own:
+/// Profile opens the profile editor, Account lands on the
+/// Account page (the account's own identity read-back and
+/// its security notes), Privacy lands on the Privacy &
+/// Security page (blocked contacts, disappearing messages),
+/// and Help and feedback lands on the Help page (Help
+/// Center, Contact us, Privacy Policy). No two rows share
+/// a tab, so the selected state names exactly one row.
 pub(crate) const SETTINGS_PANEL_ROWS: &[SettingsPanelRow] = &[
     SettingsPanelRow {
         id: "profile",
-        icon: crate::icons::Icon::Person,
+        icon: crate::icons::Icon::AccountCircle,
         title_key: "settings.panel_profile",
         sub_key: "settings.panel_profile_sub",
         tab: None,
     },
     SettingsPanelRow {
         id: "account",
-        icon: crate::icons::Icon::Shield,
+        icon: crate::icons::Icon::Key,
         title_key: "settings.panel_account",
         sub_key: "settings.panel_account_sub",
-        tab: Some("Privacy & Security"),
+        tab: Some("Account"),
     },
     SettingsPanelRow {
         id: "privacy",
@@ -605,7 +636,7 @@ pub(crate) const SETTINGS_PANEL_ROWS: &[SettingsPanelRow] = &[
     },
     SettingsPanelRow {
         id: "chats",
-        icon: crate::icons::Icon::Chat,
+        icon: crate::icons::Icon::ChatLines,
         title_key: "settings.chats",
         sub_key: "settings.panel_chats_sub",
         tab: Some("Chats"),
@@ -626,10 +657,10 @@ pub(crate) const SETTINGS_PANEL_ROWS: &[SettingsPanelRow] = &[
     },
     SettingsPanelRow {
         id: "help",
-        icon: crate::icons::Icon::Info,
+        icon: crate::icons::Icon::Help,
         title_key: "settings.panel_help",
         sub_key: "settings.panel_help_sub",
-        tab: Some("About"),
+        tab: Some("Help"),
     },
 ];
 
@@ -637,6 +668,22 @@ pub(crate) const SETTINGS_PANEL_ROWS: &[SettingsPanelRow] = &[
 /// row matches when every whitespace-separated token of the
 /// query appears in its title or subtitle (the localized
 /// strings the panel paints). An empty query keeps them all.
+/// The panel row a settings page belongs to in the search
+/// grouping: a page the panel opens maps to its own row;
+/// the two pages with no panel row of their own fold under
+/// the row whose native destination carries their content
+/// (Appearance under Chats, whose native page carries the
+/// theme and wallpaper rows; About under Help and feedback,
+/// where the native client keeps its app info).
+fn panel_row_for_tab(tab: &str) -> Option<&'static SettingsPanelRow> {
+    let id = match tab {
+        "Appearance" => "chats",
+        "About" => "help",
+        _ => return SETTINGS_PANEL_ROWS.iter().find(|r| r.tab == Some(tab)),
+    };
+    SETTINGS_PANEL_ROWS.iter().find(|r| r.id == id)
+}
+
 fn panel_rows_for_query(query: &str) -> Vec<&'static SettingsPanelRow> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
@@ -740,24 +787,7 @@ impl App {
 
     pub(crate) fn draw_settings(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        // A paint that does not directly follow the previous
-        // settings paint is a reopen: the visit
-        // ended while Settings was closed, so the own
-        // business profile's failed-fetch latch releases
-        // here too, before the page paints. Without this,
-        // closing Settings on the Business tab and reopening
-        // straight onto it never passed a non-Business frame,
-        // and the release in settings_page never
-        // fired, leaving the fetch latched all session.
-        let frame = root.ctx().cumulative_frame_nr();
-        let reopened = match self.settings_painted_frame {
-            None => true,
-            Some(last) => frame > last + 1,
-        };
-        if reopened {
-            self.business.own_profile_failed = None;
-        }
-        self.settings_painted_frame = Some(frame);
+        self.settings_painted_frame = Some(root.ctx().cumulative_frame_nr());
         if self.single_pane {
             self.draw_settings_single_pane(root, t);
             return;
@@ -782,21 +812,25 @@ impl App {
                 self.settings_panel_body(ui, t);
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
-            root,
-            |ui| {
-                if self.settings_dest_open || self.settings_blocked_open {
+        if self.settings_dest_open || self.settings_blocked_open {
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
+                root,
+                |ui| {
                     egui::Frame::new().inner_margin(Margin::symmetric(28, SP_SECTION as i8)).show(
                         ui,
                         |ui| {
                             self.settings_page(ui, t);
                         },
                     );
-                } else {
-                    self.settings_placeholder(ui, t);
-                }
-            },
-        );
+                },
+            );
+        } else {
+            // The native landing state: the ordinary Chats
+            // empty state on the right while Settings is
+            // open, the same placeholder the conversation
+            // pane shows when no chat is selected.
+            self.draw_conversation_placeholder(root);
+        }
     }
 
     /// Single-pane Settings: the panel takes the whole width
@@ -825,15 +859,12 @@ impl App {
                     .clicked()
                     {
                         self.screen = crate::state::Screen::Chats;
-                        self.business.own_profile_failed = None;
                     }
                     self.settings_panel_body(ui, t);
                 });
             // A panel frame ends the page visit: clearing the
             // painted frame makes the next page frame count as
-            // a reopen in draw_settings, so backing out to the
-            // panel and re-entering a page releases the own
-            // business latch like a full close does.
+            // a reopen in draw_settings.
             self.settings_painted_frame = None;
             return;
         }
@@ -866,32 +897,6 @@ impl App {
                 ui.add_space(SP_3_5);
                 self.settings_page(ui, t);
             });
-    }
-
-    /// The content area's landing state while no panel row
-    /// has been picked: the empty conversation placeholder
-    /// (brand mark, product name, one quiet link), the same
-    /// presentation the conversation pane takes when no chat
-    /// is selected, and the state the native client keeps on
-    /// the right while its settings panel is open.
-    fn settings_placeholder(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        ui.vertical_centered(|ui| {
-            ui.add_space((ui.available_height() * 0.36).max(0.0));
-            if let Some(mark) = crate::widgets::brand_texture(ui.ctx(), t) {
-                ui.add(egui::Image::new((mark, egui::Vec2::splat(64.0))));
-                ui.add_space(SP_4);
-            }
-            ui.label(
-                RichText::new("WhatsHaven")
-                    .size(crate::theme::TEXT_DISPLAY)
-                    .color(rgb(t.text_primary)),
-            );
-            ui.add_space(SP_2);
-            ui.hyperlink_to(
-                RichText::new("GitHub").size(15.0).color(rgb(t.text_secondary)),
-                "https://github.com/t3z4/whatshaven",
-            );
-        });
     }
 
     /// The account name the panel header titles itself with:
@@ -1059,8 +1064,20 @@ impl App {
         });
         let bubble_w = (text_w + 36.0).min(ui.available_width());
         let bubble_h = 34.0;
-        let avatar_r = 52.0;
-        let total_h = bubble_h + 10.0 + avatar_r * 2.0;
+        // The native avatar disc spans about a third of the
+        // panel's width (measured on the native refs: a
+        // ~150 px disc across the ~450 px settings panel of
+        // image-c45aab2e.png), so the radius follows the
+        // panel width instead of a fixed size.
+        let avatar_r = ui.available_width() / 6.0;
+        // The thought bubble's tail is two descending dots
+        // between the pill and the disc (measured on the
+        // same refs): a larger dot tucked under the pill,
+        // then a smaller one, both sized off the disc.
+        let dot_big_r = avatar_r * 0.15;
+        let dot_small_r = avatar_r * 0.075;
+        let tail_h = dot_big_r * 2.0 + dot_small_r * 2.0 + 4.0;
+        let total_h = bubble_h + tail_h + avatar_r * 2.0;
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), total_h), Sense::click());
         let bubble = egui::Rect::from_min_size(
@@ -1072,11 +1089,14 @@ impl App {
             CornerRadius::same((bubble_h / 2.0) as u8),
             rgb(t.bg_panel_alt),
         );
-        // The thought bubble's tail: one small circle under
-        // the pill, pointing at the avatar.
+        // The thought bubble's tail: two descending dots,
+        // the larger tucked under the pill and the smaller
+        // below it, pointing at the avatar.
+        let dot_big_c = Pos2::new(rect.center().x, bubble.bottom() + dot_big_r * 0.55);
+        ui.painter().circle_filled(dot_big_c, dot_big_r, rgb(t.bg_panel_alt));
         ui.painter().circle_filled(
-            Pos2::new(rect.center().x, bubble.bottom() + 5.0),
-            4.0,
+            Pos2::new(rect.center().x, dot_big_c.y + dot_big_r + 2.0 + dot_small_r),
+            dot_small_r,
             rgb(t.bg_panel_alt),
         );
         let shown =
@@ -1090,7 +1110,7 @@ impl App {
         );
         crate::profile::paint_my_avatar_disc(
             ui.painter(),
-            Pos2::new(rect.center().x, rect.top() + bubble_h + 10.0 + avatar_r),
+            Pos2::new(rect.center().x, rect.top() + bubble_h + tail_h + avatar_r),
             avatar_r,
             &self.my_profile,
             t,
@@ -1102,10 +1122,12 @@ impl App {
     }
 
     /// The registry results under the panel's filtered rows
-    /// while a query is typed, grouped by category. Results
-    /// are an index only: activating one switches the page
-    /// and highlights the row there; no control is ever
-    /// duplicated here.
+    /// while a query is typed, grouped under the native
+    /// panel's rows (see `panel_row_for_tab`): the old
+    /// full-screen category taxonomy no longer groups
+    /// anything. Results are an index only: activating one
+    /// switches the page and highlights the row there; no
+    /// control is ever duplicated here.
     fn settings_search_result_list(
         &mut self,
         ui: &mut egui::Ui,
@@ -1115,16 +1137,18 @@ impl App {
         let results = settings_search_results(query);
         let mut activate: Option<(&'static str, &'static str)> = None;
         let mut any = false;
-        for tab in panel_items("Settings") {
-            let matches: Vec<&(&'static str, &'static str, String)> =
-                results.iter().filter(|c| c.0 == tab).collect();
+        for row in SETTINGS_PANEL_ROWS {
+            let matches: Vec<&(&'static str, &'static str, String)> = results
+                .iter()
+                .filter(|c| panel_row_for_tab(c.0).is_some_and(|r| r.id == row.id))
+                .collect();
             if matches.is_empty() {
                 continue;
             }
             any = true;
             ui.add_space(SP_2);
-            group_label(ui, t, &tab_label(tab));
-            for (_, id, title) in &matches {
+            group_label(ui, t, &crate::i18n::t(row.title_key));
+            for (matches_tab, id, title) in &matches {
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
                 let hov =
@@ -1156,7 +1180,7 @@ impl App {
                     rgb(t.text_secondary),
                 );
                 if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    activate = Some((tab, id));
+                    activate = Some((matches_tab, id));
                 }
             }
             ui.add_space(SP_2);
@@ -1214,28 +1238,12 @@ impl App {
                     // instead of clipping at the window edge
                     // under display scaling.
                     ui.set_max_width(ui.available_width().min(680.0));
-                    // The storage page's measured sizes are cached
-                    // per visit (see storage.rs): showing any other
-                    // page ends the visit, so the next open measures
-                    // again.
-                    if self.settings_tab != "Data & Storage" {
-                        self.storage_sizes = None;
-                    }
                     // The Shortcuts visit ends the same way:
                     // showing any other page re-arms the page's
                     // once-per-visit raise of the shortcuts
                     // dialog.
                     if self.settings_tab != "Shortcuts" {
                         self.shortcuts_page_seen = false;
-                    }
-                    // The own business profile's failed-fetch
-                    // latch releases the same way:
-                    // showing any other page ends the Business
-                    // visit, so reopening it asks again, the
-                    // release the contact profile's latch gets
-                    // on profile dock close.
-                    if self.settings_tab != "Business" {
-                        self.business.own_profile_failed = None;
                     }
                     if self.settings_blocked_open {
                         // The blocked-contacts page lives inside
@@ -1253,13 +1261,13 @@ impl App {
                         // list panel and keeps the list geometry.
                         egui::Frame::new().inner_margin(Margin::symmetric(24, 0)).show(ui, |ui| {
                             match self.settings_tab {
+                                "Account" => self.page_account(ui, t),
                                 "Appearance" => self.page_appearance(ui, t),
                                 "Chats" => self.page_chats(ui, t),
                                 "Notifications" => self.page_notifications(ui, t),
                                 "Privacy & Security" => self.page_privacy(ui, t),
                                 "Shortcuts" => self.page_shortcuts(ui, t),
-                                "Business" => self.page_business(ui, t),
-                                "Data & Storage" => self.page_storage(ui, t),
+                                "Help" => self.page_help(ui, t),
                                 _ => self.page_about(ui, t),
                             }
                         });
@@ -1391,8 +1399,8 @@ fn tab_label(item: &str) -> String {
         "Notifications" => crate::i18n::t("settings.notifications"),
         "Privacy & Security" => crate::i18n::t("settings.privacy"),
         "Shortcuts" => crate::i18n::t("settings.shortcuts"),
-        "Business" => crate::i18n::t("business.title"),
-        "Data & Storage" => crate::i18n::t("settings.storage"),
+        "Account" => crate::i18n::t("settings.panel_account"),
+        "Help" => crate::i18n::t("settings.panel_help"),
         "About" => crate::i18n::t("settings.about"),
         // Anything else is already a display string.
         other => other.to_owned(),
@@ -1703,18 +1711,6 @@ pub(super) fn wrapped_text_stacks(row_w: f32) -> bool {
     row_w < 420.0
 }
 
-/// Whether a business-hours day row must put its hour
-/// fields on their own line: on one line the row takes
-/// the day label (up to about 68 px for the widest day
-/// at 12 px), the 150 px mode picker and, in
-/// specific-hours mode, two 52 px fields around the
-/// dash, plus four gaps: about 360 px. Below that the
-/// close field paints past the row's right edge and the
-/// vertical-only scroll area cannot reach it.
-pub(super) fn business_day_stacks(row_w: f32) -> bool {
-    row_w < 360.0
-}
-
 /// The wrapped height of a text control at a column
 /// width, measured with the same fonts call the row
 /// grammar budgets titles with.
@@ -1986,55 +1982,21 @@ pub(super) fn choice_row(
 
 pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
     match title {
+        // Every page the settings shell can render: the
+        // panel rows' destinations, plus Appearance and
+        // About, which stay reachable through settings
+        // search (grouped under Chats and Help there).
         "Settings" => vec![
+            "Account",
             "Appearance",
             "Chats",
             "Notifications",
             "Privacy & Security",
             "Shortcuts",
-            "Business",
-            "Data & Storage",
+            "Help",
             "About",
         ],
         _ => vec![],
-    }
-}
-
-/// The storage page's three measurements over a data dir:
-/// the archive database file, the linked-accounts tree, and
-/// the whole tree.
-fn measure_storage(data_dir: &std::path::Path) -> (u64, u64, u64) {
-    (
-        std::fs::metadata(data_dir.join("archive.db")).map_or(0, |m| m.len()),
-        dir_size(&data_dir.join("accounts")),
-        dir_size(data_dir),
-    )
-}
-
-/// Total size of a directory tree (0 when missing/unreadable).
-fn dir_size(path: &std::path::Path) -> u64 {
-    let mut total = 0u64;
-    if let Ok(read) = std::fs::read_dir(path) {
-        for entry in read.flatten() {
-            let p = entry.path();
-            if p.is_dir() {
-                total += dir_size(&p);
-            } else if let Ok(m) = entry.metadata() {
-                total += m.len();
-            }
-        }
-    }
-    total
-}
-
-/// Human-readable byte size.
-fn fmt_bytes(n: u64) -> String {
-    if n < 1024 {
-        format!("{n} B")
-    } else if n < 1024 * 1024 {
-        format!("{:.1} KB", n as f64 / 1024.0)
-    } else {
-        format!("{:.1} MB", n as f64 / (1024.0 * 1024.0))
     }
 }
 
@@ -2042,32 +2004,6 @@ fn fmt_bytes(n: u64) -> String {
 mod tests {
     use super::*;
     use crate::state::Args;
-
-    /// A scratch directory tree under the system temp dir,
-    /// removed again when the test ends.
-    struct TempTree(std::path::PathBuf);
-
-    impl TempTree {
-        fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir()
-                .join(format!("whatshaven-settings-test-{}-{name}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).unwrap();
-            Self(dir)
-        }
-
-        fn write(&self, rel: &str, bytes: usize) {
-            let path = self.0.join(rel);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, vec![0u8; bytes]).unwrap();
-        }
-    }
-
-    impl Drop for TempTree {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
 
     /// The switch row's painted label column is the floored
     /// width its height is budgeted for: at a 232 px row the
@@ -2134,54 +2070,6 @@ mod tests {
         assert!(!wrapped_text_stacks(592.0));
     }
 
-    #[test]
-    fn business_day_stacks_below_the_single_line_fit() {
-        // The minimum window's 232 px row stacks, so the
-        // close field stays inside the card; a desktop
-        // row keeps the single line.
-        assert!(business_day_stacks(232.0));
-        assert!(business_day_stacks(359.0));
-        assert!(!business_day_stacks(360.0));
-        assert!(!business_day_stacks(592.0));
-    }
-
-    #[test]
-    fn dir_size_sums_files_across_nested_dirs() {
-        let tree = TempTree::new("dir-size");
-        tree.write("a.bin", 10);
-        tree.write("sub/b.bin", 20);
-        tree.write("sub/deep/c.bin", 30);
-        assert_eq!(dir_size(&tree.0), 60);
-        assert_eq!(dir_size(&tree.0.join("sub")), 50);
-    }
-
-    #[test]
-    fn dir_size_of_an_empty_or_missing_dir_is_zero() {
-        let tree = TempTree::new("dir-size-empty");
-        assert_eq!(dir_size(&tree.0), 0);
-        assert_eq!(dir_size(&tree.0.join("not-there")), 0);
-    }
-
-    #[test]
-    fn measure_storage_splits_archive_accounts_and_the_whole_tree() {
-        let tree = TempTree::new("measure");
-        tree.write("archive.db", 100);
-        tree.write("accounts/one/session.bin", 40);
-        tree.write("accounts/two.bin", 2);
-        tree.write("logs.txt", 7);
-        let (archive, accounts, total) = measure_storage(&tree.0);
-        assert_eq!(archive, 100, "the archive database file alone");
-        assert_eq!(accounts, 42, "the linked-accounts tree");
-        assert_eq!(total, 149, "everything under the data dir");
-        assert_eq!(total - archive - accounts, 7, "what the page reports as other data");
-    }
-
-    #[test]
-    fn measure_storage_of_a_missing_dir_is_all_zero() {
-        let missing = std::env::temp_dir().join("whatshaven-settings-test-not-a-dir");
-        assert_eq!(measure_storage(&missing), (0, 0, 0));
-    }
-
     fn result_ids(query: &str) -> Vec<(&'static str, &'static str)> {
         settings_search_results(query).into_iter().map(|(tab, id, _)| (tab, id)).collect()
     }
@@ -2235,14 +2123,14 @@ mod tests {
         // that file is part of the corpus).
         let corpus = concat!(
             include_str!("about.rs"),
+            include_str!("account.rs"),
             include_str!("appearance.rs"),
             include_str!("blocked.rs"),
-            include_str!("business.rs"),
             include_str!("chats.rs"),
+            include_str!("help.rs"),
             include_str!("notifications.rs"),
             include_str!("privacy.rs"),
             include_str!("shortcuts.rs"),
-            include_str!("storage.rs"),
             include_str!("../shortcuts.rs"),
         );
         for entry in SETTINGS_REGISTRY {
@@ -2337,11 +2225,12 @@ mod tests {
     #[test]
     fn panel_rows_carry_the_native_order_and_real_destinations() {
         // The native panel's rows, in its order: Profile
-        // opens the profile editor (no page tab), Account and
-        // Privacy land on the Privacy & Security page (its
-        // account group and its blocked / disappearing rows),
-        // Chats, Notifications and Keyboard shortcuts land on
-        // their pages, and Help and feedback lands on About.
+        // opens the profile editor (no page tab), Account
+        // lands on its own Account page, Privacy on the
+        // Privacy & Security page, Chats, Notifications and
+        // Keyboard shortcuts on their pages, and Help and
+        // feedback on the Help page. No two rows share a
+        // tab, so a selected state names exactly one row.
         let ids: Vec<&str> = SETTINGS_PANEL_ROWS.iter().map(|r| r.id).collect();
         assert_eq!(
             ids,
@@ -2352,14 +2241,18 @@ mod tests {
             tabs,
             [
                 None,
-                Some("Privacy & Security"),
+                Some("Account"),
                 Some("Privacy & Security"),
                 Some("Chats"),
                 Some("Notifications"),
                 Some("Shortcuts"),
-                Some("About"),
+                Some("Help"),
             ]
         );
+        let mut distinct: Vec<&str> = tabs.iter().flatten().copied().collect();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), 6, "each destination tab is carried by exactly one row");
         // Every destination is a page the settings shell can
         // actually render.
         for row in SETTINGS_PANEL_ROWS {
@@ -2387,6 +2280,41 @@ mod tests {
         // Every token must match, and matching ignores case.
         assert_eq!(ids("Help Center"), ["help"]);
         assert!(ids("profile zzznomatch").is_empty());
+    }
+
+    #[test]
+    fn search_groups_pages_under_the_native_panel_rows() {
+        // The search grouping is the panel taxonomy, not
+        // the old full-screen categories: each renderable
+        // page folds under exactly one panel row, with the
+        // two row-less pages under the rows whose native
+        // destinations carry their content.
+        for tab in panel_items("Settings") {
+            assert!(panel_row_for_tab(tab).is_some(), "{tab} groups under no panel row");
+        }
+        assert_eq!(panel_row_for_tab("Account").map(|r| r.id), Some("account"));
+        assert_eq!(panel_row_for_tab("Privacy & Security").map(|r| r.id), Some("privacy"));
+        assert_eq!(panel_row_for_tab("Appearance").map(|r| r.id), Some("chats"));
+        assert_eq!(panel_row_for_tab("About").map(|r| r.id), Some("help"));
+        assert_eq!(panel_row_for_tab("Help").map(|r| r.id), Some("help"));
+    }
+
+    #[test]
+    fn removed_business_and_storage_pages_are_not_searchable() {
+        // The Business and Data & Storage pages are gone
+        // (they were reachable only through search, under
+        // categories the native panel does not have), so
+        // their registry entries went with them and no
+        // result names their tabs.
+        for query in ["storage size", "archive database", "linked account data"] {
+            assert!(
+                settings_search_results(query).iter().all(|(tab, _, _)| *tab != "Data & Storage"),
+                "a removed page surfaces for {query:?}"
+            );
+        }
+        assert!(settings_search_results("storage size").is_empty());
+        assert!(!panel_items("Settings").contains(&"Business"));
+        assert!(!panel_items("Settings").contains(&"Data & Storage"));
     }
 
     #[test]

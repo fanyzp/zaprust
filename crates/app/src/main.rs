@@ -89,6 +89,7 @@ mod text_probe;
 mod theme;
 mod tray;
 mod update;
+#[path = "panels/status.rs"]
 mod updates;
 mod video;
 mod widgets;

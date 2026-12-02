@@ -29,6 +29,7 @@ file crates/app/src/live/messages.rs 3680
 file crates/app/src/live/mod.rs 3559
 file crates/app/src/live/session.rs 3405
 file crates/app/src/markdown.rs 1118
+file crates/app/src/panels/status.rs 2912
 file crates/app/src/profile/dock.rs 1293
 file crates/app/src/profile/panel.rs 2363
 file crates/app/src/rich_ui/menus.rs 2926
@@ -37,7 +38,6 @@ file crates/app/src/rich_ui/pickers.rs 1446
 file crates/app/src/settings/mod.rs 1754
 file crates/app/src/shell/viewer.rs 1001
 file crates/app/src/state/mod.rs 5006
-file crates/app/src/updates.rs 2912
 file crates/app/src/video.rs 2483
 file crates/backend/src/fake.rs 9228
 file crates/backend/src/lib.rs 6853
@@ -86,6 +86,7 @@ implapp crates/app/src/live/zip.rs
 implapp crates/app/src/lock_ui.rs
 implapp crates/app/src/motion.rs
 implapp crates/app/src/notify.rs
+implapp crates/app/src/panels/status.rs
 implapp crates/app/src/portrait.rs
 implapp crates/app/src/profile/panel.rs
 implapp crates/app/src/rich_ui/event.rs
@@ -116,7 +117,6 @@ implapp crates/app/src/starred.rs
 implapp crates/app/src/state/mod.rs
 implapp crates/app/src/tray.rs
 implapp crates/app/src/update.rs
-implapp crates/app/src/updates.rs
 
 # Root App struct fields (frozen set; new state goes to
 # the owning domain partition, never to root App).
@@ -205,6 +205,9 @@ bigfn crates/app/src/live/session.rs start_live 285
 bigfn crates/app/src/lock_ui.rs draw_code_prompt 155
 bigfn crates/app/src/lock_ui.rs draw_lock_screen 118
 bigfn crates/app/src/markdown.rs parse_mentions 101
+bigfn crates/app/src/panels/status.rs draw_status_composer 174
+bigfn crates/app/src/panels/status.rs draw_status_viewer 565
+bigfn crates/app/src/panels/status.rs updates_content 273
 bigfn crates/app/src/profile/panel.rs draw_profile_dock 1853
 bigfn crates/app/src/recorder.rs start 191
 bigfn crates/app/src/rich_ui/event.rs draw_event_form_popup 113
@@ -225,10 +228,10 @@ bigfn crates/app/src/settings/appearance.rs page_appearance 136
 bigfn crates/app/src/settings/blocked.rs page_blocked 233
 bigfn crates/app/src/settings/chats.rs page_chats 140
 bigfn crates/app/src/settings/help.rs page_help 117
-bigfn crates/app/src/settings/shell.rs settings_panel_body 103
 bigfn crates/app/src/settings/notifications.rs page_notifications 102
 bigfn crates/app/src/settings/privacy.rs lock_code_section 158
 bigfn crates/app/src/settings/privacy.rs page_privacy 383
+bigfn crates/app/src/settings/shell.rs settings_panel_body 103
 bigfn crates/app/src/shell/mod.rs ui 208
 bigfn crates/app/src/shell/rail.rs draw_rail 138
 bigfn crates/app/src/shell/titlebar.rs draw_titlebar 155
@@ -237,9 +240,6 @@ bigfn crates/app/src/shortcuts.rs handle_shortcuts 184
 bigfn crates/app/src/starred.rs draw_starred_panel 279
 bigfn crates/app/src/state/mod.rs new 682
 bigfn crates/app/src/state/mod.rs parse 302
-bigfn crates/app/src/updates.rs draw_status_composer 174
-bigfn crates/app/src/updates.rs draw_status_viewer 565
-bigfn crates/app/src/updates.rs updates_content 273
 bigfn crates/backend/examples/pair_harness.rs main 142
 bigfn crates/backend/examples/pair_harness.rs summarize 104
 bigfn crates/backend/src/fake.rs community_management_round_trip 110
@@ -453,8 +453,8 @@ statefield SessionState typing_names
 statefield SessionState unread_live
 statefield SessionState zip_export_rx
 statefield SessionState zip_gather
-bigfn crates/app/src/starred.rs build_starred_memo 105
 bigfn crates/app/src/live/events/chat_state_routing_tests.rs a_crash_releases_every_in_flight_snapshot_and_latch 103
+bigfn crates/app/src/starred.rs build_starred_memo 105
 
 statefield CallState active
 statefield CallState entries

@@ -415,6 +415,7 @@ pub(super) async fn run_async(
     // unlinked, here or from the phone) and by the Disconnect
     // handler below, whose own logout is what ends the run.
     let logged_out_flag = logged_out.clone();
+    let logged_out_for_ctx = logged_out_flag.clone();
 
     let bot = match Bot::builder()
         .with_backend(store)
@@ -1161,7 +1162,7 @@ pub(super) async fn run_async(
             history_retries: history_retries.clone(),
             save_tx: save_tx.clone(),
             own_profile_fetch: own_profile_fetch.clone(),
-            logged_out: logged_out_flag.clone(),
+            logged_out: logged_out_for_ctx.clone(),
             #[cfg(feature = "calls")]
             call_incoming: call_incoming.clone(),
             #[cfg(feature = "calls")]

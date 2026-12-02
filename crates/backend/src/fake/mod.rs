@@ -1,0 +1,707 @@
+//! [`FakeBackend`], a deterministic, in-process implementation of
+//! the backend contract.
+//!
+//! It exists for three honest purposes: unit/integration tests,
+//! reproducible screenshots of live mode, and letting contributors
+//! explore the live UI without a WhatsApp account. It is labeled as
+//! a fake everywhere it surfaces in the UI.
+//!
+//! Script: on `ConnectQr` it emits a QR payload (a syntactically
+//! plausible but meaningless string, it encodes no real linking
+//! data). With `auto_connect` set, it then emits `Connected`, three
+//! chats, and a few messages. `ConnectPairCode` emits a deterministic
+//! 8-character code derived from the phone digits, then (with
+//! `auto_connect`) the same linked script. `SendText` echoes the
+//! message back as an upsert and, in the scripted DM, produces one
+//! scripted reply.
+//!
+//! The [`FakeBackend::demo`] variant goes one step further: after
+//! the linked script it plays [`demo_script`], a short scheduled
+//! sequence of incoming events (typing, messages, reactions, poll
+//! votes, receipts), so the app demo feels alive and every surface
+//! moves on its own. The script is finite: it plays once, over a
+//! couple of minutes, and then stops.
+
+mod business;
+mod calls;
+mod channels;
+mod chats;
+mod community;
+mod contacts;
+mod env;
+mod group_permissions;
+mod groups;
+mod messages;
+mod png;
+mod poll_quiz;
+mod profile;
+mod status;
+
+pub(super) use business::*;
+pub(super) use calls::*;
+pub(super) use channels::*;
+pub(super) use chats::*;
+pub(super) use community::*;
+pub(super) use contacts::*;
+pub(super) use env::*;
+pub(super) use group_permissions::*;
+pub(super) use groups::*;
+pub(super) use messages::*;
+pub(super) use png::*;
+pub(super) use poll_quiz::*;
+pub(super) use profile::*;
+pub(super) use status::*;
+
+pub use business::scripted_business_messages;
+pub use channels::{scripted_channel_history, scripted_discoverable_channel};
+pub use chats::scripted_chats;
+pub use contacts::scripted_saved_contacts;
+pub use messages::{
+    demo_script, scripted_bidi_fixture_messages, scripted_easter_egg_messages,
+    scripted_lock_fixture_messages, scripted_marathon_messages, scripted_messages,
+    scripted_stress_group_messages, scripted_stress_messages, DemoStep,
+};
+pub use status::scripted_statuses;
+
+use std::sync::mpsc::Receiver;
+
+use std::time::Duration;
+
+use crate::{
+    Backend, BackendCommand, BackendConfig, BackendEvent, EventSink, LiveChannel, LiveChat,
+    LiveChatKind, LiveMessage, LiveStatus, OwnProfile, SavedContact,
+};
+
+/// The payload the fake backend asks the UI to render as a QR code.
+/// Obviously not a real linking payload.
+pub const FAKE_QR_PAYLOAD: &str = "2@FAKE0PAYLOAD,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=,\
+     BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=,\
+     CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=,1";
+
+/// JID of the fake account itself (the "me" of the script).
+pub const FAKE_OWN_JID: &str = "10000000000@s.whatsapp.net";
+
+/// LID of the fake account itself: the account's other address
+/// form, so a self chat addressed under it is exercised the
+/// same way a real account's can be.
+pub const FAKE_OWN_LID: &str = "10000000000@lid";
+
+/// JID of the scripted DM chat.
+pub const FAKE_DM_JID: &str = "10000000001@s.whatsapp.net";
+
+/// JID of the scripted marathon chat: 600 generated messages
+/// for exercising the conversation stream's windowing. Only
+/// present when the WHATSHEAVEN_FAKE_MARATHON environment variable
+/// is set, so the standard scripted roster (and every
+/// screenshot pair built on it) is unchanged by default.
+pub const FAKE_MARATHON_JID: &str = "10000000005@s.whatsapp.net";
+
+/// JID of the scripted locked DM (lock-fixture gate only).
+pub const FAKE_LOCKED_DM_JID: &str = "10000000031@s.whatsapp.net";
+
+/// JID of the scripted blocked promo DM (lock-fixture gate
+/// only): the account blocked it before this session, so the
+/// connect-time blocklist carries it.
+pub const FAKE_PROMO_JID: &str = "10000000032@s.whatsapp.net";
+
+/// JID of the scripted Arabic DM (bidi-fixture gate only).
+pub const FAKE_BIDI_AR_JID: &str = "10000000033@s.whatsapp.net";
+
+/// JID of the scripted Hebrew DM (bidi-fixture gate only).
+pub const FAKE_BIDI_HE_JID: &str = "10000000034@s.whatsapp.net";
+
+/// JID of the scripted business DM (business-fixture gate
+/// only).
+pub const FAKE_BIZ_JID: &str = "10000000035@s.whatsapp.net";
+
+/// Label ids of the scripted synced labels (business-fixture
+/// gate only).
+pub const FAKE_LABEL_URGENT_ID: &str = "fake-label-urgent";
+
+/// Second scripted label id.
+pub const FAKE_LABEL_VIP_ID: &str = "fake-label-vip";
+
+/// Order id of the scripted order message (business-fixture
+/// gate only).
+pub const FAKE_ORDER_ID: &str = "fake-order-1";
+
+/// Order token of the scripted order message.
+pub const FAKE_ORDER_TOKEN: &str = "fake-order-token";
+
+/// JID of the scripted stress DM (stress-fixture gate only).
+pub const FAKE_STRESS_JID: &str = "10000000036@s.whatsapp.net";
+
+/// Display name of the stress DM contact: deliberately far
+/// longer than any real contact name, so chat rows, the
+/// conversation header and quote blocks must truncate or
+/// wrap it gracefully.
+pub const FAKE_STRESS_NAME: &str =
+    "Alexandria Konstantinopoulou Papadimitriou van der Berg Smith-Johnson";
+
+/// JIDs of the scripted group call's other members and of the
+/// waiting-room guest.
+pub const FAKE_MEMBER2_JID: &str = "10000000004@s.whatsapp.net";
+
+/// Third scripted group member.
+pub const FAKE_MEMBER3_JID: &str = "10000000007@s.whatsapp.net";
+
+/// The waiting-room guest's JID.
+pub const FAKE_GUEST_JID: &str = "10000000013@s.whatsapp.net";
+
+/// JID of the Dexter Morgan demo DM: an easter egg in the
+/// standard roster, a full scripted conversation like the
+/// other base chats.
+pub const FAKE_DEXTER_JID: &str = "10000000041@s.whatsapp.net";
+
+/// JID of the Lorne Malvo demo DM: the second easter egg in
+/// the standard roster.
+pub const FAKE_MALVO_JID: &str = "10000000042@s.whatsapp.net";
+
+/// JID of the scripted group chat.
+pub const FAKE_GROUP_JID: &str = "10000000002@g.us";
+
+/// JID of the scripted channel.
+pub const FAKE_CHANNEL_JID: &str = "10000000003@newsletter";
+
+/// JID of the scripted community parent group.
+pub const FAKE_COMMUNITY_JID: &str = "10000000004@g.us";
+
+/// JID of the scripted group that belongs to no community: the
+/// link picker's candidate in demo and tests.
+pub const FAKE_UNLINKED_GROUP_JID: &str = "10000000009@g.us";
+
+/// The deterministic fake backend. See the module docs.
+#[derive(Debug, Clone)]
+pub struct FakeBackend {
+    /// Whether pairing flows complete on their own (scripted scan)
+    /// instead of waiting forever at the QR/code step.
+    pub auto_connect: bool,
+    /// Optional command log (privacy/state-machine tests): the fake
+    /// appends one line per command it records, among them
+    /// MarkAsRead / SetTyping / SetPrivacy / SetPresenceSubscription
+    /// and PostTextStatus.
+    pub command_log: Option<std::sync::Arc<std::sync::Mutex<Vec<String>>>>,
+    /// Whether the scheduled incoming-event script ([`demo_script`])
+    /// plays after the linked script. Only the app demo enables
+    /// this; tests keep the deterministic linked script alone.
+    pub demo_script: bool,
+    /// One-shot failure injection: command kind names (the
+    /// `BackendCommand` variant names, e.g. `"VotePoll"`). The
+    /// next command of a named kind fails with the same typed
+    /// failure event the real backend emits for it, and the name
+    /// is consumed. This is what makes the app's rollback paths
+    /// rehearsable at all: without it the fake could only ever
+    /// succeed. The app demo seeds the list from the
+    /// `WHATSHEAVEN_FAKE_FAIL` environment variable (comma-separated
+    /// kind names) so failure states are reachable in QA captures.
+    pub fail_next: Vec<&'static str>,
+    /// Whether the fake account is a WhatsApp Business account:
+    /// status posts and status deletes are refused for it, the
+    /// way the real backend refuses them (the Business linked
+    /// devices FAQ lists adding and deleting status as
+    /// unsupported on linked devices).
+    pub business_account: bool,
+    /// Simulated round-trip delay before a fetched history
+    /// page lands, so the app's loading state is a real state
+    /// and not a one-frame flash. Tests that assert page
+    /// ordering rather than the loading state set it to zero
+    /// instead of paying the delay once per page.
+    pub history_page_delay: Duration,
+    /// Divides the demo script's step offsets before they are
+    /// waited out. The app demo keeps 1 (the schedule plays in
+    /// real time); tests raise it so waiting for a scripted
+    /// event does not cost the schedule's real seconds while
+    /// the same events land in the same order.
+    pub script_rate: u32,
+}
+
+impl FakeBackend {
+    /// A fake that completes pairing on its own, for tests and the
+    /// "linked" screenshots.
+    #[must_use]
+    pub fn auto() -> Self {
+        Self {
+            auto_connect: true,
+            command_log: None,
+            demo_script: false,
+            fail_next: Vec::new(),
+            business_account: false,
+            history_page_delay: Duration::from_millis(900),
+            script_rate: 1,
+        }
+    }
+
+    /// A fake that waits at the pairing step, for the QR/code
+    /// screenshots and for tests of the waiting states.
+    #[must_use]
+    pub fn waiting() -> Self {
+        Self {
+            auto_connect: false,
+            command_log: None,
+            demo_script: false,
+            fail_next: Vec::new(),
+            business_account: false,
+            history_page_delay: Duration::from_millis(900),
+            script_rate: 1,
+        }
+    }
+
+    /// A fake that records privacy-relevant commands into `log`.
+    #[must_use]
+    pub fn auto_with_log(log: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> Self {
+        Self {
+            auto_connect: true,
+            command_log: Some(log),
+            demo_script: false,
+            fail_next: Vec::new(),
+            business_account: false,
+            history_page_delay: Duration::from_millis(900),
+            script_rate: 1,
+        }
+    }
+
+    /// The app demo: links on its own, then plays the scheduled
+    /// incoming-event script so the demo stays alive after the
+    /// linked script lands.
+    #[must_use]
+    pub fn demo() -> Self {
+        Self {
+            auto_connect: true,
+            command_log: None,
+            demo_script: true,
+            fail_next: env_failures(),
+            business_account: false,
+            history_page_delay: Duration::from_millis(900),
+            script_rate: 1,
+        }
+    }
+}
+
+impl Default for FakeBackend {
+    fn default() -> Self {
+        Self::auto()
+    }
+}
+
+/// Deterministic 8-character pairing code from phone digits
+/// (Crockford Base32, the same alphabet the real flow uses).
+#[must_use]
+pub(crate) fn fake_pair_code(phone: &str) -> String {
+    const CHARS: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    let mut h: u32 = 0x811C_9DC5;
+    for b in phone.bytes() {
+        h = (h ^ u32::from(b)).wrapping_mul(0x0100_0193);
+    }
+    (0..8)
+        .map(|_| {
+            h = h.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            CHARS[((h >> 16) & 31) as usize % CHARS.len()] as char
+        })
+        .collect()
+}
+
+impl FakeCall {
+    /// A plain 1:1 call with no scripted roster.
+    fn plain(call_id: String, chat_jid: String, outgoing: bool, video: bool) -> Self {
+        Self {
+            call_id,
+            chat_jid,
+            outgoing,
+            video,
+            phase: crate::CallPhase::Ringing,
+            seconds: 0,
+            ticks: 0,
+            group: false,
+            link: false,
+            participants: Vec::new(),
+            active_ticks: 0,
+            beats: 0,
+            waiting: None,
+            approval: true,
+            pending_invite: None,
+            video_stream_started: false,
+        }
+    }
+}
+
+/// How one fake command arm ended, for the dispatch loop.
+pub(super) enum ArmFlow {
+    /// The command was handled; move on to the next.
+    Done,
+    /// The arm asked for the receive loop's `continue`.
+    Continue,
+    /// The arm asked to end the run (Shutdown).
+    Shutdown,
+}
+
+/// The fake session's mutable state, grouped so the per-domain
+/// command handlers can live in their own modules: the run loop
+/// builds it once and hands `&mut` to each handler in turn.
+pub(super) struct FakeCtx {
+    pub(super) events: EventSink,
+    pub(super) command_log: Option<std::sync::Arc<std::sync::Mutex<Vec<String>>>>,
+    pub(super) demo_script: bool,
+    pub(super) business_account: bool,
+    pub(super) auto_connect: bool,
+    pub(super) history_page_delay: Duration,
+    pub(super) script_rate: u32,
+    pub(super) fail_next: Vec<&'static str>,
+    pub(super) sent_counter: u64,
+    pub(super) status_counter: u64,
+    pub(super) group_counter: u32,
+    pub(super) community_counter: u32,
+    pub(super) subgroup_counter: u32,
+    pub(super) group_state: std::collections::HashMap<String, Vec<crate::GroupMemberRow>>,
+    pub(super) invite_resets: std::collections::HashMap<String, u32>,
+    pub(super) approval_state: std::collections::HashMap<String, bool>,
+    pub(super) mode_state: std::collections::HashMap<String, (bool, bool)>,
+    pub(super) reported_state: std::collections::HashMap<String, Vec<crate::ReportedMessageEntry>>,
+    pub(super) own_label_state: std::collections::HashMap<String, String>,
+    pub(super) history_retry_state: std::collections::HashMap<String, usize>,
+    pub(super) join_request_state: std::collections::HashMap<String, Vec<(String, String)>>,
+    pub(super) chat_state: std::collections::HashMap<String, LiveChat>,
+    pub(super) saved_directory: std::collections::HashMap<String, (String, String)>,
+    pub(super) group_picture_state: std::collections::HashMap<String, Option<Vec<u8>>>,
+    pub(super) blocked_state: std::collections::HashSet<String>,
+    pub(super) privacy_state: std::collections::BTreeMap<String, String>,
+    pub(super) own_profile_state: OwnProfile,
+    pub(super) own_business_state: Option<crate::LiveBusinessProfile>,
+    pub(super) message_state: std::collections::HashMap<(String, String), LiveMessage>,
+    pub(super) channel_state: Vec<LiveChannel>,
+    pub(super) created_channel_counter: u64,
+    pub(super) polls: std::collections::HashMap<String, LiveMessage>,
+    pub(super) events_map: std::collections::HashMap<String, LiveMessage>,
+    pub(super) call_state: std::sync::Arc<std::sync::Mutex<calls::FakeCallState>>,
+    pub(super) call_alive: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub(super) script_started: bool,
+}
+
+impl FakeCtx {
+    /// One-shot failure injection, by command kind name: true
+    /// when this command's kind was seeded to fail once.
+    pub(super) fn take_failure(&mut self, kind: &'static str) -> bool {
+        match self.fail_next.iter().position(|name| *name == kind) {
+            Some(pos) => {
+                self.fail_next.remove(pos);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// Routes one command to the per-domain handlers, in turn.
+fn dispatch(ctx: &mut FakeCtx, cmd: BackendCommand) -> Option<ArmFlow> {
+    let cmd = match messages::try_handle_messages(ctx, cmd) {
+        Ok(f) => return Some(f),
+        Err(c) => c,
+    };
+    let cmd = match poll_quiz::try_handle_poll_quiz(ctx, cmd) {
+        Ok(f) => return Some(f),
+        Err(c) => c,
+    };
+    let cmd = match calls::try_handle_calls(ctx, cmd) {
+        Ok(f) => return Some(f),
+        Err(c) => c,
+    };
+    let cmd = match channels::try_handle_channels(ctx, cmd) {
+        Ok(f) => return Some(f),
+        Err(c) => c,
+    };
+    let cmd = match status::try_handle_status(ctx, cmd) {
+        Ok(f) => return Some(f),
+        Err(c) => c,
+    };
+    let cmd = match profile::try_handle_profile(ctx, cmd) {
+        Ok(f) => return Some(f),
+        Err(c) => c,
+    };
+    let cmd = match contacts::try_handle_contacts(ctx, cmd) {
+        Ok(f) => return Some(f),
+        Err(c) => c,
+    };
+    let cmd = match groups::try_handle_groups(ctx, cmd) {
+        Ok(f) => return Some(f),
+        Err(c) => c,
+    };
+    let cmd = match group_permissions::try_handle_group_permissions(ctx, cmd) {
+        Ok(f) => return Some(f),
+        Err(c) => c,
+    };
+    let cmd = match community::try_handle_community(ctx, cmd) {
+        Ok(f) => return Some(f),
+        Err(c) => c,
+    };
+    let cmd = match business::try_handle_business(ctx, cmd) {
+        Ok(f) => return Some(f),
+        Err(c) => c,
+    };
+    let _ = cmd;
+    None
+}
+
+impl Backend for FakeBackend {
+    fn run(
+        self: Box<Self>,
+        config: &BackendConfig,
+        commands: Receiver<BackendCommand>,
+        events: EventSink,
+    ) -> Result<(), String> {
+        let mut sent_counter: u64 = 0;
+        let mut status_counter: u64 = 0;
+        let command_log = self.command_log.clone();
+        // Session state: commands mutate these maps, so sequences
+        // like archive-then-pin compose instead of restarting from
+        // the script on every command.
+        let mut group_counter: u32 = 0;
+        let mut community_counter: u32 = 0;
+        let mut subgroup_counter: u32 = 0;
+        let mut group_state: std::collections::HashMap<String, Vec<crate::GroupMemberRow>> =
+            std::collections::HashMap::new();
+        // Group invite, approval and join-request state. The
+        // scripted group starts with approval on and two pending
+        // requests so the review flow is exercisable end to end.
+        let mut invite_resets: std::collections::HashMap<String, u32> =
+            std::collections::HashMap::new();
+        let mut approval_state: std::collections::HashMap<String, bool> =
+            std::collections::HashMap::from([(FAKE_GROUP_JID.to_owned(), true)]);
+        // (announce, locked) modes per group; both start off.
+        let mut mode_state: std::collections::HashMap<String, (bool, bool)> =
+            std::collections::HashMap::new();
+        // Reports to admins per group, seeded with one
+        // report of a scripted group message so the admin view
+        // has content before anything is reported in the demo.
+        let mut reported_state: std::collections::HashMap<
+            String,
+            Vec<crate::ReportedMessageEntry>,
+        > = std::collections::HashMap::from([(
+            FAKE_GROUP_JID.to_owned(),
+            vec![crate::ReportedMessageEntry {
+                message_id: "fake-carousel-1".to_owned(),
+                reporters: vec!["Emma Wilson".to_owned()],
+            }],
+        )]);
+        // The scripted account's own member label per group,
+        // set through SetOwnMemberLabel.
+        let mut own_label_state: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        // A history share whose send failed retryably:
+        // the eligible message count kept per group until
+        // the retry is spent, mirroring the live token.
+        let mut history_retry_state: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
+        let mut join_request_state: std::collections::HashMap<String, Vec<(String, String)>> =
+            std::collections::HashMap::from([(
+                FAKE_GROUP_JID.to_owned(),
+                vec![
+                    ("10000000021@s.whatsapp.net".to_owned(), "Ava Thompson".to_owned()),
+                    ("10000000022@s.whatsapp.net".to_owned(), "David Kim".to_owned()),
+                ],
+            )]);
+        let mut chat_state: std::collections::HashMap<String, LiveChat> =
+            scripted_chats().into_iter().map(|c| (c.jid.clone(), c)).collect();
+        // Contacts saved through SaveContact this session, by
+        // number digits: (JID, saved name). Number lookups
+        // consult this before the scripted directory, so a
+        // save (or a rename of a scripted person) is what a
+        // later lookup resolves, and the saved-contacts
+        // reports carry the saved people alongside the
+        // scripted ones, the convergence the real backend's
+        // app-state echo produces.
+        let mut saved_directory: std::collections::HashMap<String, (String, String)> =
+            std::collections::HashMap::new();
+        // Group pictures changed through SetGroupPicture, keyed
+        // by group JID: Some(bytes) after a set, None after a
+        // remove. FetchAvatar consults this before its default
+        // answer, so a change is visible through the same funnel
+        // the real backend's refetch uses.
+        let mut group_picture_state: std::collections::HashMap<String, Option<Vec<u8>>> =
+            std::collections::HashMap::new();
+        // Blocked contact JIDs, mirroring the server-side list the
+        // real backend fetches at connect: BlockContact mutates it
+        // and the full list is re-emitted as a Blocklist event.
+        // The lock fixture starts with the promo sender blocked,
+        // as the account left it before this session.
+        let mut blocked_state: std::collections::HashSet<String> = std::collections::HashSet::new();
+        if lock_fixture_enabled() {
+            blocked_state.insert(FAKE_PROMO_JID.to_owned());
+        }
+        // The account's privacy settings, mirroring the real
+        // backend's fetch: SetPrivacy mutates one entry and the
+        // full map is re-emitted, as the real refetch reports it.
+        let mut privacy_state = baseline_privacy_state();
+        // The account's own profile, mirroring the real backend's
+        // read-back: UpdateOwnProfile mutates the given fields and
+        // the full profile is re-emitted, as the real re-read
+        // reports it.
+        let mut own_profile_state = baseline_own_profile();
+        // The account's own business profile (business
+        // fixture only): UpdateOwnBusinessProfile merges the
+        // delta into it, and the fetch reads it back, like
+        // the server-side state the real backend queries.
+        let mut own_business_state: Option<crate::LiveBusinessProfile> =
+            if business_fixture_enabled() || self.business_account {
+                Some(fixture_own_business_profile())
+            } else {
+                None
+            };
+        let mut message_state: std::collections::HashMap<(String, String), LiveMessage> =
+            scripted_messages()
+                .into_iter()
+                .chain(scripted_easter_egg_messages())
+                .chain(scripted_group_messages())
+                .chain(scripted_channel_history())
+                .chain(if marathon_enabled() { scripted_marathon_messages() } else { Vec::new() })
+                .map(|m| ((m.chat_jid.clone(), m.id.clone()), m))
+                .collect();
+        // The channel directory state: FetchChannels reports
+        // it, follow/unfollow/create mutate it, and the info
+        // fetch reads roles from it, mirroring the server-side
+        // state the real backend queries per command.
+        let mut channel_state: Vec<LiveChannel> = scripted_channels();
+        // Channels created during the run get sequential JIDs
+        // above the scripted range.
+        let mut created_channel_counter: u64 = 0;
+        let mut polls: std::collections::HashMap<String, LiveMessage> = scripted_messages()
+            .into_iter()
+            .filter(|m| matches!(m.kind, crate::LiveMessageKind::Poll { .. }))
+            .map(|m| (m.id.clone(), m))
+            .collect();
+        // Events by message ID, from both scripted chats: the
+        // state RespondEvent and EditEvent mutate and answer
+        // from, like the polls map above.
+        let mut events_map: std::collections::HashMap<String, LiveMessage> = scripted_messages()
+            .into_iter()
+            .chain(scripted_group_messages())
+            .chain(if marathon_enabled() { scripted_marathon_messages() } else { Vec::new() })
+            .filter(|m| matches!(m.kind, crate::LiveMessageKind::Event { .. }))
+            .map(|m| (m.id.clone(), m))
+            .collect();
+        // Call simulation: shared with a ticker thread that walks
+        // the phase machine (ringing, connecting, active, ticking
+        // duration) so command handlers stay synchronous.
+        let call_state: std::sync::Arc<std::sync::Mutex<FakeCallState>> =
+            std::sync::Arc::new(std::sync::Mutex::new(FakeCallState::default()));
+        let call_alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        {
+            let state = call_state.clone();
+            let alive = call_alive.clone();
+            let tick_events = events.clone();
+            std::thread::Builder::new()
+                .name("whatsheaven-fake-call-ticker".to_owned())
+                .spawn(move || fake_call_ticker(state, alive, tick_events))
+                .ok();
+        }
+        // The demo event script starts at most once per session,
+        // on the first link, and shares the call ticker's lifetime
+        // flag so Shutdown stops it too.
+        let mut script_started = false;
+        let mut ctx = FakeCtx {
+            events,
+            command_log,
+            sent_counter,
+            status_counter,
+            group_counter,
+            community_counter,
+            subgroup_counter,
+            group_state,
+            invite_resets,
+            approval_state,
+            mode_state,
+            reported_state,
+            own_label_state,
+            history_retry_state,
+            join_request_state,
+            chat_state,
+            saved_directory,
+            group_picture_state,
+            blocked_state,
+            privacy_state,
+            own_profile_state,
+            own_business_state,
+            message_state,
+            channel_state,
+            created_channel_counter,
+            polls,
+            events_map,
+            call_state,
+            call_alive,
+            script_started,
+            demo_script: self.demo_script,
+            business_account: self.business_account,
+            auto_connect: self.auto_connect,
+            history_page_delay: self.history_page_delay,
+            script_rate: self.script_rate,
+            fail_next: self.fail_next.clone(),
+        };
+        while let Ok(cmd) = commands.recv() {
+            match cmd {
+                BackendCommand::ConnectQr => {
+                    ctx.events.emit(BackendEvent::QrCode {
+                        payload: FAKE_QR_PAYLOAD.to_owned(),
+                        // A test double: its one scripted code does
+                        // not rotate, so the window is nominal.
+                        valid_for: std::time::Duration::from_secs(3600),
+                    });
+                    if ctx.auto_connect {
+                        emit_linked_script(
+                            &ctx.events,
+                            &ctx.call_state,
+                            &ctx.privacy_state,
+                            &ctx.own_profile_state,
+                        );
+                        if ctx.demo_script && !ctx.script_started {
+                            ctx.script_started = true;
+                            let tick_events = ctx.events.clone();
+                            let alive = ctx.call_alive.clone();
+                            let rate = ctx.script_rate;
+                            std::thread::Builder::new()
+                                .name("whatsheaven-fake-demo-script".to_owned())
+                                .spawn(move || demo_script_ticker(tick_events, alive, rate))
+                                .ok();
+                        }
+                    }
+                }
+                BackendCommand::ConnectPairCode { phone } => {
+                    ctx.events.emit(BackendEvent::PairCode { code: fake_pair_code(&phone) });
+                    if ctx.auto_connect {
+                        emit_linked_script(
+                            &ctx.events,
+                            &ctx.call_state,
+                            &ctx.privacy_state,
+                            &ctx.own_profile_state,
+                        );
+                        if ctx.demo_script && !ctx.script_started {
+                            ctx.script_started = true;
+                            let tick_events = ctx.events.clone();
+                            let alive = ctx.call_alive.clone();
+                            let rate = ctx.script_rate;
+                            std::thread::Builder::new()
+                                .name("whatsheaven-fake-demo-script".to_owned())
+                                .spawn(move || demo_script_ticker(tick_events, alive, rate))
+                                .ok();
+                        }
+                    }
+                }
+                BackendCommand::Disconnect => {
+                    ctx.events.emit(BackendEvent::LoggedOut);
+                }
+                BackendCommand::Shutdown => {
+                    ctx.call_alive.store(false, std::sync::atomic::Ordering::Relaxed);
+                    return Ok(());
+                }
+                cmd => match dispatch(&mut ctx, cmd) {
+                    Some(ArmFlow::Done) | None => {}
+                    Some(ArmFlow::Continue) => continue,
+                    Some(ArmFlow::Shutdown) => return Ok(()),
+                },
+            }
+        }
+        ctx.call_alive.store(false, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

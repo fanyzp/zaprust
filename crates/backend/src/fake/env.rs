@@ -1,0 +1,109 @@
+//! Fake fixture environment toggles.
+
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+use crate::{
+    Backend, BackendCommand, BackendConfig, BackendEvent, EventSink, LiveChannel, LiveChat,
+    LiveChatKind, LiveMessage, LiveStatus, OwnProfile, SavedContact,
+};
+
+use super::*;
+
+/// Whether the marathon fixture joins the scripted roster.
+fn marathon_enabled() -> bool {
+    std::env::var_os("WHATSHEAVEN_FAKE_MARATHON").is_some()
+}
+
+/// Whether the lock-fixture chats are scripted: a locked DM
+/// and a blocked promo DM, for the chat-lock and
+/// blocked-contacts surfaces. Gated like the marathon chat
+/// so the standard fixtures (and every screenshot pair built
+/// on them) are unchanged unless a capture asks for them.
+fn lock_fixture_enabled() -> bool {
+    std::env::var_os("WHATSHEAVEN_FAKE_LOCKED").is_some()
+}
+
+/// Whether the status-views fixture is scripted: view
+/// receipts for the scripted statuses (two viewers for my
+/// own status, and my own phone-side view of Mike's), as the
+/// real backend delivers them from the broadcast's receipt
+/// addressing, plus a phone-side mute of Emma's statuses as
+/// app-state sync delivers it. Gated like the lock fixture
+/// so the standard
+/// fixtures (and every screenshot pair built on them) are
+/// unchanged unless a capture asks for them.
+fn status_views_fixture_enabled() -> bool {
+    std::env::var_os("WHATSHEAVEN_FAKE_STATUS_VIEWS").is_some()
+}
+
+/// Whether the bidi-fixture chats are scripted: an Arabic
+/// and a Hebrew DM, for the RTL display surfaces. Gated like
+/// the lock fixture so the standard fixtures are unchanged
+/// unless a capture asks for them.
+fn bidi_fixture_enabled() -> bool {
+    std::env::var_os("WHATSHEAVEN_FAKE_BIDI").is_some()
+}
+
+/// Whether the business fixture is scripted: a verified
+/// business DM with a profile, a two-page catalog, one
+/// collection and an order message, plus two synced labels
+/// and two synced quick replies delivered at connect. Gated
+/// like the other fixture families so the standard fixtures
+/// (and every screenshot pair built on them) are unchanged
+/// unless a capture asks for them.
+fn business_fixture_enabled() -> bool {
+    std::env::var_os("WHATSHEAVEN_FAKE_BUSINESS").is_some()
+}
+
+/// Which scripted incoming call the linked script rings with,
+/// from `WHATSHEAVEN_FAKE_CALL`: "video" rings a 1:1 video call
+/// from the DM contact, "group" a group voice call, and
+/// "group-video" a group video call. Unset (the default) rings
+/// the plain 1:1 voice call every existing capture is built
+/// on. Gated like the other fixture families so the standard
+/// fixtures are unchanged unless a capture asks for them.
+fn call_fixture() -> Option<&'static str> {
+    match std::env::var("WHATSHEAVEN_FAKE_CALL").ok().as_deref() {
+        Some("video") => Some("video"),
+        Some("group") => Some("group"),
+        Some("group-video") => Some("group-video"),
+        _ => None,
+    }
+}
+
+/// Whether the waiting-room fixture is scripted: during any
+/// active call, a guest arrives in the waiting room (the fake
+/// hosts every call it is asked about) and Admit/Deny answer.
+/// From `WHATSHEAVEN_FAKE_WAITING`, gated like the other fixture
+/// families.
+fn waiting_fixture_enabled() -> bool {
+    std::env::var_os("WHATSHEAVEN_FAKE_WAITING").is_some()
+}
+
+/// Whether the stress fixture is scripted: one DM whose
+/// messages are adversarial layout content (unbroken tokens,
+/// multi-paragraph text, long quotes, RTL runs, long media
+/// captions, long interactive labels) plus a few long-sender
+/// group messages, for visual QA of the conversation stream.
+/// From `WHATSHEAVEN_FAKE_STRESS`, gated like the other fixture
+/// families so the standard fixtures (and every screenshot
+/// pair built on them) are unchanged unless a capture asks
+/// for them.
+fn stress_fixture_enabled() -> bool {
+    std::env::var_os("WHATSHEAVEN_FAKE_STRESS").is_some()
+}
+
+/// The failure-injection list the app demo starts with, from
+/// `WHATSHEAVEN_FAKE_FAIL` (comma-separated command kind names).
+/// Names are leaked to `&'static str`: the list is built once at
+/// startup and lives as long as the process.
+fn env_failures() -> Vec<&'static str> {
+    std::env::var("WHATSHEAVEN_FAKE_FAIL")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(|name| &*Box::leak(name.to_owned().into_boxed_str()))
+        .collect()
+}

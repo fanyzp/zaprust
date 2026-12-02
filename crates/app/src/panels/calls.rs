@@ -4,12 +4,15 @@
 //! the panel and portrait alike: a header with the shared
 //! panel title, its kebab and the full green circle for a new
 //! call; the All /
-//! Missed chip strip; the panel's search; a "Recent"
-//! section label; and rows with the contact's avatar and name
-//! (missed calls in the danger color), a direction glyph with
-//! the day, time and duration in the subtitle line, and a
-//! call-back action at the trailing edge whose glyph matches
-//! the entry's kind. A row carries no permanent info button:
+//! Missed chip strip; the panel's search; a "Favorites"
+//! section over the favorite chats (see `calls_favorites`)
+//! when the roster carries any; a "Recent" section label;
+//! and rows with the contact's avatar and name, a direction
+//! glyph with the day, time and duration in the subtitle
+//! line (a missed call's subtitle is the red Missed label,
+//! with the date at the title line's right), and a call-back
+//! action at the trailing edge whose glyph matches the
+//! entry's kind. A row carries no permanent info button:
 //! opening the row's chat puts the contact's info one tap away
 //! in the conversation header, the surface that owns it.
 //!
@@ -34,6 +37,12 @@ use crate::state::App;
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_SECTION};
 use core::model::{CallDirection, CallEntry, CallKind, Chat, ChatKind};
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
+
+#[path = "calls_favorites.rs"]
+mod calls_favorites;
+use calls_favorites::{
+    draw_favorites_section, favorite_chats, favorites_all_open, set_favorites_all_open,
+};
 
 /// The demo call history, seeded from the demo contacts and
 /// spread across the past week relative to `now` (unix
@@ -109,6 +118,15 @@ fn relative_day(timestamp: i64) -> String {
     }
 }
 
+/// The missed row's right-aligned date, in the native
+/// panel's dd/mm/yyyy form (the S10 reference writes
+/// "24/10/2026"), computed on the same local day grid the
+/// row's other labels use.
+fn missed_date_label(timestamp: i64) -> String {
+    let (y, m, d) = crate::live::civil_from_days(crate::live::local_day(timestamp));
+    format!("{d:02}/{m:02}/{y}")
+}
+
 /// The direction glyph a row shows: the missed glyph for a
 /// missed call whatever its direction, the made / received
 /// glyphs for connected calls.
@@ -132,11 +150,12 @@ struct CallRow<'a> {
     count: usize,
 }
 
-/// The portrait row's second line, in the reference phone
+/// A connected row's second line, in the reference phone
 /// log's shape: the day and the clock time ("Yesterday,
 /// 18:47"), with the talk time appended for connected calls
-/// that recorded one. Missed calls carry no duration, the
-/// same rule the panel's status line follows.
+/// that recorded one. A missed row's second line is the red
+/// Missed label instead (see `draw_call_row`), so this line
+/// is only ever built for connected calls.
 fn day_time_line(entry: &CallEntry) -> String {
     let mut line =
         format!("{}, {}", relative_day(entry.timestamp), crate::live::fmt_time(entry.timestamp));
@@ -194,10 +213,12 @@ fn picker_call_actions(_live_mode: bool) -> Vec<PickerAction> {
 
 /// The one call log row, shared by the desktop panel and the
 /// portrait screen so the two layouts can never drift into
-/// different paradigms: avatar, name (missed in the danger
-/// color, the grouped count after it), the direction glyph
-/// with the day, time and duration in the subtitle line, and
-/// the call-back action at the trailing edge. Returns true
+/// different paradigms: avatar, name (the grouped count
+/// after it), the direction glyph with the day, time and
+/// duration in the subtitle line (a missed call instead
+/// carries the red Missed label as its subtitle and its
+/// date at the title line's right), and the call-back
+/// action at the trailing edge. Returns true
 /// when the row or its call-back action was clicked; both
 /// perform the same call-back. There is deliberately no info
 /// action here: the chat the click opens carries the contact
@@ -238,7 +259,10 @@ fn draw_call_row(
     }
     let text_left = rect.left() + crate::chat_list::TEXT_X;
     let name = chat.map_or("", |c| c.title.as_str());
-    let name_color = if entry.missed { rgb(t.danger) } else { rgb(t.text_primary) };
+    // The native row keeps the name in the primary color
+    // even for a missed call: the red lives in the Missed
+    // label under it, not in the name.
+    let name_color = rgb(t.text_primary);
     // The grouped count rides after the name in the secondary
     // color, and its width comes out of the name budget, which
     // ends at the call-back button's zone at the right edge.
@@ -251,7 +275,20 @@ fn draw_call_row(
             f.layout_no_wrap(count_text.clone(), count_font.clone(), rgb(t.text_secondary)).size().x
         })
     };
-    let name_budget = (rect.right() - 52.0 - count_w - text_left).max(0.0);
+    // A missed row's date sits at the title line's right,
+    // before the call-back zone; its measured width comes
+    // out of the name budget the same way the count's does.
+    let date_text = if entry.missed { missed_date_label(entry.timestamp) } else { String::new() };
+    let date_w = if date_text.is_empty() {
+        0.0
+    } else {
+        ui.ctx().fonts_mut(|f| {
+            f.layout_no_wrap(date_text.clone(), FontId::proportional(12.0), rgb(t.text_secondary))
+                .size()
+                .x
+        }) + 8.0
+    };
+    let name_budget = (rect.right() - 52.0 - count_w - date_w - text_left).max(0.0);
     let name_text = crate::widgets::ellipsize(ui, name, crate::theme::medium(15.0), name_budget);
     let name_pos = Pos2::new(text_left, rect.top() + crate::chat_list::TITLE_DY);
     let name_w = ui.ctx().fonts_mut(|f| {
@@ -273,8 +310,19 @@ fn draw_call_row(
             rgb(t.text_secondary),
         );
     }
+    if !date_text.is_empty() {
+        painter.text(
+            Pos2::new(rect.right() - 52.0, name_pos.y),
+            egui::Align2::RIGHT_CENTER,
+            date_text,
+            FontId::proportional(12.0),
+            rgb(t.text_secondary),
+        );
+    }
     // Subtitle: the direction glyph (danger for missed, the
-    // accent for connected), then the day, time and duration.
+    // accent for connected), then the day, time and duration
+    // for a connected call, or the red Missed label the
+    // native panel writes for a missed one.
     let status_y = rect.top() + crate::chat_list::SNIPPET_DY;
     let glyph_color = if entry.missed { rgb(t.danger) } else { rgb(t.accent) };
     crate::icons::draw(
@@ -285,13 +333,23 @@ fn draw_call_row(
         glyph_color,
         rgb(t.bg_panel),
     );
-    painter.text(
-        Pos2::new(text_left + 18.0, status_y),
-        egui::Align2::LEFT_CENTER,
-        day_time_line(entry),
-        FontId::proportional(12.0),
-        rgb(t.text_secondary),
-    );
+    if entry.missed {
+        painter.text(
+            Pos2::new(text_left + 18.0, status_y),
+            egui::Align2::LEFT_CENTER,
+            crate::i18n::t("calls.missed"),
+            FontId::proportional(12.0),
+            rgb(t.danger),
+        );
+    } else {
+        painter.text(
+            Pos2::new(text_left + 18.0, status_y),
+            egui::Align2::LEFT_CENTER,
+            day_time_line(entry),
+            FontId::proportional(12.0),
+            rgb(t.text_secondary),
+        );
+    }
     // Call-back button at the right edge, centered on the row.
     // Its own click zone sits over the row's, and both clicks
     // land on the same action below.
@@ -571,12 +629,28 @@ impl App {
             self.draw_calls_panel_portrait(root);
             return;
         }
+        if favorites_all_open(root.ctx()) {
+            self.draw_calls_favorites_page(root);
+            return;
+        }
         let t = self.tokens();
-        let photo_ids: Vec<u64> =
+        // The Favorites section's chats, cloned like the
+        // picker's targets because the photo pass below
+        // borrows the app mutably. The Missed filter hides
+        // the section: it filters the call log, and the
+        // section is not part of the log.
+        let query = self.calls.search.trim().to_lowercase();
+        let favorites: Vec<Chat> = if self.calls.missed_only {
+            Vec::new()
+        } else {
+            favorite_chats(&self.chatlist.chats, &query).into_iter().cloned().collect()
+        };
+        let mut photo_ids: Vec<u64> =
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries)
                 .iter()
                 .map(|e| e.chat_id)
                 .collect();
+        photo_ids.extend(favorites.iter().map(|c| c.id));
         let photos = self.call_photos(root.ctx(), &photo_ids);
         let source: &[CallEntry] =
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries);
@@ -584,6 +658,7 @@ impl App {
         let nav_inset = self.nav_scroll_inset();
         let source_empty = source.is_empty();
         let mut open: Option<(u64, CallKind)> = None;
+        let mut fav_actions = calls_favorites::FavoriteActions::default();
         let mut new_call = false;
         // The panel footer's placement (gap 9): under the
         // content when it fits, bottom-pinned as the fallback.
@@ -685,10 +760,15 @@ impl App {
                             crate::widgets::empty_state(ui, t, &crate::i18n::t("calls.no_match"));
                             content_bottom = Some(ui.cursor().bottom());
                         } else {
+                            if !favorites.is_empty() {
+                                let section = draw_favorites_section(ui, t, &favorites, &photos);
+                                fav_actions.absorb(section);
+                                ui.add_space(SP_3_5);
+                            }
                             ui.label(
                                 RichText::new(crate::i18n::t("calls.recent"))
-                                    .font(crate::theme::semibold(12.0))
-                                    .color(rgb(t.text_faint)),
+                                    .font(crate::theme::semibold(15.0))
+                                    .color(rgb(t.text_primary)),
                             );
                             ui.add_space(SP_1);
                             let scroll_out = crate::widgets::show_scroll_area(
@@ -754,8 +834,97 @@ impl App {
         if let Some((id, kind)) = open {
             self.call_chat(id, kind);
         }
+        if fav_actions.see_all {
+            set_favorites_all_open(root.ctx(), true);
+        }
+        if let Some(id) = fav_actions.open {
+            self.open_call_target(id);
+        }
+        if let Some((id, video)) = fav_actions.call {
+            self.call_chat_kind(id, video);
+        }
         let ctx = root.ctx().clone();
         self.draw_call_picker(&ctx, panel.response.rect);
+    }
+
+    /// The Calls panel's full favorites list, the Favorites
+    /// section's "See all" destination: a back button and
+    /// the section title over every favorite row, in the
+    /// same panel shell and with the same encryption footer
+    /// as the panel itself. Row actions are the section's:
+    /// the video and phone actions start real calls, the row
+    /// opens the chat (and leaves the list, like the Recent
+    /// rows leave the log's context by opening theirs).
+    fn draw_calls_favorites_page(&mut self, root: &mut egui::Ui) {
+        let t = self.tokens();
+        let query = self.calls.search.trim().to_lowercase();
+        let favorites: Vec<Chat> =
+            favorite_chats(&self.chatlist.chats, &query).into_iter().cloned().collect();
+        let ids: Vec<u64> = favorites.iter().map(|c| c.id).collect();
+        let photos = self.call_photos(root.ctx(), &ids);
+        let nav_inset = self.nav_scroll_inset();
+        let mut actions = calls_favorites::FavoriteActions::default();
+        let panel = self
+            .list_panel(root)
+            .frame(
+                egui::Frame::new()
+                    .fill(rgb(t.bg_panel))
+                    .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
+            )
+            .show(root, |ui| {
+                ui.horizontal(|ui| {
+                    if crate::widgets::icon_button(
+                        ui,
+                        t,
+                        crate::icons::Icon::ArrowBack,
+                        32.0,
+                        &crate::i18n::t("calls.favorites"),
+                        None,
+                    )
+                    .clicked()
+                    {
+                        actions.back = true;
+                    }
+                    crate::widgets::panel_title(ui, t, &crate::i18n::t("calls.favorites"));
+                });
+                ui.add_space(SP_2);
+                crate::widgets::show_scroll_area(
+                    ui,
+                    "calls_favorites_page",
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(
+                        egui::Margin { bottom: nav_inset as i8, ..Default::default() },
+                    ),
+                    |ui| {
+                        for chat in &favorites {
+                            actions.absorb(calls_favorites::draw_favorite_row(
+                                ui,
+                                t,
+                                chat,
+                                photos.get(&chat.id).copied(),
+                            ));
+                        }
+                    },
+                );
+            });
+        crate::widgets::soft_right_edge(root, panel.response.rect, t);
+        if !self.shell.single_pane {
+            crate::empty_states::paint_panel_e2ee_footer(
+                root,
+                panel.response.rect,
+                t,
+                &crate::i18n::t("e2ee.calls_prefix"),
+            );
+        }
+        if actions.back {
+            set_favorites_all_open(root.ctx(), false);
+        }
+        if let Some(id) = actions.open {
+            set_favorites_all_open(root.ctx(), false);
+            self.open_call_target(id);
+        }
+        if let Some((id, video)) = actions.call {
+            self.call_chat_kind(id, video);
+        }
     }
 
     /// The portrait Calls screen, sliced from the owner's
@@ -763,8 +932,9 @@ impl App {
     /// title with a search icon at the right; the All / Missed
     /// filter as a subordinate chip row; a bold "Recent"
     /// section header; and rows with the avatar, the name
-    /// (missed in the danger color, the grouped count after
-    /// it), a direction glyph with the day and time under it,
+    /// (the grouped count after it), a direction glyph with
+    /// the day and time under it (a red Missed label for a
+    /// missed call),
     /// and a call-back icon at the right edge. The new call
     /// action rides the tab's FAB (portrait.rs), the way the
     /// reference carries it, so the header holds no new call
@@ -1447,508 +1617,5 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        call_back_icon, call_log_source, day_time_line, format_duration_label, group_calls,
-        picker_call_actions, relative_day,
-    };
-    use crate::state::{App, Args};
-    use core::model::{CallDirection, CallEntry, CallKind};
-
-    fn entry(
-        id: u64,
-        chat_id: u64,
-        direction: CallDirection,
-        missed: bool,
-        timestamp: i64,
-    ) -> CallEntry {
-        CallEntry {
-            id,
-            chat_id,
-            kind: CallKind::Voice,
-            direction,
-            missed,
-            duration_secs: 0,
-            timestamp,
-        }
-    }
-
-    #[test]
-    fn durations_read_like_the_reference() {
-        assert_eq!(format_duration_label(131), "2 min 11 s");
-        assert_eq!(format_duration_label(45), "45 s");
-        assert_eq!(format_duration_label(367), "6 min 7 s");
-        assert_eq!(format_duration_label(120), "2 min");
-        assert_eq!(format_duration_label(3900), "1 h 5 min");
-        assert_eq!(format_duration_label(0), "0 s");
-    }
-
-    #[test]
-    fn epoch_day_was_a_thursday() {
-        // 1970-01-01: the day formatter gives its full date, so
-        // the row shows the weekday, and that day was a Thursday.
-        assert_eq!(relative_day(0), "Thursday");
-    }
-
-    #[test]
-    fn relative_days_name_today_yesterday_and_weekdays() {
-        // The relative days are decided by the day distance,
-        // not by matching the day formatter's words: today and
-        // yesterday get their labels, older days their weekday.
-        let now = crate::state::now_unix() as i64;
-        let today = relative_day(now);
-        let yesterday = relative_day(now - 86_400);
-        let epoch = relative_day(0);
-        assert_eq!(today, "Today");
-        assert_eq!(yesterday, "Yesterday");
-        assert_eq!(epoch, "Thursday", "older days fall back to the weekday name");
-    }
-
-    #[test]
-    fn day_time_line_reads_like_the_reference_log() {
-        // The epoch was a Thursday at 00:00 UTC: a connected
-        // call appends its talk time, a missed call never does.
-        let mut connected = entry(1, 4, CallDirection::Incoming, false, 0);
-        connected.duration_secs = 131;
-        assert_eq!(day_time_line(&connected), "Thursday, 00:00 · 2 min 11 s");
-        let missed = entry(2, 4, CallDirection::Incoming, true, 0);
-        assert_eq!(day_time_line(&missed), "Thursday, 00:00");
-        // A connected call without a recorded duration shows
-        // no suffix either.
-        let unrecorded = entry(3, 4, CallDirection::Outgoing, false, 3_600);
-        assert_eq!(day_time_line(&unrecorded), "Thursday, 01:00");
-    }
-
-    /// The Calls surfaces render exactly one source
-    /// per mode: the persisted live history in live mode, the
-    /// scripted demo log in demo mode, never a mixture.
-    #[test]
-    fn call_log_source_never_mixes_live_and_demo() {
-        let live = vec![entry(101, 4, CallDirection::Incoming, true, 300)];
-        let demo = vec![entry(1, 4, CallDirection::Incoming, false, 300)];
-        let chosen = call_log_source(true, &live, &demo);
-        assert_eq!(chosen.len(), 1);
-        assert_eq!(chosen[0].id, 101, "live mode renders the live history");
-        let chosen = call_log_source(false, &live, &demo);
-        assert_eq!(chosen.len(), 1);
-        assert_eq!(chosen[0].id, 1, "demo mode renders the demo log");
-    }
-
-    /// The Missed filter runs over the persisted live entries
-    /// the same way it runs over the demo log: filtering keeps
-    /// only the missed rows.
-    #[test]
-    fn missed_filter_runs_over_live_entries() {
-        let ctx = eframe::egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
-        // App::new may have attempted a real live start against
-        // this machine's data dir; the test owns the state from
-        // here.
-        app.session.live = None;
-        app.session.live_mode = true;
-        app.calls.live_entries = vec![
-            entry(11, 4, CallDirection::Incoming, true, 300),
-            entry(12, 2, CallDirection::Outgoing, false, 200),
-            entry(13, 4, CallDirection::Incoming, false, 100),
-        ];
-        app.calls.missed_only = true;
-        let source =
-            call_log_source(app.session.live_mode, &app.calls.live_entries, &app.calls.entries);
-        let rows = app.visible_call_rows(source);
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].entry.id, 11, "only the missed entry survives the filter");
-        assert!(rows[0].entry.missed);
-    }
-
-    #[test]
-    fn consecutive_same_chat_entries_group_with_a_count() {
-        let entries = [
-            entry(1, 4, CallDirection::Incoming, false, 300),
-            entry(2, 4, CallDirection::Incoming, false, 200),
-            entry(3, 4, CallDirection::Outgoing, false, 150),
-            entry(4, 7, CallDirection::Incoming, true, 100),
-            entry(5, 4, CallDirection::Incoming, false, 50),
-        ];
-        let refs: Vec<&CallEntry> = entries.iter().collect();
-        let rows = group_calls(&refs);
-        // The first pair groups (newest entry kept, count 2);
-        // the outgoing entry breaks the run, and the later
-        // incoming entry for chat 4 starts a new row because
-        // another chat intervened.
-        assert_eq!(rows.len(), 4);
-        assert_eq!((rows[0].entry.id, rows[0].count), (1, 2));
-        assert_eq!((rows[1].entry.id, rows[1].count), (3, 1));
-        assert_eq!((rows[2].entry.id, rows[2].count), (4, 1));
-        assert_eq!((rows[3].entry.id, rows[3].count), (5, 1));
-    }
-
-    /// Batch 6: the row's trailing call-back action carries the
-    /// entry's own kind, so calling back a video entry starts a
-    /// video call and a voice entry a voice call.
-    #[test]
-    fn call_back_icon_matches_the_entry_kind() {
-        let mut video = entry(1, 4, CallDirection::Incoming, false, 0);
-        video.kind = CallKind::Video;
-        assert_eq!(call_back_icon(&video), crate::icons::Icon::Video);
-        let voice = entry(2, 4, CallDirection::Outgoing, false, 0);
-        assert_eq!(call_back_icon(&voice), crate::icons::Icon::Phone);
-    }
-
-    /// A picker row carries both call actions, voice and
-    /// video, each with its own glyph and locale label, in
-    /// demo and live rows alike: video calling is built, so
-    /// both modes offer both kinds. Windows is the one
-    /// exception: it has no camera capture, so the video
-    /// action is not offered there at all.
-    #[test]
-    fn picker_rows_carry_voice_and_video_actions() {
-        for live_mode in [false, true] {
-            let actions = picker_call_actions(live_mode);
-            assert!(!actions[0].video);
-            assert_eq!(actions[0].icon, crate::icons::Icon::Phone);
-            assert_eq!(actions[0].label_key, "calls.voice");
-            if cfg!(target_os = "windows") {
-                assert_eq!(actions.len(), 1);
-            } else {
-                assert_eq!(actions.len(), 2);
-                assert!(actions[1].video);
-                assert_eq!(actions[1].icon, crate::icons::Icon::Video);
-                assert_eq!(actions[1].label_key, "calls.video");
-            }
-        }
-    }
-
-    /// Batch 6: the unified row has no per-row info button left
-    /// in either layout: the info dock is reached from the
-    /// opened chat's header instead. This reads the module's
-    /// own source because the button was a hand-painted click
-    /// zone, not a widget a frame test can query.
-    #[test]
-    fn no_per_row_info_button_remains() {
-        let source = include_str!("calls.rs");
-        // The searched spellings are assembled in pieces so
-        // this test's own text cannot satisfy them.
-        let zone = concat!("call", "_info");
-        let glyph = concat!("Icon::", "Info");
-        assert!(!source.contains(zone), "the info click zone is gone");
-        assert!(!source.contains(glyph), "the info glyph is gone");
-    }
-
-    /// An app in live mode over a hand-fed fake session: the
-    /// command receiver stands in for the fake backend, so a
-    /// call the UI starts is observed as the exact backend
-    /// command it sends.
-    fn fake_call_app(
-        ctx: &eframe::egui::Context,
-    ) -> (App, std::sync::mpsc::Receiver<backend::BackendCommand>) {
-        crate::theme::install_fonts(ctx);
-        let mut app = App::new(Args::parse(), ctx);
-        let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<backend::BackendCommand>();
-        let (_evt_tx, evt_rx) = std::sync::mpsc::channel::<backend::BackendEvent>();
-        let mut jids = std::collections::HashMap::new();
-        jids.insert(4, "6281234567890@s.whatsapp.net".to_owned());
-        app.session.live = Some(crate::live::LiveSession {
-            saved_contacts: std::collections::HashMap::new(),
-            saved_contact_forms: std::collections::HashMap::new(),
-            retired_contact_forms: std::collections::HashMap::new(),
-            saved_contacts_report_step: 0,
-            orphaned_contact_forms: std::collections::HashSet::new(),
-            sync_finishing: false,
-            chat_positions: std::collections::HashMap::new(),
-            roster_generation: 0,
-            archive_starred_generation: 0,
-            pending_archive: None,
-            channels: backend::BackendChannels { commands: cmd_tx, events: evt_rx },
-            status: crate::live::LinkStatus::Linked,
-            qr: None,
-            qr_expires_at: None,
-            pair_code: None,
-            pair_code_at: None,
-            account: "Test account".to_owned(),
-            connected_at: None,
-            syncing: false,
-            sync_last_activity: None,
-            synced_once: false,
-            sync_percent: None,
-            sync_completed_at: None,
-            seeded_unread: std::collections::HashSet::new(),
-            msg_index: std::collections::HashMap::new(),
-            msg_index_complete: std::collections::HashSet::new(),
-            ephemeral_index: std::collections::BTreeMap::new(),
-            store: None,
-            jids,
-            messages: std::collections::HashMap::new(),
-            times: std::collections::HashMap::new(),
-            fake: true,
-            logout_requested: false,
-            flags: std::collections::HashMap::new(),
-            engaged_chats: std::collections::HashSet::new(),
-            photo_refs: std::collections::HashMap::new(),
-            voice_refs: std::collections::HashMap::new(),
-            video_refs: std::collections::HashMap::new(),
-            video_thumbs: std::collections::HashMap::new(),
-            poster_refs: std::collections::HashMap::new(),
-            video_dims: std::collections::HashMap::new(),
-            document_refs: std::collections::HashMap::new(),
-            gif_videos: std::collections::HashSet::new(),
-            sticker_anim: std::collections::HashMap::new(),
-            sticker_thumbs: std::collections::HashMap::new(),
-            document_thumbs: std::collections::HashMap::new(),
-            location_thumbs: std::collections::HashMap::new(),
-            preview_thumbs: std::collections::HashMap::new(),
-            view_once_ids: std::collections::HashSet::new(),
-            verified_names: std::collections::HashMap::new(),
-            verified_levels: std::collections::HashMap::new(),
-            verified_checked: std::collections::HashSet::new(),
-            sticker_refs: std::collections::HashMap::new(),
-            photo_thumbs: std::collections::HashMap::new(),
-            message_mentions: std::collections::HashMap::new(),
-            names: std::collections::HashMap::new(),
-            avatar_bytes: std::collections::HashMap::new(),
-            media_thumb_budget: crate::live::ByteBudget::default(),
-            avatar_byte_budget: crate::live::ByteBudget::default(),
-            avatar_missing: std::collections::HashMap::new(),
-            avatar_requested: std::collections::HashSet::new(),
-            history: std::collections::HashMap::new(),
-            channel_meta: std::collections::HashMap::new(),
-            channel_infos: std::collections::HashMap::new(),
-            server_ids: std::collections::HashMap::new(),
-            channel_history: std::collections::HashMap::new(),
-            pending_channel_votes: std::collections::HashMap::new(),
-            channels_list_requested: false,
-            channel_info_requested: std::collections::HashSet::new(),
-            history_armed: std::collections::HashSet::new(),
-            paged_chats: std::collections::HashSet::new(),
-            paged_to_start: std::collections::HashSet::new(),
-            poll_ballots: std::collections::HashMap::new(),
-            event_ballots: std::collections::HashMap::new(),
-        });
-        app.session.live_mode = true;
-        app.chatlist.chats = core::model::demo_chats();
-        (app, cmd_rx)
-    }
-
-    /// A video entry's call-back opens the chat but
-    /// starts nothing: video calling is not built, so the
-    /// action answers with the honest error notice and no
-    /// StartCall reaches the backend (a simulated video call
-    /// in the fake overstated the live gap). A voice entry's
-    /// call-back still starts its call through the same path.
-    #[test]
-    fn call_back_starts_the_entry_kind_through_the_fake_session() {
-        let ctx = eframe::egui::Context::default();
-        let (mut app, cmd_rx) = fake_call_app(&ctx);
-        // Opening a chat warms its send cache, so the
-        // StartCall is preceded by that warm command; drain to
-        // the call command, skipping warms.
-        let next_start_call = || loop {
-            match cmd_rx.try_recv() {
-                Ok(backend::BackendCommand::WarmChatCache { .. }) => continue,
-                Ok(backend::BackendCommand::StartCall { chat_jid, video }) => {
-                    break (chat_jid, video);
-                }
-                other => panic!("expected one StartCall command, got {other:?}"),
-            }
-        };
-        app.call_chat(4, CallKind::Video);
-        assert_eq!(app.chatlist.selected_chat, 4, "the call-back opens the entry's chat");
-        let (chat_jid, video) = next_start_call();
-        assert_eq!(chat_jid, "6281234567890@s.whatsapp.net");
-        assert!(video, "a video entry calls back as a video call");
-        app.call_chat(4, CallKind::Voice);
-        let (chat_jid, video) = next_start_call();
-        assert_eq!(chat_jid, "6281234567890@s.whatsapp.net");
-        assert!(!video, "a voice entry calls back as a voice call");
-    }
-
-    /// Batch 6: in demo mode a call-back opens the chat and
-    /// nothing else: the demo has no call path, so no call is
-    /// faked and no notice claims one.
-    #[test]
-    fn call_back_in_demo_opens_the_chat_without_a_call() {
-        let ctx = eframe::egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
-        app.session.live = None;
-        app.session.live_mode = false;
-        app.chatlist.chats = core::model::demo_chats();
-        app.chatlist.selected_chat = 2;
-        app.shell.notice = None;
-        app.call_chat(4, CallKind::Voice);
-        assert_eq!(app.chatlist.selected_chat, 4);
-        assert!(app.calls.active.is_none(), "no call is simulated in demo mode");
-        assert!(app.shell.notice.is_none(), "no notice claims a call happened");
-    }
-
-    /// Whether any painted shape in the frame is a mesh
-    /// textured with `tex` (the way a profile photo paints:
-    /// a textured disc fan, see `paint_photo_avatar`).
-    fn frame_carries_texture(
-        shapes: &[eframe::egui::epaint::ClippedShape],
-        tex: eframe::egui::TextureId,
-    ) -> bool {
-        shapes.iter().any(|clipped| match &clipped.shape {
-            eframe::egui::Shape::Mesh(mesh) => mesh.texture_id == tex,
-            _ => false,
-        })
-    }
-
-    /// Drives the desktop Calls panel for a few frames and
-    /// returns the last frame's shapes.
-    fn drive_calls_panel(
-        app: &mut App,
-        ctx: &eframe::egui::Context,
-    ) -> Vec<eframe::egui::epaint::ClippedShape> {
-        let mut time = 0.0f64;
-        let mut shapes = Vec::new();
-        for _ in 0..3 {
-            time += 0.05;
-            let input = eframe::egui::RawInput {
-                screen_rect: Some(eframe::egui::Rect::from_min_size(
-                    eframe::egui::Pos2::ZERO,
-                    eframe::egui::Vec2::new(1180.0, 760.0),
-                )),
-                time: Some(time),
-                ..Default::default()
-            };
-            let mut out = ctx.run_ui(input, |ctx| {
-                let mut root = eframe::egui::Ui::new(
-                    ctx.clone(),
-                    eframe::egui::Id::unique("calls_avatar_test_root"),
-                    eframe::egui::UiBuilder::new().max_rect(eframe::egui::Rect::from_min_size(
-                        eframe::egui::Pos2::ZERO,
-                        eframe::egui::Vec2::new(1180.0, 760.0),
-                    )),
-                );
-                app.draw_calls_panel(&mut root);
-            });
-            out.textures_delta.clear();
-            shapes = out.shapes;
-        }
-        shapes
-    }
-
-    /// A small valid PNG: the staged picture's bytes.
-    fn staged_png() -> Vec<u8> {
-        let mut png = Vec::new();
-        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
-            2,
-            2,
-            image::Rgba([200, 30, 30, 255]),
-        ))
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .unwrap();
-        png
-    }
-
-    /// The defect this fix closes: in a real live session the
-    /// Calls panel took its photos from the demo map, which is
-    /// empty there by construction, so a caller whose real
-    /// picture the avatar pipeline already held still painted
-    /// as an initials disc. The funnel resolves the staged
-    /// picture (asserted first, so the photo is known to
-    /// exist); the painted panel frame must carry it.
-    #[test]
-    fn calls_panel_paints_the_callers_live_photo() {
-        let ctx = eframe::egui::Context::default();
-        let (mut app, _cmd_rx) = fake_call_app(&ctx);
-        // A real live session, not the fake backend's test
-        // mode: demo fixtures may not stand in as content.
-        app.session.live.as_mut().unwrap().fake = false;
-        app.shell.portrait = false;
-        app.session
-            .live
-            .as_mut()
-            .unwrap()
-            .put_avatar_bytes("6281234567890@s.whatsapp.net".to_owned(), staged_png());
-        app.calls.live_entries = vec![entry(11, 4, CallDirection::Incoming, false, 300)];
-        let chat = app.chatlist.chats.iter().find(|c| c.id == 4).unwrap().clone();
-        let photo = app
-            .chat_avatar_photo(&ctx, &chat)
-            .expect("the funnel resolves the caller's staged picture");
-        let shapes = drive_calls_panel(&mut app, &ctx);
-        assert!(
-            frame_carries_texture(&shapes, photo),
-            "the panel paints the caller's live photo, not the initials disc"
-        );
-    }
-
-    /// The demo regression guard: in demo mode the panel
-    /// paints the bundled portraits exactly as before (the
-    /// caller's bundled portrait texture is in the frame).
-    #[test]
-    fn calls_panel_demo_frame_keeps_the_bundled_portraits() {
-        let ctx = eframe::egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
-        app.session.live = None;
-        app.session.live_mode = false;
-        app.shell.portrait = false;
-        app.chatlist.chats = core::model::demo_chats();
-        app.calls.entries = super::demo_call_log(1_700_000_000);
-        let photo =
-            app.demo_avatar(&ctx, "Mike Johnson").expect("the demo fixture resolves in demo mode");
-        let shapes = drive_calls_panel(&mut app, &ctx);
-        assert!(
-            frame_carries_texture(&shapes, photo),
-            "the demo panel still paints the bundled portrait"
-        );
-    }
-
-    /// The resolver the panel paints from: a DM caller and a
-    /// group with staged pictures resolve through the funnel;
-    /// a chat with no JID in the session and a chat whose JID
-    /// has no picture anywhere stay absent from the map, so
-    /// their rows keep the painted fallback.
-    #[test]
-    fn call_photos_resolves_only_chats_with_a_picture() {
-        let ctx = eframe::egui::Context::default();
-        let (mut app, _cmd_rx) = fake_call_app(&ctx);
-        app.session.live.as_mut().unwrap().fake = false;
-        {
-            let session = app.session.live.as_mut().unwrap();
-            session.put_avatar_bytes("6281234567890@s.whatsapp.net".to_owned(), staged_png());
-            // The Lake House group (chat 1) gets a JID and a
-            // picture of its own; chat 7 gets a JID but no
-            // picture anywhere.
-            session.jids.insert(1, "120207035588901@g.us".to_owned());
-            session.put_avatar_bytes("120207035588901@g.us".to_owned(), staged_png());
-            session.jids.insert(7, "6281234567891@s.whatsapp.net".to_owned());
-        }
-        let photos = app.call_photos(&ctx, &[4, 1, 7, 2, 999]);
-        assert!(photos.contains_key(&4), "the DM caller's picture resolves");
-        assert!(photos.contains_key(&1), "the group's own picture resolves");
-        assert!(!photos.contains_key(&7), "a JID with no picture stays absent");
-        assert!(!photos.contains_key(&2), "a chat with no JID in the session stays absent");
-        assert!(!photos.contains_key(&999), "an unknown chat id stays absent");
-    }
-
-    /// Demo identity at the map level: over the demo log's
-    /// chats, the funnel map agrees with the demo map wherever
-    /// the demo map resolves, and resolves nothing the demo
-    /// map does not, so demo frames cannot change.
-    #[test]
-    fn call_photos_in_demo_mode_matches_the_demo_map() {
-        let ctx = eframe::egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
-        app.session.live = None;
-        app.session.live_mode = false;
-        app.chatlist.chats = core::model::demo_chats();
-        let ids: Vec<u64> = super::demo_call_log(1_700_000_000).iter().map(|e| e.chat_id).collect();
-        let via_funnel = app.call_photos(&ctx, &ids);
-        let via_demo = app.demo_photos(&ctx);
-        let mut checked = 0;
-        for id in ids {
-            match via_demo.get(&id) {
-                Some(tex) => {
-                    assert_eq!(via_funnel.get(&id), Some(tex), "chat {id} keeps its portrait");
-                    checked += 1;
-                }
-                None => assert!(!via_funnel.contains_key(&id), "chat {id} gains no picture"),
-            }
-        }
-        assert!(checked > 0, "the demo log names chats with portraits");
-    }
-}
+#[path = "calls_tests.rs"]
+mod tests;

@@ -13,6 +13,8 @@
 "calls.empty_hint" = "Calls you make or receive will show up here."
 "calls.no_match" = "No calls match this filter."
 "calls.recent" = "Recent"
+"calls.favorites" = "Favorites"
+"calls.see_all" = "See all"
 "calls.new_call" = "New call"
 "calls.picker_empty" = "No contacts match this search."
 "call.incoming_video" = "Incoming video call"

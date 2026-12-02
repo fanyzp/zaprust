@@ -3,7 +3,8 @@
 
 use whatsapp_rust::prelude::*;
 
-use crate::{BackendCommand, BackendEvent, EventSink, LiveChat, LiveChatKind, ParticipantOp};
+use crate::{BackendCommand, BackendEvent, LiveChat, LiveChatKind, ParticipantOp};
+use super::util::error_words;
 
 #[cfg(feature = "calls")]
 use super::util::{error_words, parse_address, unix_now};

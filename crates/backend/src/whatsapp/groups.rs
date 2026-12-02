@@ -1090,7 +1090,6 @@ pub(super) async fn emit_group_members(
     });
 }
 
-use super::session::SessionCtx;
 
 use crate::{BackendCommand, ParticipantOp};
 use crate::{LiveChat, LiveChatKind};

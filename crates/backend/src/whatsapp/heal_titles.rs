@@ -1,11 +1,10 @@
 //! Chat title healing: resolving titles a history payload
 //! could not resolve, from the client's stores.
 
-use std::sync::Arc;
 
 use whatsapp_rust::prelude::*;
 
-use crate::{BackendEvent, EventSink, LiveChatKind};
+use crate::BackendEvent;
 
 #[cfg(feature = "calls")]
 use super::translate::participant_name;

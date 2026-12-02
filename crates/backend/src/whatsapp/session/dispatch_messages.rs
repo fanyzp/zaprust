@@ -8,7 +8,6 @@ use crate::{BackendCommand, BackendEvent, ChatAction};
 #[cfg(feature = "calls")]
 use super::super::translate::{event_creation_upsert, forward_upsert, poll_creation_upsert};
 use super::super::util::{app_state_error_words, build_message_target, cap_event_secrets, cap_poll_secrets, error_words, lock_cache, proto_is_view_once, unix_now};
-use super::SessionCtx;
 
 pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
     match cmd {

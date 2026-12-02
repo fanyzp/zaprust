@@ -2,9 +2,8 @@
 //! re-upload media a download failed on.
 
 
-use whatsapp_rust::prelude::*;
 
-use crate::{BackendEvent, EventSink};
+use crate::BackendEvent;
 
 #[cfg(feature = "calls")]
 use super::util::lock_cache;

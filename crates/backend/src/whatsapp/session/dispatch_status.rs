@@ -8,7 +8,6 @@ use crate::{BackendCommand, BackendEvent};
 #[cfg(feature = "calls")]
 use super::super::send::{delete_status, post_media_status, post_text_status};
 use super::super::util::{error_words, unix_now};
-use super::SessionCtx;
 use super::super::status_privacy::status_privacy_setting;
 
 pub(super) async fn try_handle_status(ctx: &mut super::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {

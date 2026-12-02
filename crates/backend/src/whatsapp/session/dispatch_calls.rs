@@ -1,15 +1,13 @@
 //! Command dispatch: calls.
 
 
-use whatsapp_rust::prelude::*;
-use whatsapp_rust::wacore::types::events::Event;
 
 use crate::{BackendCommand, BackendEvent};
 
 #[cfg(feature = "calls")]
 use super::super::calls::{accept_incoming_call, create_call_link, join_call_link, offer_call_id, preview_call_link, reject_incoming_call, set_call_video, start_group_call, start_outgoing_call};
+#[cfg(feature = "calls")]
 use super::super::util::{error_words, lock_cache};
-use super::SessionCtx;
 
 pub(super) async fn try_handle_calls(ctx: &mut super::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
     match cmd {

@@ -1,7 +1,6 @@
 //! Small session helpers shared by the session modules.
 
 
-use whatsapp_rust::prelude::*;
 
 
 

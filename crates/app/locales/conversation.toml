@@ -96,7 +96,6 @@
 "conversation.mute_8_hours" = "Mute for 8 hours"
 "conversation.mute_1_week" = "Mute for 1 week"
 "conversation.mute_always" = "Mute always"
-"conversation.muted_until" = "Muted until {time}"
 "conversation.mark_unread" = "Mark as unread"
 "chat.clear_title" = "Clear chat"
 "chat.clear_body" = "Clear all messages in {name}? This cannot be undone."

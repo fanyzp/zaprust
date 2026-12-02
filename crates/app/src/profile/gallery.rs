@@ -29,6 +29,11 @@ pub(crate) struct GalleryActions {
     pub view_photo: Option<u64>,
     /// Locate this message in the stream.
     pub locate: Option<u64>,
+    /// Locate this message, named with the chat that owns
+    /// it: message ids are only unique within a chat, so a
+    /// cross-chat surface (the media hub) resolves through
+    /// this pair, never the bare id above.
+    pub locate_item: Option<(u64, u64)>,
     /// Start the display fetch for these photo messages.
     pub fetch_photos: Vec<u64>,
     /// Start the display fetch for these sticker messages.
@@ -511,8 +516,40 @@ pub(crate) fn docs_section(
     source: &[Message],
     actions: &mut GalleryActions,
 ) {
-    let docs = core::model::gallery_docs(source);
-    if docs.is_empty() {
+    let rows: Vec<(Option<u64>, &Message)> =
+        core::model::gallery_docs(source).into_iter().map(|m| (None, m)).collect();
+    docs_rows(ui, t, &rows, actions);
+}
+
+/// The Docs section over cross-chat hub items, each named
+/// with the chat that owns it: a click reports the (chat,
+/// message) pair in `locate_item`, so the hub acts on the
+/// item's own chat even when another chat carries a message
+/// with the same id (ids are only unique within a chat).
+pub(crate) fn docs_section_keyed(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    items: &[(u64, Message)],
+    actions: &mut GalleryActions,
+) {
+    let rows: Vec<(Option<u64>, &Message)> = items
+        .iter()
+        .filter(|(_, m)| !core::model::gallery_docs(std::slice::from_ref(m)).is_empty())
+        .map(|(chat_id, m)| (Some(*chat_id), m))
+        .collect();
+    docs_rows(ui, t, &rows, actions);
+}
+
+/// The Docs rows themselves: `rows` are the section's
+/// documents in source order, each optionally named with
+/// its owning chat; the rows paint newest first.
+fn docs_rows(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    rows: &[(Option<u64>, &Message)],
+    actions: &mut GalleryActions,
+) {
+    if rows.is_empty() {
         native_empty_state(
             ui,
             t,
@@ -521,7 +558,7 @@ pub(crate) fn docs_section(
         );
         return;
     }
-    for msg in docs.iter().rev() {
+    for &(chat_id, msg) in rows.iter().rev() {
         let MessageKind::Document { name, size_bytes, .. } = &msg.kind else {
             continue;
         };
@@ -586,6 +623,9 @@ pub(crate) fn docs_section(
         );
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             actions.locate = Some(msg.id);
+            if let Some(chat_id) = chat_id {
+                actions.locate_item = Some((chat_id, msg.id));
+            }
         }
         ui.add_space(SP_HALF);
     }

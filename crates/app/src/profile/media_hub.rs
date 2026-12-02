@@ -13,13 +13,10 @@
 //! with the selected chat contributing its open
 //! conversation instead (the profile dock's source rule,
 //! which is only defined for the open chat). In live mode
-//! opening the hub first
-//! pages every chat's archived history into the mirror
-//! (`App::page_chat_fully`, the latch makes repeats cheap),
-//! so the hub describes the archive, not the retained
-//! window. In demo mode every chat carries its own demo
-//! conversation, so the aggregation is complete by
-//! construction.
+//! opening the hub first pages every chat's archived
+//! history into the mirror (`App::page_chat_fully`, the
+//! latch makes repeats cheap), so the hub describes the
+//! archive, not the retained window.
 //!
 //! Backed actions: search (sender name or caption, over
 //! the aggregated items), the tabs, selection, and the
@@ -30,8 +27,7 @@
 //! never the selected chat). Forward rides the existing
 //! single-message target picker, so it is armed only for
 //! a single selection. The header's filter/sort control
-//! the native header carries is NOT drawn: no sort or
-//! filter operation backs it in this client (UNVERIFIED).
+//! is NOT drawn: no operation backs it (UNVERIFIED).
 
 use crate::icons::Icon;
 use crate::state::{App, GallerySection, Notice};
@@ -44,9 +40,7 @@ use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Str
 /// the owner's reference screenshot of the native hub
 /// (1656x924 capture, the pictorial at its centre, flood
 /// filled to alpha, trimmed, stored at 2x its display
-/// size). Embedded like the titlebar plate and decoded
-/// through the app's photo texture path. It is never
-/// redrawn by hand.
+/// size). It is never redrawn by hand.
 const EMPTY_ILLUSTRATION_BYTES: &[u8] = include_bytes!("../../assets/media-hub-empty.png");
 
 /// One aggregated hub item: a message and the chat it
@@ -62,8 +56,7 @@ pub(crate) struct HubItem {
 /// Whether a message matches the hub search query: the
 /// sender's name or the caption (an image or video
 /// caption, a document's file name, or the body for link
-/// carriers), case-insensitively. An empty query matches
-/// everything.
+/// carriers), case-insensitively.
 fn hub_item_matches(msg: &Message, query: &str) -> bool {
     let q = query.trim().to_lowercase();
     if q.is_empty() {
@@ -79,13 +72,18 @@ fn hub_item_matches(msg: &Message, query: &str) -> bool {
         || msg.body.to_lowercase().contains(&q)
 }
 
+/// The hub item a (chat, message) pair names: message ids
+/// are only unique within a chat, so the pair, never the
+/// bare id, decides the match.
+fn hub_item_by_key(items: &[HubItem], key: (u64, u64)) -> Option<HubItem> {
+    items.iter().find(|i| (i.chat_id, i.msg.id) == key).cloned()
+}
+
 impl App {
     /// One chat's hub source: the open conversation for
     /// the selected chat (the profile dock's rule, see
-    /// `profile_count_source`, which is only defined for
-    /// the open chat), the stored messages for every other
-    /// chat. The starred panel builds its cross-chat view
-    /// the same way.
+    /// `profile_count_source`), the stored messages for
+    /// every other chat.
     fn media_hub_source<'a>(&'a self, chat: &'a core::model::Chat) -> &'a [Message] {
         if chat.id == self.chatlist.selected_chat {
             self.profile_count_source(chat)
@@ -95,8 +93,7 @@ impl App {
     }
 
     /// Every chat's gallery source, flattened into hub
-    /// items in chat order: the aggregation the overlay
-    /// draws and searches.
+    /// items in chat order.
     pub(crate) fn media_hub_items(&self) -> Vec<HubItem> {
         let mut out = Vec::new();
         for chat in &self.chatlist.chats {
@@ -142,9 +139,8 @@ impl App {
     /// Forwards one message from an explicit source chat:
     /// [`App::do_forward`] with the source named, for the
     /// media hub, whose items live in any chat. The source
-    /// chat's messages resolve the same way the profile
-    /// dock's source does: the open conversation when the
-    /// source is the selected chat, else the stored copy.
+    /// resolves like the profile dock's source: the open
+    /// conversation for the selected chat, else stored.
     pub(crate) fn do_forward_from(&mut self, msg_id: u64, target_chat: u64, source_chat: u64) {
         let msg = if source_chat == self.chatlist.selected_chat {
             self.conversation.conversation.iter().find(|m| m.id == msg_id).cloned()
@@ -197,8 +193,7 @@ impl App {
             // No optimistic copy: the forwarded message appears when
             // the backend confirms it with its own upsert. A local
             // copy used a synthetic id the real message never
-            // matched, so forwards showed twice and a failed forward
-            // still claimed success.
+            // matched, so forwards showed twice.
             return;
         }
         // Demo: append a copy to the target chat's stored messages.
@@ -261,8 +256,7 @@ impl App {
     }
 
     /// Opens the hub: in live mode every chat's archive is
-    /// paged into the mirror first, the full-history rule
-    /// the profile dock follows for its one chat.
+    /// paged into the mirror first (full-history rule).
     pub(crate) fn open_media_hub(&mut self) {
         if self.session.live_mode {
             let ids: Vec<u64> = self.chatlist.chats.iter().map(|c| c.id).collect();
@@ -293,8 +287,7 @@ impl App {
     }
 
     /// The message a hub item names, resolved in its own
-    /// chat (the open conversation for the selected chat,
-    /// the stored copy otherwise).
+    /// chat (open conversation or stored copy).
     fn media_hub_message(&self, chat_id: u64, msg_id: u64) -> Option<Message> {
         let chat = self.chatlist.chats.iter().find(|c| c.id == chat_id)?;
         self.media_hub_source(chat).iter().find(|m| m.id == msg_id).cloned()
@@ -340,9 +333,8 @@ impl App {
     }
 
     /// Writes a star state into every local copy of a
-    /// message: the open conversation (when its chat is
-    /// selected), the stored chat copy, the detached chat
-    /// and the live session mirror.
+    /// message: open conversation, stored chat copy,
+    /// detached chat and live session mirror.
     fn media_hub_set_starred(&mut self, chat_id: u64, msg_id: u64, on: bool) {
         if chat_id == self.chatlist.selected_chat {
             if let Some(m) = self.conversation.conversation.iter_mut().find(|m| m.id == msg_id) {
@@ -371,8 +363,7 @@ impl App {
 
     /// Deletes one hub item for me, in its own chat:
     /// `App::delete_for_me` generalised from the selected
-    /// chat to the item's chat (the plumbing the original
-    /// captures, keyed by the item's chat throughout).
+    /// chat to the item's chat.
     pub(crate) fn media_hub_delete_for_me(&mut self, chat_id: u64, msg_id: u64) {
         let msg = self.media_hub_message(chat_id, msg_id);
         if !self.session.live_mode {
@@ -462,11 +453,9 @@ impl App {
     }
 
     /// Opens a hub item: a photo in the selected chat opens
-    /// the photo viewer (its own path); anything else opens
-    /// the item's chat and locates the message in the
-    /// stream, the starred panel's cross-chat pattern. A
-    /// link opens through the system opener, as in the
-    /// per-chat gallery.
+    /// the photo viewer; anything else opens the item's
+    /// chat and locates the message in the stream. A link
+    /// opens through the system opener.
     fn media_hub_open_item(&mut self, item: &HubItem) {
         if matches!(item.msg.kind, MessageKind::Image { .. })
             && !item.msg.is_view_once()
@@ -488,8 +477,7 @@ impl App {
 }
 
 /// The empty-state illustration's texture, decoded once
-/// and cached in the context's temp data (the titlebar
-/// plate's pattern).
+/// and cached in the context's temp data.
 fn empty_illustration(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     let id = egui::Id::unique("media_hub_empty_illustration");
     ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).or_else(|| {
@@ -516,8 +504,7 @@ fn header_text_button(ui: &mut egui::Ui, t: Tokens, label: &str) -> bool {
 /// The select-mode toggle in the header: a rounded square
 /// outline carrying the check glyph, composed from the
 /// existing check icon (the bundled font subset carries
-/// no check-box glyph; the construction is pending the
-/// icon audit, like the rail gallery glyph).
+/// no check-box glyph; pending the icon audit).
 fn select_toggle_button(ui: &mut egui::Ui, t: Tokens, tooltip: &str) -> bool {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
     let painter = ui.painter();
@@ -541,8 +528,7 @@ fn select_toggle_button(ui: &mut egui::Ui, t: Tokens, tooltip: &str) -> bool {
 
 impl App {
     /// The media hub overlay: dim, the centred panel, its
-    /// header (tabs, or the search field, or the selection
-    /// header), the active section's content, and the
+    /// header, the active section's content, and the
     /// selection action bar when selecting.
     pub(crate) fn draw_media_hub(&mut self, ui: &mut egui::Ui) {
         if !self.panels.media_hub.open {
@@ -607,8 +593,7 @@ impl App {
                 );
                 let ui = &mut inner;
                 // Header: title block left, tabs centred,
-                // actions right. In the search state the tab
-                // row gives way to the search field.
+                // actions right; search swaps in the field.
                 let header_h = 64.0;
                 let (header_rect, _) =
                     ui.allocate_exact_size(Vec2::new(panel_w, header_h), Sense::hover());
@@ -628,8 +613,7 @@ impl App {
                     rgb(t.text_secondary),
                 );
                 if searching {
-                    // The full-width rounded search field
-                    // between the title block and Cancel.
+                    // The full-width rounded search field.
                     let field_rect = Rect::from_min_max(
                         Pos2::new(header_rect.left() + 300.0, header_rect.top() + 14.0),
                         Pos2::new(header_rect.right() - 84.0, header_rect.bottom() - 14.0),
@@ -659,10 +643,9 @@ impl App {
                             .frame(egui::Frame::NONE)
                             .desired_width(f32::INFINITY);
                         let resp = field_ui.add(edit);
-                        // Entering the search state arms one
-                        // focus request (below, where the intent
-                        // is applied): the native hub focuses
-                        // its search field on entry.
+                        // Entering search arms one focus
+                        // request (applied below): the native
+                        // hub focuses its field on entry.
                         let focus_id = egui::Id::unique("media_hub_search_focus");
                         if ui.ctx().data(|d| d.get_temp::<bool>(focus_id).unwrap_or(false)) {
                             resp.request_focus();
@@ -965,8 +948,7 @@ impl App {
     }
 
     /// The hub's body for one section: the empty state when
-    /// the section has nothing, else the per-chat gallery's
-    /// own presentation over the aggregated items.
+    /// the section has nothing, else the gallery's own rows.
     #[allow(clippy::too_many_arguments)]
     fn media_hub_body(
         &mut self,
@@ -1028,8 +1010,7 @@ impl App {
                 match section {
                     GallerySection::Media => {
                         // The per-chat grid's cells at the
-                        // dock's cell size, as many columns
-                        // as the panel fits.
+                        // dock's cell size, panel-fit columns.
                         let gap = 4.0;
                         let cell = 118.0;
                         let cols =
@@ -1060,11 +1041,9 @@ impl App {
                                     let clicked = cell_actions.view_photo.is_some()
                                         || cell_actions.locate.is_some();
                                     if selecting {
-                                        // Selection affordance:
-                                        // a marker disc at the
-                                        // cell's top-left, filled
-                                        // with a check when the
-                                        // item is selected.
+                                        // Selection marker disc at
+                                        // the cell's top-left, filled
+                                        // with a check when selected.
                                         let rect = out.response.rect;
                                         let centre =
                                             Pos2::new(rect.left() + 14.0, rect.top() + 14.0);
@@ -1113,15 +1092,21 @@ impl App {
                         }
                     }
                     GallerySection::Docs => {
-                        let source: Vec<Message> = items.iter().map(|i| i.msg.clone()).collect();
+                        let source: Vec<(u64, Message)> =
+                            items.iter().map(|i| (i.chat_id, i.msg.clone())).collect();
                         let mut sec_actions = crate::profile::gallery::GalleryActions::default();
-                        crate::profile::gallery::docs_section(ui, t, &source, &mut sec_actions);
-                        if let Some(id) = sec_actions.locate {
-                            if let Some(item) = items.iter().find(|i| i.msg.id == id) {
+                        crate::profile::gallery::docs_section_keyed(
+                            ui,
+                            t,
+                            &source,
+                            &mut sec_actions,
+                        );
+                        if let Some(key) = sec_actions.locate_item {
+                            if let Some(item) = hub_item_by_key(items, key) {
                                 if selecting {
-                                    *toggle_item = Some((item.chat_id, item.msg.id));
+                                    *toggle_item = Some(key);
                                 } else {
-                                    *open_item = Some(item.clone());
+                                    *open_item = Some(item);
                                 }
                             }
                         }
@@ -1144,8 +1129,7 @@ mod tests;
 impl App {
     /// Applies the gallery clicks gathered during the dock
     /// draw (section 25): section switches, photo viewing,
-    /// message location, display fetches, and the Media
-    /// empty state's link into the global media hub.
+    /// message location, display fetches, hub opening.
     pub(crate) fn apply_gallery_actions(
         &mut self,
         gallery_actions: super::gallery::GalleryActions,

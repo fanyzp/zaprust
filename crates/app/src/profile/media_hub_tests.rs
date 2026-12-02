@@ -120,3 +120,49 @@ fn hub_forward_from_names_the_source_chat() {
         app.chatlist.chats.iter().find(|c| c.id == target).map(|c| c.messages.len()).unwrap_or(0);
     assert!(after > before, "the forwarded copy lands in the target chat");
 }
+#[test]
+fn hub_docs_action_targets_the_items_own_chat_when_ids_collide() {
+    let mut app = demo_app();
+    // One chat owns a document; a second chat receives a
+    // copy of it under the SAME message id (ids are only
+    // unique within a chat in live data).
+    let mut owner: Option<(usize, u64, core::model::Message)> = None;
+    for (idx, chat) in app.chatlist.chats.iter().enumerate() {
+        let source = app.media_hub_source(chat);
+        if let Some(doc) = core::model::gallery_docs(source).first() {
+            owner = Some((idx, chat.id, (*doc).clone()));
+        }
+    }
+    let (owner_idx, owner_chat, doc) = owner.expect("demo data carries a document");
+    let (other_idx, other_chat) = app
+        .chatlist
+        .chats
+        .iter()
+        .enumerate()
+        .find(|(idx, c)| *idx != owner_idx && c.id != app.chatlist.selected_chat)
+        .map(|(idx, c)| (idx, c.id))
+        .expect("a second, non-selected chat exists");
+    let shared_id = doc.id;
+    app.chatlist.chats[other_idx].messages.push(doc);
+    let items = app.media_hub_section_items(GallerySection::Docs);
+    let colliding: Vec<u64> =
+        items.iter().filter(|i| i.msg.id == shared_id).map(|i| i.chat_id).collect();
+    assert_eq!(colliding.len(), 2, "both chats carry the shared id: {colliding:?}");
+    // The trap: the section list is newest-first (the
+    // flattened chat order reversed), so an id-only lookup
+    // (the old Docs path) lands on the item of whichever
+    // chat sits later in the chat list, regardless of
+    // which row was clicked.
+    let winner = if owner_idx > other_idx { owner_chat } else { other_chat };
+    let victim = if owner_idx > other_idx { other_chat } else { owner_chat };
+    let by_id = items.iter().find(|i| i.msg.id == shared_id).expect("the id resolves");
+    assert_eq!(by_id.chat_id, winner, "the id-only lookup picks the later chat");
+    assert_ne!(victim, winner);
+    // The keyed resolution the Docs branch now uses names
+    // the clicked row's own chat, for the open action and
+    // for the selection toggle alike.
+    let opened = super::hub_item_by_key(&items, (victim, shared_id)).expect("key resolves");
+    assert_eq!(opened.chat_id, victim, "the Docs action targets the row's own chat");
+    app.media_hub_toggle_selected(victim, shared_id);
+    assert_eq!(app.panels.media_hub.selected, vec![(victim, shared_id)]);
+}

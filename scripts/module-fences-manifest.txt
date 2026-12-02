@@ -31,7 +31,7 @@ file crates/app/src/panels/channels.rs 1024
 file crates/app/src/panels/communities.rs 2193
 file crates/app/src/panels/status.rs 2912
 file crates/app/src/profile/dock.rs 1293
-file crates/app/src/profile/media_hub.rs 1175
+file crates/app/src/profile/media_hub.rs 1174
 file crates/app/src/profile/panel.rs 2342
 file crates/app/src/rich_ui/menus.rs 2926
 file crates/app/src/rich_ui/mod.rs 1617

@@ -4,7 +4,6 @@
 use whatsapp_rust::prelude::*;
 
 
-#[cfg(feature = "calls")]
 
 /// (jid, display name) rows for a membership-request list. The
 /// protocol carries no name for a requester, so the display name

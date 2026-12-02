@@ -165,14 +165,12 @@ impl App {
         // the intent).
         let mut group_photo_pick = false;
         let mut intents = ProfileIntents::default();
-        // Gallery clicks (section 25), applied after the draw
-        // like the intents.
+        // Gallery clicks (section 25), applied after the draw.
         let mut gallery_actions = super::gallery::GalleryActions::default();
         // Disappearing-panel clicks, applied the same way.
         let mut disappearing_actions = super::disappearing::DisappearingActions::default();
         // Backend commands the business surfaces queue during
-        // the draw (the scroll closure cannot reach the
-        // session); sent when the draw is done.
+        // the draw; sent when the draw is done.
         let mut dock_commands: Vec<backend::BackendCommand> = Vec::new();
         // Whether demo fixtures may stand in as content in the
         // gallery's tiles (the one predicate every fixture
@@ -1767,26 +1765,7 @@ impl App {
             self.shell.screen = crate::state::Screen::Settings;
             self.open_setting("Privacy & Security", "privacy.default_timer", ctx.input(|i| i.time));
         }
-        if gallery_actions.back {
-            self.panels.gallery_section = None;
-        }
-        if let Some(section) = gallery_actions.section {
-            self.panels.gallery_section = Some(section);
-        }
-        if let Some(id) = gallery_actions.view_photo {
-            self.media.viewing_photo = Some(id);
-        }
-        if let Some(id) = gallery_actions.locate {
-            self.conversation.scroll_to_message = Some(id);
-            self.conversation.highlight_message = Some(id);
-            self.conversation.highlight_started = None;
-        }
-        for id in gallery_actions.fetch_photos {
-            self.ensure_photo_fetch(id);
-        }
-        for id in gallery_actions.fetch_stickers {
-            self.ensure_sticker_fetch(id);
-        }
+        self.apply_gallery_actions(gallery_actions);
         if intents.toggle_block {
             self.toggle_block_contact(chat.id);
         }

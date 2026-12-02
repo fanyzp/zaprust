@@ -4,7 +4,42 @@
 //! as `app.panels`; see MODULES.md rule 1 and
 //! docs/STATE-FIELDS.md for the partition map.
 
-use super::{BusinessState, GallerySection, GlobalSearch, GroupsState, NewChatState, UpdatesState};
+use super::{BusinessState, GlobalSearch, GroupsState, NewChatState, UpdatesState};
+
+/// Which gallery section the profile dock is showing
+/// (section 25).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum GallerySection {
+    /// Photos and videos grid.
+    #[default]
+    Media,
+    /// Links list.
+    Links,
+    /// Documents list.
+    Docs,
+}
+
+/// The global media hub's session state: the cross-chat
+/// Media overlay the rail's gallery entry opens. It is a
+/// session, not a screen: the overlay floats over whatever
+/// screen raised it and closes back to it.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct MediaHubState {
+    /// The overlay is open.
+    pub open: bool,
+    /// The active tab (Media, Docs or Links).
+    pub section: GallerySection,
+    /// The header shows the search field instead of the tabs.
+    pub searching: bool,
+    /// The search query: matches sender names and captions.
+    pub query: String,
+    /// Selection mode: cells toggle a selection instead of
+    /// opening, and the bottom action bar shows.
+    pub selecting: bool,
+    /// The selected items, as (chat id, message id) pairs:
+    /// a selection spans chats by construction.
+    pub selected: Vec<(u64, u64)>,
+}
 
 /// Panel state, partitioned out of the root `App` struct at
 /// modularization step 3b.
@@ -82,6 +117,10 @@ pub(crate) struct PanelState {
     /// The profile dock's gallery section, when the dock is
     /// showing the gallery instead of the profile (section 25).
     pub(crate) gallery_section: Option<GallerySection>,
+    /// The global media hub overlay's session state (the
+    /// cross-chat Media hub the rail's gallery entry and the
+    /// per-chat gallery's "See media from all chats" row open).
+    pub(crate) media_hub: MediaHubState,
     /// The community the open chat was entered from (through its
     /// home), when it was: the conversation header offers a way
     /// back to that home while it is set and the open chat still

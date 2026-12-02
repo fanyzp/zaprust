@@ -18,6 +18,7 @@ mod panels;
 pub(crate) use chatlist::ChatListState;
 pub(crate) use conversation::ConversationState;
 pub(crate) use panels::PanelState;
+pub(crate) use panels::{GallerySection, MediaHubState};
 
 mod calls;
 mod media;
@@ -108,6 +109,9 @@ pub(crate) struct Args {
     /// QA hook (--gallery media|links|docs): open the profile
     /// dock on a gallery section (screenshots).
     gallery: Option<String>,
+    /// QA hooks (--media-hub, --media-hub-search, --media-hub-select):
+    /// open the global media hub overlay (0 closed, 1 open, 2 search, 3 select).
+    media_hub_state: u8,
     /// QA hook (--disappearing): open the profile dock on the
     /// disappearing-messages panel (screenshots).
     disappearing: bool,
@@ -198,6 +202,7 @@ impl Args {
             search: None,
             chat_search: None,
             gallery: None,
+            media_hub_state: 0,
             disappearing: false,
             catalog: false,
             stage: None,
@@ -328,9 +333,8 @@ impl Args {
                     args.demo_draft = true;
                 }
                 "--scroll-top" => {
-                    // Open the conversation at the top instead
-                    // of sticking to the newest message
-                    // (screenshots of a long demo conversation).
+                    // Open the conversation at the top instead of
+                    // sticking to the newest message (screenshots).
                     args.scroll_top = true;
                 }
                 "--community-scroll" => {
@@ -342,8 +346,7 @@ impl Args {
                     }
                 }
                 "--settings-search" => {
-                    // Seed the Settings search field (screenshots
-                    // of the search index and its results).
+                    // Seed the Settings search field (screenshots).
                     if let Some(v) = argv.get(i + 1) {
                         args.settings_search = Some(v.clone());
                         i += 1;
@@ -373,6 +376,9 @@ impl Args {
                         i += 1;
                     }
                 }
+                "--media-hub" => args.media_hub_state = 1,
+                "--media-hub-search" => args.media_hub_state = 2,
+                "--media-hub-select" => args.media_hub_state = 3,
                 "--stage" => {
                     // Stage a file in the selected chat's
                     // composer (screenshots).
@@ -404,8 +410,7 @@ impl Args {
                 }
                 "--fake-backend" => {
                     // Live mode against the deterministic fake backend
-                    // (implies --live). Add --fake-linked to complete
-                    // the pairing script automatically.
+                    // (implies --live; --fake-linked completes pairing).
                     args.live = true;
                     args.fake_backend = true;
                 }
@@ -421,8 +426,7 @@ impl Args {
                 "--scroll-to" => {
                     // QA hook: open the selected conversation
                     // located at the Nth message (1-based), the
-                    // same locate the search jump uses
-                    // (screenshots of a windowed stream's middle).
+                    // same locate the search jump uses (screenshots).
                     if let Some(v) = argv.get(i + 1) {
                         args.scroll_to = v.parse().ok();
                         i += 1;
@@ -2071,18 +2075,6 @@ pub(crate) struct ChatSearch {
     pub(crate) chat_id: u64,
 }
 
-/// Which gallery section the profile dock is showing
-/// (section 25).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum GallerySection {
-    /// Photos and videos grid.
-    Media,
-    /// Links list.
-    Links,
-    /// Documents list.
-    Docs,
-}
-
 /// The photo editor's aspect presets (section 25). `Free`
 /// leaves the crop rectangle's corners independent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -2562,6 +2554,7 @@ impl App {
                 selection_chat: None,
                 selection_drag: false,
                 forward_from: None,
+                forward_source_chat: None,
                 typing_sent_for: None,
             },
             panels: PanelState {
@@ -2656,6 +2649,7 @@ impl App {
                 community_home_from_overview: false,
                 global_search: GlobalSearch::default(),
                 gallery_section: None,
+                media_hub: MediaHubState::default(),
                 community_origin: None,
                 channel_find_open: false,
                 channel_search: String::new(),
@@ -2912,21 +2906,18 @@ impl App {
         if let Some(query) = &args.chat_search {
             // QA hook: open the in-chat search strip with a
             // query already typed. The session is bound to the
-            // selected chat here, or the strip's own per-chat
-            // reset would clear the seeded query on first draw.
+            // selected chat here, or its reset clears the query.
             app.conversation.chat_search.open = true;
             app.conversation.chat_search.chat_id = app.chatlist.selected_chat;
             app.conversation.chat_search.query = query.clone();
         }
         if args.catalog {
             // QA hook: stage the business catalog open in the
-            // profile dock (the dock resolves the chat's JID
-            // and performs the open on its first draw).
+            // profile dock (performed on its first draw).
             app.panels.business.catalog_qa_open = true;
         }
         if let Some(section) = &args.gallery {
-            // QA hook: open the profile dock on a gallery
-            // section.
+            // QA hook: open the profile dock on a gallery section.
             app.panels.gallery_section = Some(match section.as_str() {
                 "links" => GallerySection::Links,
                 "docs" => GallerySection::Docs,
@@ -2934,6 +2925,7 @@ impl App {
             });
             app.panels.profile_open = true;
         }
+        app.apply_media_hub_args(args.media_hub_state);
         if args.disappearing {
             // QA hook: open the profile dock on the
             // disappearing-messages panel.

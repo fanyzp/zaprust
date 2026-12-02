@@ -31,9 +31,10 @@ file crates/app/src/panels/channels.rs 1024
 file crates/app/src/panels/communities.rs 2193
 file crates/app/src/panels/status.rs 2912
 file crates/app/src/profile/dock.rs 1293
-file crates/app/src/profile/panel.rs 2363
+file crates/app/src/profile/media_hub.rs 1175
+file crates/app/src/profile/panel.rs 2342
 file crates/app/src/rich_ui/menus.rs 2926
-file crates/app/src/rich_ui/mod.rs 1692
+file crates/app/src/rich_ui/mod.rs 1617
 file crates/app/src/rich_ui/pickers.rs 1446
 file crates/app/src/settings/mod.rs 1754
 file crates/app/src/shell/viewer.rs 1001
@@ -95,6 +96,7 @@ implapp crates/app/src/panels/communities.rs
 implapp crates/app/src/panels/starred.rs
 implapp crates/app/src/panels/status.rs
 implapp crates/app/src/portrait.rs
+implapp crates/app/src/profile/media_hub.rs
 implapp crates/app/src/profile/panel.rs
 implapp crates/app/src/rich_ui/event.rs
 implapp crates/app/src/rich_ui/interactive.rs
@@ -215,6 +217,7 @@ bigfn crates/app/src/panels/starred.rs draw_starred_panel 279
 bigfn crates/app/src/panels/status.rs draw_status_composer 174
 bigfn crates/app/src/panels/status.rs draw_status_viewer 565
 bigfn crates/app/src/panels/status.rs updates_content 273
+bigfn crates/app/src/profile/media_hub.rs draw_media_hub 419
 bigfn crates/app/src/profile/panel.rs draw_profile_dock 1853
 bigfn crates/app/src/recorder.rs start 191
 bigfn crates/app/src/rich_ui/event.rs draw_event_form_popup 113
@@ -293,6 +296,7 @@ statefield ConversationState event_edit_draft
 statefield ConversationState event_guests
 statefield ConversationState expiry_anchor
 statefield ConversationState forward_from
+statefield ConversationState forward_source_chat
 statefield ConversationState highlight_message
 statefield ConversationState highlight_started
 statefield ConversationState last_expiry_reconcile
@@ -375,6 +379,7 @@ statefield PanelState group_desc_edit_open
 statefield PanelState group_subject_edit
 statefield PanelState groups
 statefield PanelState joined_community_groups
+statefield PanelState media_hub
 statefield PanelState my_profile
 statefield PanelState my_profile_open
 statefield PanelState new_chat

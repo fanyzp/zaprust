@@ -20,7 +20,8 @@ use core::model::{Chat, ChatKind};
 pub(crate) mod business;
 mod disappearing;
 pub(crate) mod dock;
-mod gallery;
+pub(crate) mod gallery;
+pub(crate) mod media_hub;
 mod my_profile;
 mod panel;
 

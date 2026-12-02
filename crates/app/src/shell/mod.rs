@@ -200,10 +200,9 @@ impl eframe::App for App {
             self.draw_bottom_nav(ui);
         }
         self.paint_screen_fade(&ctx);
-        // The account surfaces (menu header, rail button) paint
-        // the signed-in user's photo from the same state the
-        // profile editor maintains; keep its texture current
-        // even while the editor is closed.
+        // The account surfaces paint the signed-in user's photo
+        // from the same state the profile editor maintains; keep
+        // its texture current even while the editor is closed.
         let profile_mode = self.my_profile_mode();
         crate::profile::my_profile_sync_photo(&ctx, &mut self.panels.my_profile, profile_mode);
         self.draw_account_menu(ui);
@@ -215,6 +214,7 @@ impl eframe::App for App {
         self.draw_status_viewer(&ctx);
         self.draw_photo_viewer(ui);
         self.draw_photo_editor(&ctx);
+        self.draw_media_hub(ui);
         self.draw_call_overlay(&ctx);
         self.draw_invite_picker(&ctx);
         self.draw_link_dialogs(&ctx);

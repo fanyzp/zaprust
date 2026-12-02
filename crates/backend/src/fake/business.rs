@@ -1,12 +1,7 @@
 //! Fake business fixtures and command handlers.
 
-use std::sync::mpsc::Receiver;
-use std::time::Duration;
 
-use crate::{
-    Backend, BackendCommand, BackendConfig, BackendEvent, EventSink, LiveChannel, LiveChat,
-    LiveChatKind, LiveMessage, LiveStatus, OwnProfile, SavedContact,
-};
+use crate::{BackendCommand, BackendEvent, LiveMessage};
 
 use super::*;
 

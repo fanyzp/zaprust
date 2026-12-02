@@ -38,18 +38,18 @@ mod profile;
 mod status;
 
 pub(super) use business::*;
-pub(super) use calls::*;
+use calls::*;
 pub(super) use channels::*;
 pub(super) use chats::*;
 pub(super) use community::*;
 pub(super) use contacts::*;
-pub(super) use env::*;
+use env::*;
 pub(super) use group_permissions::*;
-pub(super) use groups::*;
+use groups::*;
 pub(super) use messages::*;
-pub(super) use png::*;
+use png::*;
 pub(super) use poll_quiz::*;
-pub(super) use profile::*;
+use profile::*;
 pub(super) use status::*;
 
 pub use business::scripted_business_messages;
@@ -67,10 +67,7 @@ use std::sync::mpsc::Receiver;
 
 use std::time::Duration;
 
-use crate::{
-    Backend, BackendCommand, BackendConfig, BackendEvent, EventSink, LiveChannel, LiveChat,
-    LiveChatKind, LiveMessage, LiveStatus, OwnProfile, SavedContact,
-};
+use crate::{Backend, BackendCommand, BackendConfig, BackendEvent, EventSink, LiveChannel, LiveChat, LiveMessage, OwnProfile};
 
 /// The payload the fake backend asks the UI to render as a QR code.
 /// Obviously not a real linking payload.
@@ -330,8 +327,6 @@ pub(super) enum ArmFlow {
     Done,
     /// The arm asked for the receive loop's `continue`.
     Continue,
-    /// The arm asked to end the run (Shutdown).
-    Shutdown,
 }
 
 /// The fake session's mutable state, grouped so the per-domain
@@ -342,7 +337,6 @@ pub(super) struct FakeCtx<'a> {
     pub(super) events: EventSink,
     pub(super) command_log: Option<std::sync::Arc<std::sync::Mutex<Vec<String>>>>,
     pub(super) demo_script: bool,
-    pub(super) business_account: bool,
     pub(super) auto_connect: bool,
     pub(super) history_page_delay: Duration,
     pub(super) script_rate: u32,
@@ -629,7 +623,6 @@ impl Backend for FakeBackend {
             call_alive,
             script_started,
             demo_script: self.demo_script,
-            business_account: self.business_account,
             auto_connect: self.auto_connect,
             history_page_delay: self.history_page_delay,
             script_rate: self.script_rate,
@@ -695,7 +688,6 @@ impl Backend for FakeBackend {
                 cmd => match dispatch(&mut ctx, cmd) {
                     Some(ArmFlow::Done) | None => {}
                     Some(ArmFlow::Continue) => continue,
-                    Some(ArmFlow::Shutdown) => return Ok(()),
                 },
             }
         }

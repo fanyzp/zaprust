@@ -1,12 +1,6 @@
 //! Fake PNG fixture rendering.
 
-use std::sync::mpsc::Receiver;
-use std::time::Duration;
 
-use crate::{
-    Backend, BackendCommand, BackendConfig, BackendEvent, EventSink, LiveChannel, LiveChat,
-    LiveChatKind, LiveMessage, LiveStatus, OwnProfile, SavedContact,
-};
 
 use super::*;
 

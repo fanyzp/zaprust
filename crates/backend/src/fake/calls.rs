@@ -1,13 +1,9 @@
 //! Fake call simulation: fixtures, the ticker, and command
 //! handlers.
 
-use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use crate::{
-    Backend, BackendCommand, BackendConfig, BackendEvent, EventSink, LiveChannel, LiveChat,
-    LiveChatKind, LiveMessage, LiveStatus, OwnProfile, SavedContact,
-};
+use crate::{BackendCommand, BackendEvent, EventSink, LiveMessage};
 
 use super::*;
 
@@ -138,7 +134,7 @@ pub(super) fn fake_video_stream(
 /// FakeBackend call state, shared between the command loop and
 /// the ticker thread.
 #[derive(Debug, Default)]
-pub(super) struct FakeCallState {
+pub(crate) struct FakeCallState {
     pub(super)current: Option<FakeCall>,
     /// Total calls started or received (id source).
     pub(super)counter: u64,

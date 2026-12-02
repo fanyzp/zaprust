@@ -10,15 +10,12 @@ mod messages;
 mod profile;
 
 use calls::call_record_of;
-use messages::{history_message, now_millis, translate_history_conversation};
+use messages::{now_millis, translate_history_conversation};
 pub(super) use groups::participant_name;
 pub(super) use messages::*;
 pub(super) use profile::*;
 
-use crate::{
-    BackendEvent, EventSink, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LivePreview,
-    ReceiptKind,
-};
+use crate::{BackendEvent, EventSink, LiveChatKind, ReceiptKind};
 
 use whatsapp_rust::wacore::types::events::Event;
 

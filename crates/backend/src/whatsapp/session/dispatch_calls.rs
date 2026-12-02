@@ -208,7 +208,7 @@ pub(super) async fn try_handle_calls(ctx: &mut super::SessionCtx<'_>, cmd: Backe
         }
         #[cfg(feature = "calls")]
         BackendCommand::RejectCall => {
-            let ctx.client = ctx.client.clone();
+            let client = ctx.client.clone();
             reject_incoming_call(&ctx.call_incoming, &ctx.events, move |event| async move {
                 match &*event {
                     Event::IncomingCall(ic) => ctx.client

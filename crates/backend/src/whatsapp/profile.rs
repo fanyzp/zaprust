@@ -537,8 +537,8 @@ pub(super) async fn try_handle_profile(ctx: &mut super::session::SessionCtx<'_>,
             // docs). Runs as its own task like the avatar
             // lookup; a transport failure emits nothing,
             // so the app's ask stays retryable.
-            let ctx.client = ctx.client.clone();
-            let ctx.events = ctx.events.clone();
+            let client = ctx.client.clone();
+            let events = ctx.events.clone();
             tokio::spawn(async move {
                 let parsed = jid.parse::<Jid>();
                 let answer = match &parsed {
@@ -564,8 +564,8 @@ pub(super) async fn try_handle_profile(ctx: &mut super::session::SessionCtx<'_>,
             // Number lookup (see the command's docs).
             // Runs as its own task: the usync round trip
             // takes network time.
-            let ctx.client = ctx.client.clone();
-            let ctx.events = ctx.events.clone();
+            let client = ctx.client.clone();
+            let events = ctx.events.clone();
             tokio::spawn(async move {
                 use super::profile::ContactOutcome;
                 match crate::phone_digits(&phone) {
@@ -644,3 +644,5 @@ pub(super) async fn try_handle_profile(ctx: &mut super::session::SessionCtx<'_>,
     }
     Ok(())
 }
+
+use super::session::SessionCtx;

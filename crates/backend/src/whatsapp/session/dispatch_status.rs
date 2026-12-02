@@ -38,6 +38,7 @@ use super::super::util::{
     LatestTask, PollSecrets, ProtoCache,
 };
 use super::SessionCtx;
+use super::super::status_privacy::status_privacy_setting;
 
 pub(super) async fn try_handle_status(ctx: &mut super::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
     match cmd {

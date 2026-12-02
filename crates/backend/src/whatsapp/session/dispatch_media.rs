@@ -37,7 +37,11 @@ use super::super::util::{
     received_poll_secret, selected_indices, send_failure, spawn_latest, unix_now, EventSecrets,
     LatestTask, PollSecrets, ProtoCache,
 };
-use super::SessionCtx;
+use super::{
+    SessionCtx, HISTORY_FETCH_TIMEOUT, HISTORY_PAGE_SIZE, SEND_MEDIA_TIMEOUT,
+    VIEW_ONCE_UNAVAILABLE,
+};
+use super::super::reupload::{media_retry_path, retry_download_file, retry_fetch_bytes};
 
 pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
     match cmd {
@@ -65,8 +69,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
             let handled_by_ref = !sealed && proto.is_none() && document_ref.is_some();
             if !sealed && proto.is_none() {
                 if let Some(reference) = document_ref {
-                    let ctx.client = ctx.client.clone();
-                    let ctx.events = ctx.events.clone();
+                    let client = ctx.client.clone();
+                    let events = ctx.events.clone();
                     let targets = ctx.retry_targets.clone();
                     let dir = ctx.config.data_dir.join("downloads");
                     let stem = crate::downloaded_media_stem(&chat_jid, &message_id);
@@ -118,8 +122,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                         // included) must not wait behind it. The
                         // outcome arrives as the same MediaSaved
                         // / Error events as before.
-                        let ctx.client = ctx.client.clone();
-                        let ctx.events = ctx.events.clone();
+                        let client = ctx.client.clone();
+                        let events = ctx.events.clone();
                         let targets = ctx.retry_targets.clone();
                         let dir = ctx.config.data_dir.join("downloads");
                         // The stem is the naming contract the
@@ -207,8 +211,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                 .0
                 .get(&(chat_jid.clone(), message_id.clone()))
                 .cloned();
-            let ctx.client = ctx.client.clone();
-            let ctx.events = ctx.events.clone();
+            let client = ctx.client.clone();
+            let events = ctx.events.clone();
             let targets = ctx.retry_targets.clone();
             tokio::spawn(async move {
                 // View-once content is never served on a
@@ -288,8 +292,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                 .0
                 .get(&(chat_jid.clone(), message_id.clone()))
                 .cloned();
-            let ctx.client = ctx.client.clone();
-            let ctx.events = ctx.events.clone();
+            let client = ctx.client.clone();
+            let events = ctx.events.clone();
             let targets = ctx.retry_targets.clone();
             tokio::spawn(async move {
                 // View-once content is never served on a
@@ -380,8 +384,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                     message: VIEW_ONCE_UNAVAILABLE.to_owned(),
                 });
             } else {
-                let ctx.client = ctx.client.clone();
-                let ctx.events = ctx.events.clone();
+                let client = ctx.client.clone();
+                let events = ctx.events.clone();
                 let targets = ctx.retry_targets.clone();
                 let dir = ctx.config.data_dir.join("video-cache");
                 // The stem follows the same naming contract
@@ -476,8 +480,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                 .0
                 .get(&(chat_jid.clone(), message_id.clone()))
                 .cloned();
-            let ctx.client = ctx.client.clone();
-            let ctx.events = ctx.events.clone();
+            let client = ctx.client.clone();
+            let events = ctx.events.clone();
             tokio::spawn(async move {
                 let fetched = match (&proto, &poster_ref) {
                     // A view-once video's poster is a
@@ -521,8 +525,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                 .0
                 .get(&(chat_jid.clone(), message_id.clone()))
                 .cloned();
-            let ctx.client = ctx.client.clone();
-            let ctx.events = ctx.events.clone();
+            let client = ctx.client.clone();
+            let events = ctx.events.clone();
             let targets = ctx.retry_targets.clone();
             tokio::spawn(async move {
                 // A view-once sticker's bytes are sealed
@@ -589,8 +593,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
             // not apply here: it re-requests an upload
             // for a message, and this command names no
             // message.
-            let ctx.client = ctx.client.clone();
-            let ctx.events = ctx.events.clone();
+            let client = ctx.client.clone();
+            let events = ctx.events.clone();
             tokio::spawn(async move {
                 match super::super::util::fetch_sticker_by_ref(&ctx.client, &sticker_ref).await {
                     Ok(bytes) => {
@@ -607,8 +611,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
             // docs). Runs as its own task: the lookup and
             // the CDN download take network time, and the
             // dispatch loop must not wait behind them.
-            let ctx.client = ctx.client.clone();
-            let ctx.events = ctx.events.clone();
+            let client = ctx.client.clone();
+            let events = ctx.events.clone();
             tokio::spawn(async move {
                 use super::super::profile::AvatarOutcome;
                 match super::super::profile::fetch_avatar(&ctx.client, &jid, community).await {

@@ -86,8 +86,8 @@ pub(super) async fn try_handle_history_page(ctx: &mut super::session::SessionCtx
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
                         .insert(session_id.clone(), chat_jid.clone());
-                    let ctx.client = ctx.client.clone();
-                    let ctx.events = ctx.events.clone();
+                    let client = ctx.client.clone();
+                    let events = ctx.events.clone();
                     let pending = ctx.pending_history.clone();
                     tokio::spawn(async move {
                         let sent = ctx.client
@@ -147,3 +147,5 @@ pub(super) async fn try_handle_history_page(ctx: &mut super::session::SessionCtx
     }
     Ok(())
 }
+
+use super::session::{HISTORY_FETCH_TIMEOUT, HISTORY_PAGE_SIZE};

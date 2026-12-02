@@ -1010,8 +1010,8 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
             // Group picture write (see the command's
             // docs). Runs as its own task like the other
             // picture operations.
-            let ctx.client = ctx.client.clone();
-            let ctx.events = ctx.events.clone();
+            let client = ctx.client.clone();
+            let events = ctx.events.clone();
             tokio::spawn(async move {
                 match super::profile::set_group_picture(&ctx.client, &chat_jid, image).await {
                     Ok(()) => {
@@ -1089,3 +1089,5 @@ async fn emit_group_members(
         own_label,
     });
 }
+
+use super::session::SessionCtx;

@@ -76,7 +76,7 @@ pub(super) async fn try_handle_core(ctx: &mut super::SessionCtx<'_>, cmd: Backen
             // event answers it. An unusable address is
             // dropped silently, like every warm failure.
             if let Ok(jid) = chat_jid.parse::<Jid>() {
-                let ctx.client = ctx.client.clone();
+                let client = ctx.client.clone();
                 tokio::spawn(async move {
                     warm_chat_cache(&ctx.client, &jid).await;
                 });

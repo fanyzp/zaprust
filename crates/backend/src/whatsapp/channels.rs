@@ -557,3 +557,5 @@ pub(super) async fn try_handle_channels(ctx: &mut super::session::SessionCtx<'_>
     }
     Ok(())
 }
+
+use super::session::SessionCtx;

@@ -22,6 +22,12 @@ use whatsapp_rust::store::{SqliteDatabase, SqliteDatabaseConfig};
 
 use whatsapp_rust::wacore::types::events::Event;
 
+use super::heal_titles::{emit_mapping_learned, heal_titles_with_retry, heal_unresolved_titles, on_mapping_learned};
+use super::privacy::{emit_privacy_state_with_status, privacy_state_with_status};
+use super::send_queue::{
+    chat_send_target, execute_chat_send_guarded, fail_queued_sends, is_broadcast_list,
+    queued_send_identity, ChatSendQueues,
+};
 use crate::{
     BackendCommand, BackendConfig, BackendEvent, ChatAction, EventSink, LiveChat, LiveChatKind,
     ParticipantOp,

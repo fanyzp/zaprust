@@ -74,7 +74,7 @@ impl FavoriteActions {
 /// top of the panel draw and written by the sections
 /// See all pill and the full lists back button.
 pub(super) fn favorites_all_open(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_persisted::<bool>(egui::Id::unique("calls_favorites_all")).unwrap_or(false))
+    ctx.data_mut(|d| d.get_persisted::<bool>(egui::Id::unique("calls_favorites_all")).unwrap_or(false))
 }
 
 pub(super) fn set_favorites_all_open(ctx: &egui::Context, open: bool) {

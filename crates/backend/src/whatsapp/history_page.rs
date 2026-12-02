@@ -119,3 +119,5 @@ pub(super) async fn try_handle_history_page(ctx: &mut super::session::SessionCtx
 }
 
 use super::session::{HISTORY_FETCH_TIMEOUT, HISTORY_PAGE_SIZE};
+
+use super::util::error_words;

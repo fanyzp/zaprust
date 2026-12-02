@@ -4,7 +4,6 @@
 
 use crate::{BackendCommand, BackendEvent};
 
-#[cfg(feature = "calls")]
 use super::super::util::{download_proto, fetch_photo_by_ref, fetch_photo_bytes, fetch_video_file_by_ref, fetch_video_to_file, fetch_voice_by_ref, fetch_voice_bytes, lock_cache, proto_is_view_once};
 use super::VIEW_ONCE_UNAVAILABLE;
 use super::super::reupload::{retry_download_file, retry_fetch_bytes};

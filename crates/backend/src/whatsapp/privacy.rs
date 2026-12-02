@@ -291,3 +291,5 @@ pub(super) async fn try_handle_privacy(ctx: &mut super::session::SessionCtx<'_>,
     }
     Ok(())
 }
+
+use super::translate::privacy_map;

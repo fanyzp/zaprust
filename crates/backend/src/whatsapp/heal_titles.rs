@@ -246,3 +246,5 @@ pub(super) fn heal_titles_with_retry(
         }
     });
 }
+
+use super::translate::participant_name;

@@ -198,3 +198,5 @@ pub(super) async fn try_handle_status(ctx: &mut super::SessionCtx<'_>, cmd: Back
     }
     Ok(())
 }
+
+use super::super::send::{delete_status, post_media_status, post_text_status};

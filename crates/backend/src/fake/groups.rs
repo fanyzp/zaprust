@@ -78,7 +78,7 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                     .push(format!("create_group:{name}:{}", participants.len()));
             }
             ctx.group_counter += 1;
-            let new_jid = format!("200000000{ctx.group_counter}@g.us");
+            let new_jid = format!("200000000{}@g.us", ctx.group_counter);
             ctx.group_state.insert(
                 new_jid.clone(),
                 participants
@@ -205,7 +205,7 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                     ),
                 );
             }
-            if ctx.take_failure("AddGroupParticipantsWithHistory") {
+            if take_failure(&mut ctx.fail_next, "AddGroupParticipantsWithHistory") {
                 ctx.events.emit(BackendEvent::Error {
                     message: "That group change failed: connection lost".to_owned(),
                 });
@@ -267,7 +267,7 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("retry_history:{chat_jid}"));
             }
-            let report = if ctx.take_failure("RetryGroupHistoryShare") {
+            let report = if take_failure(&mut ctx.fail_next, "RetryGroupHistoryShare") {
                 // An injected failure changes no fake
                 // state, like a send that never reached a
                 // server: the prepared share survives and
@@ -300,7 +300,7 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("member_label:{chat_jid}:{label}"));
             }
-            if ctx.take_failure("SetOwnMemberLabel") {
+            if take_failure(&mut ctx.fail_next, "SetOwnMemberLabel") {
                 ctx.events.emit(BackendEvent::MemberLabelFailed {
                     chat_jid,
                     message: "Setting your member label failed: connection lost".to_owned(),
@@ -320,7 +320,7 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("report_to_admins:{chat_jid}:{message_id}"));
             }
-            if ctx.take_failure("ReportMessageToAdmins") {
+            if take_failure(&mut ctx.fail_next, "ReportMessageToAdmins") {
                 ctx.events.emit(BackendEvent::ReportToAdminsFailed {
                     chat_jid,
                     message_id,
@@ -342,7 +342,7 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("fetch_reported:{chat_jid}"));
             }
-            if ctx.take_failure("FetchReportedMessages") {
+            if take_failure(&mut ctx.fail_next, "FetchReportedMessages") {
                 ctx.events.emit(BackendEvent::ReportedMessagesFailed {
                     chat_jid,
                     message: "Loading the reported messages failed: connection lost"
@@ -363,7 +363,7 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                     ),
                 );
             }
-            if ctx.take_failure("SetGroupInfo") {
+            if take_failure(&mut ctx.fail_next, "SetGroupInfo") {
                 ctx.events.emit(BackendEvent::GroupInfoFailed {
                     chat_jid,
                     message: "Renaming the group failed: connection lost".to_owned(),
@@ -477,7 +477,7 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("leave_group:{chat_jid}"));
             }
-            if ctx.take_failure("LeaveGroup") {
+            if take_failure(&mut ctx.fail_next, "LeaveGroup") {
                 ctx.events.emit(BackendEvent::LeaveGroupFailed {
                     chat_jid,
                     message: "Leaving the group failed: connection lost".to_owned(),

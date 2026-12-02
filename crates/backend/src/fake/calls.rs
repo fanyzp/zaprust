@@ -433,7 +433,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
             }
             let mut state =
                 ctx.call_state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if ctx.take_failure("StartGroupCall") {
+            if take_failure(&mut ctx.fail_next, "StartGroupCall") {
                 ctx.events.emit(BackendEvent::Error {
                     message: "Starting the group call failed: connection lost".to_owned(),
                 });
@@ -466,7 +466,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("create_call_link:{video}"));
             }
-            if ctx.take_failure("CreateCallLink") {
+            if take_failure(&mut ctx.fail_next, "CreateCallLink") {
                 ctx.events.emit(BackendEvent::CallLinkFailed {
                     message: "Creating the call link failed: connection lost".to_owned(),
                 });
@@ -484,7 +484,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push("preview_call_link".to_owned());
             }
-            if ctx.take_failure("PreviewCallLink") {
+            if take_failure(&mut ctx.fail_next, "PreviewCallLink") {
                 ctx.events.emit(BackendEvent::CallLinkFailed {
                     message: "That call link could not be read: connection lost".to_owned(),
                 });
@@ -530,7 +530,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                     seconds: 0,
                     reason: None,
                 });
-                if ctx.take_failure("JoinCallLink") {
+                if take_failure(&mut ctx.fail_next, "JoinCallLink") {
                     ctx.events.emit(BackendEvent::CallChanged {
                         call_id,
                         chat_jid: String::new(),
@@ -572,7 +572,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("call_video:{on}"));
             }
-            if ctx.take_failure("SetCallVideo") {
+            if take_failure(&mut ctx.fail_next, "SetCallVideo") {
                 ctx.events.emit(BackendEvent::CallControlFailed {
                     control: crate::CallControl::Video,
                     message: "Starting video failed: connection lost".to_owned(),
@@ -608,7 +608,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("call_reaction:{emoji}"));
             }
-            if ctx.take_failure("SendCallReaction") {
+            if take_failure(&mut ctx.fail_next, "SendCallReaction") {
                 ctx.events.emit(BackendEvent::CallControlFailed {
                     control: crate::CallControl::Reaction,
                     message: "Sending the reaction failed: connection lost".to_owned(),
@@ -630,7 +630,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("call_hand:{raised}"));
             }
-            if ctx.take_failure("SetCallHandRaised") {
+            if take_failure(&mut ctx.fail_next, "SetCallHandRaised") {
                 ctx.events.emit(BackendEvent::CallControlFailed {
                     control: crate::CallControl::Hand,
                     message: "Raising your hand failed: connection lost".to_owned(),
@@ -652,7 +652,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("call_invite:{jid}"));
             }
-            if ctx.take_failure("InviteCallParticipant") {
+            if take_failure(&mut ctx.fail_next, "InviteCallParticipant") {
                 ctx.events.emit(BackendEvent::CallControlFailed {
                     control: crate::CallControl::Invite,
                     message: "Inviting them failed: connection lost".to_owned(),
@@ -686,7 +686,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("call_admit:{jid}"));
             }
-            if ctx.take_failure("AdmitWaitingUser") {
+            if take_failure(&mut ctx.fail_next, "AdmitWaitingUser") {
                 ctx.events.emit(BackendEvent::CallControlFailed {
                     control: crate::CallControl::WaitingAdmit,
                     message: "Letting them in failed: connection lost".to_owned(),
@@ -725,7 +725,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("call_deny:{jid}"));
             }
-            if ctx.take_failure("DenyWaitingUser") {
+            if take_failure(&mut ctx.fail_next, "DenyWaitingUser") {
                 ctx.events.emit(BackendEvent::CallControlFailed {
                     control: crate::CallControl::WaitingAdmit,
                     message: "Refusing them failed: connection lost".to_owned(),
@@ -756,7 +756,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("call_approval:{enabled}"));
             }
-            if ctx.take_failure("SetCallApproval") {
+            if take_failure(&mut ctx.fail_next, "SetCallApproval") {
                 ctx.events.emit(BackendEvent::CallControlFailed {
                     control: crate::CallControl::Approval,
                     message: "Changing the waiting room failed: connection lost".to_owned(),
@@ -862,7 +862,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("call_muted:{muted}"));
             }
-            if ctx.take_failure("SetCallMuted") {
+            if take_failure(&mut ctx.fail_next, "SetCallMuted") {
                 ctx.events.emit(BackendEvent::CallAudioFailed {
                     control: crate::CallAudioControl::Mute,
                     message: "Setting mute failed: connection lost".to_owned(),
@@ -889,7 +889,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("call_speaker:{speaker}"));
             }
-            if ctx.take_failure("SetCallSpeaker") {
+            if take_failure(&mut ctx.fail_next, "SetCallSpeaker") {
                 ctx.events.emit(BackendEvent::CallAudioFailed {
                     control: crate::CallAudioControl::Speaker,
                     message: "Setting speaker failed: connection lost".to_owned(),

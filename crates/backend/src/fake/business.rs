@@ -267,7 +267,7 @@ pub(super) fn merge_business_update(
 pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::FetchBusinessProfile { chat_jid } => {
-            if ctx.take_failure("FetchBusinessProfile") {
+            if take_failure(&mut ctx.fail_next, "FetchBusinessProfile") {
                 ctx.events.emit(BackendEvent::BusinessProfileFetchFailed {
                     chat_jid,
                     message: "Could not load the business profile: connection lost"
@@ -283,7 +283,7 @@ pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::FetchCatalog { chat_jid, after } => {
-            if ctx.take_failure("FetchCatalog") {
+            if take_failure(&mut ctx.fail_next, "FetchCatalog") {
                 ctx.events.emit(BackendEvent::CatalogFetchFailed {
                     chat_jid,
                     message: "Could not load the catalog: connection lost".to_owned(),
@@ -304,7 +304,7 @@ pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::FetchCollections { chat_jid } => {
-            if ctx.take_failure("FetchCollections") {
+            if take_failure(&mut ctx.fail_next, "FetchCollections") {
                 ctx.events.emit(BackendEvent::CollectionsFetchFailed {
                     chat_jid,
                     message: "Could not load the collections: connection lost".to_owned(),
@@ -328,7 +328,7 @@ pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::FetchOrderDetails { chat_jid, order_id, token } => {
-            if ctx.take_failure("FetchOrderDetails") {
+            if take_failure(&mut ctx.fail_next, "FetchOrderDetails") {
                 ctx.events.emit(BackendEvent::OrderDetailsFetchFailed {
                     chat_jid,
                     order_id,
@@ -352,7 +352,7 @@ pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::FetchOwnBusinessProfile => {
-            if ctx.take_failure("FetchOwnBusinessProfile") {
+            if take_failure(&mut ctx.fail_next, "FetchOwnBusinessProfile") {
                 ctx.events.emit(BackendEvent::OwnBusinessProfileFetchFailed {
                     message: "Could not load the business profile: connection lost"
                         .to_owned(),
@@ -364,7 +364,7 @@ pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::UpdateOwnBusinessProfile { update } => {
-            if ctx.take_failure("UpdateOwnBusinessProfile") {
+            if take_failure(&mut ctx.fail_next, "UpdateOwnBusinessProfile") {
                 ctx.events.emit(BackendEvent::OwnBusinessProfileSaveFailed {
                     message: "Business profile change failed: connection lost".to_owned(),
                 });
@@ -376,7 +376,7 @@ pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::SaveLabel { label_id, name, color } => {
-            if ctx.take_failure("SaveLabel") {
+            if take_failure(&mut ctx.fail_next, "SaveLabel") {
                 ctx.events.emit(BackendEvent::LabelActionFailed {
                     action: crate::LabelAction::Save { label_id, name, color },
                     message: "Label change failed: connection lost".to_owned(),
@@ -392,7 +392,7 @@ pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::DeleteLabel { label_id } => {
-            if ctx.take_failure("DeleteLabel") {
+            if take_failure(&mut ctx.fail_next, "DeleteLabel") {
                 ctx.events.emit(BackendEvent::LabelDeleteFailed {
                     label_id,
                     message: "Deleting the label failed: connection lost".to_owned(),
@@ -402,7 +402,7 @@ pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::SetChatLabel { label_id, chat_jid, labeled } => {
-            if ctx.take_failure("SetChatLabel") {
+            if take_failure(&mut ctx.fail_next, "SetChatLabel") {
                 ctx.events.emit(BackendEvent::LabelActionFailed {
                     action: crate::LabelAction::SetChat { label_id, chat_jid, labeled },
                     message: "Label change failed: connection lost".to_owned(),
@@ -412,7 +412,7 @@ pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::SetMessageLabel { label_id, chat_jid, message_id, labeled } => {
-            if ctx.take_failure("SetMessageLabel") {
+            if take_failure(&mut ctx.fail_next, "SetMessageLabel") {
                 ctx.events.emit(BackendEvent::LabelActionFailed {
                     action: crate::LabelAction::SetMessage {
                         label_id,
@@ -432,7 +432,7 @@ pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::SaveQuickReply { id, shortcut, message, keywords, count } => {
-            if ctx.take_failure("SaveQuickReply") {
+            if take_failure(&mut ctx.fail_next, "SaveQuickReply") {
                 ctx.events.emit(BackendEvent::QuickReplyFailed {
                     id,
                     message: "Quick reply change failed: connection lost".to_owned(),
@@ -449,7 +449,7 @@ pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::DeleteQuickReply { id } => {
-            if ctx.take_failure("DeleteQuickReply") {
+            if take_failure(&mut ctx.fail_next, "DeleteQuickReply") {
                 ctx.events.emit(BackendEvent::QuickReplyDeleteFailed {
                     id,
                     message: "Deleting the quick reply failed: connection lost".to_owned(),

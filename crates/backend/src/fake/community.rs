@@ -21,7 +21,7 @@ pub(super) fn try_handle_community(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -
                     .push(format!("create_community:{name}"));
             }
             ctx.community_counter += 1;
-            let new_jid = format!("300000000{ctx.community_counter}@g.us");
+            let new_jid = format!("300000000{}@g.us", ctx.community_counter);
             ctx.events.emit(BackendEvent::CommunityCreated { jid: new_jid, name });
         }
         BackendCommand::LinkCommunityGroups { community_jid, group_jids } => {
@@ -102,7 +102,7 @@ pub(super) fn try_handle_community(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -
                     .push(format!("create_community_subgroup:{community_jid}:{name}"));
             }
             ctx.subgroup_counter += 1;
-            let new_jid = format!("400000000{ctx.subgroup_counter}@g.us");
+            let new_jid = format!("400000000{}@g.us", ctx.subgroup_counter);
             let group = LiveChat {
                 jid: new_jid.clone(),
                 title: name.clone(),

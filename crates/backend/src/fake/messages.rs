@@ -1871,7 +1871,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             // way the real backend sends under it: the
             // confirmation and the echo carry the supplied
             // ID, so the app's binding path is the real one.
-            let id = send_id.unwrap_or_else(|| format!("fake-sent-{ctx.sent_counter}"));
+            let id = send_id.unwrap_or_else(|| format!("fake-sent-{}"), ctx.sent_counter);
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
             let mut echo = LiveMessage::text(
                 id.clone(),
@@ -1905,7 +1905,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 // incoming ephemeral message would.
                 let reply_timer = ctx.chat_state.get(&chat_jid).map_or(0, |c| c.ephemeral_secs);
                 let mut reply = LiveMessage::text(
-                    format!("fake-reply-{ctx.sent_counter}"),
+                    format!("fake-reply-{}", ctx.sent_counter),
                     chat_jid,
                     Some("Sarah Miller".to_owned()),
                     "Received!",
@@ -1935,7 +1935,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
             let send_id =
                 send_id.unwrap_or_else(|| format!("fake-sent-{}", ctx.sent_counter + 1));
-            if ctx.take_failure("SendInteractiveResponse") {
+            if take_failure(&mut ctx.fail_next, "SendInteractiveResponse") {
                 // The real backend answers a failed send
                 // with the structured event, never a
                 // worded Error, so the fake does the same.
@@ -1974,7 +1974,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::SetDisappearingTimer { chat_jid, duration_secs } => {
-            if ctx.take_failure("SetDisappearingTimer") {
+            if take_failure(&mut ctx.fail_next, "SetDisappearingTimer") {
                 ctx.events.emit(BackendEvent::DisappearingTimerFailed {
                     chat_jid,
                     message: "Changing disappearing messages failed: connection lost"
@@ -2011,7 +2011,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 return Ok(ArmFlow::Continue);
             }
             ctx.sent_counter += 1;
-            let id = send_id.unwrap_or_else(|| format!("fake-media-{ctx.sent_counter}"));
+            let id = send_id.unwrap_or_else(|| format!("fake-media-{}"), ctx.sent_counter);
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
             let label = match kind {
                 crate::MediaKind::Photo => "[photo]",
@@ -2071,7 +2071,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .push(format!("send_location:{chat_jid}:{latitude}:{longitude}"));
             }
             ctx.sent_counter += 1;
-            let id = send_id.unwrap_or_else(|| format!("fake-location-{ctx.sent_counter}"));
+            let id = send_id.unwrap_or_else(|| format!("fake-location-{}"), ctx.sent_counter);
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
             let label = if name.is_empty() { "Location".to_owned() } else { name.clone() };
             let mut msg =
@@ -2107,7 +2107,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
         } => {
             ctx.sent_counter += 1;
             let mut msg = LiveMessage::text(
-                format!("fake-event-sent-{ctx.sent_counter}"),
+                format!("fake-event-sent-{}", ctx.sent_counter),
                 chat_jid,
                 None,
                 name.clone(),
@@ -2159,7 +2159,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             // stays coherent. An unknown event answers with
             // the honest failure, like the real backend does
             // when an event's secret never reached the device.
-            if ctx.take_failure("RespondEvent") {
+            if take_failure(&mut ctx.fail_next, "RespondEvent") {
                 ctx.events.emit(BackendEvent::EventRespondFailed {
                     chat_jid,
                     message_id,
@@ -2205,7 +2205,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             // cancellation is the same shape with the flag
             // set), and the fake's stored event takes the
             // same fields so its model stays coherent.
-            if ctx.take_failure("EditEvent") {
+            if take_failure(&mut ctx.fail_next, "EditEvent") {
                 ctx.events.emit(BackendEvent::EventEditFailed {
                     chat_jid,
                     message_id,
@@ -2259,7 +2259,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::React { chat_jid, message_id, emoji, .. } => {
-            if ctx.take_failure("React") {
+            if take_failure(&mut ctx.fail_next, "React") {
                 ctx.events.emit(BackendEvent::ReactionFailed {
                     chat_jid,
                     message_id,
@@ -2347,7 +2347,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::EditMessage { chat_jid, message_id, new_body } => {
-            if ctx.take_failure("EditMessage") {
+            if take_failure(&mut ctx.fail_next, "EditMessage") {
                 ctx.events.emit(BackendEvent::EditMessageFailed {
                     chat_jid,
                     message_id,
@@ -2358,7 +2358,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::RevokeMessage { chat_jid, message_id, .. } => {
-            if ctx.take_failure("RevokeMessage") {
+            if take_failure(&mut ctx.fail_next, "RevokeMessage") {
                 ctx.events.emit(BackendEvent::RevokeMessageFailed {
                     chat_jid,
                     message_id,
@@ -2374,7 +2374,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("delete_for_me:{chat_jid}:{message_id}"));
             }
-            if ctx.take_failure("DeleteMessageForMe") {
+            if take_failure(&mut ctx.fail_next, "DeleteMessageForMe") {
                 ctx.events.emit(BackendEvent::DeleteForMeFailed {
                     chat_jid,
                     message_id,
@@ -2407,7 +2407,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("clear_chat:{chat_jid}:{keep_starred}"));
             }
-            if ctx.take_failure("ClearChat") {
+            if take_failure(&mut ctx.fail_next, "ClearChat") {
                 ctx.events.emit(BackendEvent::ClearChatFailed {
                     chat_jid,
                     message: "Clearing the chat failed: connection lost".to_owned(),
@@ -2429,7 +2429,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("delete_chat:{chat_jid}"));
             }
-            if ctx.take_failure("DeleteChat") {
+            if take_failure(&mut ctx.fail_next, "DeleteChat") {
                 ctx.events.emit(BackendEvent::DeleteChatFailed {
                     chat_jid,
                     message: "Deleting the chat failed: connection lost".to_owned(),
@@ -2446,7 +2446,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("mark_unread:{chat_jid}"));
             }
-            if ctx.take_failure("MarkChatUnread") {
+            if take_failure(&mut ctx.fail_next, "MarkChatUnread") {
                 ctx.events.emit(BackendEvent::MarkUnreadFailed {
                     chat_jid,
                     message: "Marking the chat as unread failed: connection lost"
@@ -2464,7 +2464,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("mark_read:{chat_jid}"));
             }
-            if ctx.take_failure("MarkChatRead") {
+            if take_failure(&mut ctx.fail_next, "MarkChatRead") {
                 ctx.events.emit(BackendEvent::MarkReadFailed {
                     chat_jid,
                     message: "Marking the chat as read failed: connection lost".to_owned(),
@@ -2482,7 +2482,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .push(format!("send_contact:{chat_jid}:{phone}"));
             }
             ctx.sent_counter += 1;
-            let id = send_id.unwrap_or_else(|| format!("fake-sent-{ctx.sent_counter}"));
+            let id = send_id.unwrap_or_else(|| format!("fake-sent-{}"), ctx.sent_counter);
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
             let mut echo = LiveMessage {
                 kind: crate::LiveMessageKind::Contact { name: name.clone(), phone },
@@ -2528,7 +2528,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 }),
                 Some(mut msg) => {
                     ctx.sent_counter += 1;
-                    msg.id = format!("fake-fwd-{ctx.sent_counter}");
+                    msg.id = format!("fake-fwd-{}", ctx.sent_counter);
                     msg.chat_jid = to_chat_jid;
                     msg.from_me = true;
                     msg.sender = None;
@@ -2550,7 +2550,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("star:{chat_jid}:{message_id}:{star}"));
             }
-            if ctx.take_failure("StarMessage") {
+            if take_failure(&mut ctx.fail_next, "StarMessage") {
                 ctx.events.emit(BackendEvent::StarFailed {
                     chat_jid,
                     message_id,
@@ -2585,7 +2585,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("pin_message:{chat_jid}:{message_id}:{pin}"));
             }
-            if ctx.take_failure("PinMessage") {
+            if take_failure(&mut ctx.fail_next, "PinMessage") {
                 ctx.events.emit(BackendEvent::PinFailed {
                     chat_jid,
                     message_id,
@@ -2613,7 +2613,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("chat_action:{chat_jid}:{action:?}"));
             }
-            if ctx.take_failure("ChatAction") {
+            if take_failure(&mut ctx.fail_next, "ChatAction") {
                 ctx.events.emit(BackendEvent::ChatActionFailed {
                     chat_jid,
                     action,
@@ -2684,7 +2684,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("block:{chat_jid}:{block}"));
             }
-            if ctx.take_failure("BlockContact") {
+            if take_failure(&mut ctx.fail_next, "BlockContact") {
                 ctx.events.emit(BackendEvent::BlockFailed {
                     chat_jid,
                     message: "Blocking failed: connection lost".to_owned(),
@@ -2886,7 +2886,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("fetch_older:{chat_jid}:{oldest_message_id}"));
             }
-            if ctx.take_failure("FetchOlderMessages") {
+            if take_failure(&mut ctx.fail_next, "FetchOlderMessages") {
                 ctx.events.emit(BackendEvent::HistoryFetchFailed {
                     chat_jid,
                     message: "Loading older messages failed: connection lost".to_owned(),

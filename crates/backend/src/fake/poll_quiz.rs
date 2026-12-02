@@ -17,7 +17,7 @@ pub(super) fn try_handle_poll_quiz(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -
         BackendCommand::CreatePoll { chat_jid, question, options, multiple } => {
             ctx.sent_counter += 1;
             let mut msg = LiveMessage::text(
-                format!("fake-poll-sent-{ctx.sent_counter}"),
+                format!("fake-poll-sent-{}", ctx.sent_counter),
                 chat_jid,
                 None,
                 question.clone(),
@@ -58,7 +58,7 @@ pub(super) fn try_handle_poll_quiz(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -
             // An unknown poll answers with the honest
             // failure, like the real backend does when a
             // poll's secret never reached the device.
-            if ctx.take_failure("VotePoll") {
+            if take_failure(&mut ctx.fail_next, "VotePoll") {
                 ctx.events.emit(BackendEvent::PollVoteFailed {
                     chat_jid,
                     message_id,

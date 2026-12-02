@@ -115,13 +115,13 @@ pub(super) fn try_handle_status(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                 ctx.events.emit(BackendEvent::StatusPostFailed {
                     message: "There is nobody to post that status to.".to_owned(),
                 });
-            } else if ctx.take_failure("PostTextStatus") {
+            } else if take_failure(&mut ctx.fail_next, "PostTextStatus") {
                 ctx.events.emit(BackendEvent::StatusPostFailed {
                     message: "Posting the status failed: connection lost".to_owned(),
                 });
             } else {
                 ctx.status_counter += 1;
-                let message_id = format!("fake-status-post-{ctx.status_counter}");
+                let message_id = format!("fake-status-post-{}", ctx.status_counter);
                 ctx.events.emit(BackendEvent::StatusPosted {
                     text: text.clone(),
                     message_id: message_id.clone(),
@@ -192,14 +192,14 @@ pub(super) fn try_handle_status(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                 ctx.events.emit(BackendEvent::StatusPostFailed {
                     message: "There is nobody to post that status to.".to_owned(),
                 });
-            } else if ctx.take_failure("PostMediaStatus") {
+            } else if take_failure(&mut ctx.fail_next, "PostMediaStatus") {
                 ctx.events.emit(BackendEvent::StatusPostFailed {
                     message: "Posting the status failed: connection lost".to_owned(),
                 });
             } else {
                 ctx.status_counter += 1;
                 let status = LiveStatus {
-                    id: format!("fake-status-post-{ctx.status_counter}"),
+                    id: format!("fake-status-post-{}", ctx.status_counter),
                     author_jid: FAKE_OWN_JID.to_owned(),
                     author_name: None,
                     body: caption.clone(),
@@ -257,7 +257,7 @@ pub(super) fn try_handle_status(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                     message_id,
                     message: "There is nobody to send that delete to.".to_owned(),
                 });
-            } else if ctx.take_failure("DeleteStatus") {
+            } else if take_failure(&mut ctx.fail_next, "DeleteStatus") {
                 ctx.events.emit(BackendEvent::StatusDeleteFailed {
                     message_id,
                     message: "Deleting the status failed: connection lost".to_owned(),

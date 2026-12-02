@@ -168,7 +168,7 @@ pub fn scripted_channel_history() -> Vec<LiveMessage> {
 pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::FetchChannels => {
-            if ctx.take_failure("FetchChannels") {
+            if take_failure(&mut ctx.fail_next, "FetchChannels") {
                 ctx.events.emit(BackendEvent::ChannelsListFailed {
                     message: "Loading the channel list failed: connection lost".to_owned(),
                 });
@@ -194,7 +194,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             } else {
                 None
             };
-            if ctx.take_failure("LookupChannel") {
+            if take_failure(&mut ctx.fail_next, "LookupChannel") {
                 ctx.events.emit(BackendEvent::ChannelLookupFailed {
                     message: "No channel was found for that link: connection lost"
                         .to_owned(),
@@ -213,7 +213,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("follow_channel:{jid}"));
             }
-            if ctx.take_failure("FollowChannel") {
+            if take_failure(&mut ctx.fail_next, "FollowChannel") {
                 ctx.events.emit(BackendEvent::ChannelFollowFailed {
                     jid: jid.clone(),
                     message: "Following the channel failed: connection lost".to_owned(),
@@ -258,7 +258,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::UnfollowChannel { jid } => {
-            if ctx.take_failure("UnfollowChannel") {
+            if take_failure(&mut ctx.fail_next, "UnfollowChannel") {
                 ctx.events.emit(BackendEvent::ChannelUnfollowFailed {
                     jid: jid.clone(),
                     message: "Unfollowing the channel failed: connection lost".to_owned(),
@@ -283,7 +283,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 ctx.events.emit(BackendEvent::ChannelCreateFailed {
                     message: "A channel needs a name.".to_owned(),
                 });
-            } else if ctx.take_failure("CreateChannel") {
+            } else if take_failure(&mut ctx.fail_next, "CreateChannel") {
                 ctx.events.emit(BackendEvent::ChannelCreateFailed {
                     message: "Creating the channel failed: connection lost".to_owned(),
                 });
@@ -327,7 +327,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::FetchChannelHistory { jid, count, before } => {
-            if ctx.take_failure("FetchChannelHistory") {
+            if take_failure(&mut ctx.fail_next, "FetchChannelHistory") {
                 ctx.events.emit(BackendEvent::ChannelHistoryFailed {
                     jid: jid.clone(),
                     message: "Loading the channel's updates failed: connection lost"
@@ -368,7 +368,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 .iter()
                 .find(|(_, m)| m.chat_jid == jid && m.server_id == Some(server_id))
                 .map(|(k, _)| k.clone());
-            if ctx.take_failure("ReactToChannelUpdate") {
+            if take_failure(&mut ctx.fail_next, "ReactToChannelUpdate") {
                 ctx.events.emit(BackendEvent::ChannelReactionFailed {
                     jid: jid.clone(),
                     server_id,
@@ -399,7 +399,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 .iter()
                 .find(|c| c.jid == jid)
                 .is_some_and(|c| c.role.can_post());
-            if ctx.take_failure("CreateChannelPoll") {
+            if take_failure(&mut ctx.fail_next, "CreateChannelPoll") {
                 ctx.events.emit(BackendEvent::ChannelPollFailed {
                     jid: jid.clone(),
                     message: "Posting the poll failed: connection lost".to_owned(),
@@ -445,7 +445,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 .iter()
                 .find(|(_, m)| m.chat_jid == jid && m.server_id == Some(server_id))
                 .map(|(k, _)| k.clone());
-            if ctx.take_failure("VoteChannelPoll") {
+            if take_failure(&mut ctx.fail_next, "VoteChannelPoll") {
                 ctx.events.emit(BackendEvent::ChannelPollVoteFailed {
                     jid: jid.clone(),
                     server_id,
@@ -509,7 +509,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
         }
         BackendCommand::EditChannelUpdate { jid, message_id, text } => {
             let key = (jid.clone(), message_id.clone());
-            if ctx.take_failure("EditChannelUpdate") {
+            if take_failure(&mut ctx.fail_next, "EditChannelUpdate") {
                 ctx.events.emit(BackendEvent::ChannelUpdateEditFailed {
                     jid: jid.clone(),
                     message_id: message_id.clone(),
@@ -539,7 +539,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
         }
         BackendCommand::RevokeChannelUpdate { jid, message_id } => {
             let key = (jid.clone(), message_id.clone());
-            if ctx.take_failure("RevokeChannelUpdate") {
+            if take_failure(&mut ctx.fail_next, "RevokeChannelUpdate") {
                 ctx.events.emit(BackendEvent::ChannelUpdateRevokeFailed {
                     jid: jid.clone(),
                     message_id: message_id.clone(),
@@ -572,7 +572,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                         None
                     }
                 });
-            if ctx.take_failure("FetchChannelInfo") {
+            if take_failure(&mut ctx.fail_next, "FetchChannelInfo") {
                 ctx.events.emit(BackendEvent::ChannelInfoFailed {
                     jid: jid.clone(),
                     message: "Loading the channel info failed: connection lost".to_owned(),
@@ -601,7 +601,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::SetChannelMuted { jid, muted } => {
-            if ctx.take_failure("SetChannelMuted") {
+            if take_failure(&mut ctx.fail_next, "SetChannelMuted") {
                 ctx.events.emit(BackendEvent::ChannelMuteFailed {
                     jid: jid.clone(),
                     message: "Changing the mute setting failed: connection lost".to_owned(),

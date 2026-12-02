@@ -377,17 +377,17 @@ pub(super) struct FakeCtx<'a> {
     pub(super) script_started: bool,
 }
 
-impl FakeCtx<'_> {
-    /// One-shot failure injection, by command kind name: true
-    /// when this command's kind was seeded to fail once.
-    pub(super) fn take_failure(&mut self, kind: &'static str) -> bool {
-        match self.fail_next.iter().position(|name| *name == kind) {
-            Some(pos) => {
-                self.fail_next.remove(pos);
-                true
-            }
-            None => false,
+/// One-shot failure injection, by command kind name: true when
+/// this command's kind was seeded to fail once. A free function
+/// over the list alone, so handlers can call it while other
+/// context fields are borrowed.
+pub(super) fn take_failure(fail_next: &mut Vec<&'static str>, kind: &'static str) -> bool {
+    match fail_next.iter().position(|name| *name == kind) {
+        Some(pos) => {
+            fail_next.remove(pos);
+            true
         }
+        None => false,
     }
 }
 

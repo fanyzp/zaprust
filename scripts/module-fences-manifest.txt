@@ -532,6 +532,7 @@ statefield SettingsState settings_highlight
 statefield SettingsState settings_search
 statefield SettingsState settings_tab
 statefield SettingsState spell_check
+statefield SettingsState spell_dict_expanded
 statefield SettingsState spell_checker
 statefield SettingsState spell_names_chat
 statefield SettingsState spell_personal

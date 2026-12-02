@@ -171,26 +171,33 @@ impl App {
                     .inner_margin(Margin::symmetric(28, SP_SECTION as i8)),
             )
             .show(root, |ui| {
-                ui.horizontal(|ui| {
-                    if crate::widgets::icon_button(
-                        ui,
-                        t,
-                        crate::icons::Icon::ChevronLeft,
-                        32.0,
-                        &crate::i18n::t("common.back"),
-                        None,
-                    )
-                    .clicked()
-                    {
-                        self.shell.settings_page_open = false;
-                    }
-                    ui.add_space(SP_1);
-                    ui.label(
-                        RichText::new(tab_label(self.settings.settings_tab))
-                            .font(crate::theme::semibold(19.0)),
-                    );
-                });
-                ui.add_space(SP_3_5);
+                // The Chats page draws its own native header
+                // (back arrow plus "Chat", whose back step is
+                // App::chats_back), so the shared single-pane
+                // header would double it; every other page
+                // keeps the shared header.
+                if self.settings.settings_tab != "Chats" {
+                    ui.horizontal(|ui| {
+                        if crate::widgets::icon_button(
+                            ui,
+                            t,
+                            crate::icons::Icon::ChevronLeft,
+                            32.0,
+                            &crate::i18n::t("common.back"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            self.shell.settings_page_open = false;
+                        }
+                        ui.add_space(SP_1);
+                        ui.label(
+                            RichText::new(tab_label(self.settings.settings_tab))
+                                .font(crate::theme::semibold(19.0)),
+                        );
+                    });
+                    ui.add_space(SP_3_5);
+                }
                 self.settings_page(ui, t);
             });
     }

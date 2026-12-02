@@ -32,6 +32,11 @@ pub(crate) struct SettingsState {
     /// comma-separated line; parsed into `spell_personal`
     /// whenever it changes.
     pub(crate) spell_personal_text: String,
+    /// Whether the personal dictionary editor is expanded
+    /// under the Chat settings spell check row. Transient
+    /// panel state, collapsed by default so the panel's
+    /// four toggle rows stay contiguous; not persisted.
+    pub(crate) spell_dict_expanded: bool,
     /// The built spell checker, lazily constructed on first
     /// composer use (the dictionaries parse once per run).
     pub(crate) spell_checker: Option<crate::spell::SpellChecker>,

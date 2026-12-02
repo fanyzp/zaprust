@@ -2305,8 +2305,7 @@ impl App {
             (chats, conversation)
         };
 
-        // The initially open chat (id 1) gets its unread divider
-        // snapshot right away, like any chat opened later.
+        // The initially open chat (id 1) gets its unread divider snapshot, like any chat opened later.
         let initial_divider = unread_divider_for(
             chats.iter().find(|c| c.id == 1).map_or(0, |c| c.unread),
             &conversation,
@@ -2320,6 +2319,7 @@ impl App {
                 spell_check: true,
                 spell_personal: Vec::new(),
                 spell_personal_text: String::new(),
+                spell_dict_expanded: false,
                 spell_checker: None,
                 spell_names_chat: None,
                 replace_emoticons: true,

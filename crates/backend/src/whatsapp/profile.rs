@@ -529,3 +529,118 @@ mod tests {
         assert_eq!(download_picture("not a url"), None);
     }
 }
+
+pub(super) async fn try_handle_profile(ctx: &mut super::session::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
+    match cmd {
+        BackendCommand::FetchVerifiedName { jid } => {
+            // Verified-name lookup (see the command's
+            // docs). Runs as its own task like the avatar
+            // lookup; a transport failure emits nothing,
+            // so the app's ask stays retryable.
+            let ctx.client = ctx.client.clone();
+            let ctx.events = ctx.events.clone();
+            tokio::spawn(async move {
+                let parsed = jid.parse::<Jid>();
+                let answer = match &parsed {
+                    Ok(parsed_jid) => {
+                        super::profile::fetch_verified_name(&ctx.client, parsed_jid).await
+                    }
+                    Err(_) => Some(None),
+                };
+                if let Some(name) = answer {
+                    ctx.events.emit(BackendEvent::VerifiedNameResult { jid, name });
+                }
+            });
+        }
+        BackendCommand::ResolveTitles { jids } => {
+            heal_titles_with_retry(
+                ctx.client.clone(),
+                ctx.events.clone(),
+                jids,
+                ctx.identities.clone(),
+            );
+        }
+        BackendCommand::LookupContact { phone } => {
+            // Number lookup (see the command's docs).
+            // Runs as its own task: the usync round trip
+            // takes network time.
+            let ctx.client = ctx.client.clone();
+            let ctx.events = ctx.events.clone();
+            tokio::spawn(async move {
+                use super::profile::ContactOutcome;
+                match crate::phone_digits(&phone) {
+                    None => ctx.events.emit(BackendEvent::ContactLookupFailed {
+                        phone,
+                        message: "That does not look like a phone number: \
+                                  use the full international format, digits only."
+                            .to_owned(),
+                    }),
+                    Some(digits) => {
+                        match super::profile::lookup_contact(&ctx.client, &digits).await {
+                            ContactOutcome::Resolved { chat, alt_jid } => {
+                                ctx.events
+                                    .emit(BackendEvent::ContactResolved { chat, alt_jid });
+                            }
+                            ContactOutcome::NotFound => {
+                                ctx.events.emit(BackendEvent::ContactNotFound { phone });
+                            }
+                            ContactOutcome::Failed(message) => {
+                                ctx.events.emit(BackendEvent::ContactLookupFailed {
+                                    phone,
+                                    message,
+                                });
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        BackendCommand::SaveContact {
+            phone,
+            full_name,
+            first_name,
+            save_on_primary,
+            request_id,
+        } => {
+            // Contact save (see the command's docs): the
+            // command joins the ordered save queue (see
+            // its setup above), whose single drain task
+            // runs the app-state round trip and emits
+            // the outcome.
+            let _ =
+                ctx.save_tx.send((phone, full_name, first_name, save_on_primary, request_id));
+        }
+        BackendCommand::FetchOwnProfile => {
+            // Answered by a fresh read-back on the profile
+            // fetch slot, so a fetch already in flight from
+            // the connect is replaced rather than doubled.
+            let sink_profile = ctx.events.clone();
+            let client_profile = ctx.client.clone();
+            spawn_latest(&own_profile_fetch, async move {
+                let profile = super::profile::fetch_own_profile(&client_profile).await;
+                sink_profile.emit(BackendEvent::OwnProfile(profile));
+            });
+        }
+        BackendCommand::UpdateOwnProfile { name, about, photo } => {
+            // Applied inline, like SetPrivacy: one save is
+            // one outcome. Either way the profile is read
+            // back afterwards, so the editor reconciles
+            // with the state the server actually kept; a
+            // failure is reported first, in user words.
+            match super::profile::update_own_profile(&ctx.client, name, about, photo).await {
+                Ok(()) => {}
+                Err(message) => {
+                    ctx.events.emit(BackendEvent::OwnProfileSaveFailed { message });
+                }
+            }
+            let profile = super::profile::fetch_own_profile(&ctx.client).await;
+            ctx.events.emit(BackendEvent::OwnProfile(profile));
+        }
+        BackendCommand::FetchContactAbout { chat_jid } => {
+            let about = super::profile::fetch_contact_about(&ctx.client, &chat_jid).await;
+            ctx.events.emit(BackendEvent::ContactAbout { chat_jid, about });
+        }
+        _ => return Err(cmd),
+    }
+    Ok(())
+}

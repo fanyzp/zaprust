@@ -19,6 +19,15 @@ use crate::{Backend, BackendCommand, BackendConfig, EventSink};
 use session::run_async;
 
 mod business;
+mod community;
+mod contact_ops;
+mod heal_titles;
+mod history_page;
+mod privacy;
+mod reupload;
+mod send_queue;
+mod session_helpers;
+mod status_privacy;
 mod calls;
 mod channels;
 mod groups;

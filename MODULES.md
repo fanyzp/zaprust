@@ -36,7 +36,7 @@ sees `App`, session state, or the backend.
 | Module | Owns (surface) | State partition | Gate command |
 |---|---|---|---|
 | `shell/` | rail, titlebar, layout (fixed list width, mobile mode), destination router, effect execution | `ShellState` | `cargo test -p app shell::` |
-| `chatlist/` | list header, filter chips, rows, archived row | `ChatListState` | `cargo test -p app chatlist::` |
+| `chatlist/` | list header, filter chips, rows, archived row | `ChatListState` | `cargo test -p app chat_list::` |
 | `conversation/` | message stream, `bubble/` (text, media, poll, voice, system), composer | `ConversationState` | `cargo test -p app conversation::` |
 | `panels/status.rs` | Status panel | `PanelState` | `cargo test -p app panels::` |
 | `panels/channels.rs` | Channels panel | `PanelState` | `cargo test -p app panels::` |
@@ -50,10 +50,14 @@ sees `App`, session state, or the backend.
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray.rs`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
 
 Until the split steps land, several modules still live in their
-pre-split files (`chat_list.rs`, `shell.rs`, `bubble.rs`,
-`updates.rs`, `live/events.rs`, `state.rs`); the migration sequence
-in the modularization spec moves them step by step. Ownership above
-already applies to those files by surface.
+pre-split files (`updates.rs`, `settings/mod.rs`, `community.rs`,
+`calls.rs`, `starred.rs`); the migration sequence in the
+modularization spec moves them step by step. Ownership above
+already applies to those files by surface. Step 6 landed
+`chatlist/` and `shell/` without `chatlist/archived.rs` (archived
+is a filter mode of the one list, drawn by the same row loop) and
+without `shell/effects.rs` (the Effect queue was deferred at
+step 2, so there is no enum to move yet).
 
 Shared registries (the only intended meeting points; append-only,
 at the marked location, never restructure another owner's entries):

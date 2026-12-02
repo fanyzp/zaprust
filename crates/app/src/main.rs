@@ -46,6 +46,7 @@ mod business;
 mod call_ui;
 mod calls;
 mod channels;
+#[path = "chatlist/mod.rs"]
 mod chat_list;
 mod community;
 mod connect;

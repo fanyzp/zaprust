@@ -9,7 +9,7 @@ file crates/app/src/attach.rs 1582
 file crates/app/src/call_ui.rs 3423
 file crates/app/src/calls.rs 1969
 file crates/app/src/channels.rs 1024
-file crates/app/src/chat_list.rs 3157
+file crates/app/src/chatlist/mod.rs 2087
 file crates/app/src/community.rs 2193
 file crates/app/src/connect.rs 1800
 file crates/app/src/conversation/bubble/mod.rs 3648
@@ -35,7 +35,7 @@ file crates/app/src/rich_ui/menus.rs 2926
 file crates/app/src/rich_ui/mod.rs 1692
 file crates/app/src/rich_ui/pickers.rs 1446
 file crates/app/src/settings/mod.rs 2343
-file crates/app/src/shell.rs 2101
+file crates/app/src/shell/viewer.rs 1001
 file crates/app/src/state/mod.rs 5006
 file crates/app/src/updates.rs 2912
 file crates/app/src/video.rs 2483
@@ -58,7 +58,10 @@ implapp crates/app/src/business.rs
 implapp crates/app/src/call_ui.rs
 implapp crates/app/src/calls.rs
 implapp crates/app/src/channels.rs
-implapp crates/app/src/chat_list.rs
+implapp crates/app/src/chatlist/filters.rs
+implapp crates/app/src/chatlist/header.rs
+implapp crates/app/src/chatlist/mod.rs
+implapp crates/app/src/chatlist/rows.rs
 implapp crates/app/src/community.rs
 implapp crates/app/src/connect.rs
 implapp crates/app/src/conversation/composer.rs
@@ -101,7 +104,12 @@ implapp crates/app/src/settings/mod.rs
 implapp crates/app/src/settings/notifications.rs
 implapp crates/app/src/settings/privacy.rs
 implapp crates/app/src/settings/shortcuts.rs
-implapp crates/app/src/shell.rs
+implapp crates/app/src/shell/layout.rs
+implapp crates/app/src/shell/mod.rs
+implapp crates/app/src/shell/rail.rs
+implapp crates/app/src/shell/router.rs
+implapp crates/app/src/shell/titlebar.rs
+implapp crates/app/src/shell/viewer.rs
 implapp crates/app/src/shortcuts.rs
 implapp crates/app/src/spell.rs
 implapp crates/app/src/starred.rs
@@ -136,9 +144,9 @@ bigfn crates/app/src/calls.rs draw_link_join_dialog 119
 bigfn crates/app/src/channels.rs draw_channel_info_dialog 162
 bigfn crates/app/src/channels.rs draw_channel_poll_composer 122
 bigfn crates/app/src/channels.rs draw_channels_panel 232
-bigfn crates/app/src/chat_list.rs draw_chat_list 1173
-bigfn crates/app/src/chat_list.rs draw_global_search_results 111
-bigfn crates/app/src/chat_list.rs refresh_global_search 105
+bigfn crates/app/src/chatlist/mod.rs draw_chat_list 1173
+bigfn crates/app/src/chatlist/mod.rs draw_global_search_results 111
+bigfn crates/app/src/chatlist/mod.rs refresh_global_search 105
 bigfn crates/app/src/community.rs draw_communities_panel 247
 bigfn crates/app/src/community.rs draw_community_home 315
 bigfn crates/app/src/connect.rs connect_code_panel 166
@@ -221,10 +229,10 @@ bigfn crates/app/src/settings/mod.rs settings_panel_body 103
 bigfn crates/app/src/settings/notifications.rs page_notifications 102
 bigfn crates/app/src/settings/privacy.rs lock_code_section 158
 bigfn crates/app/src/settings/privacy.rs page_privacy 383
-bigfn crates/app/src/shell.rs draw_photo_viewer 561
-bigfn crates/app/src/shell.rs draw_rail 138
-bigfn crates/app/src/shell.rs draw_titlebar 155
-bigfn crates/app/src/shell.rs ui 208
+bigfn crates/app/src/shell/mod.rs ui 208
+bigfn crates/app/src/shell/rail.rs draw_rail 138
+bigfn crates/app/src/shell/titlebar.rs draw_titlebar 155
+bigfn crates/app/src/shell/viewer.rs draw_photo_viewer 561
 bigfn crates/app/src/shortcuts.rs handle_shortcuts 184
 bigfn crates/app/src/starred.rs draw_starred_panel 279
 bigfn crates/app/src/state/mod.rs new 682

@@ -290,3 +290,5 @@ pub(super) async fn try_handle_community(ctx: &mut super::session::SessionCtx<'_
     }
     Ok(())
 }
+
+use super::groups::emit_group_members;

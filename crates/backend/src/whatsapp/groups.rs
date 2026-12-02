@@ -1092,5 +1092,8 @@ pub(super) async fn emit_group_members(
 
 use super::session::SessionCtx;
 
-use crate::{BackendCommand, BackendEvent, ParticipantOp};
+use crate::{BackendCommand, ParticipantOp};
+use crate::{LiveChat, LiveChatKind};
+use super::translate::participant_name;
+use super::util::unix_now;
 use super::session_helpers::request_rows;

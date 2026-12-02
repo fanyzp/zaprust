@@ -648,3 +648,6 @@ pub(super) async fn try_handle_profile(ctx: &mut super::session::SessionCtx<'_>,
 use super::session::SessionCtx;
 
 use crate::{BackendCommand, BackendEvent};
+
+use super::heal_titles::heal_titles_with_retry;
+use super::util::spawn_latest;

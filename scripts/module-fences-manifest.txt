@@ -40,7 +40,10 @@ file crates/app/src/shell/viewer.rs 1001
 file crates/app/src/state/mod.rs 5006
 file crates/app/src/video.rs 2483
 file crates/backend/src/fake.rs 9228
-file crates/backend/src/lib.rs 6853
+file crates/backend/src/contract/commands.rs 1613
+file crates/backend/src/contract/events.rs 2144
+file crates/backend/src/contract/types.rs 1747
+file crates/backend/src/lib.rs 1258
 file crates/backend/src/whatsapp/calls.rs 1768
 file crates/backend/src/whatsapp/send.rs 1189
 file crates/backend/src/whatsapp/session.rs 6425

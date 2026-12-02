@@ -38,32 +38,26 @@ sees `App`, session state, or the backend.
 | `shell/` | rail, titlebar, layout (fixed list width, mobile mode), destination router, effect execution | `ShellState` | `cargo test -p app shell::` |
 | `chatlist/` | list header, filter chips, rows, archived row | `ChatListState` | `cargo test -p app chat_list::` |
 | `conversation/` | message stream, `bubble/` (text, media, poll, voice, system), composer | `ConversationState` | `cargo test -p app conversation::` |
-| `panels/status.rs` | Status panel | `PanelState` | `cargo test -p app panels::` |
-| `panels/channels.rs` | Channels panel | `PanelState` | `cargo test -p app panels::` |
-| `panels/communities.rs` | Communities panel | `PanelState` | `cargo test -p app panels::` |
-| `panels/calls.rs` | Calls panel | `PanelState` (view), `CallState` (live call) | `cargo test -p app panels::` |
-| `panels/starred.rs` | Starred panel | `PanelState` | `cargo test -p app panels::` |
+| `panels/status.rs` | Status panel (module `updates`) | `PanelState` | `cargo test -p app updates::` |
+| `panels/channels.rs` | Channels panel (module `channels`) | `PanelState` | `cargo test -p app channels::` |
+| `panels/communities.rs` | Communities panel (module `community`) | `PanelState` | `cargo test -p app community::` |
+| `panels/calls.rs` | Calls panel (module `calls`) | `PanelState` (view), `CallState` (live call) | `cargo test -p app calls::` |
+| `panels/starred.rs` | Starred panel (module `starred`) | `PanelState` | `cargo test -p app starred::` |
 | `panels/gallery.rs` | Media gallery overlay | `PanelState`, `MediaState` | `cargo test -p app panels::` |
-| `settings/` | one file per settings section; `mod.rs` is registry + panel shell only | `SettingsState` | `cargo test -p app settings::` |
+| `settings/` | `mod.rs` is the registry, `shell.rs` the panel shell, one file per settings section | `SettingsState` | `cargo test -p app settings::` |
 | `profile/` | profile panel, contact dock, disappearing messages, business card | `PanelState` | `cargo test -p app profile::` |
 | `live/` | session lifecycle, event handlers per domain in `live/events/`, actions, message model | `SessionState` | `cargo test -p app live::` |
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray.rs`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
 
-Until the split steps land, several modules still live in their
-pre-split files (`updates.rs`, `settings/mod.rs`, `community.rs`,
-`calls.rs`, `starred.rs`); the migration sequence in the
-modularization spec moves them step by step. Ownership above
-already applies to those files by surface. Step 6 landed
-`chatlist/` and `shell/` without `chatlist/archived.rs` (archived
-is a filter mode of the one list, drawn by the same row loop) and
-without `shell/effects.rs` (the Effect queue was deferred at
-step 2, so there is no enum to move yet).
-
-Shared registries (the only intended meeting points; append-only,
-at the marked location, never restructure another owner's entries):
-the settings section registry in `settings/mod.rs`, the destination
-router in `shell/router.rs`, and the `Effect` enum in
-`shell/effects.rs`.
+The split steps through step 7 have landed: `chatlist/` and
+`shell/` (step 6, without `chatlist/archived.rs`: archived is a
+filter mode of the one list, drawn by the same row loop; and
+without `shell/effects.rs`: the Effect queue was deferred at
+step 2, so there is no enum to move yet), `settings/shell.rs`
+(step 7), and the destination panels under `panels/` (step 7:
+status, channels, communities, calls, starred; the panel files
+keep their pre-split module names via #[path] attributes in
+main.rs, so call sites and test paths are unchanged).
 
 ## Interface rules
 

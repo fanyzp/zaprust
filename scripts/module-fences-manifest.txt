@@ -86,6 +86,7 @@ implapp crates/app/src/notify.rs
 implapp crates/app/src/panels/calls.rs
 implapp crates/app/src/panels/channels.rs
 implapp crates/app/src/panels/communities.rs
+implapp crates/app/src/panels/starred.rs
 implapp crates/app/src/panels/status.rs
 implapp crates/app/src/portrait.rs
 implapp crates/app/src/profile/panel.rs
@@ -113,7 +114,6 @@ implapp crates/app/src/shell/titlebar.rs
 implapp crates/app/src/shell/viewer.rs
 implapp crates/app/src/shortcuts.rs
 implapp crates/app/src/spell.rs
-implapp crates/app/src/starred.rs
 implapp crates/app/src/state/mod.rs
 implapp crates/app/src/tray.rs
 implapp crates/app/src/update.rs
@@ -205,6 +205,7 @@ bigfn crates/app/src/panels/channels.rs draw_channel_poll_composer 122
 bigfn crates/app/src/panels/channels.rs draw_channels_panel 232
 bigfn crates/app/src/panels/communities.rs draw_communities_panel 247
 bigfn crates/app/src/panels/communities.rs draw_community_home 315
+bigfn crates/app/src/panels/starred.rs draw_starred_panel 279
 bigfn crates/app/src/panels/status.rs draw_status_composer 174
 bigfn crates/app/src/panels/status.rs draw_status_viewer 565
 bigfn crates/app/src/panels/status.rs updates_content 273
@@ -237,7 +238,6 @@ bigfn crates/app/src/shell/rail.rs draw_rail 138
 bigfn crates/app/src/shell/titlebar.rs draw_titlebar 155
 bigfn crates/app/src/shell/viewer.rs draw_photo_viewer 561
 bigfn crates/app/src/shortcuts.rs handle_shortcuts 184
-bigfn crates/app/src/starred.rs draw_starred_panel 279
 bigfn crates/app/src/state/mod.rs new 682
 bigfn crates/app/src/state/mod.rs parse 302
 bigfn crates/backend/examples/pair_harness.rs main 142
@@ -454,7 +454,7 @@ statefield SessionState unread_live
 statefield SessionState zip_export_rx
 statefield SessionState zip_gather
 bigfn crates/app/src/live/events/chat_state_routing_tests.rs a_crash_releases_every_in_flight_snapshot_and_latch 103
-bigfn crates/app/src/starred.rs build_starred_memo 105
+bigfn crates/app/src/panels/starred.rs build_starred_memo 105
 
 statefield CallState active
 statefield CallState entries

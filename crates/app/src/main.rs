@@ -83,6 +83,7 @@ mod settings;
 mod shell;
 mod shortcuts;
 mod spell;
+#[path = "panels/starred.rs"]
 mod starred;
 mod state;
 #[cfg(test)]

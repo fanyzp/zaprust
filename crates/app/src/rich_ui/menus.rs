@@ -1669,12 +1669,10 @@ impl App {
         ) {
             *open_form = true;
         }
-        // The communities trio fills its disc in the native
-        // panel: measured on the native frame, the trio's ink
-        // spans 35 px of the 58 px disc (0.60), and the vector
-        // construction spans 0.87 of its draw size, so the trio
-        // draws at 28 (ink 24.4 of the 40 px disc, 0.61) where
-        // the font glyphs draw at SIZE_MENU.
+        // The communities trio fills its disc in the native panel: measured on
+        // the native frame, the trio's ink spans 35 px of the 58 px disc (0.60),
+        // and the vector construction spans 0.87 of its draw size, so the trio
+        // draws at 28 (ink 24.4 of the 40 px disc, 0.61), the font glyphs at SIZE_MENU.
         if new_chat_action_row(
             ui,
             t,
@@ -1684,10 +1682,9 @@ impl App {
         ) {
             *open_community = true;
         }
-        // A lookup in flight for a contact whose chat does
-        // not exist yet runs with the panel open; its answer
-        // (the chat opens, or the number is not on WhatsApp,
-        // or the lookup failed) lands here, above the list.
+        // A lookup in flight for a contact whose chat does not exist yet runs
+        // with the panel open; its answer (the chat opens, or the number is
+        // not on WhatsApp, or the lookup failed) lands here, above the list.
         if self.panels.new_chat.checking.is_some() {
             ui.add_space(SP_1);
             crate::widgets::loading_row(
@@ -1709,13 +1706,11 @@ impl App {
             ui.add_space(SP_1);
             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
         }
-        // The self-chat entry: always present, as in the
-        // native panel. Its title is the native "@username
-        // (You)" form when the account carries a username
-        // (demo mode seeds one; the live backend model has no
-        // username field, see `App::own_username`), else the
-        // account's own name with the (You) suffix, else its
-        // own number, over the message-yourself line.
+        // The self-chat entry: always present, as in the native panel. Its
+        // title is the native "@username (You)" form when the account carries
+        // a username (demo mode seeds one; the live backend model has no
+        // username field, see `App::own_username`), else the account's own
+        // name with the (You) suffix, else its own number, over the line.
         let own_name = self.own_display_name();
         let own_username = self.own_username();
         let own_jids = self.own_jids();
@@ -2121,10 +2116,9 @@ impl App {
     }
 }
 
-/// One action row of the new-chat popup's picker step: an
-/// accent disc carrying the action's glyph in the avatar
-/// slot, its label in the text column, on the shared list
-/// row wash. Returns true when clicked.
+/// One action row of the new-chat popup's picker step: an accent disc
+/// carrying the action's glyph in the avatar slot, its label in the text
+/// column, on the shared list row wash. Returns true when clicked.
 fn new_chat_action_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -2142,7 +2136,14 @@ fn new_chat_action_row(
     );
     let center = row.avatar_center();
     ui.painter().circle_filled(center, 20.0, rgb(t.accent));
-    crate::icons::draw(ui.painter(), icon, center, glyph_size, rgb(t.on_accent()), rgb(t.accent));
+    // Native person_add and group_add are filled silhouettes, so those rows
+    // take the filled draw; the WDS trio keeps its measured resting draw.
+    let draw = if matches!(icon, crate::icons::Icon::PersonAdd | crate::icons::Icon::GroupAdd) {
+        crate::icons::draw_filled
+    } else {
+        crate::icons::draw
+    };
+    draw(ui.painter(), icon, center, glyph_size, rgb(t.on_accent()), rgb(t.accent));
     ui.painter().text(
         egui::Pos2::new(row.text_left(), row.rect.center().y),
         Align2::LEFT_CENTER,
@@ -2194,10 +2195,9 @@ fn new_chat_contact_row(
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
-/// The alphabetical section key for one picker contact:
-/// '#' for a name starting with a digit or symbol (a
-/// raw-number contact included), else the uppercased first
-/// letter.
+/// The alphabetical section key for one picker contact: '#' for a name
+/// starting with a digit or symbol (a raw-number contact included),
+/// else the uppercased first letter.
 fn new_chat_section_key(name: &str) -> char {
     match name.chars().next() {
         Some(c) if c.is_alphabetic() => c.to_uppercase().next().unwrap_or('#'),

@@ -33,7 +33,7 @@
 use crate::state::App;
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_SECTION};
 use core::model::{CallDirection, CallEntry, CallKind, Chat, ChatKind};
-use eframe::egui::{self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
+use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
 /// The demo call history, seeded from the demo contacts and
 /// spread across the past week relative to `now` (unix
@@ -359,53 +359,6 @@ fn call_log_source<'a>(
     }
 }
 
-/// The composed empty state for a call history with no calls
-/// at all: a soft disc with the phone glyph, a title and a
-/// supporting line, centred in the space the panel hands it.
-/// The search and filter no-match case keeps the plain
-/// `widgets::empty_state` label; this one is only for a truly
-/// empty history, so it can afford to be a small illustration.
-fn calls_empty_state(ui: &mut egui::Ui, t: core::theme::Tokens) {
-    let width = ui.available_width();
-    let height = ui.available_height().max(220.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    let painter = ui.painter();
-    let title = crate::i18n::t("calls.empty");
-    let hint = crate::i18n::t("calls.empty_hint");
-    // The supporting line is wrapped to a comfortable measure
-    // first, because its height decides where the block starts.
-    let hint_galley =
-        painter.layout(hint, FontId::proportional(12.0), rgb(t.text_secondary), 280.0);
-    const DISC_D: f32 = 72.0;
-    let total_h = DISC_D + 16.0 + 22.0 + 6.0 + hint_galley.size().y;
-    let mut y = rect.top() + ((height - total_h) / 2.0).max(0.0);
-    let cx = rect.center().x;
-    let disc_center = Pos2::new(cx, y + DISC_D / 2.0);
-    painter.circle_filled(disc_center, DISC_D / 2.0, rgb(t.bg_panel_alt));
-    crate::icons::draw(
-        painter,
-        crate::icons::Icon::Phone,
-        disc_center,
-        crate::icons::SIZE_DISPLAY,
-        rgb(t.accent),
-        rgb(t.bg_panel_alt),
-    );
-    y += DISC_D + 16.0;
-    painter.text(
-        Pos2::new(cx, y + 11.0),
-        Align2::CENTER_CENTER,
-        title,
-        crate::theme::semibold(15.0),
-        rgb(t.text_primary),
-    );
-    y += 22.0 + 6.0;
-    let hint_rect = egui::Rect::from_min_size(
-        Pos2::new(cx - hint_galley.size().x / 2.0, y),
-        hint_galley.size(),
-    );
-    painter.galley(hint_rect.min, hint_galley, rgb(t.text_secondary));
-}
-
 impl App {
     /// The call log's display rows under the panel's current
     /// filters (Missed, search),
@@ -528,6 +481,90 @@ impl App {
     /// stays reachable from the opened chat's header, the
     /// surface that owns it, so the row needs no info button.
     /// Portrait mode draws the phone slice instead (see
+    /// The Calls panel header row: the destination title,
+    /// the green new-call circle and the kebab menu (the new
+    /// call door again, plus the call link actions in live
+    /// mode). Reports (new call, create link, join link).
+    fn calls_panel_header_row(
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        live_mode: bool,
+    ) -> (bool, bool, bool) {
+        let mut new_call = false;
+        let mut kebab_new_call = false;
+        let mut kebab_create_link = false;
+        let mut kebab_join_link = false;
+        ui.horizontal(|ui| {
+            crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.calls"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if crate::widgets::green_circle_button(
+                    ui,
+                    t,
+                    "calls_header_new",
+                    crate::icons::Icon::AddCall,
+                    &crate::i18n::t("calls.new_call"),
+                ) {
+                    new_call = true;
+                }
+                ui.add_space(SP_1);
+                let kebab = crate::widgets::panel_kebab(
+                    ui,
+                    t,
+                    &crate::i18n::t("conversation.more_options"),
+                );
+                egui::Popup::menu(&kebab)
+                    .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
+                    .width(220.0)
+                    .show(|ui| {
+                        if crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Phone),
+                            &crate::i18n::t("calls.new_call"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            kebab_new_call = true;
+                            ui.close();
+                        }
+                        if live_mode {
+                            if crate::widgets::menu_item_icon(
+                                ui,
+                                t,
+                                Some(crate::icons::Icon::Link),
+                                &crate::i18n::t("call.create_link"),
+                                None,
+                            )
+                            .clicked()
+                            {
+                                kebab_create_link = true;
+                                ui.close();
+                            }
+                            if crate::widgets::menu_item_icon(
+                                ui,
+                                t,
+                                Some(crate::icons::Icon::Link),
+                                &crate::i18n::t("call.join_link"),
+                                None,
+                            )
+                            .clicked()
+                            {
+                                kebab_join_link = true;
+                                ui.close();
+                            }
+                        }
+                    });
+                crate::anim::stock_popup_enter(
+                    ui.ctx(),
+                    egui::Popup::default_response_id(&kebab),
+                    kebab.rect.center(),
+                );
+            });
+        });
+        (new_call || kebab_new_call, kebab_create_link, kebab_join_link)
+    }
+
     /// [`App::draw_calls_panel_portrait`]).
     pub(crate) fn draw_calls_panel(&mut self, root: &mut egui::Ui) {
         if self.shell.portrait {
@@ -548,6 +585,10 @@ impl App {
         let source_empty = source.is_empty();
         let mut open: Option<(u64, CallKind)> = None;
         let mut new_call = false;
+        // The panel footer's placement (gap 9): under the
+        // content when it fits, bottom-pinned as the fallback.
+        let mut content_bottom: Option<f32> = None;
+        let mut footer_under_content = false;
         let panel = self
             .list_panel(root)
             .frame(
@@ -564,85 +605,16 @@ impl App {
                 // link actions in live mode. Navigation between
                 // destinations is the rail's job, so no back
                 // chevron rides here.
-                let mut kebab_new_call = false;
-                let mut kebab_create_link = false;
-                let mut kebab_join_link = false;
-                ui.horizontal(|ui| {
-                    crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.calls"));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::widgets::green_circle_button(
-                            ui,
-                            t,
-                            "calls_header_new",
-                            crate::icons::Icon::AddCall,
-                            &crate::i18n::t("calls.new_call"),
-                        ) {
-                            new_call = true;
-                        }
-                        ui.add_space(SP_1);
-                        let kebab = crate::widgets::panel_kebab(
-                            ui,
-                            t,
-                            &crate::i18n::t("conversation.more_options"),
-                        );
-                        egui::Popup::menu(&kebab)
-                            .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-                            .width(220.0)
-                            .show(|ui| {
-                                if crate::widgets::menu_item_icon(
-                                    ui,
-                                    t,
-                                    Some(crate::icons::Icon::Phone),
-                                    &crate::i18n::t("calls.new_call"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    kebab_new_call = true;
-                                    ui.close();
-                                }
-                                if self.session.live_mode {
-                                    if crate::widgets::menu_item_icon(
-                                        ui,
-                                        t,
-                                        Some(crate::icons::Icon::Link),
-                                        &crate::i18n::t("call.create_link"),
-                                        None,
-                                    )
-                                    .clicked()
-                                    {
-                                        kebab_create_link = true;
-                                        ui.close();
-                                    }
-                                    if crate::widgets::menu_item_icon(
-                                        ui,
-                                        t,
-                                        Some(crate::icons::Icon::Link),
-                                        &crate::i18n::t("call.join_link"),
-                                        None,
-                                    )
-                                    .clicked()
-                                    {
-                                        kebab_join_link = true;
-                                        ui.close();
-                                    }
-                                }
-                            });
-                        crate::anim::stock_popup_enter(
-                            ui.ctx(),
-                            egui::Popup::default_response_id(&kebab),
-                            kebab.rect.center(),
-                        );
-                    });
-                });
-                if kebab_new_call {
+                let (hdr_new, hdr_create, hdr_join) =
+                    Self::calls_panel_header_row(ui, t, self.session.live_mode);
+                if hdr_new {
                     new_call = true;
                 }
-                if kebab_create_link {
+                if hdr_create {
                     self.calls.link_create_open = true;
                     self.calls.link_created = None;
                 }
-                if kebab_join_link {
+                if hdr_join {
                     self.calls.link_join_open = true;
                     self.calls.link_preview = None;
                 }
@@ -707,9 +679,11 @@ impl App {
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         if source_empty {
-                            calls_empty_state(ui, t);
+                            crate::empty_states::calls_empty_state(ui, t);
+                            content_bottom = Some(ui.cursor().bottom());
                         } else if rows.is_empty() {
                             crate::widgets::empty_state(ui, t, &crate::i18n::t("calls.no_match"));
+                            content_bottom = Some(ui.cursor().bottom());
                         } else {
                             ui.label(
                                 RichText::new(crate::i18n::t("calls.recent"))
@@ -717,7 +691,7 @@ impl App {
                                     .color(rgb(t.text_faint)),
                             );
                             ui.add_space(SP_1);
-                            crate::widgets::show_scroll_area(
+                            let scroll_out = crate::widgets::show_scroll_area(
                                 ui,
                                 "calls_recent_panel",
                                 egui::ScrollArea::vertical()
@@ -747,14 +721,25 @@ impl App {
                                     }
                                 },
                             );
+                            content_bottom =
+                                Some(scroll_out.inner_rect.top() + scroll_out.content_size.y);
                         }
                     },
                 );
+                if !self.shell.single_pane {
+                    footer_under_content =
+                        crate::empty_states::paint_panel_e2ee_footer_under_content(
+                            ui,
+                            content_bottom,
+                            t,
+                            &crate::i18n::t("e2ee.calls_prefix"),
+                        );
+                }
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         // The encryption note at the foot of the Calls panel,
         // in its calls variant (NUI-9).
-        if !self.shell.single_pane {
+        if !self.shell.single_pane && !footer_under_content {
             crate::empty_states::paint_panel_e2ee_footer(
                 root,
                 panel.response.rect,
@@ -862,7 +847,7 @@ impl App {
                 calls_filter_chips(ui, t, &mut self.calls.missed_only);
                 ui.add_space(SP_3_5);
                 if source_empty {
-                    calls_empty_state(ui, t);
+                    crate::empty_states::calls_empty_state(ui, t);
                 } else if rows.is_empty() {
                     crate::widgets::empty_state(ui, t, &crate::i18n::t("calls.no_match"));
                 } else {

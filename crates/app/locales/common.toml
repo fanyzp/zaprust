@@ -69,5 +69,5 @@
 "time.weekday_6" = "Saturday"
 "e2ee.messages_prefix" = "Your personal messages are "
 "e2ee.calls_prefix" = "Your personal calls are "
-"e2ee.communities_prefix" = "Your communities are "
+"e2ee.communities_prefix" = "Your personal messages in communities are "
 "e2ee.phrase" = "end-to-end encrypted"

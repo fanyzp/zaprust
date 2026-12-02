@@ -134,14 +134,14 @@ impl App {
             |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space((ui.available_height() * 0.30).max(0.0));
-                    let (glyph_rect, _) = ui.allocate_exact_size(Vec2::splat(72.0), Sense::hover());
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::Status,
-                        glyph_rect.center(),
-                        72.0,
-                        rgb(t.text_faint),
-                        rgb(t.bg_app),
+                    // The bare extracted raster pictogram, no
+                    // disc, at its native display size (NUI-9).
+                    let (glyph_rect, _) =
+                        ui.allocate_exact_size(Vec2::new(83.0, 78.0), Sense::hover());
+                    crate::empty_states::paint_pictogram(
+                        ui,
+                        crate::empty_states::Pictogram::Status,
+                        glyph_rect,
                     );
                     ui.add_space(SP_3);
                     ui.label(

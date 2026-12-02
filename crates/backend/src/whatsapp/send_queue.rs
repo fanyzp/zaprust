@@ -169,7 +169,7 @@ pub(super) async fn execute_chat_send_guarded(
     cmd: BackendCommand,
 ) {
     let identity = queued_send_identity(&cmd);
-    let client = ctx.client.clone();
+    let client = client.clone();
     let events_owned = events.clone();
     let join = run_send_isolated(async move {
         execute_chat_send(&client, &events_owned, link_previews_enabled, cmd).await;
@@ -464,7 +464,7 @@ pub(super) async fn execute_chat_send(
 use super::session::SEND_MEDIA_TIMEOUT;
 
 impl ChatSendQueues {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             queues: std::collections::HashMap::new(),
             draining: std::collections::HashSet::new(),
@@ -474,7 +474,7 @@ impl ChatSendQueues {
 
     /// Whether the owning session has ended and no queued send
     /// may execute any more.
-    fn is_closed(&self) -> bool {
+    pub(super) fn is_closed(&self) -> bool {
         self.closed
     }
 
@@ -483,7 +483,7 @@ impl ChatSendQueues {
     /// relative to each other). The caller fails each taken
     /// send; after this call every drain finds its chat's queue
     /// gone and exits.
-    fn close_and_take_all(&mut self) -> Vec<BackendCommand> {
+    pub(super) fn close_and_take_all(&mut self) -> Vec<BackendCommand> {
         self.closed = true;
         self.draining.clear();
         self.queues.drain().flat_map(|(_, queue)| queue).collect()
@@ -497,7 +497,7 @@ impl ChatSendQueues {
     /// it via [`Self::close_and_take_all`], or a drain takes it
     /// here, never both, because both removals happen under
     /// the same lock.
-    fn take_chat(&mut self, chat: &str) -> Vec<BackendCommand> {
+    pub(super) fn take_chat(&mut self, chat: &str) -> Vec<BackendCommand> {
         self.draining.remove(chat);
         self.queues.remove(chat).map(|q| q.into_iter().collect()).unwrap_or_default()
     }
@@ -505,7 +505,7 @@ impl ChatSendQueues {
     /// Appends one send to its chat's queue. Returns `true`
     /// when the chat had no live drain and the caller must
     /// spawn one.
-    fn enqueue(&mut self, chat: String, cmd: BackendCommand) -> bool {
+    pub(super) fn enqueue(&mut self, chat: String, cmd: BackendCommand) -> bool {
         self.queues.entry(chat.clone()).or_default().push_back(cmd);
         self.draining.insert(chat)
     }
@@ -513,7 +513,7 @@ impl ChatSendQueues {
     /// Pops the next send for a chat, in enqueue order. A pop
     /// that finds the queue empty releases the chat's drain
     /// slot and queue, so the next enqueue starts a fresh drain.
-    fn pop_next(&mut self, chat: &str) -> Option<BackendCommand> {
+    pub(super) fn pop_next(&mut self, chat: &str) -> Option<BackendCommand> {
         let next = self.queues.get_mut(chat).and_then(VecDeque::pop_front);
         if next.is_none() {
             self.queues.remove(chat);

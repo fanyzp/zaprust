@@ -192,7 +192,7 @@ pub(super) async fn warm_chat_cache(client: &whatsapp_rust::Client, jid: &Jid) {
 /// landed (the app warms a chat when it is opened) makes this
 /// a cache read, not a query.
 pub(super) fn spawn_cache_warm(client: &std::sync::Arc<whatsapp_rust::Client>, jid: &Jid) {
-    let client = ctx.client.clone();
+    let client = client.clone();
     let jid = jid.clone();
     tokio::spawn(async move {
         warm_chat_cache(&client, &jid).await;

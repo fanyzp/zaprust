@@ -189,7 +189,7 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                             }
                         });
                     }
-                    None => events.emit(BackendEvent::Error {
+                    None => ctx.events.emit(BackendEvent::Error {
                         message: "That media is not available: it was received \
                                       before this session and has no stored \
                                       download reference."

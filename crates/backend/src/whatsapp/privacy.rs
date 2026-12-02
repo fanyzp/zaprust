@@ -52,7 +52,7 @@ use super::util::{
 /// identity book), because the record's entries arrive in
 /// whichever form the writing device used while the app's
 /// audience computation compares against canonical keys.
-fn privacy_state_with_status(
+pub(super) fn privacy_state_with_status(
     client: &Client,
     resp: &whatsapp_rust::privacy_settings::PrivacySettingsResponse,
     identities: &std::sync::Mutex<super::translate::IdentityBook>,

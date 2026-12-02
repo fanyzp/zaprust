@@ -32,7 +32,7 @@ use crate::OwnProfile;
 /// Largest profile picture download accepted, in bytes. WhatsApp
 /// serves profile pictures at most a few hundred kilobytes; the
 /// cap only guards against a CDN answer that is not a picture.
-const MAX_PICTURE_BYTES: u64 = 8 * 1024 * 1024;
+pub(super) const MAX_PICTURE_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Reads the account's own profile from the server (see the
 /// module docs for the three sources). Never fails: parts that
@@ -264,7 +264,7 @@ async fn fetch_own_picture(client: &Client, jid: &Jid) -> Option<Vec<u8>> {
 /// protocol returned, and a redirect answer would leave it, so
 /// a redirect simply yields no picture. Blocking HTTP; call on
 /// a blocking thread.
-fn download_picture(url: &str) -> Option<Vec<u8>> {
+pub(super) fn download_picture(url: &str) -> Option<Vec<u8>> {
     if !core::net::public_https_url_allowed(url) {
         return None;
     }
@@ -646,3 +646,5 @@ pub(super) async fn try_handle_profile(ctx: &mut super::session::SessionCtx<'_>,
 }
 
 use super::session::SessionCtx;
+
+use crate::{BackendCommand, BackendEvent};

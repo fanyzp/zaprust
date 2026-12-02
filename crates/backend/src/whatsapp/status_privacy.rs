@@ -43,7 +43,7 @@ use super::util::{
 /// the spelling the post commands carry. An unknown spelling
 /// falls back to the contacts setting, the library's own
 /// default, rather than refusing a post over a label.
-fn status_privacy_setting(spelling: &str) -> whatsapp_rust::StatusPrivacySetting {
+pub(super) fn status_privacy_setting(spelling: &str) -> whatsapp_rust::StatusPrivacySetting {
     match spelling {
         "allowlist" => whatsapp_rust::StatusPrivacySetting::AllowList,
         "denylist" => whatsapp_rust::StatusPrivacySetting::DenyList,

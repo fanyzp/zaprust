@@ -43,7 +43,7 @@ use super::util::{
 /// is empty: the app resolves a label from its own data or masks
 /// the identifier. The raw phone number or LID must never be
 /// substituted as the name.
-fn request_rows(list: &[whatsapp_rust::MembershipRequest]) -> Vec<(String, String)> {
+pub(super) fn request_rows(list: &[whatsapp_rust::MembershipRequest]) -> Vec<(String, String)> {
     list.iter().map(|r| (r.jid.to_string(), String::new())).collect()
 }
 
@@ -57,7 +57,7 @@ fn request_rows(list: &[whatsapp_rust::MembershipRequest]) -> Vec<(String, Strin
 /// let the user believe the logout fully landed. A logout that
 /// was never attempted because there is no phone-number identity
 /// has nothing registered to remove, so it stays silent.
-fn logout_problem(outcome: &whatsapp_rust::DeregistrationOutcome) -> Option<String> {
+pub(super) fn logout_problem(outcome: &whatsapp_rust::DeregistrationOutcome) -> Option<String> {
     use whatsapp_rust::{DeregistrationOutcome, DeregistrationSkipReason};
     match outcome {
         DeregistrationOutcome::Failed { source } => Some(format!(

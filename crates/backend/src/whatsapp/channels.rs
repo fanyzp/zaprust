@@ -46,7 +46,7 @@ pub(super) fn channel_from_metadata(meta: &whatsapp_rust::NewsletterMetadata) ->
 /// `whatsapp.com/channel/<code>` link, the bare code, or a
 /// link with tracking parameters. Returns None when nothing
 /// code-shaped remains.
-fn invite_code_of(input: &str) -> Option<String> {
+pub(super) fn invite_code_of(input: &str) -> Option<String> {
     let trimmed = input.trim();
     let tail = trimmed.rsplit("channel/").next().unwrap_or(trimmed);
     let code: String =
@@ -93,7 +93,7 @@ pub(super) async fn lookup_channel(client: &whatsapp_rust::Client, events: &Even
 /// into the account (a follow or a creation): the channel's
 /// updates need a chat to land in, and a fresh follow has no
 /// history yet, so the row starts empty at the current time.
-fn fresh_channel_chat(channel: &LiveChannel) -> LiveChat {
+pub(super) fn fresh_channel_chat(channel: &LiveChannel) -> LiveChat {
     LiveChat {
         jid: channel.jid.clone(),
         title: channel.name.clone(),
@@ -559,3 +559,5 @@ pub(super) async fn try_handle_channels(ctx: &mut super::session::SessionCtx<'_>
 }
 
 use super::session::SessionCtx;
+
+use crate::{BackendCommand, BackendEvent};

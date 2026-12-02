@@ -47,7 +47,7 @@ use super::util::{
 /// answer carrying nothing for the chat means the phone had
 /// nothing older to give, and reading it as "maybe more"
 /// would re-request the same anchor forever.
-fn history_page_outcome(
+pub(super) fn history_page_outcome(
     sync: &whatsapp_rust::prelude::wa::HistorySync,
     chat_jid: &str,
 ) -> (u32, bool) {

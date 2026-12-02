@@ -22,18 +22,18 @@ use super::util::error_words;
 
 /// Products per catalog page. The official clients page at
 /// a similar size; the cursor carries the rest.
-const CATALOG_PAGE: u32 = 50;
+pub(super) const CATALOG_PAGE: u32 = 50;
 /// Products fetched inline per collection, and collections
 /// per page: the collections query returns a prefix, so the
 /// limit is also the truncation signal (a collection that
 /// comes back full may hold more).
-const COLLECTION_ITEMS: u32 = 20;
+pub(super) const COLLECTION_ITEMS: u32 = 20;
 
 /// Largest product image download accepted, in bytes.
-const MAX_PRODUCT_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
+pub(super) const MAX_PRODUCT_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
 
 /// Maps one library business profile onto the contract's.
-fn map_profile(profile: BusinessProfile) -> LiveBusinessProfile {
+pub(super) fn map_profile(profile: BusinessProfile) -> LiveBusinessProfile {
     let hours = profile
         .business_hours
         .business_config
@@ -64,7 +64,7 @@ fn map_profile(profile: BusinessProfile) -> LiveBusinessProfile {
 /// Maps one library product onto the contract's. The
 /// display-dimension image URL wins over the stored-size
 /// one: it is the size the surface asked for.
-fn map_product(product: &Product) -> LiveProduct {
+pub(super) fn map_product(product: &Product) -> LiveProduct {
     let price = |p: &Price| (Some(p.amount_1000), p.currency.clone());
     let (price_amount, price_currency) = product.price.as_ref().map_or((None, None), price);
     LiveProduct {
@@ -236,7 +236,7 @@ pub(super) async fn update_own_business_profile(
 }
 
 /// Maps the contract's hours update onto the library's.
-fn map_hours_update(hours: &LiveBusinessHoursUpdate) -> BusinessHoursUpdate {
+pub(super) fn map_hours_update(hours: &LiveBusinessHoursUpdate) -> BusinessHoursUpdate {
     BusinessHoursUpdate {
         timezone: hours.timezone.clone(),
         note: hours.note.clone(),
@@ -489,3 +489,5 @@ pub(super) async fn try_handle_business(ctx: &mut super::session::SessionCtx<'_>
 }
 
 use super::session::SessionCtx;
+
+use crate::{BackendCommand, BackendEvent};

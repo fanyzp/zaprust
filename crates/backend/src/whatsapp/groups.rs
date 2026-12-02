@@ -31,7 +31,7 @@ pub(super) fn new_history_retries() -> HistoryRetries {
 /// library re-checks eligibility (acknowledged plain text,
 /// inside the window) on its side; a record it drops is
 /// simply not in the bundle.
-fn history_record_to_proto(chat_jid: &str, record: &HistoryMessageRecord) -> wa::WebMessageInfo {
+pub(super) fn history_record_to_proto(chat_jid: &str, record: &HistoryMessageRecord) -> wa::WebMessageInfo {
     let mut key = wa::MessageKey::default();
     key.remote_jid = Some(chat_jid.to_owned());
     key.id = Some(record.id.clone());
@@ -68,7 +68,7 @@ fn history_record_to_proto(chat_jid: &str, record: &HistoryMessageRecord) -> wa:
 }
 
 /// The skip reasons in words the app can show as they are.
-fn skip_reason_words(reason: whatsapp_rust::GroupHistorySkipReason) -> String {
+pub(super) fn skip_reason_words(reason: whatsapp_rust::GroupHistorySkipReason) -> String {
     use whatsapp_rust::GroupHistorySkipReason as Reason;
     match reason {
         Reason::NoOptedInSuccessfulRecipients => {
@@ -139,7 +139,7 @@ pub(super) fn participant_refusals(
 /// A retryable failure's token moves into the session store
 /// so the retry command can resume the prepared share; the
 /// report itself carries only the fact and the words.
-fn share_report(
+pub(super) fn share_report(
     outcome: whatsapp_rust::GroupHistoryShareOutcome,
     retries: &HistoryRetries,
     chat_jid: &str,
@@ -1031,7 +1031,7 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
 /// The member rows a `GroupMembers` answer carries: address,
 /// server-rendered name, admin flag, and the member's own
 /// label in this group when they have set one.
-fn member_rows(meta: &whatsapp_rust::GroupMetadata) -> Vec<crate::GroupMemberRow> {
+pub(super) fn member_rows(meta: &whatsapp_rust::GroupMetadata) -> Vec<crate::GroupMemberRow> {
     meta.participants
         .iter()
         .map(|p| {
@@ -1054,7 +1054,7 @@ fn member_rows(meta: &whatsapp_rust::GroupMetadata) -> Vec<crate::GroupMemberRow
 /// The account's own member label in a member row set: the
 /// row whose address is one of the account's own addresses
 /// (phone form or LID form).
-fn own_label_of(
+pub(super) fn own_label_of(
     client: &whatsapp_rust::Client,
     members: &[(String, String, bool, Option<String>)],
 ) -> Option<String> {
@@ -1091,3 +1091,5 @@ async fn emit_group_members(
 }
 
 use super::session::SessionCtx;
+
+use crate::{BackendCommand, BackendEvent};

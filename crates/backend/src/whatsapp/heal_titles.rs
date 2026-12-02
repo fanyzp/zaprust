@@ -51,7 +51,7 @@ use super::util::{
 /// best-effort improvement pass over a roster that already works,
 /// and a title that stays raw is retried on the next run or when
 /// the chat's member list is fetched.
-fn heal_unresolved_titles(
+pub(super) fn heal_unresolved_titles(
     client: std::sync::Arc<whatsapp_rust::Client>,
     sink: crate::EventSink,
     unresolved: Vec<(String, crate::LiveChatKind)>,
@@ -76,7 +76,7 @@ fn heal_unresolved_titles(
 /// the person's stored sender labels (filed under either JID
 /// form) rewrite to the formatted phone number at once, the
 /// same announcement the healer makes when it resolves a DM.
-fn emit_mapping_learned(sink: &crate::EventSink, lid_jid: &str, pn_jid: &str) {
+pub(super) fn emit_mapping_learned(sink: &crate::EventSink, lid_jid: &str, pn_jid: &str) {
     let phone = format!("+{}", super::translate::user_part(pn_jid));
     for jid in [lid_jid, pn_jid] {
         sink.emit(BackendEvent::SenderNamed { sender_jid: jid.to_owned(), name: phone.clone() });
@@ -90,7 +90,7 @@ fn emit_mapping_learned(sink: &crate::EventSink, lid_jid: &str, pn_jid: &str) {
 /// that person's direct chat, outside the once-per-run attempts
 /// set: the mapping is exactly the evidence the earlier attempt
 /// was missing.
-fn on_mapping_learned(
+pub(super) fn on_mapping_learned(
     client: std::sync::Arc<whatsapp_rust::Client>,
     sink: crate::EventSink,
     identities: std::sync::Arc<std::sync::Mutex<super::translate::IdentityBook>>,
@@ -248,7 +248,7 @@ async fn heal_one(
 /// gets up to three attempts with growing pauses. The kind is
 /// derived from the JID form, the only thing the app needs to
 /// send.
-fn heal_titles_with_retry(
+pub(super) fn heal_titles_with_retry(
     client: std::sync::Arc<whatsapp_rust::Client>,
     sink: crate::EventSink,
     jids: Vec<String>,

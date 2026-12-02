@@ -44,7 +44,7 @@ use super::util::{
 /// Creating and viewing broadcast lists are unsupported on
 /// linked devices and the reference libraries refuse sends
 /// addressed to them, so this backend refuses them too.
-fn is_broadcast_list(jid: &str) -> bool {
+pub(super) fn is_broadcast_list(jid: &str) -> bool {
     jid != super::translate::STATUS_BROADCAST_JID && jid.ends_with("@broadcast")
 }
 
@@ -52,7 +52,7 @@ fn is_broadcast_list(jid: &str) -> bool {
 /// five chat-send kinds: those are the commands the dispatch loop
 /// routes onto per-chat send queues. Everything else returns
 /// `None` and keeps the serial dispatch path.
-fn chat_send_target(cmd: &BackendCommand) -> Option<&str> {
+pub(super) fn chat_send_target(cmd: &BackendCommand) -> Option<&str> {
     match cmd {
         BackendCommand::SendText { chat_jid, .. }
         | BackendCommand::SendMedia { chat_jid, .. }
@@ -72,7 +72,7 @@ fn chat_send_target(cmd: &BackendCommand) -> Option<&str> {
 /// second drain (two drains on one chat would reorder its
 /// sends). Enqueues for a chat with no drain report `true` so
 /// the caller spawns one.
-struct ChatSendQueues {
+pub(super) struct ChatSendQueues {
     queues: std::collections::HashMap<String, VecDeque<BackendCommand>>,
     draining: std::collections::HashSet<String>,
     /// Set once when the owning session's dispatch loop ends.
@@ -93,7 +93,7 @@ struct ChatSendQueues {
 /// naming its failure event when the send itself cannot report
 /// one (it panicked, or the session ended before it ran). Every
 /// send kind carries both fields; anything else yields `None`.
-fn queued_send_identity(cmd: &BackendCommand) -> Option<(String, Option<String>)> {
+pub(super) fn queued_send_identity(cmd: &BackendCommand) -> Option<(String, Option<String>)> {
     match cmd {
         BackendCommand::SendText { chat_jid, send_id, .. }
         | BackendCommand::SendMedia { chat_jid, send_id, .. }
@@ -117,7 +117,7 @@ fn queued_send_identity(cmd: &BackendCommand) -> Option<(String, Option<String>)
 /// pending echo, orphaning that echo's real protocol ID, so an
 /// id-less send is logged and skipped instead of failed by a
 /// name it never carried.
-fn fail_queued_sends(events: &EventSink, cmds: Vec<BackendCommand>) {
+pub(super) fn fail_queued_sends(events: &EventSink, cmds: Vec<BackendCommand>) {
     for cmd in &cmds {
         if let Some((chat_jid, send_id)) = queued_send_identity(cmd) {
             match send_id {

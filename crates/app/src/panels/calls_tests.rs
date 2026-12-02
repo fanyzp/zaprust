@@ -527,3 +527,73 @@ fn favorites_section_honors_search_lock_and_channel_rules() {
 fn missed_date_label_uses_the_native_day_month_year_form() {
     assert_eq!(missed_date_label(0), "01/01/1970");
 }
+
+/// The Favorites section's See all pill is wired, not
+/// decorative: a pointer click on the pill (located from
+/// the frame's own painted text, not a guessed coordinate)
+/// switches the panel to the full favorites list.
+#[test]
+fn see_all_pill_opens_the_full_favorites_list() {
+    let ctx = eframe::egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = App::new(Args::parse(), &ctx);
+    app.session.live = None;
+    app.session.live_mode = false;
+    app.shell.portrait = false;
+    app.chatlist.chats = core::model::demo_chats();
+    app.calls.entries = super::demo_call_log(crate::state::now_unix() as i64);
+    let shapes = drive_calls_panel(&mut app, &ctx);
+    let center = shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            eframe::egui::Shape::Text(text) if text.galley.job.text == "See all" => Some(text.pos),
+            _ => None,
+        })
+        .expect("the favorites section paints its See all pill");
+    let click = |app: &mut App, events: Vec<eframe::egui::Event>| {
+        let input = eframe::egui::RawInput {
+            screen_rect: Some(eframe::egui::Rect::from_min_size(
+                eframe::egui::Pos2::ZERO,
+                eframe::egui::Vec2::new(1180.0, 760.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = eframe::egui::Ui::new(
+                ctx.clone(),
+                eframe::egui::Id::unique("calls_see_all_test_root"),
+                eframe::egui::UiBuilder::new().max_rect(eframe::egui::Rect::from_min_size(
+                    eframe::egui::Pos2::ZERO,
+                    eframe::egui::Vec2::new(1180.0, 760.0),
+                )),
+            );
+            app.draw_calls_panel(&mut root);
+        });
+        out.textures_delta.clear();
+    };
+    click(&mut app, vec![eframe::egui::Event::PointerMoved(center)]);
+    click(
+        &mut app,
+        vec![eframe::egui::Event::PointerButton {
+            pos: center,
+            button: eframe::egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: eframe::egui::Modifiers::default(),
+        }],
+    );
+    click(
+        &mut app,
+        vec![eframe::egui::Event::PointerButton {
+            pos: center,
+            button: eframe::egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: eframe::egui::Modifiers::default(),
+        }],
+    );
+    click(&mut app, vec![]);
+    assert!(
+        super::calls_favorites::favorites_all_open(&ctx),
+        "the pill click switches the panel to the full favorites list"
+    );
+}

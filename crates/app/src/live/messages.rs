@@ -3,6 +3,7 @@
 //! typing indicators.
 
 use super::*;
+use crate::chat_list::preview_sender_for_label;
 
 impl crate::state::App {
     /// Copies a poll's aggregated state from the session mirror
@@ -34,15 +35,14 @@ impl crate::state::App {
     }
 
     /// Points the chat list row at the mirror's newest
-    /// surviving message: after messages were removed from a
-    /// chat (the expiry pass's rule: the new newest message
-    /// becomes the preview, or the preview empties when none
-    /// survive) and after the newest message's text changed
-    /// in place (an edit). Writes the row through to the
-    /// archive so its stored preview cannot resurrect a
-    /// removed or pre-edit body on the next start. The row's
-    /// timestamp is the session's recorded one, so the chat
-    /// keeps its list position.
+    /// surviving message (after a removal, expiry, or an
+    /// in-place edit: the new newest message becomes the
+    /// preview, or the preview empties when none survive).
+    /// Writes the row through to the archive so its stored
+    /// preview cannot resurrect a removed or pre-edit body
+    /// on the next start; the row's timestamp is the
+    /// session's recorded one, so the chat keeps its
+    /// list position.
     pub(crate) fn refresh_preview_from_mirror(&mut self, chat_id: u64) {
         // The newest survivor is judged by stamp, not by
         // position: inside a batch the vec is in arrival
@@ -89,12 +89,12 @@ impl crate::state::App {
                     let new_media =
                         if m.deleted { None } else { core::model::PreviewMedia::of(&m.kind) };
                     // The group prefix names the preview's
-                    // sender: it follows the survivor like
-                    // the rest of the anatomy, or the row
-                    // paints the removed sender's name over
-                    // the survivor's text.
+                    // sender and follows the survivor; the
+                    // survivor's bare label carries no "~"
+                    // provenance, so the composed form is
+                    // reconciled against it (see the helper).
                     let new_sender = if chat.kind == core::model::ChatKind::Group {
-                        m.sender.clone()
+                        preview_sender_for_label(chat.preview_sender.as_deref(), m.sender.clone())
                     } else {
                         chat.preview_sender.clone()
                     };
@@ -187,10 +187,10 @@ impl crate::state::App {
                 None => (String::new(), false, None, None),
             };
             // The group prefix follows the survivor
-            // here too, on the same rule as the mirror
-            // recompute.
+            // here too, "~" reconciliation included.
             let new_sender = if chat.kind == core::model::ChatKind::Group {
-                newest.as_ref().and_then(|(live, _)| live.sender.clone())
+                let label = newest.as_ref().and_then(|(live, _)| live.sender.clone());
+                preview_sender_for_label(chat.preview_sender.as_deref(), label)
             } else {
                 chat.preview_sender.clone()
             };

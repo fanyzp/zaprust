@@ -296,7 +296,7 @@ pub(super) fn translate_history_conversation(
         kind,
         preview: last.map(|m| core::model::flatten_preview(&m.body)).unwrap_or_default(),
         preview_sender: if kind == LiveChatKind::Group || kind == LiveChatKind::Broadcast {
-            last.and_then(|m| m.sender.clone()).map(|s| core::model::flatten_preview(&s))
+            last.and_then(|m| book.preview_sender(m.sender_jid.as_deref(), m.sender.as_deref()))
         } else {
             None
         },
@@ -1133,7 +1133,7 @@ pub(in super::super) fn translate_message(
         kind,
         preview: core::model::flatten_preview(&body),
         preview_sender: if kind == LiveChatKind::Group || kind == LiveChatKind::Broadcast {
-            sender_name.clone().map(|s| core::model::flatten_preview(&s))
+            book.preview_sender(Some(&sender_jid), sender_name.as_deref())
         } else {
             None
         },

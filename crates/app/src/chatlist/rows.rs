@@ -82,6 +82,30 @@ pub(crate) fn chat_preview_display(chat: &Chat) -> String {
     }
 }
 
+/// The preview sender a group row keeps when its preview is
+/// recomputed from the surviving message's sender label (the
+/// app-side refresh after a removal or an edit): the backend
+/// composes the row's sender with the "~" push-name prefix
+/// for a non-contact sender, and the survivor's bare label
+/// does not carry that provenance, so a recompute that took
+/// the label as-is would silently drop the marker. When the
+/// row's current sender is exactly "~" plus the survivor's
+/// label, the composed form stands (the same person, the
+/// same label, the provenance the backend asserted for it);
+/// anything else takes the survivor's label as-is.
+pub(crate) fn preview_sender_for_label(
+    current: Option<&str>,
+    label: Option<String>,
+) -> Option<String> {
+    let label = label?;
+    match current {
+        Some(old) if old.strip_prefix('~').is_some_and(|rest| rest == label) => {
+            Some(old.to_owned())
+        }
+        _ => Some(label),
+    }
+}
+
 /// Minimum width of a chat row's context menu.
 pub(super) const ROW_MENU_MIN_W: f32 = 170.0;
 
@@ -762,5 +786,64 @@ mod badge_line_tests {
     fn badge_line_rises_to_title_on_parent_rows() {
         assert_eq!(badge_line_dy(true), PARENT_TITLE_DY);
         assert_eq!(badge_line_dy(false), SNIPPET_DY);
+    }
+}
+
+#[cfg(test)]
+mod preview_sender_tests {
+    use super::preview_sender_for_label;
+
+    #[test]
+    fn refresh_keeps_the_tilde_form_of_the_same_label() {
+        // The survivor is the message the composed preview
+        // sender came from: its bare label must not strip
+        // the "~" the backend asserted for it. If the
+        // reconciliation dropped the marker, this fails.
+        assert_eq!(
+            preview_sender_for_label(Some("~Dani Joest"), Some("Dani Joest".to_owned())),
+            Some("~Dani Joest".to_owned())
+        );
+    }
+
+    #[test]
+    fn refresh_takes_a_new_survivors_label_as_is() {
+        // A different survivor (a saved contact, or another
+        // sender entirely) replaces the sender wholesale:
+        // the old row's marker never transfers to a label it
+        // was not composed from.
+        assert_eq!(
+            preview_sender_for_label(Some("~Dani Joest"), Some("Saved Sarah".to_owned())),
+            Some("Saved Sarah".to_owned())
+        );
+        assert_eq!(
+            preview_sender_for_label(Some("~Dani Joest"), Some("En".to_owned())),
+            Some("En".to_owned())
+        );
+        assert_eq!(
+            preview_sender_for_label(None, Some("Dani Joest".to_owned())),
+            Some("Dani Joest".to_owned())
+        );
+    }
+
+    #[test]
+    fn preview_line_prefixes_only_group_rows() {
+        // The composed sender (tilde form included) is a
+        // group-row prefix: the row paints it verbatim for a
+        // group and never prefixes a 1:1 row, even if a sender
+        // value somehow sits on the chat. If the kind gate
+        // moved, the 1:1 line would grow a prefix and fail.
+        let mut chat = core::model::demo_announcement_chat();
+        chat.preview = "see you at 7".to_owned();
+        chat.preview_sender = Some("~Dani Joest".to_owned());
+        assert_eq!(super::chat_preview_line(&chat), "~Dani Joest: see you at 7");
+        chat.kind = core::model::ChatKind::Dm;
+        assert_eq!(super::chat_preview_line(&chat), "see you at 7");
+    }
+
+    #[test]
+    fn refresh_clears_the_sender_with_the_label() {
+        // An own survivor (or no survivor label at all)
+        // clears the prefix slot, marker included.
+        assert_eq!(preview_sender_for_label(Some("~Dani Joest"), None), None);
     }
 }

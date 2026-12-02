@@ -30,7 +30,7 @@ use rows::preview_adds_beyond_label;
 #[allow(unused_imports)] // chat_preview_display is called from test code only
 pub(crate) use rows::{
     chat_has_parent_line, chat_preview_display, chat_preview_line, chat_row, is_self_chat,
-    self_chat_title, strip_device_part, window_visible,
+    preview_sender_for_label, self_chat_title, strip_device_part, window_visible,
 };
 use rows::{RowPick, ROW_MENU_MIN_W};
 

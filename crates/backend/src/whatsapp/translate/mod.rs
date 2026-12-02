@@ -7,6 +7,7 @@ pub(super) use super::util;
 mod calls;
 mod groups;
 mod messages;
+mod preview;
 mod profile;
 
 use calls::call_record_of;
@@ -1047,24 +1048,7 @@ impl IdentityBook {
     /// falls through to the next source instead of settling on
     /// the mask.
     pub(super) fn name_for(&self, jid: &str) -> Option<String> {
-        let jid = &bare_jid(jid);
-        if let Some(name) = self.saved.get(jid).filter(|n| !is_masked_phone_title(n)) {
-            return Some(name.clone());
-        }
-        if let Some(other) = self.counterpart(jid) {
-            if let Some(name) = self.saved.get(other).filter(|n| !is_masked_phone_title(n)) {
-                return Some(name.clone());
-            }
-        }
-        if let Some(name) = self.push.get(jid).filter(|n| !is_masked_phone_title(n)) {
-            return Some(name.clone());
-        }
-        if let Some(other) = self.counterpart(jid) {
-            if let Some(name) = self.push.get(other).filter(|n| !is_masked_phone_title(n)) {
-                return Some(name.clone());
-            }
-        }
-        None
+        self.saved_name_for(jid).or_else(|| self.push_name_for(jid))
     }
 
     /// The display label for a live message's sender: the book's

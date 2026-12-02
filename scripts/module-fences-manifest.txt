@@ -50,7 +50,7 @@ file crates/backend/src/whatsapp/groups.rs 1042
 file crates/backend/src/whatsapp/session/dispatch_messages.rs 1009
 file crates/backend/src/whatsapp/session/mod.rs 1230
 file crates/backend/src/whatsapp/translate/messages.rs 2311
-file crates/backend/src/whatsapp/translate/mod.rs 1168
+file crates/backend/src/whatsapp/translate/mod.rs 1152
 file crates/backend/src/whatsapp/util.rs 2909
 file crates/core/src/credentials.rs 1095
 file crates/core/src/model.rs 2218

@@ -1232,6 +1232,15 @@ pub(crate) struct GroupsState {
     /// the backend last reported it (its own participant row
     /// or a confirmed set). Drives the label editor's draft.
     pub(crate) own_member_labels: std::collections::HashMap<u64, String>,
+    /// The member list's search filter and whether its field
+    /// is open (the member header's search icon toggles it).
+    pub(crate) member_search: String,
+    pub(crate) member_search_open: bool,
+    /// The member list is expanded past its painted cap (the
+    /// "See all" action): a display state, reset per chat.
+    pub(crate) members_expanded: bool,
+    /// The self row's member-label editor is open.
+    pub(crate) member_label_open: bool,
     /// The member-label editor's draft text, and the chat it
     /// was seeded for: switching chats reseeds it from that
     /// group's own label.
@@ -2595,6 +2604,10 @@ impl App {
                     join_link_input: String::new(),
                     join_link_error: None,
                     own_member_labels: std::collections::HashMap::new(),
+                    member_search: String::new(),
+                    member_search_open: false,
+                    members_expanded: false,
+                    member_label_open: false,
                     member_label_draft: String::new(),
                     member_label_draft_chat: None,
                     member_label_pending: None,

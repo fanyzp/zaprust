@@ -22,6 +22,8 @@ mod disappearing;
 pub(crate) mod dock;
 pub(crate) mod gallery;
 pub(crate) mod media_hub;
+pub(crate) mod members;
+mod members_panel;
 mod my_profile;
 mod panel;
 
@@ -105,6 +107,10 @@ pub(crate) struct ProfileIntents {
     /// state through the lock entry point (which runs the
     /// create-code prompt first when no code exists).
     pub toggle_lock: bool,
+    /// The mute toggle row was flipped (business contact
+    /// variant): the shell routes it through the same
+    /// apply_chat_action path as every other mute control.
+    pub toggle_mute: bool,
     /// The Clear chat row was clicked: park the clear
     /// confirmation for this chat.
     pub clear_chat: bool,

@@ -46,7 +46,12 @@ pub(crate) struct GalleryActions {
 /// Paints a texture into a cell with cover cropping (the cell
 /// is filled; the overflow is cropped symmetrically), the
 /// gallery grid's one image treatment.
-fn paint_cover(painter: &egui::Painter, tex: egui::TextureId, rect: Rect, tex_aspect: f32) {
+pub(super) fn paint_cover(
+    painter: &egui::Painter,
+    tex: egui::TextureId,
+    rect: Rect,
+    tex_aspect: f32,
+) {
     let cell_aspect = rect.width() / rect.height().max(1.0);
     let uv = if tex_aspect > cell_aspect {
         let w = cell_aspect / tex_aspect;

@@ -383,13 +383,12 @@ fn menu_hairline(ui: &mut egui::Ui, t: Tokens) {
     ui.add_space(SP_1);
 }
 
-/// The community home's member and management sections:
-/// the member list for every member, and for
-/// admins the invite link, the group management (link picker
+/// The community home's member and management sections: the
+/// member list for every member, and for admins the invite
+/// link, the group management (link picker
 /// and create-subgroup form) and the deactivate action. Pure
 /// rendering: every action leaves as a `CommunityIntents`
-/// field, and the destructive ones are confirmed by the
-/// caller, never executed here.
+/// field, and the destructive ones are confirmed by the caller.
 fn draw_community_admin_sections(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -407,7 +406,7 @@ fn draw_community_admin_sections(
         const MEMBER_LIST_CAP: usize = 200;
         let shown = admin.members.len().min(MEMBER_LIST_CAP);
         for (row, photo) in admin.members.iter().take(shown).zip(admin.member_photos.iter()) {
-            let kebab = crate::profile::dock::dock_member_row_labeled(
+            let (kebab, _) = crate::profile::dock::dock_member_row_labeled(
                 ui,
                 t,
                 &row.label,
@@ -416,6 +415,7 @@ fn draw_community_admin_sections(
                 admin.own_admin,
                 *photo,
                 row.member_label.as_deref(),
+                false,
             );
             if let Some(kebab) = kebab {
                 egui::Popup::menu(&kebab)

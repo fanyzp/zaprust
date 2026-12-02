@@ -5,11 +5,16 @@
 
 use super::ProfileIntents;
 use crate::icons::Icon;
-use crate::theme::{medium, rgb, SP_1, SP_2, SP_3, SP_SECTION, TEXT_BODY};
+use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_SECTION, TEXT_BODY};
 use crate::widgets::{chip, paint_chat_avatar_photo, verified_badge};
 use core::model::Chat;
 use core::theme::Tokens;
 use eframe::egui::{self, CornerRadius, RichText, Stroke};
+
+pub(super) use super::members::{
+    add_member_row, dock_toggle_row, media_thumb_strip, member_header,
+};
+pub(crate) use super::members::{dock_member_row, dock_member_row_labeled};
 
 /// The centered profile header shared by every variant: large
 /// avatar, name with verified / AI badges, one status line under
@@ -445,8 +450,26 @@ pub(super) fn dock_info_row(
     value: Option<&str>,
     label_color: core::theme::Rgb,
 ) -> egui::Response {
-    let height = if subtitle.is_some() { 56.0 } else { DOCK_ROW_H };
     let width = ui.available_width();
+    // The subtitle wraps like the native panel's (the
+    // encryption line runs to two full lines there, never an
+    // ellipsis), so the row's height is the subtitle galley's
+    // real height, measured before the row is allocated.
+    let subtitle_h = subtitle.map_or(0.0, |text| {
+        let mut job = egui::text::LayoutJob::single_section(
+            text.to_owned(),
+            egui::TextFormat {
+                font_id: egui::FontId::proportional(12.0),
+                color: rgb(t.text_secondary),
+                ..Default::default()
+            },
+        );
+        let wrap_w = (width - 40.0 - DOCK_LABEL_X).max(0.0);
+        job.wrap =
+            egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Wrap, wrap_w);
+        ui.painter().layout_job(job).size().y
+    });
+    let height = if subtitle.is_some() { 32.0 + subtitle_h + 6.0 } else { DOCK_ROW_H };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
     let base = dock_card_fill(t);
     let hov = crate::anim::hover_factor(ui, ("dock_info_row", label), resp.hovered());
@@ -493,10 +516,8 @@ pub(super) fn dock_info_row(
                 ..Default::default()
             },
         );
-        job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-            egui::TextWrapMode::Truncate,
-            text_max,
-        );
+        job.wrap =
+            egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Wrap, text_max);
         let galley = ui.painter().layout_job(job);
         ui.painter().galley(egui::pos2(label_x, label_y + 22.0), galley, rgb(t.text_secondary));
     }
@@ -570,8 +591,11 @@ pub(super) fn ephemeral_menu(
 /// the backend learns to report a safety number, pass its 60
 /// digits here and the panel renders the native layout: the
 /// code in three lines of four five-digit groups under a
-/// white disc carrying the QR of the same material (the QR
-/// paint lands with the material, never before it).
+/// white disc. Latent gap, recorded: the disc's QR paint is
+/// NOT implemented yet, so a future `Some` renders the digits
+/// over an empty disc until QR drawing lands with real
+/// material; never claim the panel complete from digits
+/// alone.
 pub(crate) fn verify_body(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -613,228 +637,19 @@ pub(crate) fn verify_body(
         }
     }
     ui.add_space(SP_3);
-    let text = if own_chat {
-        crate::i18n::t("profile.verify_self")
-    } else {
-        crate::i18n::tf("profile.verify_other", "name", chat_title)
+    // The prose matches what is actually on the panel: with
+    // material, the native scan-and-compare text; without it,
+    // the pending text, which never points at numbers or a
+    // code that are not there.
+    let text = match (code.is_some(), own_chat) {
+        (true, true) => crate::i18n::t("profile.verify_self"),
+        (true, false) => crate::i18n::tf("profile.verify_other", "name", chat_title),
+        (false, true) => crate::i18n::t("profile.verify_self_pending"),
+        (false, false) => crate::i18n::tf("profile.verify_other_pending", "name", chat_title),
     };
     dock_prose(ui, |ui| {
         ui.label(RichText::new(text).size(12.0).color(rgb(t.text_secondary)));
     });
-    if code.is_none() {
-        ui.add_space(SP_2);
-        dock_prose(ui, |ui| {
-            ui.label(
-                RichText::new(crate::i18n::t("profile.verify_unavailable"))
-                    .size(12.0)
-                    .color(rgb(t.text_faint)),
-            );
-        });
-    }
-}
-
-/// One member row: the avatar centred on the shared icon axis,
-/// the name (and the address, in live lists) on the shared label
-/// line, the admin tag and, when the row carries actions, ONE
-/// kebab button at the right edge. Per-member actions live in
-/// the kebab's menu (progressive disclosure): a member row is a
-/// single visual unit, never a row of buttons. Returns the
-/// kebab's response so the caller can anchor the menu to it;
-/// rows without actions (demo lists) pass `kebab: false` and
-/// get `None`.
-pub(crate) fn dock_member_row(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    name: &str,
-    address: Option<&str>,
-    admin: bool,
-    kebab: bool,
-    photo: Option<egui::TextureId>,
-) -> Option<egui::Response> {
-    dock_member_row_labeled(ui, t, name, address, admin, kebab, photo, None)
-}
-
-/// [`dock_member_row`] with the member's self-chosen label
-/// (row 65) riding beside the name, when they set one. The
-/// labeled form takes the label as an eighth argument; the
-/// row's inputs are all borrowed view data with no natural
-/// grouping struct, so the count is allowed here.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn dock_member_row_labeled(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    name: &str,
-    address: Option<&str>,
-    admin: bool,
-    kebab: bool,
-    photo: Option<egui::TextureId>,
-    member_label: Option<&str>,
-) -> Option<egui::Response> {
-    let seed = (name.bytes().map(u32::from).sum::<u32>() % 8) as u8;
-    let mut kebab_resp = None;
-    ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), DOCK_ROW_H),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            let row_w = ui.available_width();
-            let (r, _) =
-                ui.allocate_exact_size(egui::vec2(DOCK_LABEL_X, DOCK_ROW_H), egui::Sense::hover());
-            let center = egui::pos2(r.left() + DOCK_ICON_X, r.center().y);
-            match photo {
-                Some(tex) => crate::widgets::paint_photo_avatar(ui.painter(), center, 15.0, tex),
-                None => crate::widgets::paint_avatar(ui.painter(), center, 15.0, false, seed),
-            }
-            // The text column's budget: the row
-            // width minus the avatar reserve, the layout
-            // spacings around the column, the member label's
-            // measured width and the right controls' measured
-            // width (kebab plus the admin badge it paints).
-            let spacing = ui.spacing().item_spacing.x;
-            let admin_w = if admin {
-                ui.ctx().fonts_mut(|f| {
-                    f.layout_no_wrap(
-                        crate::i18n::t("profile.admin"),
-                        medium(10.0),
-                        egui::Color32::WHITE,
-                    )
-                    .size()
-                    .x
-                })
-            } else {
-                0.0
-            };
-            let mut right_w = 0.0;
-            if kebab {
-                right_w += 28.0;
-            }
-            if admin {
-                if kebab {
-                    right_w += SP_1;
-                }
-                right_w += admin_w;
-            }
-            let col_max = (row_w
-                - DOCK_LABEL_X
-                - spacing
-                - if kebab || admin { spacing + right_w } else { 0.0 })
-            .max(0.0);
-            // The label's charge against the name budget is
-            // capped at what the column leaves after the
-            // name's own minimum: an uncapped
-            // charge lets a long peer-set label drive the
-            // name's budget to zero, and the row paints the
-            // avatar, the label and the address with no name
-            // at all. The label galley below is bounded by
-            // the same capped charge, so the label truncates
-            // instead of the name vanishing.
-            let label_w = member_label
-                .map(|label| {
-                    let natural = ui.ctx().fonts_mut(|f| {
-                        f.layout_no_wrap(
-                            label.to_owned(),
-                            egui::FontId::proportional(crate::theme::TEXT_CAPTION),
-                            egui::Color32::WHITE,
-                        )
-                        .size()
-                        .x
-                    });
-                    (spacing + natural).min((col_max - DOCK_MEMBER_NAME_MIN).max(0.0))
-                })
-                .unwrap_or(0.0);
-            let name_max = (col_max - label_w).max(0.0);
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    // The name is a truncating galley bounded
-                    // by the column budget: an unbounded
-                    // label paints past
-                    // the row and over the kebab.
-                    let mut job = egui::text::LayoutJob::single_section(
-                        name.to_owned(),
-                        egui::TextFormat {
-                            font_id: egui::FontId::proportional(TEXT_BODY),
-                            color: rgb(t.text_primary),
-                            ..Default::default()
-                        },
-                    );
-                    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-                        egui::TextWrapMode::Truncate,
-                        name_max,
-                    );
-                    let galley = ui.painter().layout_job(job);
-                    let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-                    ui.painter().galley(rect.min, galley, rgb(t.text_primary));
-                    // The member's own label in this group
-                    // (row 65): their words, shown as they set
-                    // them, never invented here. Its galley is
-                    // bounded by the same capped charge the
-                    // name budget paid above, so
-                    // name plus spacing plus label never spend
-                    // more than the column.
-                    if let Some(label) = member_label {
-                        let mut job = egui::text::LayoutJob::single_section(
-                            label.to_owned(),
-                            egui::TextFormat {
-                                font_id: egui::FontId::proportional(crate::theme::TEXT_CAPTION),
-                                color: rgb(t.accent),
-                                ..Default::default()
-                            },
-                        );
-                        job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-                            egui::TextWrapMode::Truncate,
-                            (label_w - spacing).max(0.0),
-                        );
-                        let galley = ui.painter().layout_job(job);
-                        let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-                        ui.painter().galley(rect.min, galley, rgb(t.accent));
-                    }
-                });
-                if let Some(address) = address {
-                    let mut job = egui::text::LayoutJob::single_section(
-                        address.to_owned(),
-                        egui::TextFormat {
-                            font_id: egui::FontId::proportional(crate::theme::TEXT_CAPTION),
-                            color: rgb(t.text_faint),
-                            ..Default::default()
-                        },
-                    );
-                    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-                        egui::TextWrapMode::Truncate,
-                        col_max,
-                    );
-                    let galley = ui.painter().layout_job(job);
-                    let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-                    ui.painter().galley(rect.min, galley, rgb(t.text_faint));
-                }
-            });
-            if kebab || admin {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if kebab {
-                        kebab_resp = Some(crate::widgets::icon_button_on(
-                            ui,
-                            t,
-                            Icon::MoreVert,
-                            28.0,
-                            &crate::i18n::t("profile.member_actions"),
-                            None,
-                            core::theme::hover_step(dock_card_fill(t)),
-                            core::theme::pressed_step(dock_card_fill(t)),
-                        ));
-                    }
-                    if admin {
-                        if kebab {
-                            ui.add_space(SP_1);
-                        }
-                        ui.label(
-                            RichText::new(crate::i18n::t("profile.admin"))
-                                .font(medium(10.0))
-                                .color(rgb(t.accent)),
-                        );
-                    }
-                });
-            }
-        },
-    );
-    kebab_resp
 }
 
 /// The "Media, links and docs" section: counts computed by the
@@ -902,6 +717,7 @@ pub(super) fn info_settings_rows(
     ephemeral_secs: u32,
     locked: bool,
     encryption_key: &'static str,
+    muted: Option<bool>,
     intents: &mut ProfileIntents,
 ) {
     if dock_info_row(
@@ -916,6 +732,23 @@ pub(super) fn info_settings_rows(
     .clicked()
     {
         intents.open_starred = true;
+    }
+    // The mute toggle row sits between Starred and
+    // Disappearing on the native business contact panel; the
+    // caller passes the chat's mute state for business
+    // contacts and `None` for regular ones, whose native
+    // panel has no mute row.
+    if let Some(muted) = muted {
+        let bell = if muted { Icon::BellOff } else { Icon::Bell };
+        if dock_toggle_row(
+            ui,
+            t,
+            Some((bell, t.text_secondary)),
+            &crate::i18n::t("profile.mute_notifications"),
+            muted,
+        ) {
+            intents.toggle_mute = true;
+        }
     }
     let resp = dock_info_row(
         ui,
@@ -974,7 +807,7 @@ pub(super) fn info_bottom_rows(
     if dock_info_row(
         ui,
         t,
-        Some((Icon::Bookmark, t.text_secondary)),
+        Some((Icon::Heart, t.text_secondary)),
         &fav_label,
         None,
         None,
@@ -1000,7 +833,7 @@ pub(super) fn info_bottom_rows(
     if dock_info_row(
         ui,
         t,
-        Some((Icon::Minus, t.danger)),
+        Some((Icon::RemoveCircleOutline, t.danger)),
         &crate::i18n::t("profile.clear_chat"),
         None,
         None,
@@ -1071,6 +904,7 @@ pub(crate) fn profile_user_body(
     favorite: bool,
     locked: bool,
     ephemeral_secs: u32,
+    muted: Option<bool>,
     intents: &mut ProfileIntents,
 ) {
     if let Some(line) = id_line {
@@ -1099,7 +933,7 @@ pub(crate) fn profile_user_body(
         intents.gallery = Some(crate::state::GallerySection::Media);
     }
     dock_separator(ui, t);
-    info_settings_rows(ui, t, ephemeral_secs, locked, "profile.encryption_verify", intents);
+    info_settings_rows(ui, t, ephemeral_secs, locked, "profile.encryption_verify", muted, intents);
     dock_separator(ui, t);
     info_bottom_rows(ui, t, favorite, InfoDanger::DeleteChat, intents);
 }

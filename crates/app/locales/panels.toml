@@ -400,6 +400,15 @@
 "profile.verify_other" = "To verify that messages with {name} are end-to-end encrypted, scan or upload this code on their device. You can also compare the numbers above directly."
 "profile.verify_unavailable" = "The security code for this chat is not available on this device yet. It appears here once the end-to-end session with this contact has been established."
 "profile.members_count" = "{count} members"
+"profile.verify_self_pending" = "Messages to yourself are end-to-end encrypted. The security code for this chat is not available on this device yet: it appears here once the end-to-end session has been established, and then you can compare it with the code on your other device."
+"profile.verify_other_pending" = "Messages with {name} are end-to-end encrypted. The security code for this chat is not available on this device yet: it appears here once the end-to-end session with this contact has been established, and then you can compare it with the code on their device."
+"profile.group_admin" = "Group admin"
+"profile.you" = "You"
+"profile.add_member_tag" = "Add member tag"
+"profile.search_members" = "Search members"
+"profile.mute_notifications" = "Mute notifications"
+"profile.see_all_more" = "See all ({count} more)"
+"profile.and_more" = "… and {count} more"
 
 # ---- per-destination empty states and encryption footers (NUI-9) ----
 "empty.chats_document" = "Send document"

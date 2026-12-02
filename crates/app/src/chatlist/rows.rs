@@ -341,6 +341,17 @@ pub(crate) fn chat_has_parent_line(chat: &Chat) -> bool {
         && chat.community.as_deref().is_some_and(|name| !name.trim().is_empty())
 }
 
+/// The y offset of the line the unread and mention badges
+/// sit on: the title line on a parent-line row (the native
+/// three-line arrangement), the snippet line otherwise.
+pub(crate) fn badge_line_dy(has_parent: bool) -> f32 {
+    if has_parent {
+        PARENT_TITLE_DY
+    } else {
+        SNIPPET_DY
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn chat_row(
     ui: &mut egui::Ui,
@@ -426,7 +437,7 @@ pub(crate) fn chat_row(
             photo,
             community_seed,
             community_photo,
-            rgb(t.bg_panel),
+            row.surface,
         );
     } else if own_account {
         crate::widgets::paint_chat_avatar_photo_own(
@@ -449,12 +460,15 @@ pub(crate) fn chat_row(
     // is handed exactly the width that remains (minus the badges
     // that follow it), so the two can never collide however
     // narrow the panel gets. On a parent-line row the timestamp
-    // sits on the parent line instead (the native arrangement:
-    // the time shares the parent line, the unread badge stays
-    // on the snippet line), so the title keeps the full width
-    // there. The name keeps one weight, read or unread
-    // (WhatsApp's rule): unread is carried by the
-    // timestamp's colour and the count badge.
+    // sits on the parent line instead and the unread badge
+    // stack moves up to the title line (the native arrangement,
+    // measured on image-5632bfe4: on three-line rows the time
+    // shares the parent line and the badge sits on the title
+    // line; on two-line rows the badge stays on the snippet
+    // line), so the title budget gives up the badge stack's
+    // width there instead of the timestamp's. The name keeps
+    // one weight, read or unread (WhatsApp's rule): unread is
+    // carried by the timestamp's colour and the count badge.
     let text_left = rect.left() + TEXT_X;
     let time_font = FontId::proportional(12.0);
     let time_w = ui.ctx().fonts_mut(|f| {
@@ -462,9 +476,18 @@ pub(crate) fn chat_row(
     });
     let badges_w =
         (if chat.verified { 20.0 } else { 0.0 }) + (if chat.meta_ai { 28.0 } else { 0.0 });
+    // The badge stack's width on the line it sits on: the
+    // mention badge's reserve plus the unread count's.
+    let stack_w = (if chat.mentions > 0 { 50.0 } else { 0.0 })
+        + if chat.unread > 0 {
+            let count_label = core::filter::format_count(u64::from(chat.unread));
+            crate::widgets::badge_size(ui, &count_label, 1.0).x + 6.0
+        } else {
+            0.0
+        };
     let title_font = crate::theme::medium(17.0);
     let title_budget = if parent.is_some() {
-        (rect.right() - 6.0 - badges_w - text_left).max(0.0)
+        (rect.right() - 6.0 - stack_w - badges_w - text_left).max(0.0)
     } else {
         (rect.right() - 6.0 - time_w - 8.0 - badges_w - text_left).max(0.0)
     };
@@ -472,6 +495,11 @@ pub(crate) fn chat_row(
     // sits on: the parent line on a parent-line row, the
     // title line on every other row.
     let time_dy = if parent.is_some() { parent_dy } else { title_dy };
+    // The line the unread and mention badges sit on: the
+    // title line on a parent-line row, the snippet line on
+    // every other row.
+    let badge_dy = badge_line_dy(parent.is_some());
+    debug_assert_eq!(badge_dy, if parent.is_some() { title_dy } else { snippet_dy });
     // The title text is the caller's resolved display title
     // (the self chat's "(You)" form in the chat list); the
     // avatar above still paints from the stored chat, so a
@@ -551,14 +579,17 @@ pub(crate) fn chat_row(
     // message, then the text itself. The line's right edge is
     // set by whichever meta sits there (mention badge, unread
     // badge), and the text is ellipsized to whatever width is
-    // left after the prefix, measured, never counted.
+    // left after the prefix, measured, never counted. On a
+    // parent-line row the badge stack sits on the title line,
+    // so the snippet keeps the full width there.
     let snippet_font = FontId::proportional(14.0);
     let line_y = rect.top() + snippet_dy;
+    let badge_y = rect.top() + badge_dy;
     let mut right_limit = rect.right() - 6.0;
-    if chat.mentions > 0 {
+    if parent.is_none() && chat.mentions > 0 {
         right_limit = right_limit.min(rect.right() - 56.0);
     }
-    if chat.unread > 0 {
+    if parent.is_none() && chat.unread > 0 {
         let count_label = core::filter::format_count(u64::from(chat.unread));
         let count_w = crate::widgets::badge_size(ui, &count_label, 1.0).x;
         right_limit = right_limit.min(rect.right() - 6.0 - count_w - 6.0);
@@ -686,26 +717,28 @@ pub(crate) fn chat_row(
         let label = core::filter::format_count(u64::from(chat.unread));
         let size = crate::widgets::badge_size(ui, &label, scale);
         unread_w = size.x;
-        let center = Pos2::new(rect.right() - 6.0 - size.x / 2.0, line_y);
+        let center = Pos2::new(rect.right() - 6.0 - size.x / 2.0, badge_y);
         crate::widgets::paint_badge(painter, center, &label, size, t, chat.muted, scale);
     }
     if chat.mentions > 0 {
         // The mention badge beside it, the badge component's
         // circle form at the same diameter.
-        let mcenter = Pos2::new(rect.right() - 40.0, line_y);
+        let mcenter = Pos2::new(rect.right() - 40.0, badge_y);
         crate::widgets::paint_mention_badge(painter, mcenter, t);
     }
     if chat.pinned {
         // The pin indicator: a small pin in the faint token at
         // the snippet line's right end, stepped left past
-        // whichever badges the row carries. The pinned state
+        // whichever badges share its line. The pinned state
         // had no visible sign in the list before this: the row
-        // moved to the top, but nothing on it said why.
+        // moved to the top, but nothing on it said why. On a
+        // parent-line row the badges sit on the title line, so
+        // the pin keeps the snippet line's right end.
         let mut pin_right = rect.right() - 6.0;
-        if chat.unread > 0 {
+        if parent.is_none() && chat.unread > 0 {
             pin_right -= unread_w + 6.0;
         }
-        if chat.mentions > 0 {
+        if parent.is_none() && chat.mentions > 0 {
             pin_right -= 50.0;
         }
         crate::icons::draw(
@@ -718,4 +751,16 @@ pub(crate) fn chat_row(
         );
     }
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+#[cfg(test)]
+mod badge_line_tests {
+    use super::badge_line_dy;
+    use crate::widgets::{PARENT_TITLE_DY, SNIPPET_DY};
+
+    #[test]
+    fn badge_line_rises_to_title_on_parent_rows() {
+        assert_eq!(badge_line_dy(true), PARENT_TITLE_DY);
+        assert_eq!(badge_line_dy(false), SNIPPET_DY);
+    }
 }

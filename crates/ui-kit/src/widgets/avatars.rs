@@ -326,8 +326,8 @@ pub fn paint_photo_avatar(
 /// right in front. In the references the square spans the
 /// same side as a standalone group tile and the circle's
 /// diameter is about 0.68 of that side, inscribed at the
-/// square's bottom-right corner with a thin panel-colored
-/// rim separating the two elements.
+/// square's bottom-right corner with a thin rim in the
+/// row's surface color separating the two elements.
 ///
 /// The community element paints from the community entity's
 /// own rendering inputs, the ones the community home itself
@@ -336,8 +336,22 @@ pub fn paint_photo_avatar(
 /// with the group glyph. The group element is the group's
 /// own avatar in circular form: its photo clipped to the
 /// circle, otherwise its tint pair with the group glyph.
+/// Sourcing, stated honestly: the composite uses the
+/// community entity's own seed/photo, the same inputs as the
+/// community home; in live mode that seed is currently
+/// derived from the community name in community.rs because
+/// real community metadata does not exist yet.
+/// The community glyph does not sit at the square's centre:
+/// the group circle inscribed at the bottom right covers
+/// that centre almost entirely. It sits in the square's
+/// exposed upper-left area, sized to read fully there, with
+/// the circle overlapping only its bottom-right edge (the
+/// native crops, image-5632bfe4, show the same arrangement).
 /// `radius` is the row's avatar radius (hover lift included),
 /// so the composite scales with the row like every avatar.
+/// `row_surface` is the row's actual painted background
+/// (selected wash included), used for the circle's rim so
+/// the rim follows the surface the row rests on.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_community_composite(
     ui: &egui::Ui,
@@ -347,7 +361,7 @@ pub fn paint_community_composite(
     group_photo: Option<egui::TextureId>,
     community_seed: u8,
     community_photo: Option<egui::TextureId>,
-    panel_bg: Color32,
+    row_surface: Color32,
 ) {
     let painter = ui.painter();
     // The community square: the standalone group tile's side
@@ -364,23 +378,31 @@ pub fn paint_community_composite(
         None => {
             let pair = avatar_pair(community_seed);
             painter.rect_filled(square, CornerRadius::same(corner.round() as u8), pair.disc);
+            // The glyph in the square's exposed upper-left
+            // area: offset up and left from the square's
+            // centre by 0.17 of the side and sized 0.46 of
+            // the side, so its body clears the group circle
+            // (centre offset 0.16, radius 0.34 of the side)
+            // and only its bottom-right edge meets it.
+            let glyph_center = center + Vec2::new(-side * 0.17, -side * 0.17);
             crate::icons::draw(
                 painter,
                 crate::icons::Icon::Group,
-                center,
-                side * 0.58,
+                glyph_center,
+                side * 0.46,
                 pair.glyph,
                 pair.disc,
             );
         }
     }
     // The group circle, inscribed at the square's bottom
-    // right: its rim is the panel color ring painted first,
-    // so the circle reads as a separate element laid over
-    // the square, as in the references.
+    // right: its rim is a ring in the row's own surface
+    // color painted first, so the circle reads as a separate
+    // element laid over the square, as in the references,
+    // without a foreign ring on a selected or hovered row.
     let circle_r = side * 0.34;
     let circle_center = center + Vec2::splat(side / 2.0 - circle_r);
-    painter.circle_filled(circle_center, circle_r + 2.0, panel_bg);
+    painter.circle_filled(circle_center, circle_r + 2.0, row_surface);
     match group_photo {
         Some(tex) => paint_photo_avatar(painter, circle_center, circle_r, tex),
         None => {

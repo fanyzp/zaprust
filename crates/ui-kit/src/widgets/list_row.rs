@@ -70,29 +70,30 @@ pub fn paint_list_row_wash_with_press(
     selected: bool,
     hovered: bool,
     pressed: bool,
-) {
+) -> egui::Color32 {
     if selected {
         // The selected row rests on the ladder's top rung, the
         // pinned `bg_search` token: measured on the native app,
         // the open conversation's row is the LIGHTEST panel-side
         // step (#2E2F2F on dark), not a pressed step down.
-        ui.painter().rect_filled(
-            rect,
-            CornerRadius::same(crate::theme::RADIUS_SMALL),
-            rgb(t.bg_search),
-        );
-        return;
+        let fill = rgb(t.bg_search);
+        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), fill);
+        return fill;
     }
+    let mut surface = rgb(t.bg_panel);
     let hov = crate::anim::hover_factor(ui, ("list_row", key.clone()), hovered);
     if hov > 0.001 {
         let fill = core::theme::mix(t.bg_panel, core::theme::hover_step(t.bg_panel), hov);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        surface = rgb(fill);
+        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), surface);
     }
     let press = crate::anim::press_factor(ui, ("list_row", key), pressed);
     if press > 0.001 {
         let fill = core::theme::mix(t.bg_panel, core::theme::pressed_step(t.bg_panel), press);
-        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+        surface = rgb(fill);
+        ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_SMALL), surface);
     }
+    surface
 }
 
 /// Paints the state wash for a row whose press state is its
@@ -104,7 +105,7 @@ pub fn paint_list_row_wash(
     resp: &egui::Response,
     key: impl std::hash::Hash + std::fmt::Debug + Clone,
     selected: bool,
-) {
+) -> egui::Color32 {
     paint_list_row_wash_with_press(
         ui,
         t,
@@ -113,7 +114,7 @@ pub fn paint_list_row_wash(
         selected,
         resp.hovered(),
         resp.is_pointer_button_down_on(),
-    );
+    )
 }
 
 /// One allocated list row: its rect and response plus the
@@ -121,6 +122,10 @@ pub fn paint_list_row_wash(
 pub struct ListRow {
     pub rect: egui::Rect,
     pub response: egui::Response,
+    /// The row's actual painted background (the selected,
+    /// hover or press wash, or the panel color at rest), for
+    /// content that must blend into the row's own surface.
+    pub surface: egui::Color32,
 }
 
 impl ListRow {
@@ -158,8 +163,8 @@ pub fn list_row(
     sense: Sense,
 ) -> ListRow {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), sense);
-    paint_list_row_wash(ui, t, rect, &response, key, selected);
-    ListRow { rect, response }
+    let surface = paint_list_row_wash(ui, t, rect, &response, key, selected);
+    ListRow { rect, response, surface }
 }
 
 /// Allocates a standard-height ([`ROW_H`]) row and paints its

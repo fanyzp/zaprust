@@ -471,26 +471,6 @@ pub(super) async fn watch_channel(client: std::sync::Arc<whatsapp_rust::Client>,
     });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::invite_code_of;
-
-    #[test]
-    fn invite_code_comes_out_of_links_and_bare_codes() {
-        assert_eq!(
-            invite_code_of("https://whatsapp.com/channel/AbCdEfGh1234").as_deref(),
-            Some("AbCdEfGh1234")
-        );
-        assert_eq!(invite_code_of("AbCdEfGh1234").as_deref(), Some("AbCdEfGh1234"));
-        assert_eq!(
-            invite_code_of("  whatsapp.com/channel/AbCdEfGh1234?x=1 ").as_deref(),
-            Some("AbCdEfGh1234")
-        );
-        assert_eq!(invite_code_of("hello"), None);
-        assert_eq!(invite_code_of(""), None);
-    }
-}
-
 #[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_channels(
     ctx: &mut super::session::SessionCtx<'_>,
@@ -572,3 +552,23 @@ pub(super) async fn try_handle_channels(
 }
 
 use crate::BackendCommand;
+
+#[cfg(test)]
+mod tests {
+    use super::invite_code_of;
+
+    #[test]
+    fn invite_code_comes_out_of_links_and_bare_codes() {
+        assert_eq!(
+            invite_code_of("https://whatsapp.com/channel/AbCdEfGh1234").as_deref(),
+            Some("AbCdEfGh1234")
+        );
+        assert_eq!(invite_code_of("AbCdEfGh1234").as_deref(), Some("AbCdEfGh1234"));
+        assert_eq!(
+            invite_code_of("  whatsapp.com/channel/AbCdEfGh1234?x=1 ").as_deref(),
+            Some("AbCdEfGh1234")
+        );
+        assert_eq!(invite_code_of("hello"), None);
+        assert_eq!(invite_code_of(""), None);
+    }
+}

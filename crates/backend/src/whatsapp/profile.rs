@@ -510,26 +510,6 @@ pub(super) async fn save_contact(
         .map_err(|e| format!("The contact could not be saved: {}", super::util::error_words(&e)))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // The USync response types are `#[non_exhaustive]` in the
-    // library, so no response fixture can be constructed here;
-    // `about_from_usync` is covered by compilation against the
-    // pinned library types and by the live retest, not by a
-    // fixture test. What can be proven offline is the download
-    // gate: a URL the gate refuses must yield no picture and no
-    // request.
-    #[test]
-    fn picture_download_refuses_urls_the_gate_rejects() {
-        assert_eq!(download_picture("http://8.8.8.8/pic.jpg"), None);
-        assert_eq!(download_picture("https://127.0.0.1/pic.jpg"), None);
-        assert_eq!(download_picture("https://10.0.0.5/pic.jpg"), None);
-        assert_eq!(download_picture("not a url"), None);
-    }
-}
-
 #[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_profile(
     ctx: &mut super::session::SessionCtx<'_>,
@@ -646,3 +626,23 @@ use crate::{BackendCommand, BackendEvent};
 
 use super::heal_titles::heal_titles_with_retry;
 use super::util::spawn_latest;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The USync response types are `#[non_exhaustive]` in the
+    // library, so no response fixture can be constructed here;
+    // `about_from_usync` is covered by compilation against the
+    // pinned library types and by the live retest, not by a
+    // fixture test. What can be proven offline is the download
+    // gate: a URL the gate refuses must yield no picture and no
+    // request.
+    #[test]
+    fn picture_download_refuses_urls_the_gate_rejects() {
+        assert_eq!(download_picture("http://8.8.8.8/pic.jpg"), None);
+        assert_eq!(download_picture("https://127.0.0.1/pic.jpg"), None);
+        assert_eq!(download_picture("https://10.0.0.5/pic.jpg"), None);
+        assert_eq!(download_picture("not a url"), None);
+    }
+}

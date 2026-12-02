@@ -7,6 +7,22 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Module boundary fences (MODULES.md): pure Python, so this job
+  # needs no Rust toolchain and no dependency installation beyond
+  # the checkout; ubuntu-latest ships python3. Fails the workflow
+  # when any fence fails. The --ratchet comparison needs a
+  # per-change base ref, which a manual workflow_dispatch run
+  # does not have (no pull request base, and the branch bases
+  # available here predate the fences), so the ratchet stays a
+  # local / pre-push gate: scripts/check-modules.sh --ratchet <base>.
+  fences:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Module fences
+        run: scripts/check-modules.sh
+
   # Linux is the strict gate: fmt + clippy -D warnings + tests
   # + release build.
   linux:

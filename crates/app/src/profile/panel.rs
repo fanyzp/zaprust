@@ -592,23 +592,27 @@ impl App {
                         let biz_profile = user_id_line.as_deref().and_then(|jid| {
                             super::business::business_profile(&self.panels.business, jid)
                         });
-                        if let Some(profile) = &biz_profile {
-                            super::business::business_identity_lines(ui, t, profile);
-                        }
                         if let Some(jid) = &user_id_line {
                             let jid = jid.clone();
                             let number = jid.split(['@', ':']).next().unwrap_or(&jid);
                             let share_text = format!("{header_title}\n+{number}");
-                            if super::business::business_section(
+                            if let Some(profile) = &biz_profile {
+                                if super::business::business_identity_lines(
+                                    ui,
+                                    t,
+                                    profile,
+                                    &share_text,
+                                ) {
+                                    business_share = true;
+                                }
+                            }
+                            super::business::business_section(
                                 ui,
                                 t,
                                 &mut self.panels.business,
                                 &jid,
-                                &share_text,
                                 &mut dock_commands,
-                            ) {
-                                business_share = true;
-                            }
+                            );
                         }
                         profile_user_body(
                             ui,

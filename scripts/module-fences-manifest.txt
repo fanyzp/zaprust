@@ -13,7 +13,7 @@ file crates/app/src/conversation/bubble/mod.rs 1337
 file crates/app/src/conversation/composer.rs 1877
 file crates/app/src/conversation/mod.rs 1805
 file crates/app/src/conversation/stream.rs 2620
-file crates/app/src/extras.rs 1387
+file crates/app/src/extras.rs 1384
 file crates/app/src/live/actions.rs 2150
 file crates/app/src/live/business.rs 1724
 file crates/app/src/live/changed.rs 2566
@@ -37,7 +37,7 @@ file crates/app/src/rich_ui/mod.rs 1692
 file crates/app/src/rich_ui/pickers.rs 1446
 file crates/app/src/settings/mod.rs 1754
 file crates/app/src/shell/viewer.rs 1001
-file crates/app/src/state/mod.rs 5006
+file crates/app/src/state/mod.rs 4968
 file crates/app/src/video.rs 2483
 file crates/backend/src/contract/commands.rs 1613
 file crates/backend/src/contract/events.rs 2144
@@ -158,7 +158,7 @@ bigfn crates/app/src/crash_ui.rs draw_banners_impl 208
 bigfn crates/app/src/crash_ui.rs draw_crash_details 119
 bigfn crates/app/src/debug_ui.rs trace_event 214
 bigfn crates/app/src/empty_states.rs draw_conversation_placeholder 274
-bigfn crates/app/src/extras.rs apply_settings_document 153
+bigfn crates/app/src/extras.rs apply_settings_document 150
 bigfn crates/app/src/extras.rs expire_disappearing_messages 259
 bigfn crates/app/src/extras.rs poll_workers 113
 bigfn crates/app/src/labels.rs draw_label_editor 115
@@ -239,12 +239,12 @@ bigfn crates/app/src/settings/notifications.rs page_notifications 102
 bigfn crates/app/src/settings/privacy.rs lock_code_section 158
 bigfn crates/app/src/settings/privacy.rs page_privacy 383
 bigfn crates/app/src/settings/shell.rs settings_panel_body 103
-bigfn crates/app/src/shell/mod.rs ui 208
+bigfn crates/app/src/shell/mod.rs ui 203
 bigfn crates/app/src/shell/rail.rs draw_rail 138
 bigfn crates/app/src/shell/titlebar.rs draw_titlebar 155
 bigfn crates/app/src/shell/viewer.rs draw_photo_viewer 561
 bigfn crates/app/src/shortcuts.rs handle_shortcuts 184
-bigfn crates/app/src/state/mod.rs new 682
+bigfn crates/app/src/state/mod.rs new 681
 bigfn crates/app/src/state/mod.rs parse 302
 bigfn crates/backend/examples/pair_harness.rs main 142
 bigfn crates/backend/examples/pair_harness.rs summarize 104
@@ -544,7 +544,6 @@ statefield ShellState crash_report
 statefield ShellState debug
 statefield ShellState disappearing_open
 statefield ShellState error_copied_at
-statefield ShellState list_panel_pref
 statefield ShellState notice
 statefield ShellState portrait
 statefield ShellState profile_anchor

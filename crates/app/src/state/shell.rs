@@ -33,12 +33,6 @@ pub(crate) struct ShellState {
     /// behavior (pane swapping, the back chevron, the full-width
     /// profile dock) applies there too.
     pub(crate) portrait: bool,
-    /// The user's dragged split position for the list panel,
-    /// in points: set by the shell's splitter drag, persisted
-    /// in settings.json, and clamped back into the width
-    /// budget on every frame (see [`effective_list_width`]).
-    /// None is the automatic budget position.
-    pub(crate) list_panel_pref: Option<f32>,
     /// Single-pane navigation: a conversation is open over the
     /// list. Set whenever a chat is selected, cleared by the
     /// conversation's back affordance and by rail navigation.

@@ -1,5 +1,4 @@
-use crate::state::{effective_list_width, App, Screen};
-use crate::theme::rgb;
+use crate::state::{App, LIST_PANEL_WIDTH};
 use eframe::egui::{self, Sense};
 
 impl App {
@@ -148,17 +147,15 @@ impl App {
 
 impl App {
     /// The left list panel in the shape the layout mode needs:
-    /// in the two-pane shell its width is the effective split
-    /// position (state.rs): the user's dragged position when
-    /// one is stored, the automatic width budget otherwise,
-    /// always yielding so the conversation keeps its minimum.
-    /// The width is set exactly on every frame rather than
-    /// offered as the panel's default size: egui's resizable
-    /// panel prefers its stored size over the default after
-    /// the first frame, so a default would freeze the split
-    /// at whatever width the window happened to open with and
-    /// crush the conversation when the window shrank. The
-    /// drag itself lives in [`App::draw_list_splitter`]. In
+    /// in the two-pane shell its width is the fixed measured
+    /// native width ([`LIST_PANEL_WIDTH`], state.rs): the
+    /// owner's layout ruling fixes the panel there, with no
+    /// drag splitter and no stored split position. The width
+    /// is set exactly on every frame rather than offered as
+    /// the panel's default size: egui's resizable panel
+    /// prefers its stored size over the default after the
+    /// first frame, so a default would freeze the panel at
+    /// whatever width the window happened to open with. In
     /// single-pane mode the panel spans the full available
     /// width (the whole window: the rail gives way to the
     /// bottom navigation bar there), since the list is then
@@ -167,76 +164,7 @@ impl App {
         if self.shell.single_pane {
             egui::Panel::left("chat_list").exact_size(root.available_width())
         } else {
-            egui::Panel::left("chat_list").exact_size(effective_list_width(
-                root.ctx().content_rect().width(),
-                self.shell.list_panel_pref,
-            ))
+            egui::Panel::left("chat_list").exact_size(LIST_PANEL_WIDTH)
         }
-    }
-}
-
-impl App {
-    /// The two-pane splitter: an 8-point drag strip centred
-    /// on the list panel's right edge, shown before the panes
-    /// so a drag moves the split in the same frame. Dragging
-    /// stores the split position (persisted to settings.json
-    /// when the drag ends); the panel itself only ever renders
-    /// the budget-clamped effective width, so a drag can widen
-    /// the list only while the conversation keeps its minimum,
-    /// and the strip sits at the rendered edge either way.
-    /// Hovering or dragging paints the edge in the accent and
-    /// switches to the horizontal-resize cursor; idle, the
-    /// panel's own separator line is the only mark. Shown only
-    /// where the list panel is on screen beside a conversation:
-    /// two-pane list screens and Updates, never in single-pane
-    /// or portrait mode.
-    pub(crate) fn draw_list_splitter(&mut self, root: &egui::Ui) {
-        if self.shell.single_pane
-            || self.shell.portrait
-            || !(self.shell.screen.is_list_screen() || self.shell.screen == Screen::Updates)
-        {
-            return;
-        }
-        let ctx = root.ctx();
-        let width = effective_list_width(ctx.content_rect().width(), self.shell.list_panel_pref);
-        let avail = root.available_rect_before_wrap();
-        let strip = egui::Rect::from_min_size(
-            egui::pos2(avail.left() + width - 4.0, avail.top()),
-            egui::Vec2::new(8.0, avail.height()),
-        );
-        let response = egui::Area::new(egui::Id::unique("list_splitter"))
-            .fixed_pos(strip.min)
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                let (rect, response) = ui.allocate_exact_size(strip.size(), Sense::drag());
-                if response.hovered() || response.dragged() {
-                    let t = self.tokens();
-                    ui.painter().rect_filled(
-                        egui::Rect::from_min_size(
-                            egui::pos2(rect.center().x - 1.0, rect.top()),
-                            egui::Vec2::new(2.0, rect.height()),
-                        ),
-                        egui::CornerRadius::ZERO,
-                        rgb(t.accent),
-                    );
-                }
-                response
-            })
-            .inner;
-        if response.dragged() {
-            // The delta applies to the rendered width, not
-            // the stored preference: where the conversation
-            // minimum has yielded the panel narrower than the
-            // preference, a drag must respond from the visible
-            // edge at once instead of first crossing the
-            // hidden difference.
-            let next = (width + response.drag_delta().x)
-                .clamp(crate::state::LIST_PANEL_MIN, crate::state::LIST_PANEL_MAX);
-            self.shell.list_panel_pref = Some(next);
-        }
-        if response.drag_stopped() && self.shell.list_panel_pref.is_some() {
-            self.persist_settings();
-        }
-        response.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
     }
 }

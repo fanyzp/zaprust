@@ -154,11 +154,6 @@ impl eframe::App for App {
         } else {
             self.draw_rail(ui);
         }
-        // The two-pane splitter rides the list panel's edge;
-        // it resolves before the panes so a drag moves the
-        // split in the same frame (it self-guards to the
-        // modes and screens that show the panel).
-        self.draw_list_splitter(ui);
         if self.shell.screen.is_list_screen() {
             // The secondary screens swap the chat list for their
             // own left panel (Starred, Calls, the Communities

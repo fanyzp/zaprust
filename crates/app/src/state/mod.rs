@@ -593,48 +593,51 @@ pub(crate) enum LayoutMode {
 }
 
 /// The shell's width budget: the
-/// rail takes a fixed 60, the list panel is bounded between
-/// its minimum and maximum, and the conversation column has
-/// a minimum of 550, the narrowest column that still holds
+/// rail takes a fixed 76, the list panel takes its fixed
+/// measured width, and the conversation column has a
+/// minimum of 550, the narrowest column that still holds
 /// the composer pill and readable bubbles. The yield order
 /// when width runs short is fixed: the info dock yields
 /// first (it caps itself at a share of the content zone),
-/// then the list shrinks toward its minimum, and only when
-/// list-minimum plus chat-minimum cannot fit does the shell
-/// switch to single-pane.
+/// and only when list-minimum plus chat-minimum cannot fit
+/// does the shell switch to single-pane.
 /// The rail width follows the reference client's proportion
 /// (about 4 percent of its desktop window): room for the
 /// native selected circle and the count badges.
 pub(crate) const RAIL_WIDTH: f32 = 76.0;
 /// The list panel's minimum width: the narrowest list that
-/// still carries a row's avatar, title and preview.
+/// still carries a row's avatar, title and preview. Since
+/// the panel's width became fixed (see [`LIST_PANEL_WIDTH`])
+/// this no longer sizes the panel; it is the list term of
+/// the two-pane threshold below, the narrowest list the
+/// shell's mode decision is built from.
 pub(crate) const LIST_PANEL_MIN: f32 = 300.0;
-/// The list panel's maximum width: past it, extra width
-/// belongs to the conversation.
-pub(crate) const LIST_PANEL_MAX: f32 = 480.0;
+/// The list panel's fixed width, in points: the native
+/// client's measured panel width, settled from the owner's
+/// reference screenshots of the native Windows client by
+/// the panel-to-rail ratio (6.8 to 7.0 across the wide
+/// shots), which is the portable quantity: the raw seam
+/// readings (548 to 574 screenshot px) are not app points,
+/// since each shot's display scaling is unknown. Applied
+/// to this shell's rail the ratio settles at 504 points.
+/// The owner's layout ruling (1 Dec 2026) fixes the panel
+/// at this width: it is not draggable and no stored split
+/// position survives. The screenshot-derived value is
+/// provisional under the program's structure-first method
+/// until the owner's own-window check confirms it.
+pub(crate) const LIST_PANEL_WIDTH: f32 = 504.0;
 /// The conversation column's minimum width.
 pub(crate) const CHAT_MIN_WIDTH: f32 = 550.0;
 
 /// The window width where the two-pane shell stops working:
 /// the rail plus the list at its MINIMUM plus the
-/// conversation at its minimum. Above it the split always
-/// renders, with the list yielding toward its minimum before
-/// the chat is squeezed (see [`list_panel_width`]); below
-/// it, keeping both panes only crushes them (the graded
-/// small-width failure), so the shell switches to
-/// single-pane instead.
+/// conversation at its minimum. Above it the two panes
+/// always render, the list at its fixed width
+/// ([`LIST_PANEL_WIDTH`]) and the conversation taking the
+/// rest; below it, keeping both panes only crushes them
+/// (the graded small-width failure), so the shell switches
+/// to single-pane instead.
 pub(crate) const SINGLE_PANE_BREAKPOINT: f32 = RAIL_WIDTH + LIST_PANEL_MIN + CHAT_MIN_WIDTH;
-
-/// The list panel's width for a window of `window_width`:
-/// the window minus the rail and the conversation's minimum,
-/// clamped to the panel's own bounds. At the breakpoint the
-/// list sits exactly at its minimum and the conversation
-/// exactly at its minimum; every point above the breakpoint
-/// widens the list first, up to its maximum, never the
-/// reverse.
-pub(crate) fn list_panel_width(window_width: f32) -> f32 {
-    (window_width - RAIL_WIDTH - CHAT_MIN_WIDTH).clamp(LIST_PANEL_MIN, LIST_PANEL_MAX)
-}
 
 /// The layout mode for a window of `width` by `height`: the
 /// pure decision the shell re-evaluates every frame. Portrait
@@ -664,24 +667,6 @@ pub(crate) fn layout_mode_for_size(width: f32, height: f32) -> LayoutMode {
 /// minimums that cannot fit in the points available.
 pub(crate) fn layout_mode_for_content(content: egui::Vec2, density_now: f32) -> LayoutMode {
     layout_mode_for_size(content.x * density_now, content.y * density_now)
-}
-
-/// The list panel's effective width for a window of
-/// `window_width`: the user's dragged split position when one
-/// is stored, otherwise the automatic budget
-/// ([`list_panel_width`]). Either way the result is clamped
-/// to the panel's bounds and yields to the conversation's
-/// minimum: however wide the split sits, the chat column
-/// keeps [`CHAT_MIN_WIDTH`] while the window is in two-pane
-/// territory, and the split widens back toward the stored
-/// position as the window grows again.
-pub(crate) fn effective_list_width(window_width: f32, preferred: Option<f32>) -> f32 {
-    let want = match preferred {
-        Some(p) => p.clamp(LIST_PANEL_MIN, LIST_PANEL_MAX),
-        None => list_panel_width(window_width),
-    };
-    let room = (window_width - RAIL_WIDTH - CHAT_MIN_WIDTH).max(LIST_PANEL_MIN);
-    want.min(room)
 }
 
 impl LayoutMode {
@@ -2397,7 +2382,6 @@ impl App {
                 ),
                 single_pane: false,
                 portrait: false,
-                list_panel_pref: None,
                 conversation_open: false,
                 settings_page_open: false,
                 settings_dest_open: std::env::args().any(|a| a == "--tab")
@@ -3833,39 +3817,36 @@ mod tests {
         );
     }
 
-    /// The dragged list-panel split position persists in
-    /// the settings document and loads back clamped to the
-    /// panel's bounds; without a drag the document carries
-    /// no position and the load keeps the automatic budget.
+    /// A settings document written while the list split
+    /// could be dragged still loads: the retired
+    /// "list_panel_width" key is ignored (the panel width is
+    /// fixed now, so there is nothing for it to move), the
+    /// rest of the document applies as usual, and the
+    /// document the app writes back carries no trace of the
+    /// key. This is the stored settings fallback the fixed
+    /// panel owes: no stored document can resurrect a split
+    /// position the layout no longer reads.
     #[test]
-    fn list_panel_split_round_trips_through_the_settings_document() {
-        let mut app = demo_app();
-        app.shell.list_panel_pref = Some(350.0);
-        let doc = app.settings_json();
-        assert_eq!(doc["list_panel_width"], serde_json::json!(350.0));
-
-        let mut fresh = reload_from_document(&doc);
-        fresh.shell.list_panel_pref = None;
-        fresh.apply_settings_document(&doc);
-        assert_eq!(fresh.shell.list_panel_pref, Some(350.0));
-
-        // A hand-edited position outside the bounds loads
-        // clamped, never verbatim.
-        let mut wild = doc.clone();
-        wild["list_panel_width"] = serde_json::json!(900.0);
-        fresh.apply_settings_document(&wild);
-        assert_eq!(fresh.shell.list_panel_pref, Some(super::LIST_PANEL_MAX));
-
-        // No drag, no key, no stored position. The fixture
-        // is cleared explicitly first: demo_app loads the
-        // real settings file, which may carry a split the
-        // developer dragged outside the test suite.
-        let mut plain = demo_app();
-        plain.shell.list_panel_pref = None;
-        let doc = plain.settings_json();
-        assert!(doc["list_panel_width"].is_null());
-        fresh.apply_settings_document(&doc);
-        assert_eq!(fresh.shell.list_panel_pref, None);
+    fn retired_list_panel_width_documents_still_load_and_scrub_the_key() {
+        let mut fresh = demo_app();
+        fresh.settings.enter_sends = true;
+        fresh.apply_settings_document(&serde_json::json!({
+            "enter_sends": false,
+            "list_panel_width": 350.0,
+        }));
+        assert!(
+            !fresh.settings.enter_sends,
+            "the rest of the document still applies around the retired key"
+        );
+        // A hand-edited position far outside the old bounds
+        // loads just as cleanly: the value is never read.
+        fresh.apply_settings_document(&serde_json::json!({
+            "list_panel_width": 900.0,
+        }));
+        // And the document the app writes now carries no
+        // split key at all.
+        let doc = fresh.settings_json();
+        assert!(doc.get("list_panel_width").is_none(), "the saved document drops the retired key");
     }
 
     /// A settings document written while presets existed
@@ -4691,38 +4672,49 @@ mod tests {
     }
 
     /// At the threshold width the
-    /// conversation pane renders. The mode is two-pane, the
-    /// list yields to exactly its minimum, and the
-    /// conversation keeps exactly its minimum; one point
-    /// below the threshold the shell is single-pane, and
-    /// above it the list widens toward its bounds while the
-    /// conversation's minimum is never touched.
+    /// conversation pane renders: the mode is two-pane, and
+    /// one point below the threshold the shell is
+    /// single-pane. The threshold itself is unchanged by the
+    /// fixed panel: rail plus list-minimum plus
+    /// conversation-minimum, the mode decision the small
+    /// modes are built on.
     #[test]
     fn conversation_pane_renders_at_the_threshold_width() {
         use super::{
-            layout_mode_for_size, list_panel_width, LayoutMode, CHAT_MIN_WIDTH, LIST_PANEL_MAX,
-            LIST_PANEL_MIN, RAIL_WIDTH, SINGLE_PANE_BREAKPOINT,
+            layout_mode_for_size, LayoutMode, CHAT_MIN_WIDTH, LIST_PANEL_MIN, RAIL_WIDTH,
+            SINGLE_PANE_BREAKPOINT,
         };
+        assert_eq!(
+            SINGLE_PANE_BREAKPOINT,
+            RAIL_WIDTH + LIST_PANEL_MIN + CHAT_MIN_WIDTH,
+            "the threshold is rail plus list-minimum plus conversation-minimum"
+        );
         assert_eq!(
             layout_mode_for_size(SINGLE_PANE_BREAKPOINT, 600.0),
             LayoutMode::TwoPane,
             "at the threshold the split renders"
-        );
-        assert_eq!(list_panel_width(SINGLE_PANE_BREAKPOINT), LIST_PANEL_MIN);
-        assert_eq!(
-            SINGLE_PANE_BREAKPOINT - RAIL_WIDTH - list_panel_width(SINGLE_PANE_BREAKPOINT),
-            CHAT_MIN_WIDTH,
-            "the conversation keeps its minimum at the threshold"
         );
         assert_eq!(
             layout_mode_for_size(SINGLE_PANE_BREAKPOINT - 1.0, 600.0),
             LayoutMode::SinglePane,
             "below the threshold the panes take turns"
         );
-        // Above the threshold the list absorbs the extra
-        // width first, up to its maximum.
-        assert_eq!(list_panel_width(SINGLE_PANE_BREAKPOINT + 80.0), LIST_PANEL_MIN + 80.0);
-        assert_eq!(list_panel_width(2000.0), LIST_PANEL_MAX);
+    }
+
+    /// The list panel's width is the fixed measured native
+    /// width: the pin guards the settled value (504 points,
+    /// the panel-to-rail ratio of the native reference shots
+    /// applied to this shell's rail; see the constant's doc)
+    /// against silent drift, and the width the shell hands
+    /// the panel is that constant at every window width, with
+    /// the conversation taking whatever remains.
+    #[test]
+    fn list_panel_width_is_the_fixed_measured_native_width() {
+        use super::{LIST_PANEL_WIDTH, RAIL_WIDTH};
+        assert_eq!(LIST_PANEL_WIDTH, 504.0, "the settled native panel width");
+        // At the screenshot proof size the conversation
+        // keeps a readable column beside the fixed panel.
+        assert_eq!(1280.0 - RAIL_WIDTH - LIST_PANEL_WIDTH, 700.0);
     }
 
     /// The mode is decided on the window's PHYSICAL size: the
@@ -4760,36 +4752,6 @@ mod tests {
         assert_eq!(layout_mode_for_content(Vec2::new(976.0, 700.0), 0.95), LayoutMode::TwoPane);
         // At 1.0 the content size is the budget size.
         assert_eq!(layout_mode_for_content(Vec2::new(844.0, 390.0), 1.0), LayoutMode::SinglePane);
-    }
-
-    /// The effective list width: the automatic budget without
-    /// a stored split position, the stored position respected
-    /// inside its bounds and clamped outside them, and the
-    /// conversation's minimum always protected, with the
-    /// stored position widening back as the window grows.
-    #[test]
-    fn effective_list_width_honors_split_and_chat_minimum() {
-        use super::{
-            effective_list_width, CHAT_MIN_WIDTH, LIST_PANEL_MAX, LIST_PANEL_MIN, RAIL_WIDTH,
-        };
-        // No stored position: the automatic budget, unchanged.
-        assert_eq!(effective_list_width(1440.0, None), LIST_PANEL_MAX);
-        assert_eq!(effective_list_width(1024.0, None), 398.0);
-        // A stored position inside the bounds is respected.
-        assert_eq!(effective_list_width(1440.0, Some(320.0)), 320.0);
-        // A stored position outside the bounds is clamped.
-        assert_eq!(effective_list_width(1440.0, Some(200.0)), LIST_PANEL_MIN);
-        assert_eq!(effective_list_width(2000.0, Some(900.0)), LIST_PANEL_MAX);
-        // A wide stored position yields so the conversation
-        // keeps its minimum, at and below the breakpoint area.
-        assert_eq!(
-            effective_list_width(1024.0, Some(LIST_PANEL_MAX)),
-            1024.0 - RAIL_WIDTH - CHAT_MIN_WIDTH
-        );
-        assert_eq!(effective_list_width(910.0, Some(LIST_PANEL_MAX)), LIST_PANEL_MIN);
-        // And it widens back toward the stored position as
-        // the window grows again.
-        assert_eq!(effective_list_width(1200.0, Some(LIST_PANEL_MAX)), LIST_PANEL_MAX);
     }
 
     /// The density composition: the user's font-size percent

@@ -19,7 +19,7 @@ use super::*;
 /// account actually has. A category or value this build does
 /// not know is carried under its wire spelling (the library's
 /// `Other` fallback), so nothing the server sent is dropped.
-pub(super) fn privacy_map(
+pub(in super::super) fn privacy_map(
     resp: &whatsapp_rust::privacy_settings::PrivacySettingsResponse,
 ) -> std::collections::BTreeMap<String, String> {
     use whatsapp_rust::privacy_settings::{PrivacyCategory, PrivacyValue};
@@ -58,7 +58,7 @@ pub(super) fn privacy_map(
 /// and group ids all qualify; a person or group actually named
 /// with a long digit string would be misread, which is accepted:
 /// the cost is one unrenamed chat, never a wrong name.
-pub(super) fn is_raw_identifier(text: &str) -> bool {
+pub(in super::super) fn is_raw_identifier(text: &str) -> bool {
     text.len() >= 9 && text.bytes().all(|b| b.is_ascii_digit())
 }
 
@@ -71,9 +71,9 @@ pub(super) fn is_raw_identifier(text: &str) -> bool {
 /// direct chat titled "status" and never shelved in the chat
 /// archive; history sync redelivers the ones the server still
 /// holds at every link.
-pub(super) const STATUS_BROADCAST_JID: &str = "status@broadcast";
+pub(in super::super) const STATUS_BROADCAST_JID: &str = "status@broadcast";
 
-pub(super) fn kind_of(jid: &str) -> LiveChatKind {
+pub(in super::super) fn kind_of(jid: &str) -> LiveChatKind {
     if jid.ends_with("@g.us") {
         LiveChatKind::Group
     } else if jid.ends_with("@newsletter") {
@@ -87,7 +87,7 @@ pub(super) fn kind_of(jid: &str) -> LiveChatKind {
     }
 }
 
-pub(super) fn user_part(jid: &str) -> String {
+pub(in super::super) fn user_part(jid: &str) -> String {
     bare_jid(jid).split('@').next().unwrap_or(jid).to_owned()
 }
 
@@ -96,7 +96,7 @@ pub(super) fn user_part(jid: &str) -> String {
 /// addressed, but identity (names, numbers, pairings) belongs
 /// to the bare `user@server` form, so every display and
 /// lookup path normalizes through here.
-pub(super) fn bare_jid(jid: &str) -> String {
+pub(in super::super) fn bare_jid(jid: &str) -> String {
     let (user, server) = match jid.split_once('@') {
         Some((user, server)) => (user, Some(server)),
         None => (jid, None),
@@ -116,7 +116,7 @@ pub(super) fn bare_jid(jid: &str) -> String {
 /// never the raw identifier itself. A user part that is not
 /// a long digit string is not a phone-like identifier and is
 /// returned unchanged.
-pub(super) fn masked_user_part(jid: &str) -> String {
+pub(in super::super) fn masked_user_part(jid: &str) -> String {
     let user = user_part(jid);
     if user.len() < 7 || !user.bytes().all(|b| b.is_ascii_digit()) {
         return user;
@@ -140,7 +140,7 @@ pub(super) fn masked_user_part(jid: &str) -> String {
 /// recognised, never one codepoint. A string with a letter, a
 /// space or any other character is not this shape: real names
 /// are never eaten by the predicate.
-pub(super) fn is_masked_phone_title(text: &str) -> bool {
+pub(in super::super) fn is_masked_phone_title(text: &str) -> bool {
     let Some(rest) = text.strip_prefix('+') else {
         return false;
     };
@@ -164,7 +164,7 @@ pub(super) fn is_masked_phone_title(text: &str) -> bool {
 /// reports titles in any of those states for healing; a title
 /// that advanced past them (a formatted phone, a name) is
 /// settled.
-pub(super) fn title_is_unresolved(title: &str, chat_jid: &str) -> bool {
+pub(in super::super) fn title_is_unresolved(title: &str, chat_jid: &str) -> bool {
     title == user_part(chat_jid)
         || title == masked_user_part(chat_jid)
         || ((chat_jid.ends_with("@s.whatsapp.net") || chat_jid.ends_with("@lid"))
@@ -178,7 +178,7 @@ pub(super) fn title_is_unresolved(title: &str, chat_jid: &str) -> bool {
 /// number and not personal data: masking it would dress it up
 /// as a number, so the raw id stays, and `title_is_unresolved`
 /// still treats it as a placeholder a real subject heals over.
-pub(super) fn last_resort_title(chat_jid: &str, kind: &LiveChatKind) -> String {
+pub(in super::super) fn last_resort_title(chat_jid: &str, kind: &LiveChatKind) -> String {
     match kind {
         LiveChatKind::Dm => masked_user_part(chat_jid),
         _ => user_part(chat_jid),

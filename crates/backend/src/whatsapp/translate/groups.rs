@@ -16,7 +16,7 @@ use super::*;
 /// or LID is never substituted here: the app resolves a label
 /// from its own data or masks the identifier, because a bare
 /// number must not be the rendered name.
-pub(super) fn participant_name(p: &whatsapp_rust::GroupParticipant) -> String {
+pub(in super::super) fn participant_name(p: &whatsapp_rust::GroupParticipant) -> String {
     if let Some(details) = &p.details {
         if let Some(name) = &details.display_name {
             let name = name.trim();

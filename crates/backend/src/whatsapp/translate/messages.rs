@@ -14,7 +14,7 @@ use super::*;
 /// Handles message types that map to dedicated backend events
 /// (reactions, edits, revokes) instead of message upserts. Returns
 /// true when the message was fully handled.
-pub(super) fn translate_special(
+pub(in super::super) fn translate_special(
     ctx: &MessageContext,
     sink: &EventSink,
     book: &IdentityBook,
@@ -187,7 +187,7 @@ pub(super) fn translate_special(
     false
 }
 
-fn translate_history_conversation(
+pub(super) fn translate_history_conversation(
     conv: &whatsapp_rust::prelude::wa::Conversation,
     book: &IdentityBook,
     resolved_senders: &mut Vec<(String, String)>,
@@ -340,7 +340,7 @@ fn translate_history_conversation(
 /// mapping); a name resolved from the book is reported back in
 /// `resolved_senders`, because it is valid for that sender in
 /// every chat, not only this one.
-fn history_message(
+pub(super) fn history_message(
     chat_jid: &str,
     info: &whatsapp_rust::prelude::wa::WebMessageInfo,
     book: &IdentityBook,
@@ -504,7 +504,7 @@ fn seal_view_once_content(msg: &mut LiveMessage) {
 /// without this emission a sent poll never reaches
 /// the mirror or the archive.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn poll_creation_upsert(
+pub(in super::super) fn poll_creation_upsert(
     chat_jid: &str,
     question: &str,
     options: &[String],
@@ -534,7 +534,7 @@ pub(super) fn poll_creation_upsert(
 /// creator the app archives so the event stays
 /// answerable after a restart.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn event_creation_upsert(
+pub(in super::super) fn event_creation_upsert(
     chat_jid: &str,
     name: &str,
     description: &str,
@@ -580,7 +580,7 @@ pub(super) fn event_creation_upsert(
 /// send: a forward is reported only through its send
 /// result, so without this emission the forwarded
 /// copy never reaches the mirror or the archive.
-pub(super) fn forward_upsert(
+pub(in super::super) fn forward_upsert(
     to_chat_jid: &str,
     message_id: &str,
     message: &wa::Message,
@@ -664,7 +664,7 @@ fn carry_media_extras(msg: &mut LiveMessage, proto: &whatsapp_rust::prelude::wa:
 /// it up as ordinary text. No bracketed placeholder is ever
 /// produced: the old "[non-text message]" literal rendered as a
 /// fake text bubble for every unwrapped media payload.
-pub(super) fn body_for(kind: &LiveMessageKind, view_once: bool, text: Option<&str>) -> String {
+pub(in super::super) fn body_for(kind: &LiveMessageKind, view_once: bool, text: Option<&str>) -> String {
     if let Some(text) = text {
         if !text.is_empty() {
             return text.to_owned();
@@ -733,7 +733,7 @@ pub(super) fn body_for(kind: &LiveMessageKind, view_once: bool, text: Option<&st
 /// still carries an unsubstituted parameter marker is not
 /// recovered: showing raw markers would be worse than the
 /// typed label the fallthrough gives it.
-pub(super) fn structured_text(msg: &whatsapp_rust::prelude::wa::Message) -> Option<String> {
+pub(in super::super) fn structured_text(msg: &whatsapp_rust::prelude::wa::Message) -> Option<String> {
     let base = msg.get_base_message();
     let clean = |s: Option<String>| s.filter(|t| !t.trim().is_empty());
     // A channel comment's words live in its inner message
@@ -921,7 +921,7 @@ pub(super) fn structured_text(msg: &whatsapp_rust::prelude::wa::Message) -> Opti
 /// pack, a music share): they classify as typed summaries with
 /// the recovered text as the body, on both the live and the
 /// history path.
-pub(super) fn typed_summary_label(
+pub(in super::super) fn typed_summary_label(
     msg: &whatsapp_rust::prelude::wa::Message,
 ) -> Option<&'static str> {
     let base = msg.get_base_message();
@@ -947,7 +947,7 @@ pub(super) fn typed_summary_label(
 /// is summarized as what it is and never impersonates a text
 /// message with the single word "Message". Only a payload with
 /// nothing recognizable at all keeps the neutral word.
-pub(super) fn unhandled_label(msg: &whatsapp_rust::prelude::wa::Message) -> String {
+pub(in super::super) fn unhandled_label(msg: &whatsapp_rust::prelude::wa::Message) -> String {
     let base = msg.get_base_message();
     let label = if base.comment_message.as_option().is_some()
         || base.enc_comment_message.as_option().is_some()
@@ -1074,7 +1074,7 @@ fn vcard_fn_name(card: &str) -> Option<String> {
     })
 }
 
-pub(super) fn translate_message(
+pub(in super::super) fn translate_message(
     ctx: &MessageContext,
     book: &IdentityBook,
 ) -> Option<(LiveChat, LiveMessage)> {
@@ -1254,7 +1254,7 @@ pub(super) fn translate_message(
 /// An entry whose body the server withheld (a revoked update
 /// keeps its envelope and loses its payload) renders as a
 /// deleted-update placeholder, never as a blank bubble.
-pub(super) fn translate_newsletter_message(
+pub(in super::super) fn translate_newsletter_message(
     channel_jid: &str,
     entry: &whatsapp_rust::NewsletterMessage,
 ) -> LiveMessage {
@@ -1349,7 +1349,7 @@ pub(super) fn translate_newsletter_message(
 /// identity). Returns `None` for payloads that carry no post at
 /// all (sender-key distribution and other bookkeeping, the same
 /// payloads [`translate_message`] drops).
-pub(super) fn translate_status(
+pub(in super::super) fn translate_status(
     ctx: &MessageContext,
     book: &IdentityBook,
 ) -> Option<crate::LiveStatus> {
@@ -1483,7 +1483,7 @@ fn status_from_parts(
 /// encrypted-edit decryption. The location is a label: the
 /// place name when the payload states one, else its address,
 /// else the formatted coordinates when that is all it states.
-pub(super) struct EventFields {
+pub(in super::super) struct EventFields {
     /// Event name.
     pub name: String,
     /// Free-text details (may be empty).
@@ -1507,7 +1507,7 @@ pub(super) struct EventFields {
 impl EventFields {
     /// The fields as a fresh message kind: no responses yet,
     /// no answer of mine.
-    pub(super) fn into_kind(self) -> LiveMessageKind {
+    pub(in super::super) fn into_kind(self) -> LiveMessageKind {
         LiveMessageKind::Event {
             name: self.name,
             description: self.description,
@@ -1526,7 +1526,7 @@ impl EventFields {
     }
 
     /// The fields as an edit report for one message.
-    pub(super) fn into_edited(self, chat_jid: String, message_id: String) -> BackendEvent {
+    pub(in super::super) fn into_edited(self, chat_jid: String, message_id: String) -> BackendEvent {
         BackendEvent::EventEdited {
             chat_jid,
             message_id,
@@ -1546,7 +1546,7 @@ impl EventFields {
 /// Extracts the backend's event fields from a wire event
 /// payload. An absent name stays empty here; the card renders
 /// the neutral fallback, the data never invents one.
-pub(super) fn event_fields(
+pub(in super::super) fn event_fields(
     event: &whatsapp_rust::prelude::wa::message::EventMessage,
 ) -> EventFields {
     let location = event
@@ -1580,13 +1580,13 @@ pub(super) fn event_fields(
 /// they never reach this classifier (the session decrypts them
 /// and reports them as `BackendEvent::PollVote`), so only poll
 /// creations map here.
-pub(super) fn classify_kind(ctx: &MessageContext) -> (LiveMessageKind, bool) {
+pub(in super::super) fn classify_kind(ctx: &MessageContext) -> (LiveMessageKind, bool) {
     classify_message(&ctx.message)
 }
 
 /// Classifies one protocol message; the second return value is the
 /// view-once flag (set when the message arrived view-once wrapped).
-pub(super) fn classify_message(
+pub(in super::super) fn classify_message(
     msg: &whatsapp_rust::prelude::wa::Message,
 ) -> (LiveMessageKind, bool) {
     // Wrapper layers are peeled before classifying: a photo sent
@@ -2139,7 +2139,7 @@ fn classify_unwrapped_deep(
 /// so a sender cannot learn the recipient's address or timing
 /// from a planted link. A message whose extended text carries no
 /// preview fields (an ordinary text or reply) yields `None`.
-pub(super) fn embedded_link_preview(
+pub(in super::super) fn embedded_link_preview(
     msg: &whatsapp_rust::prelude::wa::Message,
 ) -> Option<LivePreview> {
     let extended = msg.get_base_message().extended_text_message.as_option()?;
@@ -2185,7 +2185,7 @@ fn audio_format_label(mimetype: Option<&str>) -> String {
 /// stanza id + participant + quoted payload. The author crosses
 /// as its JID; the caller resolves it to a display name through
 /// the identity book, like any sender.
-pub(super) fn quoted_context(ctx: &MessageContext) -> Option<(Option<String>, Option<String>)> {
+pub(in super::super) fn quoted_context(ctx: &MessageContext) -> Option<(Option<String>, Option<String>)> {
     let extended = ctx.message.get_base_message().extended_text_message.as_option()?;
     let context = extended.context_info.as_option()?;
     context.stanza_id.as_ref()?;
@@ -2201,7 +2201,7 @@ pub(super) fn quoted_context(ctx: &MessageContext) -> Option<(Option<String>, Op
 /// a mute once it passes. The indefinite spelling is `-1` (what
 /// the library's own `mute_chat` sends); a missing end is read
 /// the same way.
-pub(super) fn mute_action_state(
+pub(in super::super) fn mute_action_state(
     action: &whatsapp_rust::prelude::wa::sync_action_value::MuteAction,
     now_ms: i64,
 ) -> bool {
@@ -2219,7 +2219,7 @@ pub(super) fn mute_action_state(
 /// when the action is not a timed mute: unmuted, indefinite
 /// (the `-1` spelling), or an end already in the past (the
 /// state helper reports those unmuted, so no end survives).
-pub(super) fn mute_action_until(
+pub(in super::super) fn mute_action_until(
     action: &whatsapp_rust::prelude::wa::sync_action_value::MuteAction,
 ) -> i64 {
     if action.muted != Some(true) {
@@ -2234,7 +2234,7 @@ pub(super) fn mute_action_until(
 /// The pin state of a sync `PinAction`. The flag is the whole
 /// story: only an explicit `true` pins; `false` and an absent
 /// flag both report unpinned.
-pub(super) fn pin_action_state(
+pub(in super::super) fn pin_action_state(
     action: &whatsapp_rust::prelude::wa::sync_action_value::PinAction,
 ) -> bool {
     action.pinned == Some(true)
@@ -2245,7 +2245,7 @@ pub(super) fn pin_action_state(
 /// flag both report unarchived. The action's message range is
 /// deliberately not read: it spans which messages the archive
 /// covers, not whether the chat is archived.
-pub(super) fn archive_action_state(
+pub(in super::super) fn archive_action_state(
     action: &whatsapp_rust::prelude::wa::sync_action_value::ArchiveChatAction,
 ) -> bool {
     action.archived == Some(true)
@@ -2254,7 +2254,7 @@ pub(super) fn archive_action_state(
 /// The star state of a sync `StarAction`. As with pin, only
 /// an explicit `true` stars; `false` and an absent flag both
 /// report unstarred.
-pub(super) fn star_action_state(
+pub(in super::super) fn star_action_state(
     action: &whatsapp_rust::prelude::wa::sync_action_value::StarAction,
 ) -> bool {
     action.starred == Some(true)
@@ -2267,7 +2267,7 @@ pub(super) fn star_action_state(
 /// the action's message range lists as unread (0 when the
 /// range is absent or lists none); how a zero count renders as
 /// a badge is the app's decision, not the wire's.
-pub(super) fn mark_read_action_state(
+pub(in super::super) fn mark_read_action_state(
     action: &whatsapp_rust::prelude::wa::sync_action_value::MarkChatAsReadAction,
 ) -> (bool, u32) {
     if action.read == Some(true) {
@@ -2286,7 +2286,7 @@ pub(super) fn mark_read_action_state(
 /// not the clear's to remove. `None` when the action carries
 /// no range, or the range carries no bound; the clear then
 /// covers the whole chat.
-pub(super) fn clear_chat_bound(
+pub(in super::super) fn clear_chat_bound(
     action: &whatsapp_rust::prelude::wa::sync_action_value::ClearChatAction,
 ) -> Option<i64> {
     action.message_range.as_option().and_then(|range| range.last_message_timestamp)
@@ -2294,7 +2294,7 @@ pub(super) fn clear_chat_bound(
 
 /// Wall-clock milliseconds since the Unix epoch (0 if the
 /// system clock is set before it).
-fn now_millis() -> i64 {
+pub(super) fn now_millis() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))

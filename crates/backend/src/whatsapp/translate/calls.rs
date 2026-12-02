@@ -18,7 +18,7 @@ use super::*;
 /// directions. Records without a call ID are skipped: history
 /// chunks replay, and an ID-less record could not be told apart
 /// from its own replay.
-pub(super) fn call_record_of(
+pub(in super::super) fn call_record_of(
     record: &whatsapp_rust::prelude::wa::CallLogRecord,
     call_id_override: Option<String>,
     from_me: Option<bool>,

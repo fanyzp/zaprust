@@ -9,7 +9,8 @@ mod groups;
 mod messages;
 mod profile;
 
-pub(super) use calls::call_record_of;
+use calls::call_record_of;
+use messages::{history_message, now_millis, translate_history_conversation};
 pub(super) use groups::participant_name;
 pub(super) use messages::*;
 pub(super) use profile::*;

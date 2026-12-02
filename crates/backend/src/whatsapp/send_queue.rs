@@ -9,7 +9,7 @@ use whatsapp_rust::prelude::*;
 use crate::{BackendCommand, BackendEvent, EventSink};
 
 #[cfg(feature = "calls")]
-use super::send::{outgoing_contact_message, outgoing_location_message, outgoing_text_message, send_media, send_with_id, spawn_cache_warm, stamp_ephemeral, with_link_preview, OutgoingMedia};
+use super::send::{OutgoingMedia, outgoing_contact_message, outgoing_location_message, outgoing_text_message, send_media, send_with_id, spawn_cache_warm, stamp_ephemeral, with_link_preview, OutgoingMedia};
 use super::util::send_failure;
 
 /// Whether a JID addresses a broadcast list: any `@broadcast`
@@ -496,4 +496,4 @@ impl ChatSendQueues {
     }
 }
 
-use super::send::{outgoing_contact_message, outgoing_location_message, outgoing_text_message, send_media, send_with_id, spawn_cache_warm, stamp_ephemeral, with_link_preview};
+use super::send::{OutgoingMedia, outgoing_contact_message, outgoing_location_message, outgoing_text_message, send_media, send_with_id, spawn_cache_warm, stamp_ephemeral, with_link_preview};

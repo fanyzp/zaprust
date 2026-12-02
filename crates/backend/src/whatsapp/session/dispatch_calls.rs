@@ -1,6 +1,10 @@
 //! Command dispatch: calls.
 
 use crate::{BackendCommand, BackendEvent};
+#[cfg(feature = "calls")]
+use whatsapp_rust::prelude::*;
+#[cfg(feature = "calls")]
+use whatsapp_rust::wacore::types::events::Event;
 
 #[cfg(feature = "calls")]
 use super::super::calls::{

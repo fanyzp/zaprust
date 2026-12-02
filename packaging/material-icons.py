@@ -131,6 +131,7 @@ WANTED = [
     ("Eye", ["visibility"]),
     ("PersonAdd", ["person_add"]),
     ("Heart", ["favorite_border"]),
+    ("Share", ["share"]),
     ("Cancel", ["cancel"]),
     ("RemoveCircleOutline", ["remove_circle_outline"]),
     ("Timer", ["timer"]),

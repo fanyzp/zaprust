@@ -116,6 +116,7 @@ pub enum Icon {
     Mail,
     PersonAdd,
     Heart,
+    Share,
     Cancel,
     RemoveCircleOutline,
     Timer,
@@ -247,6 +248,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::Mail => '\u{e159}',                // mail
         Icon::PersonAdd => '\u{ea4d}',           // person_add
         Icon::Heart => '\u{e87e}',               // favorite_border
+        Icon::Share => '\u{e80d}',               // share
         Icon::Cancel => '\u{e888}',              // cancel
         Icon::RemoveCircleOutline => '\u{f08f}', // remove_circle_outline
         Icon::Timer => '\u{e425}',               // timer

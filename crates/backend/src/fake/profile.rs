@@ -43,6 +43,7 @@ pub(super) fn baseline_own_profile() -> OwnProfile {
     }
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) fn try_handle_profile(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,

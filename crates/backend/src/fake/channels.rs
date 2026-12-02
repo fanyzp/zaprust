@@ -159,6 +159,7 @@ pub fn scripted_channel_history() -> Vec<LiveMessage> {
     vec![first, photo, third, poll, fifth, own_first, own_second]
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) fn try_handle_channels(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,

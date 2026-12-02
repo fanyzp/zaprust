@@ -9,6 +9,7 @@ use super::super::send::warm_chat_cache;
 use super::super::util::error_words;
 use super::SessionCtx;
 
+#[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_core(
     ctx: &mut super::SessionCtx<'_>,
     cmd: BackendCommand,

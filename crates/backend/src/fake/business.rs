@@ -260,6 +260,7 @@ pub(super) fn merge_business_update(
     }
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) fn try_handle_business(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,

@@ -485,6 +485,7 @@ mod tests {
     }
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_groups(
     ctx: &mut super::session::SessionCtx<'_>,
     cmd: BackendCommand,

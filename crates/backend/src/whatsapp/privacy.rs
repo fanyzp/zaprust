@@ -101,6 +101,7 @@ pub(super) async fn disallowed_entry(
     Some(whatsapp_rust::privacy_settings::DisallowedListUserEntry { action, jid: lid_jid, pn_jid })
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_privacy(
     ctx: &mut super::session::SessionCtx<'_>,
     cmd: BackendCommand,

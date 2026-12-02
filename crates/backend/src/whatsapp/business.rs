@@ -259,6 +259,7 @@ pub(super) fn map_hours_update(hours: &LiveBusinessHoursUpdate) -> BusinessHours
     }
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_business(
     ctx: &mut super::session::SessionCtx<'_>,
     cmd: BackendCommand,

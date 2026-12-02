@@ -26,6 +26,7 @@ pub(super) async fn emit_community_structure(
     }
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_community(
     ctx: &mut super::session::SessionCtx<'_>,
     cmd: BackendCommand,

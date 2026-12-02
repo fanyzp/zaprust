@@ -10,6 +10,7 @@ use super::super::util::{
     lock_cache, proto_is_view_once, unix_now,
 };
 
+#[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_messages(
     ctx: &mut super::SessionCtx<'_>,
     cmd: BackendCommand,

@@ -19,6 +19,7 @@ pub(super) fn status_privacy_setting(spelling: &str) -> whatsapp_rust::StatusPri
     }
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_status_privacy(
     ctx: &mut super::session::SessionCtx<'_>,
     cmd: BackendCommand,

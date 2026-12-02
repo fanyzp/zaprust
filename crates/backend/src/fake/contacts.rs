@@ -30,6 +30,7 @@ pub(super) fn directory_person(digits: &str) -> Option<(&'static str, &'static s
     }
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) fn try_handle_contacts(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,

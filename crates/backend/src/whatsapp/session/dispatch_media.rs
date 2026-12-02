@@ -9,6 +9,7 @@ use super::super::util::{
 };
 use super::VIEW_ONCE_UNAVAILABLE;
 
+#[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_media(
     ctx: &mut super::SessionCtx<'_>,
     cmd: BackendCommand,

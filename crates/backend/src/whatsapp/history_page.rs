@@ -31,6 +31,7 @@ pub(super) fn history_page_outcome(
     (added, marked_complete || added == 0)
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_history_page(
     ctx: &mut super::session::SessionCtx<'_>,
     cmd: BackendCommand,

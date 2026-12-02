@@ -396,6 +396,7 @@ pub(super) fn emit_call_end(
     events.emit(BackendEvent::MessageUpsert(msg));
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) fn try_handle_calls(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,

@@ -8,6 +8,7 @@ use super::super::send::{delete_status, post_media_status, post_text_status};
 use super::super::status_privacy::status_privacy_setting;
 use super::super::util::{error_words, unix_now};
 
+#[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_status(
     ctx: &mut super::SessionCtx<'_>,
     cmd: BackendCommand,

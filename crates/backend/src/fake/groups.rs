@@ -63,6 +63,7 @@ pub(super) fn scripted_group_participants() -> Vec<FakeParticipant> {
         .collect()
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) fn try_handle_groups(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,

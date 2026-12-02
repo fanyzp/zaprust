@@ -4,6 +4,7 @@ use crate::{BackendCommand, BackendEvent, LiveMessage};
 
 use super::*;
 
+#[allow(clippy::result_large_err)]
 pub(super) fn try_handle_poll_quiz(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,

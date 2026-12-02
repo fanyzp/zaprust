@@ -1854,6 +1854,7 @@ pub(super) fn emit_linked_script(
     events.emit(BackendEvent::TypingReceived { chat_jid: FAKE_DM_JID.to_owned(), typing: true });
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) fn try_handle_messages(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,

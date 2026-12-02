@@ -14,6 +14,7 @@ use super::super::calls::{
 #[cfg(feature = "calls")]
 use super::super::util::{error_words, lock_cache};
 
+#[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_calls(
     ctx: &mut super::SessionCtx<'_>,
     cmd: BackendCommand,

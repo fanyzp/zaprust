@@ -4,6 +4,7 @@ use crate::{BackendCommand, BackendEvent, LiveChat, LiveChatKind};
 
 use super::*;
 
+#[allow(clippy::result_large_err)]
 pub(super) fn try_handle_community(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,

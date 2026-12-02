@@ -85,6 +85,7 @@ pub fn scripted_statuses() -> Vec<LiveStatus> {
     ]
 }
 
+#[allow(clippy::result_large_err)]
 pub(super) fn try_handle_status(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,

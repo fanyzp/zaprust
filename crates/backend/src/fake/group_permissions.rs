@@ -4,6 +4,7 @@ use crate::{BackendCommand, BackendEvent};
 
 use super::*;
 
+#[allow(clippy::result_large_err)]
 pub(super) fn try_handle_group_permissions(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,

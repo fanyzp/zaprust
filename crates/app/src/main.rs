@@ -44,6 +44,7 @@ mod attach;
 mod bubble;
 mod business;
 mod call_ui;
+#[path = "panels/calls.rs"]
 mod calls;
 #[path = "panels/channels.rs"]
 mod channels;

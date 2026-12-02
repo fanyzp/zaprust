@@ -35,33 +35,6 @@ pub(super) fn dock_layout(zone_width: f32, single_pane: bool, profile_open: bool
     (overlay, target)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::dock_layout;
-    use crate::state::DOCK_WIDTH;
-
-    #[test]
-    fn overlay_dock_keeps_the_dock_width_over_the_conversation() {
-        // Zone 656 (a 1280 window beside the list): below the
-        // 910 overlay threshold, so the dock overlays, but its
-        // width stays the capped dock width, never the zone.
-        let (overlay, target) = dock_layout(656.0, false, true);
-        assert!(overlay);
-        assert_eq!(target, (656.0_f32 * 0.55).min(DOCK_WIDTH));
-        assert!(target < 656.0);
-        // Wide band: inline, same width rule.
-        let (overlay, target) = dock_layout(1_200.0, false, true);
-        assert!(!overlay);
-        assert_eq!(target, DOCK_WIDTH);
-        // Single-pane: the dock is the only thing on screen.
-        let (overlay, target) = dock_layout(656.0, true, true);
-        assert!(!overlay);
-        assert_eq!(target, 656.0);
-        // Closed: no width in any band.
-        assert_eq!(dock_layout(656.0, false, false).1, 0.0);
-    }
-}
-
 /// Paints the overlay dock: an area docked to the
 /// conversation zone's right edge, over the central panel the
 /// conversation just rendered into, so the conversation stays
@@ -96,4 +69,31 @@ pub(super) fn paint_overlay_dock(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     app.draw_profile_dock(&mut dock_ui, exiting);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dock_layout;
+    use crate::state::DOCK_WIDTH;
+
+    #[test]
+    fn overlay_dock_keeps_the_dock_width_over_the_conversation() {
+        // Zone 656 (a 1280 window beside the list): below the
+        // 910 overlay threshold, so the dock overlays, but its
+        // width stays the capped dock width, never the zone.
+        let (overlay, target) = dock_layout(656.0, false, true);
+        assert!(overlay);
+        assert_eq!(target, (656.0_f32 * 0.55).min(DOCK_WIDTH));
+        assert!(target < 656.0);
+        // Wide band: inline, same width rule.
+        let (overlay, target) = dock_layout(1_200.0, false, true);
+        assert!(!overlay);
+        assert_eq!(target, DOCK_WIDTH);
+        // Single-pane: the dock is the only thing on screen.
+        let (overlay, target) = dock_layout(656.0, true, true);
+        assert!(!overlay);
+        assert_eq!(target, 656.0);
+        // Closed: no width in any band.
+        assert_eq!(dock_layout(656.0, false, false).1, 0.0);
+    }
 }

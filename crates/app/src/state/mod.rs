@@ -599,45 +599,39 @@ pub(crate) enum LayoutMode {
 /// the composer pill and readable bubbles. The yield order
 /// when width runs short is fixed: the info dock yields
 /// first (it caps itself at a share of the content zone),
-/// and only when list-minimum plus chat-minimum cannot fit
-/// does the shell switch to single-pane.
+/// and only when the fixed list width plus the chat
+/// minimum cannot fit does the shell switch to single-pane.
 /// The rail width follows the reference client's proportion
 /// (about 4 percent of its desktop window): room for the
 /// native selected circle and the count badges.
 pub(crate) const RAIL_WIDTH: f32 = 76.0;
-/// The list panel's minimum width: the narrowest list that
-/// still carries a row's avatar, title and preview. Since
-/// the panel's width became fixed (see [`LIST_PANEL_WIDTH`])
-/// this no longer sizes the panel; it is the list term of
-/// the two-pane threshold below, the narrowest list the
-/// shell's mode decision is built from.
-pub(crate) const LIST_PANEL_MIN: f32 = 300.0;
 /// The list panel's fixed width, in points: the native
 /// client's measured panel width, settled from the owner's
 /// reference screenshots of the native Windows client by
 /// the panel-to-rail ratio (6.8 to 7.0 across the wide
-/// shots), which is the portable quantity: the raw seam
-/// readings (548 to 574 screenshot px) are not app points,
-/// since each shot's display scaling is unknown. Applied
-/// to this shell's rail the ratio settles at 504 points.
-/// The owner's layout ruling (1 Dec 2026) fixes the panel
-/// at this width: it is not draggable and no stored split
-/// position survives. The screenshot-derived value is
-/// provisional under the program's structure-first method
-/// until the owner's own-window check confirms it.
-pub(crate) const LIST_PANEL_WIDTH: f32 = 504.0;
+/// shots; the independent re-measurement's median drawn
+/// ratio is 7.04), which is the portable quantity: the raw
+/// seam readings (548 to 574 screenshot px) are not app
+/// points, since each shot's display scaling is unknown.
+/// Applied to this shell's 76 point rail, the top of the
+/// band settles at 532 points (7.0 x 76). The owner's
+/// layout ruling (1 Dec 2026) fixes the panel at this
+/// width: it is not draggable and no stored split position
+/// survives. The value is provisional until the owner's
+/// own-window check confirms it.
+pub(crate) const LIST_PANEL_WIDTH: f32 = 532.0;
 /// The conversation column's minimum width.
 pub(crate) const CHAT_MIN_WIDTH: f32 = 550.0;
 
 /// The window width where the two-pane shell stops working:
-/// the rail plus the list at its MINIMUM plus the
-/// conversation at its minimum. Above it the two panes
-/// always render, the list at its fixed width
-/// ([`LIST_PANEL_WIDTH`]) and the conversation taking the
-/// rest; below it, keeping both panes only crushes them
-/// (the graded small-width failure), so the shell switches
-/// to single-pane instead.
-pub(crate) const SINGLE_PANE_BREAKPOINT: f32 = RAIL_WIDTH + LIST_PANEL_MIN + CHAT_MIN_WIDTH;
+/// the rail plus the list at its fixed width
+/// ([`LIST_PANEL_WIDTH`]) plus the conversation at its
+/// minimum. Above it the two panes always render and the
+/// conversation never drops under its minimum; below it,
+/// keeping both panes only crushes the conversation under
+/// that minimum (the graded small-width failure), so the
+/// shell switches to single-pane instead.
+pub(crate) const SINGLE_PANE_BREAKPOINT: f32 = RAIL_WIDTH + LIST_PANEL_WIDTH + CHAT_MIN_WIDTH;
 
 /// The layout mode for a window of `width` by `height`: the
 /// pure decision the shell re-evaluates every frame. Portrait
@@ -4646,8 +4640,8 @@ mod tests {
     fn layout_mode_switches_at_the_breakpoint() {
         use super::{layout_mode_for_size, LayoutMode, SINGLE_PANE_BREAKPOINT};
         // The breakpoint is the width budget's floor: rail +
-        // list at its minimum + conversation at its minimum.
-        assert_eq!(SINGLE_PANE_BREAKPOINT, 76.0 + 300.0 + 550.0);
+        // list at its fixed width + conversation at its minimum.
+        assert_eq!(SINGLE_PANE_BREAKPOINT, 76.0 + 532.0 + 550.0);
         // The graded set, as (width, height) pairs.
         for (w, h) in [(360.0, 800.0), (390.0, 844.0)] {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::Portrait, "{w}x{h}");
@@ -4672,23 +4666,28 @@ mod tests {
     }
 
     /// At the threshold width the
-    /// conversation pane renders: the mode is two-pane, and
-    /// one point below the threshold the shell is
-    /// single-pane. The threshold itself is unchanged by the
-    /// fixed panel: rail plus list-minimum plus
-    /// conversation-minimum, the mode decision the small
-    /// modes are built on.
+    /// conversation pane renders at exactly its minimum:
+    /// the mode is two-pane, and one point below the
+    /// threshold the shell is single-pane. The threshold is
+    /// rail plus the fixed list width plus the conversation
+    /// minimum, so at every two-pane width the conversation
+    /// keeps at least its minimum, the guarantee the base
+    /// layout made when the panel still yielded.
     #[test]
     fn conversation_pane_renders_at_the_threshold_width() {
         use super::{
-            layout_mode_for_size, LayoutMode, CHAT_MIN_WIDTH, LIST_PANEL_MIN, RAIL_WIDTH,
+            layout_mode_for_size, LayoutMode, CHAT_MIN_WIDTH, LIST_PANEL_WIDTH, RAIL_WIDTH,
             SINGLE_PANE_BREAKPOINT,
         };
         assert_eq!(
             SINGLE_PANE_BREAKPOINT,
-            RAIL_WIDTH + LIST_PANEL_MIN + CHAT_MIN_WIDTH,
-            "the threshold is rail plus list-minimum plus conversation-minimum"
+            RAIL_WIDTH + LIST_PANEL_WIDTH + CHAT_MIN_WIDTH,
+            "the threshold is rail plus the fixed list width plus conversation-minimum"
         );
+        // The invariant the threshold exists for: at the
+        // threshold the conversation remainder is exactly
+        // its minimum, and it only grows from there.
+        assert_eq!(SINGLE_PANE_BREAKPOINT - RAIL_WIDTH - LIST_PANEL_WIDTH, CHAT_MIN_WIDTH);
         assert_eq!(
             layout_mode_for_size(SINGLE_PANE_BREAKPOINT, 600.0),
             LayoutMode::TwoPane,
@@ -4702,7 +4701,7 @@ mod tests {
     }
 
     /// The list panel's width is the fixed measured native
-    /// width: the pin guards the settled value (504 points,
+    /// width: the pin guards the settled value (532 points,
     /// the panel-to-rail ratio of the native reference shots
     /// applied to this shell's rail; see the constant's doc)
     /// against silent drift, and the width the shell hands
@@ -4711,10 +4710,10 @@ mod tests {
     #[test]
     fn list_panel_width_is_the_fixed_measured_native_width() {
         use super::{LIST_PANEL_WIDTH, RAIL_WIDTH};
-        assert_eq!(LIST_PANEL_WIDTH, 504.0, "the settled native panel width");
+        assert_eq!(LIST_PANEL_WIDTH, 532.0, "the settled native panel width");
         // At the screenshot proof size the conversation
         // keeps a readable column beside the fixed panel.
-        assert_eq!(1280.0 - RAIL_WIDTH - LIST_PANEL_WIDTH, 700.0);
+        assert_eq!(1280.0 - RAIL_WIDTH - LIST_PANEL_WIDTH, 672.0);
     }
 
     /// The mode is decided on the window's PHYSICAL size: the
@@ -4748,8 +4747,8 @@ mod tests {
         // two-pane (947 x 0.95 = 900, still under).
         assert_eq!(layout_mode_for_content(Vec2::new(947.0, 700.0), 0.95), LayoutMode::SinglePane);
         // Just past the breakpoint in budget space it does
-        // switch (976 x 0.95 = 927.2).
-        assert_eq!(layout_mode_for_content(Vec2::new(976.0, 700.0), 0.95), LayoutMode::TwoPane);
+        // switch (1220 x 0.95 = 1159).
+        assert_eq!(layout_mode_for_content(Vec2::new(1220.0, 700.0), 0.95), LayoutMode::TwoPane);
         // At 1.0 the content size is the budget size.
         assert_eq!(layout_mode_for_content(Vec2::new(844.0, 390.0), 1.0), LayoutMode::SinglePane);
     }

@@ -1411,7 +1411,7 @@ pub(crate) const COMPOSER_MAX_ROWS: usize = 5;
 
 /// Vertical space the text field's own frame adds around the
 /// text: the `Margin::symmetric(4, 6)` inner margin on the
-/// composer's text edit, top plus bottom.
+/// composer's text edit, top plus bottom. Provisional.
 const COMPOSER_FIELD_MARGIN_Y: f32 = 12.0;
 
 /// The height the composer input row is floored at: the
@@ -1420,7 +1420,7 @@ const COMPOSER_ROW_MIN_H: f32 = 36.0;
 
 /// The composer pill's vertical inner margins, top plus
 /// bottom (the pill Frame is built with
-/// `Margin::symmetric(12, 6)`).
+/// `Margin::symmetric(12, 6)`). Provisional, like the field's.
 const COMPOSER_PILL_MARGIN_Y: f32 = 12.0;
 
 /// The composer text field's egui id, named explicitly so the

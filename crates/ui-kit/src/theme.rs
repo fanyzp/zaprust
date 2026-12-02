@@ -470,10 +470,12 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
     });
 }
 
-/// The semibold UI family for names and headings, egui has no
-/// weight axis, so weights are separate families. Roboto has no
-/// 600 weight and WhatsApp's emphasis weight is Medium, so this
-/// family lands on Roboto Medium (Inter SemiBold behind it).
+/// The semibold UI family for names and headings: egui has no
+/// weight axis, so weights are separate families. The mined
+/// WhatsApp Web spec sets emphasis at weight 600 (variable
+/// `wght` 545); this family instead lands on Roboto Medium
+/// (500, Inter SemiBold behind it) because no 600 face is
+/// bundled yet, a known delta kept by decision.
 pub fn semibold(size: f32) -> egui::FontId {
     egui::FontId::new(size, egui::FontFamily::Name("semibold".into()))
 }

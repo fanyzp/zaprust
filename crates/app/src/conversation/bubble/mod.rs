@@ -232,8 +232,8 @@ const BUBBLE_SHARE: f32 = 0.72;
 const MAX_BUBBLE_W: f32 = 620.0;
 
 /// Inner cards inside a bubble (the reply quote block, the link
-/// embed, media placeholders) share one radius, stepped in from
-/// the bubble radius by roughly the bubble's own padding.
+/// embed, media placeholders) share one radius equal to the
+/// bubble radius itself (both 12, RADIUS_SMALL): no step-in.
 pub(crate) const INNER_CARD_RADIUS: u8 = crate::theme::RADIUS_SMALL;
 
 /// Inner-card text grammar: the quoted sender's name and the
@@ -597,10 +597,10 @@ pub(crate) fn message_bubble(
 
     let mine = msg.is_mine();
     let pad_x = 8.0;
-    // Vertical rhythm on the shared 4 px scale: the compact
-    // pass (owner, 1 Dec 2026) takes the bubble padding back
-    // to 6 px top and bottom; the earlier 8 px read airy next
-    // to the tightened stream gaps.
+    // Vertical rhythm: the compact pass (owner, 1 Dec 2026)
+    // takes the bubble padding to 6 px top and bottom (the
+    // earlier 8 px read airy); sides stay 8 px. Provisional:
+    // no spec token covers bubble padding.
     let pad_top = 6.0;
     let pad_bottom = 6.0;
     // The group avatar column comes off the row before the

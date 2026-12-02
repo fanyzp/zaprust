@@ -337,17 +337,21 @@ fn default_treatment() -> Treatment {
 /// Semantic color tokens. UI code may only use these, never literals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tokens {
-    /// Outermost window background.
+    /// The rail and empty-right-side rung, also the fill of
+    /// the full-window shells (connect, lock, settings). It is
+    /// not the Web spec's app wash (#0A1014): no surface
+    /// paints that value.
     pub bg_app: Rgb,
     /// Side panels (list, settings).
     pub bg_panel: Rgb,
     /// Alternate panel surface (cards, composer).
     pub bg_panel_alt: Rgb,
     /// The top panel-side rung: the search pill, the circular
-    /// action buttons and the selected list row. Measured on
-    /// the native dark scheme (#2E2F2F); the light value is the
-    /// family app-sheet tone, UNVERIFIED against the Windows
-    /// app (no native light reference exists yet).
+    /// action buttons and the selected list row. Screenshot-
+    /// measured only on the native dark scheme (#2E2F2F): no
+    /// WDS or classic spec token backs this rung. The light
+    /// value is the family app-sheet tone, UNVERIFIED against
+    /// the Windows app (no native light reference exists yet).
     pub bg_search: Rgb,
     /// The empty-state tile rung (the Calls tiles), measured
     /// on the native dark scheme (#262828, owner's Calls
@@ -372,7 +376,8 @@ pub struct Tokens {
     pub text_primary: Rgb,
     /// Secondary text (previews, subtitles).
     pub text_secondary: Rgb,
-    /// Faint text (timestamps).
+    /// Faint text (timestamps). Provisional: a home ramp
+    /// step, not pixel-measured and backed by no spec token.
     pub text_faint: Rgb,
     /// Brand accent (buttons, links).
     pub accent: Rgb,
@@ -488,10 +493,11 @@ impl Tokens {
     /// measured one: the list panel and the chat ground share
     /// the darkest tone (#161717), the rail and the right side
     /// sit one step up (#1D1F1F), the composer pill and cards
-    /// one more (#242626), tiles land on the same rung, and the
-    /// search pill, the circular action buttons and the
-    /// selected list row top the ladder at #2E2F2F, pinned as
-    /// their own token (`bg_search`) at the measured value.
+    /// one more (#242626), the Calls tiles rest on their own
+    /// measured rungs (#262828, then #343636: `bg_tile` and
+    /// `bg_tile_alt`), and the search pill, the circular
+    /// action buttons and the selected list row top the ladder
+    /// at #2E2F2F, pinned as their own token (`bg_search`).
     /// The accent is the native bright green (#21C063), the
     /// outgoing bubble its deep green (#144D37), and the unread
     /// badge wears the accent with the on-color the shared rule
@@ -552,8 +558,11 @@ impl Tokens {
     /// step off the family tones to clear the same WCAG AA
     /// floors the generated schemes are held to: text_secondary
     /// darkens #667781 to #5F6B72 (the family tone falls under
-    /// 4.5:1 on the app sheet) and text_faint darkens #8696A3
-    /// to #7A8891 (under 3:1 on the app sheet).
+    /// 4.5:1 on the app sheet) and text_faint darkens #8696A0
+    /// to #7A8891 (under 3:1 on the app sheet). Spec delta,
+    /// recorded: the classic light layer carries the
+    /// undarkened #667781 and #8696A0 (`--text-muted`); the
+    /// darkened values stay because the AA floor wins.
     #[must_use]
     pub fn native_light() -> Self {
         let badge = Rgb(0x25, 0xD3, 0x66);

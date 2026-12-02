@@ -60,14 +60,7 @@ impl App {
                 ("backend", "PairCode ready (code redacted)".to_owned(), None)
             }
             BackendEvent::Connected { .. } => ("backend", "Connected".to_owned(), None),
-            BackendEvent::SyncProgress { percent } => (
-                "backend",
-                match percent {
-                    Some(p) => format!("SyncProgress {p}%"),
-                    None => "SyncProgress".to_owned(),
-                },
-                None,
-            ),
+            BackendEvent::SyncProgress { percent } => ("backend", sync_progress_summary(percent), None),
             BackendEvent::SyncCompleted => ("backend", "SyncCompleted".to_owned(), None),
             BackendEvent::ChatRenamed { .. } => ("backend", "ChatRenamed".to_owned(), None),
             BackendEvent::SenderNamed { .. } => ("backend", "SenderNamed".to_owned(), None),
@@ -80,6 +73,9 @@ impl App {
             BackendEvent::LoggedOut => ("backend", "LoggedOut".to_owned(), None),
             BackendEvent::TemporaryBan { code } => {
                 ("backend", format!("TemporaryBan {code}"), None)
+            }
+            BackendEvent::AccountRestricted { restriction } => {
+                ("backend", format!("AccountRestricted {restriction:?}"), None)
             }
             BackendEvent::ConnectionLost { reason } => {
                 ("backend", format!("ConnectionLost: {reason}"), None)
@@ -533,6 +529,14 @@ impl App {
                 self.shell.notice = Some(Notice::error(format!("Bundle export failed: {e}")));
             }
         }
+    }
+}
+
+/// Trace summary for a sync progress report.
+fn sync_progress_summary(percent: &Option<u32>) -> String {
+    match percent {
+        Some(p) => format!("SyncProgress {p}%"),
+        None => "SyncProgress".to_owned(),
     }
 }
 

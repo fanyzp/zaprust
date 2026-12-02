@@ -205,19 +205,9 @@ pub(super) fn try_apply(
                 app.end_live_session();
             }
         }
-        BackendEvent::TemporaryBan { code } => {
-            if let Some(session) = &mut app.session.live {
-                session.status = LinkStatus::Banned(code);
-                session.clear_qr();
-                // The ban ends any pairing code on screen
-                // clear_qr keeps the held code by
-                // design, so clear it explicitly like the
-                // connect path does, and reset the shown latch
-                // so the dead code stops painting as live.
-                session.pair_code = None;
-                session.pair_code_at = None;
-                app.session.pair_code_shown = false;
-            }
+        BackendEvent::TemporaryBan { code } => apply_temporary_ban(app, code),
+        BackendEvent::AccountRestricted { restriction } => {
+            apply_account_restricted(app, restriction)
         }
         BackendEvent::ChatUpsert(chat) => app.apply_chat_upsert(&chat),
         BackendEvent::SyncProgress { percent } => {
@@ -507,5 +497,23 @@ fn apply_passkey_confirmation(app: &mut crate::state::App, code: String, skip_ha
                 session.status = LinkStatus::PasskeyConfirm;
             }
         }
+    }
+}
+
+/// Applies a temporary ban to the live session: the ban
+/// ends any pairing code on screen and resets the shown
+/// latch so the dead code stops painting as live.
+fn apply_temporary_ban(app: &mut App, code: u32) {
+    if let Some(session) = &mut app.session.live {
+        session.status = LinkStatus::Banned(code);
+        session.clear_qr();
+        // The ban ends any pairing code on screen
+        // clear_qr keeps the held code by
+        // design, so clear it explicitly like the
+        // connect path does, and reset the shown latch
+        // so the dead code stops painting as live.
+        session.pair_code = None;
+        session.pair_code_at = None;
+        app.session.pair_code_shown = false;
     }
 }

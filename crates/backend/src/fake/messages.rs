@@ -1657,8 +1657,16 @@ pub(super) fn emit_linked_script(
     call_state: &std::sync::Arc<std::sync::Mutex<FakeCallState>>,
     privacy: &std::collections::BTreeMap<String, String>,
     own_profile: &OwnProfile,
+    restriction: Option<crate::AccountRestriction>,
 ) {
     events.emit(BackendEvent::Connected { account: "Fake account (not WhatsApp)".to_owned() });
+    // A scripted restriction lands right after the connect, the
+    // same point the real backend's connect-time check reports
+    // one, so the app's restriction surface runs identically
+    // against both backends.
+    if let Some(restriction) = restriction {
+        events.emit(BackendEvent::AccountRestricted { restriction });
+    }
     // The fake has no catch-up to run: its scripted roster IS the
     // synced state, so the sync completes immediately, the same
     // contract the real backend's sync events give the app.

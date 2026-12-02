@@ -30,6 +30,7 @@ mod heal_titles;
 mod history_page;
 mod privacy;
 mod profile;
+mod restriction;
 mod reupload;
 mod send;
 mod send_queue;

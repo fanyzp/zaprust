@@ -8,7 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use backend::{
-    spawn_backend, BackendChannels, BackendCommand, BackendConfig, BackendEvent, FakeBackend,
+    spawn_backend, AccountRestriction, AccountRestrictionKind, BackendChannels, BackendCommand,
+    BackendConfig, BackendEvent, FakeBackend,
 };
 
 fn config() -> BackendConfig {
@@ -2198,5 +2199,37 @@ fn group_invite_preview_names_the_group_through_the_fake() {
         "log carries group_invite_info:: {log:?}"
     );
     drop(log);
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
+/// A restricted fake reports its restriction right after
+/// the connect, with the kind and expiry it was scripted
+/// with: the contract the app's restriction surface is
+/// tested against.
+#[test]
+fn restricted_fake_reports_the_restriction_after_connect() {
+    let restriction = AccountRestriction {
+        kind: AccountRestrictionKind::ReachoutTimelock,
+        ends_at: Some(1_770_000_000),
+    };
+    let fake = FakeBackend { restriction: Some(restriction), ..FakeBackend::auto() };
+    let ch = spawn(fake);
+    ch.commands.send(BackendCommand::ConnectQr).unwrap();
+    assert!(matches!(next(&ch, "qr code"), BackendEvent::QrCode { .. }));
+    assert!(matches!(next(&ch, "connected"), BackendEvent::Connected { .. }));
+    assert_eq!(next(&ch, "restriction"), BackendEvent::AccountRestricted { restriction });
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
+/// The baseline fake is an unrestricted account: the event
+/// after the connect is the sync completion, with no
+/// restriction reported in between.
+#[test]
+fn unrestricted_fake_reports_no_restriction() {
+    let ch = spawn(FakeBackend::auto());
+    ch.commands.send(BackendCommand::ConnectQr).unwrap();
+    assert!(matches!(next(&ch, "qr code"), BackendEvent::QrCode { .. }));
+    assert!(matches!(next(&ch, "connected"), BackendEvent::Connected { .. }));
+    assert!(matches!(next(&ch, "sync completed"), BackendEvent::SyncCompleted));
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }

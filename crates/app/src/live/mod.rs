@@ -16,6 +16,7 @@ mod messages;
 mod profile;
 #[cfg(test)]
 mod replay;
+mod restriction;
 mod session;
 mod zip;
 
@@ -24,6 +25,7 @@ pub(crate) use business::{
     format_money, label_color, quick_reply_fragment, quick_reply_matches, quick_reply_matches_for,
     recent_sticker_suppressed,
 };
+pub(crate) use restriction::{apply_account_restricted, send_failure_message};
 pub(crate) use session::note_window_visibility;
 pub(crate) use session::passkey_link::{
     answer_passkey_pin, confirm_passkey_link, poll_passkey_ceremony, settle_passkey_failure,
@@ -2014,30 +2016,6 @@ pub(crate) fn is_formatted_phone(text: &str) -> bool {
     text.len() >= 10 && text.starts_with('+') && text[1..].bytes().all(|b| b.is_ascii_digit())
 }
 
-/// The locale key for a chat send failure's notice text,
-/// chosen from the failure kind alone. The stage deliberately
-/// does not refine the wording: the data cannot support a more
-/// specific claim (a timeout while preparing the recipient's
-/// addressing reads exactly like a timeout while writing, and
-/// naming a step the user cannot act on would be a guessed
-/// diagnostic), so every stage of one kind shares its sentence.
-pub(crate) fn send_failure_key(kind: backend::SendFailureKind) -> &'static str {
-    match kind {
-        backend::SendFailureKind::Timeout => "notice.send_failed_timeout",
-        backend::SendFailureKind::Offline => "notice.send_failed_offline",
-        backend::SendFailureKind::Rejected => "notice.send_failed_rejected",
-        backend::SendFailureKind::Other => "notice.send_failed_generic",
-    }
-}
-
-/// The localized notice text for one structured chat send
-/// failure (see [`send_failure_key`]). The backend carries no
-/// words across the boundary for these failures, so this is
-/// the one place their wording comes from.
-pub(crate) fn send_failure_message(failure: backend::SendFailure) -> String {
-    crate::i18n::t(send_failure_key(failure.kind))
-}
-
 /// Maps a backend error string to a human sentence for the
 /// notice banner. The caller (the BackendEvent::Error arm) has
 /// already scrubbed the text for display; this function only
@@ -3246,7 +3224,7 @@ mod link_status_label_tests {
 
 #[cfg(test)]
 mod send_failure_text_tests {
-    use super::send_failure_key;
+    use super::restriction::send_failure_key;
     use backend::{SendFailureKind, SendFailureStage};
 
     /// Each failure kind selects its own locale key, and the

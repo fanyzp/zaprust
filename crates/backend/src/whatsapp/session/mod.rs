@@ -48,25 +48,22 @@ use super::util::{
 /// library's documented contract (a full mailbox drops the newest event), so this is headroom, not a guarantee.
 const EVENT_QUEUE_CAPACITY: usize = 4096;
 
-/// The failure every fetch of view-once content answers with.
-/// A linked device is not meant to receive view-once content (the reference libraries
-/// surface only an unavailable placeholder for it), so the backend serves none of it: no
-/// display fetch, no playback fetch, no poster, no download. The translation already
-/// withholds the content's references and thumbnails; these refusals are the session-side
-/// half, covering the payloads the session itself still holds in its protocol cache.
+/// The failure every fetch of view-once content answers with. A linked device is not meant to
+/// receive view-once content (the reference libraries surface only an unavailable placeholder for
+/// it), so the backend serves none of it: no display fetch, no playback fetch, no poster, no
+/// download. The translation already withholds the content's references and thumbnails; these
+/// refusals are the session-side half, covering the payloads the session itself still holds in its
+/// protocol cache.
 pub(super) const VIEW_ONCE_UNAVAILABLE: &str =
     "View-once media is not available on this device. View it on your phone.";
 
-/// Total budget for one media send (upload plus send) at the
-/// dispatch loop's call site. The library's media HTTP client
-/// bounds only the connect (10 seconds), not the transfer, so a
-/// connected but silent CDN could otherwise hold the serial
-/// dispatch loop for as long as the OS keeps the connection.
-/// The upload precedes the send, so expiring here fails the send
-/// truthfully in the common case: nothing was transmitted. Ten
-/// minutes sits far beyond a healthy upload of anything the app
-/// sends, and a send that hits it reports failure instead of
-/// wedging every later command.
+/// Total budget for one media send (upload plus send) at the dispatch loop's call site. The
+/// library's media HTTP client bounds only the connect (10 seconds), not the transfer, so a
+/// connected but silent CDN could otherwise hold the serial dispatch loop for as long as the OS
+/// keeps the connection. The upload precedes the send, so expiring here fails the send truthfully
+/// in the common case: nothing was transmitted. Ten minutes sits far beyond a healthy upload of
+/// anything the app sends, and a send that hits it reports failure instead of wedging every later
+/// command.
 pub(super) const SEND_MEDIA_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// Budget for the graceful shutdown flush. The flush writes the device snapshot,
@@ -87,13 +84,10 @@ pub(super) const HISTORY_FETCH_TIMEOUT: std::time::Duration = std::time::Duratio
 /// what the phone would send a first-party client.
 pub(super) const HISTORY_PAGE_SIZE: i32 = 50;
 
-/// On-demand history requests in flight: request ID to chat
-/// JID. The command handler records an entry BEFORE the
-/// request goes out (the library's own docs warn the answer
-/// can arrive before the send completes); the event handler
-/// removes the entry when the answering history sync lands
-/// and reports the page; the watchdog removes it when the
-/// phone never answers.
+/// On-demand history requests in flight: request ID to chat JID. The command handler records an
+/// entry BEFORE the request goes out (the library's own docs warn the answer can arrive before the
+/// send completes); the event handler removes the entry when the answering history sync lands and
+/// reports the page; the watchdog removes it when the phone never answers.
 type PendingHistory = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>;
 
 /// How awaiting one command handler ended.
@@ -108,16 +102,12 @@ enum HandlerEnd<O> {
     RunEnded(O),
 }
 
-/// Awaits one command handler without letting it hold the
-/// session hostage. While the handler runs, the command channel
-/// and the bot handle stay watched: commands that arrive are
-/// queued into `pending`, in arrival order, for the dispatch
-/// loop to handle next, but Shutdown (or the channel closing,
-/// which means the same thing) and the bot run loop ending
-/// preempt the handler, dropping its future wherever it is
-/// suspended. A dropped library call fails harmlessly: its
-/// response waiter is dropped with it, and the events it would
-/// have emitted simply never arrive.
+/// Awaits one command handler without letting it hold the session hostage. While the handler runs,
+/// the command channel and the bot handle stay watched: commands that arrive are queued into
+/// `pending`, in arrival order, for the dispatch loop to handle next, but Shutdown (or the channel
+/// closing, which means the same thing) and the bot run loop ending preempt the handler, dropping
+/// its future wherever it is suspended. A dropped library call fails harmlessly: its response
+/// waiter is dropped with it, and the events it would have emitted simply never arrive.
 async fn await_handler<O, R>(
     handler: impl std::future::Future<Output = ()>,
     cmd_rx: &mut tokio::sync::mpsc::Receiver<BackendCommand>,
@@ -143,21 +133,17 @@ where
 
 /// Removes a logged-out account's session directory.
 ///
-/// A logout unlinks the device, but unlinking is protocol-level:
-/// without this, the encrypted session store (the device
-/// identity keys and protocol state) would sit in
-/// `accounts/<id>/` forever, an identity a later local attacker
-/// or a copied directory could still pick up. The chat
-/// archive is a separate, deliberate local store
-/// at the data-dir root and is NOT removed: logging out ends
-/// the link, it does not erase the user's saved chats, which
-/// stay readable (and deletable) as a local archive.
+/// A logout unlinks the device, but unlinking is protocol-level: without this, the encrypted
+/// session store (the device identity keys and protocol state) would sit in `accounts/<id>/`
+/// forever, an identity a later local attacker or a copied directory could still pick up. The chat
+/// archive is a separate, deliberate local store at the data-dir root and is NOT removed: logging
+/// out ends the link, it does not erase the user's saved chats, which stay readable (and deletable)
+/// as a local archive.
 ///
-/// The caller runs this only after the session has fully ended
-/// (the runtime is down, the store's connections are closed),
-/// so nothing can recreate the directory behind the removal.
-/// Best-effort: a missing directory is success, and any other
-/// failure is logged and left for a future logout to retry.
+/// The caller runs this only after the session has fully ended (the runtime is down, the store's
+/// connections are closed), so nothing can recreate the directory behind the removal. Best-effort:
+/// a missing directory is success, and any other failure is logged and left for a future logout to
+/// retry.
 pub(super) fn remove_account_dir_after_logout(account_dir: &std::path::Path) {
     match std::fs::remove_dir_all(account_dir) {
         Ok(()) => {}
@@ -230,13 +216,11 @@ pub(super) async fn run_async(
     events: EventSink,
     logged_out: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<(), String> {
-    // Startup failures return Err instead of emitting an Error event
-    // and returning quietly: a quiet return looks like a clean exit
-    // to the supervisor, which then never restarts and never closes
-    // the command channel, leaving live mode silently dead. An Err
-    // is treated like a crash (see `Backend::run`), so the failure
-    // gets the restart, and its text reaches the user as the Crashed
-    // summary.
+    // Startup failures return Err instead of emitting an Error event and returning quietly: a quiet
+    // return looks like a clean exit to the supervisor, which then never restarts and never closes
+    // the command channel, leaving live mode silently dead. An Err is treated like a crash (see
+    // `Backend::run`), so the failure gets the restart, and its text reaches the user as the
+    // Crashed summary.
     if let Err(e) = std::fs::create_dir_all(config.account_dir()) {
         return Err(format!("Could not create the account data folder: {e}"));
     }
@@ -351,6 +335,12 @@ pub(super) async fn run_async(
     // never adopts a profile older than the one it just saved.
     let own_profile_fetch: LatestTask = std::sync::Arc::new(std::sync::Mutex::new(None));
     let own_profile_fetch_conn = own_profile_fetch.clone();
+    // The account restriction checks (see super::restriction):
+    // one per connect, plus a rate-limited recheck when a send
+    // is nacked with the restriction code.
+    let restriction_checks = super::restriction::RestrictionChecks::new();
+    let restriction_checks_conn = restriction_checks.clone();
+    let restriction_checks_events = restriction_checks.clone();
 
     let sink = events.clone();
     let sink_pair = events.clone();
@@ -433,8 +423,10 @@ pub(super) async fn run_async(
             let fetch_slot = privacy_fetch_conn.clone();
             let blocklist_slot = blocklist_fetch_conn.clone();
             let profile_slot = own_profile_fetch_conn.clone();
+            let restriction_checks = restriction_checks_conn.clone();
             async move {
                 sink.emit(BackendEvent::Connected { account: "WhatsApp account".to_owned() });
+                restriction_checks.connect_check(client.clone(), sink.clone());
                 // The privacy fetch is a network round trip and this
                 // callback runs on the library's single ordered
                 // delivery worker: awaiting it here would stall every
@@ -831,6 +823,7 @@ pub(super) async fn run_async(
             let retry = retry_for_events.clone();
             let identities = identities_events.clone();
             let favorites = favorites_events.clone();
+            let restriction_checks = restriction_checks_events.clone();
             #[cfg(feature = "calls")]
             let incoming_slot = call_incoming_events.clone();
             async move {
@@ -867,6 +860,11 @@ pub(super) async fn run_async(
                         identities.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                     translate_event(&event, &sink, &own_jids, &mut book)
                 };
+                // A restriction-shaped nack is the one send
+                // failure the library never reports as an error:
+                // the send resolved Ok and only this ack names
+                // it, so the restriction state is read back here.
+                restriction_checks.recheck_on_nack(&event, client.clone(), sink.clone());
                 // Mappings this event taught the book (a contact
                 // update's JID pair) are acted on at once: the
                 // library cache feed and the re-heal.

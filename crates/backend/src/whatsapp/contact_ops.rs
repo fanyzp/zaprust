@@ -14,8 +14,8 @@ pub(super) fn spawn_contact_save_queue(
     let (save_tx, mut save_rx) =
         tokio::sync::mpsc::unbounded_channel::<(String, String, String, bool, u64)>();
     {
-        let client = client.clone();
-        let events = events.clone();
+        let client = ctx.client.clone();
+        let events = ctx.events.clone();
         tokio::spawn(async move {
             while let Some((phone, full_name, first_name, save_on_primary, request_id)) =
                 save_rx.recv().await

@@ -659,7 +659,7 @@ pub(super) async fn join_call_link(
     let video_plumbing = if video { Some(build_video(events).await) } else { None };
     let active = active.clone();
     let joining = joining.clone();
-    let events = events.clone();
+    let events = ctx.events.clone();
     tokio::spawn(async move {
         // The builder borrows the client and the link string,
         // so it is built here, inside the task that owns both.
@@ -1036,7 +1036,7 @@ pub(super) fn spawn_call_pump(
     events: &EventSink,
 ) {
     let active = active.clone();
-    let events = events.clone();
+    let events = ctx.events.clone();
     tokio::spawn(async move {
         pump_call(handle, call_id, chat_jid, active, events).await;
     });

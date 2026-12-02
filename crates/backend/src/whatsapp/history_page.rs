@@ -137,7 +137,7 @@ pub(super) async fn try_handle_history_page(ctx: &mut super::session::SessionCtx
                         }
                     });
                 }
-                Err(e) => events.emit(BackendEvent::HistoryFetchFailed {
+                Err(e) => ctx.events.emit(BackendEvent::HistoryFetchFailed {
                     chat_jid,
                     message: format!("Invalid chat address: {}", error_words(&e)),
                 }),

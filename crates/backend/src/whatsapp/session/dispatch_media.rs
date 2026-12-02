@@ -122,8 +122,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                         // included) must not wait behind it. The
                         // outcome arrives as the same MediaSaved
                         // / Error events as before.
-                        let client = client.clone();
-                        let events = events.clone();
+                        let client = ctx.client.clone();
+                        let events = ctx.events.clone();
                         let targets = ctx.retry_targets.clone();
                         let dir = ctx.config.data_dir.join("downloads");
                         // The stem is the naming contract the

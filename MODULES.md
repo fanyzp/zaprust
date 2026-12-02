@@ -59,6 +59,38 @@ status, channels, communities, calls, starred; the panel files
 keep their pre-split module names via #[path] attributes in
 main.rs, so call sites and test paths are unchanged).
 
+## Backend modules (layer 2, step 8)
+
+Step 8 split the three backend monoliths along the contract and
+per-domain seams; `lib.rs` re-exports the full public API, so
+the app crate is unchanged.
+
+| Area | Layout | Owns |
+|---|---|---|
+| `contract/` | `mod.rs`, `commands.rs`, `events.rs`, `types.rs` | the `BackendCommand` / `BackendEvent` contract and the `Live*` types the app consumes |
+| `downloads.rs` | one file at the crate root | downloaded-media file naming, eviction, and per-chat/per-message removal |
+| `whatsapp/session/` | `mod.rs` (setup, event wiring, the dispatch loop), `dispatch.rs` (router + core commands), `dispatch_messages.rs`, `dispatch_media.rs`, `dispatch_calls.rs`, `dispatch_status.rs`, `tests.rs` | the live session driver; command arms live in the per-domain `try_handle_*` handlers, which return the command unclaimed when it is not theirs |
+| `whatsapp/` domain modules | `privacy.rs`, `status_privacy.rs`, `groups.rs`, `community.rs`, `channels.rs`, `business.rs`, `profile.rs`, `heal_titles.rs`, `send_queue.rs`, `reupload.rs`, `contact_ops.rs`, `history_page.rs`, `session_helpers.rs` | the session command handlers and helpers for one domain each, called from the session router |
+| `whatsapp/translate/` | `mod.rs`, `messages.rs`, `profile.rs`, `groups.rs`, `calls.rs`, `tests/` | protocol-to-contract translation per payload domain |
+| `fake/` | `mod.rs` (the `FakeBackend` run loop and router), `messages.rs`, `chats.rs`, `channels.rs`, `calls.rs`, `groups.rs`, `group_permissions.rs`, `community.rs`, `business.rs`, `profile.rs`, `contacts.rs`, `status.rs`, `poll_quiz.rs`, `env.rs`, `png.rs`, `tests.rs` | the scripted fake backend, one fixture/handler file per domain |
+
+The session and fake run loops share one shape: a thin driver
+owns the loop state (a `SessionCtx` / `FakeCtx`), and each
+domain handler takes the context plus the command and either
+handles it or hands it back unclaimed.
+
+Split plans for successor files still over 1,500 lines (rule
+6): `contract/events.rs` (2,144) and `contract/types.rs`
+(1,747) are flat enum/type catalogs; if they grow past their
+ceilings they split per domain (chats, calls, business) along
+the `commands.rs` grouping. `fake/messages.rs` (2,900) splits
+per fixture family (scripted chats, stress, easter eggs) if it
+grows. `whatsapp/translate/messages.rs` (2,311) splits the
+history-sync payload path from the live-message path if it
+grows. `whatsapp/util.rs` (2,909) and `whatsapp/calls.rs`
+(1,768) predate step 8 and are owned by step 9's remainder
+pass.
+
 ## Interface rules
 
 1. A feature module mutates only its own domain state partition.

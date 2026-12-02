@@ -22,7 +22,7 @@ use super::*;
 /// ffmpeg's libopus from a silent source; it decodes with the
 /// app's own player (its decode-of-silence test pins the
 /// format contract).
-const FIXTURE_VOICE_OPUS: &[u8] = &[
+pub(super) const FIXTURE_VOICE_OPUS: &[u8] = &[
     0x4f, 0x67, 0x67, 0x53, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x72, 0x91,
     0xd9, 0x3b, 0x00, 0x00, 0x00, 0x00, 0xed, 0xe8, 0xbc, 0x6b, 0x01, 0x13, 0x4f, 0x70, 0x75, 0x73,
     0x48, 0x65, 0x61, 0x64, 0x01, 0x01, 0x38, 0x01, 0x80, 0xbb, 0x00, 0x00, 0x00, 0x00, 0x00, 0x4f,
@@ -102,7 +102,7 @@ const FIXTURE_VOICE_OPUS: &[u8] = &[
 /// ffmpeg's testsrc: the same generated fixture the app crate's
 /// player tests demux, copied so the fake can serve video bytes
 /// and downloads that actually decode and play.
-const FIXTURE_MP4: &[u8] = include_bytes!("testdata/tiny.mp4");
+pub(super) const FIXTURE_MP4: &[u8] = include_bytes!("../testdata/tiny.mp4");
 
 /// The scripted messages for the DM chat, including one poll, one
 /// link message with a scripted preview, and one message that a
@@ -1389,7 +1389,7 @@ pub(crate) fn scripted_group_messages() -> Vec<LiveMessage> {
 /// page answers the first page's oldest and ends the history.
 /// Any other anchor (and any other chat) gets an empty,
 /// history-ending page: the fake's world is finite and says so.
-fn older_page(chat_jid: &str, anchor_id: &str) -> (Vec<LiveMessage>, bool) {
+pub(super) fn older_page(chat_jid: &str, anchor_id: &str) -> (Vec<LiveMessage>, bool) {
     if chat_jid != FAKE_DM_JID {
         return (Vec::new(), true);
     }
@@ -1613,7 +1613,7 @@ pub fn demo_script() -> Vec<DemoStep> {
 /// Defers a Read receipt for a fake send: a send is
 /// acknowledged Delivered at once, but Read is a separate,
 /// later stage, exactly as on the wire.
-fn defer_read_receipt(events: EventSink, chat_jid: String, message_id: String, at: i64) {
+pub(super) fn defer_read_receipt(events: EventSink, chat_jid: String, message_id: String, at: i64) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(1_500));
         events.emit(BackendEvent::Receipt {
@@ -1630,7 +1630,7 @@ fn defer_read_receipt(events: EventSink, chat_jid: String, message_id: String, a
 /// until the script ends or `alive` drops (backend shutdown).
 /// Waits in short slices so a shutdown lands promptly instead of
 /// after the current step's full delay.
-fn demo_script_ticker(
+pub(super) fn demo_script_ticker(
     events: EventSink,
     alive: std::sync::Arc<std::sync::atomic::AtomicBool>,
     rate: u32,
@@ -1656,7 +1656,7 @@ fn demo_script_ticker(
     }
 }
 
-fn emit_linked_script(
+pub(super) fn emit_linked_script(
     events: &EventSink,
     call_state: &std::sync::Arc<std::sync::Mutex<FakeCallState>>,
     privacy: &std::collections::BTreeMap<String, String>,
@@ -1858,7 +1858,7 @@ fn emit_linked_script(
     events.emit(BackendEvent::TypingReceived { chat_jid: FAKE_DM_JID.to_owned(), typing: true });
 }
 
-pub(super) fn try_handle_messages(ctx: &mut FakeCtx, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::WarmChatCache { .. } => {
             // No-op: the fake holds no send caches to
@@ -1871,7 +1871,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx, cmd: BackendCommand) -> Res
             // way the real backend sends under it: the
             // confirmation and the echo carry the supplied
             // ID, so the app's binding path is the real one.
-            let id = send_id.unwrap_or_else(|| format!("fake-sent-{sent_counter}"));
+            let id = send_id.unwrap_or_else(|| format!("fake-sent-{ctx.sent_counter}"));
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
             let mut echo = LiveMessage::text(
                 id.clone(),
@@ -1905,7 +1905,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx, cmd: BackendCommand) -> Res
                 // incoming ephemeral message would.
                 let reply_timer = ctx.chat_state.get(&chat_jid).map_or(0, |c| c.ephemeral_secs);
                 let mut reply = LiveMessage::text(
-                    format!("fake-reply-{sent_counter}"),
+                    format!("fake-reply-{ctx.sent_counter}"),
                     chat_jid,
                     Some("Sarah Miller".to_owned()),
                     "Received!",
@@ -2011,7 +2011,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx, cmd: BackendCommand) -> Res
                 return Ok(ArmFlow::Continue);
             }
             ctx.sent_counter += 1;
-            let id = send_id.unwrap_or_else(|| format!("fake-media-{sent_counter}"));
+            let id = send_id.unwrap_or_else(|| format!("fake-media-{ctx.sent_counter}"));
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
             let label = match kind {
                 crate::MediaKind::Photo => "[photo]",
@@ -2071,7 +2071,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx, cmd: BackendCommand) -> Res
                     .push(format!("send_location:{chat_jid}:{latitude}:{longitude}"));
             }
             ctx.sent_counter += 1;
-            let id = send_id.unwrap_or_else(|| format!("fake-location-{sent_counter}"));
+            let id = send_id.unwrap_or_else(|| format!("fake-location-{ctx.sent_counter}"));
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
             let label = if name.is_empty() { "Location".to_owned() } else { name.clone() };
             let mut msg =
@@ -2107,7 +2107,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx, cmd: BackendCommand) -> Res
         } => {
             ctx.sent_counter += 1;
             let mut msg = LiveMessage::text(
-                format!("fake-event-sent-{sent_counter}"),
+                format!("fake-event-sent-{ctx.sent_counter}"),
                 chat_jid,
                 None,
                 name.clone(),
@@ -2482,7 +2482,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx, cmd: BackendCommand) -> Res
                     .push(format!("send_contact:{chat_jid}:{phone}"));
             }
             ctx.sent_counter += 1;
-            let id = send_id.unwrap_or_else(|| format!("fake-sent-{sent_counter}"));
+            let id = send_id.unwrap_or_else(|| format!("fake-sent-{ctx.sent_counter}"));
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
             let mut echo = LiveMessage {
                 kind: crate::LiveMessageKind::Contact { name: name.clone(), phone },
@@ -2528,7 +2528,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx, cmd: BackendCommand) -> Res
                 }),
                 Some(mut msg) => {
                     ctx.sent_counter += 1;
-                    msg.id = format!("fake-fwd-{sent_counter}");
+                    msg.id = format!("fake-fwd-{ctx.sent_counter}");
                     msg.chat_jid = to_chat_jid;
                     msg.from_me = true;
                     msg.sender = None;
@@ -2753,7 +2753,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx, cmd: BackendCommand) -> Res
                             } => (FIXTURE_VOICE_OPUS.to_vec(), "opus"),
                             _ => (fixture_png(&message_id), "png"),
                         };
-                        let dir = config.data_dir.join("downloads");
+                        let dir = ctx.config.data_dir.join("downloads");
                         let stem = crate::downloaded_media_stem(&chat_jid, &message_id);
                         let path = dir.join(format!("{stem}.{ext}"));
                         let saved = std::fs::create_dir_all(&dir)
@@ -2833,7 +2833,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx, cmd: BackendCommand) -> Res
                     bytes: FIXTURE_MP4.to_vec(),
                 });
             } else {
-                let dir = config.data_dir.join("video-cache");
+                let dir = ctx.config.data_dir.join("video-cache");
                 let stem = crate::downloaded_media_stem(&chat_jid, &message_id);
                 let path = dir.join(format!("{stem}.mp4"));
                 let saved = std::fs::create_dir_all(&dir)

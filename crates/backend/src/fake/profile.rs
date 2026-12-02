@@ -15,7 +15,7 @@ use super::*;
 /// run loop keeps the live copy: SetPrivacy mutates it and the
 /// full map is re-emitted, mirroring the real backend's
 /// refetch-after-change.
-fn baseline_privacy_state() -> std::collections::BTreeMap<String, String> {
+pub(super) fn baseline_privacy_state() -> std::collections::BTreeMap<String, String> {
     let mut privacy = std::collections::BTreeMap::new();
     privacy.insert("last".to_owned(), "contacts".to_owned());
     privacy.insert("online".to_owned(), "match_last_seen".to_owned());
@@ -36,7 +36,7 @@ fn baseline_privacy_state() -> std::collections::BTreeMap<String, String> {
 /// keeps the live copy: UpdateOwnProfile mutates the given
 /// fields and the full profile is re-emitted, mirroring the
 /// real backend's re-read after a change.
-fn baseline_own_profile() -> OwnProfile {
+pub(super) fn baseline_own_profile() -> OwnProfile {
     OwnProfile {
         name: "Fake User".to_owned(),
         // The fake publishes its own addresses like the real
@@ -49,7 +49,7 @@ fn baseline_own_profile() -> OwnProfile {
     }
 }
 
-pub(super) fn try_handle_profile(ctx: &mut FakeCtx, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_profile(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::SetPrivacy { category, value } => {
             if let Some(log) = &ctx.command_log {

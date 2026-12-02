@@ -337,7 +337,8 @@ pub(super) enum ArmFlow {
 /// The fake session's mutable state, grouped so the per-domain
 /// command handlers can live in their own modules: the run loop
 /// builds it once and hands `&mut` to each handler in turn.
-pub(super) struct FakeCtx {
+pub(super) struct FakeCtx<'a> {
+    pub(super) config: &'a BackendConfig,
     pub(super) events: EventSink,
     pub(super) command_log: Option<std::sync::Arc<std::sync::Mutex<Vec<String>>>>,
     pub(super) demo_script: bool,
@@ -376,7 +377,7 @@ pub(super) struct FakeCtx {
     pub(super) script_started: bool,
 }
 
-impl FakeCtx {
+impl FakeCtx<'_> {
     /// One-shot failure injection, by command kind name: true
     /// when this command's kind was seeded to fail once.
     pub(super) fn take_failure(&mut self, kind: &'static str) -> bool {
@@ -391,7 +392,7 @@ impl FakeCtx {
 }
 
 /// Routes one command to the per-domain handlers, in turn.
-fn dispatch(ctx: &mut FakeCtx, cmd: BackendCommand) -> Option<ArmFlow> {
+fn dispatch(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Option<ArmFlow> {
     let cmd = match messages::try_handle_messages(ctx, cmd) {
         Ok(f) => return Some(f),
         Err(c) => c,
@@ -633,6 +634,7 @@ impl Backend for FakeBackend {
             history_page_delay: self.history_page_delay,
             script_rate: self.script_rate,
             fail_next: self.fail_next.clone(),
+            config,
         };
         while let Ok(cmd) = commands.recv() {
             match cmd {

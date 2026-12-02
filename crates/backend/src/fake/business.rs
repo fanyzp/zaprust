@@ -13,7 +13,7 @@ use super::*;
 /// The scripted business's profile (business-fixture gate
 /// only): a coffee roastery with hours, categories and a
 /// website, shaped like the library's read.
-fn fixture_business_profile() -> crate::LiveBusinessProfile {
+pub(super) fn fixture_business_profile() -> crate::LiveBusinessProfile {
     let day = |day: &str, mode: &str, open: Option<u32>, close: Option<u32>| {
         crate::LiveBusinessDayHours {
             day: day.to_owned(),
@@ -50,7 +50,7 @@ fn fixture_business_profile() -> crate::LiveBusinessProfile {
 
 /// The fake account's own business profile (business-fixture
 /// gate only): the account runs a small shop of its own.
-fn fixture_own_business_profile() -> crate::LiveBusinessProfile {
+pub(super) fn fixture_own_business_profile() -> crate::LiveBusinessProfile {
     crate::LiveBusinessProfile {
         description: "The fake account's own shop.".to_owned(),
         email: None,
@@ -66,7 +66,7 @@ fn fixture_own_business_profile() -> crate::LiveBusinessProfile {
 }
 
 /// One scripted catalog product.
-fn fixture_product(
+pub(super) fn fixture_product(
     id: &str,
     name: &str,
     price: Option<i64>,
@@ -88,7 +88,7 @@ fn fixture_product(
 
 /// One page of the scripted catalog: three products and a
 /// cursor, then two more and the end.
-fn fixture_catalog_page(after: Option<&str>) -> (Vec<crate::LiveProduct>, Option<String>) {
+pub(super) fn fixture_catalog_page(after: Option<&str>) -> (Vec<crate::LiveProduct>, Option<String>) {
     match after {
         None => (
             vec![
@@ -133,7 +133,7 @@ fn fixture_catalog_page(after: Option<&str>) -> (Vec<crate::LiveProduct>, Option
 }
 
 /// The scripted collections: one, with its products inline.
-fn fixture_collections() -> Vec<crate::LiveCollection> {
+pub(super) fn fixture_collections() -> Vec<crate::LiveCollection> {
     vec![crate::LiveCollection {
         id: Some("starter-kits".to_owned()),
         name: Some("Starter kits".to_owned()),
@@ -158,7 +158,7 @@ fn fixture_collections() -> Vec<crate::LiveCollection> {
 
 /// The scripted order's details, matching the order
 /// message's totals.
-fn fixture_order() -> crate::LiveOrder {
+pub(super) fn fixture_order() -> crate::LiveOrder {
     let item = |name: &str, price: i64, quantity: i64| crate::LiveOrderItem {
         name: Some(name.to_owned()),
         price_amount_1000: Some(price),
@@ -229,7 +229,7 @@ pub fn scripted_business_messages() -> Vec<LiveMessage> {
 /// profile, with the contract's semantics: `None` leaves a
 /// field untouched, `Some(None)` clears a text field, and
 /// the hours replace wholesale.
-fn merge_business_update(
+pub(super) fn merge_business_update(
     profile: &mut crate::LiveBusinessProfile,
     update: &crate::LiveBusinessProfileUpdate,
 ) {
@@ -264,7 +264,7 @@ fn merge_business_update(
     }
 }
 
-pub(super) fn try_handle_business(ctx: &mut FakeCtx, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::FetchBusinessProfile { chat_jid } => {
             if ctx.take_failure("FetchBusinessProfile") {

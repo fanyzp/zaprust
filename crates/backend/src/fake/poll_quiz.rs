@@ -12,12 +12,12 @@ use super::*;
 
 
 
-pub(super) fn try_handle_poll_quiz(ctx: &mut FakeCtx, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_poll_quiz(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::CreatePoll { chat_jid, question, options, multiple } => {
             ctx.sent_counter += 1;
             let mut msg = LiveMessage::text(
-                format!("fake-poll-sent-{sent_counter}"),
+                format!("fake-poll-sent-{ctx.sent_counter}"),
                 chat_jid,
                 None,
                 question.clone(),

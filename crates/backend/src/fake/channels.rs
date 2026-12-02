@@ -165,7 +165,7 @@ pub fn scripted_channel_history() -> Vec<LiveMessage> {
     vec![first, photo, third, poll, fifth, own_first, own_second]
 }
 
-pub(super) fn try_handle_channels(ctx: &mut FakeCtx, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::FetchChannels => {
             if ctx.take_failure("FetchChannels") {

@@ -91,7 +91,7 @@ pub fn scripted_statuses() -> Vec<LiveStatus> {
     ]
 }
 
-pub(super) fn try_handle_status(ctx: &mut FakeCtx, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_status(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::PostTextStatus { text, recipients, privacy } => {
             if let Some(log) = &ctx.command_log {
@@ -121,7 +121,7 @@ pub(super) fn try_handle_status(ctx: &mut FakeCtx, cmd: BackendCommand) -> Resul
                 });
             } else {
                 ctx.status_counter += 1;
-                let message_id = format!("fake-status-post-{status_counter}");
+                let message_id = format!("fake-status-post-{ctx.status_counter}");
                 ctx.events.emit(BackendEvent::StatusPosted {
                     text: text.clone(),
                     message_id: message_id.clone(),
@@ -199,7 +199,7 @@ pub(super) fn try_handle_status(ctx: &mut FakeCtx, cmd: BackendCommand) -> Resul
             } else {
                 ctx.status_counter += 1;
                 let status = LiveStatus {
-                    id: format!("fake-status-post-{status_counter}"),
+                    id: format!("fake-status-post-{ctx.status_counter}"),
                     author_jid: FAKE_OWN_JID.to_owned(),
                     author_name: None,
                     body: caption.clone(),

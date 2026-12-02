@@ -12,7 +12,7 @@ use super::*;
 
 
 
-pub(super) fn try_handle_group_permissions(ctx: &mut FakeCtx, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_group_permissions(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::SetGroupAnnounce { chat_jid, announce } => {
             if let Some(log) = &ctx.command_log {

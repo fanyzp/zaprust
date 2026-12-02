@@ -11,7 +11,7 @@ use crate::{
 use super::*;
 
 /// Whether the marathon fixture joins the scripted roster.
-fn marathon_enabled() -> bool {
+pub(super) fn marathon_enabled() -> bool {
     std::env::var_os("WHATSHEAVEN_FAKE_MARATHON").is_some()
 }
 
@@ -20,7 +20,7 @@ fn marathon_enabled() -> bool {
 /// blocked-contacts surfaces. Gated like the marathon chat
 /// so the standard fixtures (and every screenshot pair built
 /// on them) are unchanged unless a capture asks for them.
-fn lock_fixture_enabled() -> bool {
+pub(super) fn lock_fixture_enabled() -> bool {
     std::env::var_os("WHATSHEAVEN_FAKE_LOCKED").is_some()
 }
 
@@ -33,7 +33,7 @@ fn lock_fixture_enabled() -> bool {
 /// so the standard
 /// fixtures (and every screenshot pair built on them) are
 /// unchanged unless a capture asks for them.
-fn status_views_fixture_enabled() -> bool {
+pub(super) fn status_views_fixture_enabled() -> bool {
     std::env::var_os("WHATSHEAVEN_FAKE_STATUS_VIEWS").is_some()
 }
 
@@ -41,7 +41,7 @@ fn status_views_fixture_enabled() -> bool {
 /// and a Hebrew DM, for the RTL display surfaces. Gated like
 /// the lock fixture so the standard fixtures are unchanged
 /// unless a capture asks for them.
-fn bidi_fixture_enabled() -> bool {
+pub(super) fn bidi_fixture_enabled() -> bool {
     std::env::var_os("WHATSHEAVEN_FAKE_BIDI").is_some()
 }
 
@@ -52,7 +52,7 @@ fn bidi_fixture_enabled() -> bool {
 /// like the other fixture families so the standard fixtures
 /// (and every screenshot pair built on them) are unchanged
 /// unless a capture asks for them.
-fn business_fixture_enabled() -> bool {
+pub(super) fn business_fixture_enabled() -> bool {
     std::env::var_os("WHATSHEAVEN_FAKE_BUSINESS").is_some()
 }
 
@@ -63,7 +63,7 @@ fn business_fixture_enabled() -> bool {
 /// the plain 1:1 voice call every existing capture is built
 /// on. Gated like the other fixture families so the standard
 /// fixtures are unchanged unless a capture asks for them.
-fn call_fixture() -> Option<&'static str> {
+pub(super) fn call_fixture() -> Option<&'static str> {
     match std::env::var("WHATSHEAVEN_FAKE_CALL").ok().as_deref() {
         Some("video") => Some("video"),
         Some("group") => Some("group"),
@@ -77,7 +77,7 @@ fn call_fixture() -> Option<&'static str> {
 /// hosts every call it is asked about) and Admit/Deny answer.
 /// From `WHATSHEAVEN_FAKE_WAITING`, gated like the other fixture
 /// families.
-fn waiting_fixture_enabled() -> bool {
+pub(super) fn waiting_fixture_enabled() -> bool {
     std::env::var_os("WHATSHEAVEN_FAKE_WAITING").is_some()
 }
 
@@ -90,7 +90,7 @@ fn waiting_fixture_enabled() -> bool {
 /// families so the standard fixtures (and every screenshot
 /// pair built on them) are unchanged unless a capture asks
 /// for them.
-fn stress_fixture_enabled() -> bool {
+pub(super) fn stress_fixture_enabled() -> bool {
     std::env::var_os("WHATSHEAVEN_FAKE_STRESS").is_some()
 }
 
@@ -98,7 +98,7 @@ fn stress_fixture_enabled() -> bool {
 /// `WHATSHEAVEN_FAKE_FAIL` (comma-separated command kind names).
 /// Names are leaked to `&'static str`: the list is built once at
 /// startup and lives as long as the process.
-fn env_failures() -> Vec<&'static str> {
+pub(super) fn env_failures() -> Vec<&'static str> {
     std::env::var("WHATSHEAVEN_FAKE_FAIL")
         .unwrap_or_default()
         .split(',')

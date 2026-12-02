@@ -27,7 +27,7 @@ pub fn scripted_saved_contacts() -> Vec<SavedContact> {
 /// test mode knows, mapped to the person behind them. Sarah is
 /// already a roster chat; Emma and Mike resolve to chats the
 /// roster does not have yet.
-fn directory_person(digits: &str) -> Option<(&'static str, &'static str)> {
+pub(super) fn directory_person(digits: &str) -> Option<(&'static str, &'static str)> {
     match digits {
         "10000000001" => Some(("10000000001@s.whatsapp.net", "Sarah Miller")),
         "10000000004" => Some(("10000000004@s.whatsapp.net", "Mike Johnson")),
@@ -36,7 +36,7 @@ fn directory_person(digits: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
-pub(super) fn try_handle_contacts(ctx: &mut FakeCtx, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_contacts(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::LookupContact { phone } => match crate::phone_digits(&phone) {
             None => ctx.events.emit(BackendEvent::ContactLookupFailed {

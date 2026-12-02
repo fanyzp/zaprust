@@ -13,43 +13,43 @@ use super::*;
 
 /// One simulated call in the fake's phase machine.
 #[derive(Debug)]
-struct FakeCall {
-    call_id: String,
-    chat_jid: String,
-    outgoing: bool,
-    video: bool,
-    phase: crate::CallPhase,
-    seconds: u32,
+pub(super) struct FakeCall {
+    pub(super)call_id: String,
+    pub(super)chat_jid: String,
+    pub(super)outgoing: bool,
+    pub(super)video: bool,
+    pub(super)phase: crate::CallPhase,
+    pub(super)seconds: u32,
     /// Ticks (250 ms) spent in the current phase.
-    ticks: u32,
+    pub(super)ticks: u32,
     /// A group or call-link call (its roster is scripted).
-    group: bool,
+    pub(super)group: bool,
     /// Joined through a call link.
-    link: bool,
+    pub(super)link: bool,
     /// The scripted roster (group and link calls only).
-    participants: Vec<FakeParticipant>,
+    pub(super)participants: Vec<FakeParticipant>,
     /// Ticks (250 ms) spent Active; the group script's beats
     /// are scheduled against it.
-    active_ticks: u64,
+    pub(super)active_ticks: u64,
     /// Script beats already played (bit flags, see the BEAT_
     /// constants in the ticker).
-    beats: u32,
+    pub(super)beats: u32,
     /// The waiting-room guest's JID while they wait (the
     /// waiting-room fixture and hosted link calls).
-    waiting: Option<String>,
+    pub(super)waiting: Option<String>,
     /// The waiting room currently requires approval.
-    approval: bool,
+    pub(super)approval: bool,
     /// An invited participant and the active-tick at which
     /// they connect.
-    pending_invite: Option<(String, u64)>,
+    pub(super)pending_invite: Option<(String, u64)>,
     /// The fixture video stream thread is running for this
     /// call.
-    video_stream_started: bool,
+    pub(super)video_stream_started: bool,
 }
 
 /// Emits the call's roster snapshot, the way the real backend
 /// re-sends the whole roster on every change.
-fn emit_fake_roster(events: &EventSink, call: &FakeCall) {
+pub(super) fn emit_fake_roster(events: &EventSink, call: &FakeCall) {
     events.emit(BackendEvent::CallParticipants {
         participants: call
             .participants
@@ -69,10 +69,10 @@ fn emit_fake_roster(events: &EventSink, call: &FakeCall) {
 /// records of [u32 LE length][u8 keyframe][AU bytes]. The
 /// stream is a real H.264 encode of a test pattern, so the
 /// app's real decoder is what renders it.
-fn fixture_aus() -> &'static [(Vec<u8>, bool)] {
+pub(super) fn fixture_aus() -> &'static [(Vec<u8>, bool)] {
     static AUS: std::sync::OnceLock<Vec<(Vec<u8>, bool)>> = std::sync::OnceLock::new();
     AUS.get_or_init(|| {
-        let bytes: &[u8] = include_bytes!("../testdata/call-video-fixture.h264");
+        let bytes: &[u8] = include_bytes!("../../testdata/call-video-fixture.h264");
         let mut out = Vec::new();
         let mut at = 0usize;
         while at + 5 <= bytes.len() {
@@ -95,7 +95,7 @@ fn fixture_aus() -> &'static [(Vec<u8>, bool)] {
 /// sharing, or to the first connected participant when nobody
 /// shares: attribution is how the app knows whose picture it
 /// is painting.
-fn fake_video_stream(
+pub(super) fn fake_video_stream(
     state: std::sync::Arc<std::sync::Mutex<FakeCallState>>,
     alive: std::sync::Arc<std::sync::atomic::AtomicBool>,
     events: EventSink,
@@ -138,32 +138,32 @@ fn fake_video_stream(
 /// FakeBackend call state, shared between the command loop and
 /// the ticker thread.
 #[derive(Debug, Default)]
-struct FakeCallState {
-    current: Option<FakeCall>,
+pub(super) struct FakeCallState {
+    pub(super)current: Option<FakeCall>,
     /// Total calls started or received (id source).
-    counter: u64,
+    pub(super)counter: u64,
     /// Call-log message ids.
-    log_counter: u64,
+    pub(super)log_counter: u64,
 }
 
 /// Script beats for group calls, as bit flags on
 /// [`FakeCall::beats`]: each fires once, at its scheduled
 /// active-tick.
-const BEAT_VIDEO_STATE: u32 = 1 << 0;
+pub(super) const BEAT_VIDEO_STATE: u32 = 1 << 0;
 
-const BEAT_MEMBER2: u32 = 1 << 1;
+pub(super) const BEAT_MEMBER2: u32 = 1 << 1;
 
-const BEAT_MEMBER3: u32 = 1 << 2;
+pub(super) const BEAT_MEMBER3: u32 = 1 << 2;
 
-const BEAT_HAND: u32 = 1 << 3;
+pub(super) const BEAT_HAND: u32 = 1 << 3;
 
-const BEAT_REACT: u32 = 1 << 4;
+pub(super) const BEAT_REACT: u32 = 1 << 4;
 
-const BEAT_SHARE: u32 = 1 << 5;
+pub(super) const BEAT_SHARE: u32 = 1 << 5;
 
-const BEAT_WAITING: u32 = 1 << 6;
+pub(super) const BEAT_WAITING: u32 = 1 << 6;
 
-const BEAT_LINK_GUEST: u32 = 1 << 7;
+pub(super) const BEAT_LINK_GUEST: u32 = 1 << 7;
 
 /// Walks the fake call phase machine: outgoing calls ring for
 /// about a second, connect, go active and tick the duration once
@@ -174,7 +174,7 @@ const BEAT_LINK_GUEST: u32 = 1 << 7;
 /// raises a hand, one reacts, and one starts sharing; a link
 /// call connects its second guest; and under the waiting-room
 /// fixture a guest arrives to be admitted or denied.
-fn fake_call_ticker(
+pub(super) fn fake_call_ticker(
     state: std::sync::Arc<std::sync::Mutex<FakeCallState>>,
     alive: std::sync::Arc<std::sync::atomic::AtomicBool>,
     events: EventSink,
@@ -252,7 +252,7 @@ fn fake_call_ticker(
 /// handled here by emitting the snapshot directly into
 /// `emits` (the events are ordered, so a snapshot computed
 /// now is the state at this tick).
-fn fake_call_beats(
+pub(super) fn fake_call_beats(
     call: &mut FakeCall,
     emits: &mut Vec<BackendEvent>,
     start_stream: &mut Option<String>,
@@ -353,7 +353,7 @@ fn fake_call_beats(
 }
 
 /// Sets one scripted participant's roster state word.
-fn set_participant_state(call: &mut FakeCall, jid: &str, state: &str) {
+pub(super) fn set_participant_state(call: &mut FakeCall, jid: &str, state: &str) {
     if let Some(p) = call.participants.iter_mut().find(|p| p.jid == jid) {
         p.state = state.to_owned();
     }
@@ -361,7 +361,7 @@ fn set_participant_state(call: &mut FakeCall, jid: &str, state: &str) {
 
 /// Emits the Ended transition plus the call-log entry in the
 /// chat, the way a real call leaves a line in the transcript.
-fn emit_call_end(events: &EventSink, state: &mut FakeCallState, call: &FakeCall, reason: &str) {
+pub(super) fn emit_call_end(events: &EventSink, state: &mut FakeCallState, call: &FakeCall, reason: &str) {
     events.emit(BackendEvent::CallChanged {
         call_id: call.call_id.clone(),
         chat_jid: call.chat_jid.clone(),
@@ -397,7 +397,7 @@ fn emit_call_end(events: &EventSink, state: &mut FakeCallState, call: &FakeCall,
     events.emit(BackendEvent::MessageUpsert(msg));
 }
 
-pub(super) fn try_handle_calls(ctx: &mut FakeCtx, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::StartCall { chat_jid, video } => {
             if let Some(log) = &ctx.command_log {

@@ -12,7 +12,7 @@ use super::*;
 
 /// A deterministic fake invite code for a group, changing with
 /// each reset generation so a reset visibly mints a new link.
-fn fake_invite_code(chat_jid: &str, generation: u32) -> String {
+pub(super) fn fake_invite_code(chat_jid: &str, generation: u32) -> String {
     const ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZabcdefghjkmnpqrstvwxyz";
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in chat_jid.bytes().chain(generation.to_le_bytes()) {
@@ -33,7 +33,7 @@ fn fake_invite_code(chat_jid: &str, generation: u32) -> String {
 /// The scripted group's default member rows: (jid, name,
 /// admin, member label). Emma carries a label so the member
 /// label surface is visible in demo mode.
-fn default_members() -> Vec<crate::GroupMemberRow> {
+pub(super) fn default_members() -> Vec<crate::GroupMemberRow> {
     vec![
         ("10000000001@s.whatsapp.net".to_owned(), "Sarah Miller".to_owned(), true, None),
         ("10000000004@s.whatsapp.net".to_owned(), "Mike Johnson".to_owned(), false, None),
@@ -48,16 +48,16 @@ fn default_members() -> Vec<crate::GroupMemberRow> {
 
 /// One scripted participant in a fake group or link call.
 #[derive(Debug, Clone)]
-struct FakeParticipant {
-    jid: String,
-    state: String,
-    hand_raised: bool,
-    sharing: bool,
+pub(super) struct FakeParticipant {
+    pub(super)jid: String,
+    pub(super)state: String,
+    pub(super)hand_raised: bool,
+    pub(super)sharing: bool,
 }
 
 /// The scripted group call's roster at ring time: the DM
 /// contact plus the two scripted members, all ringing.
-fn scripted_group_participants() -> Vec<FakeParticipant> {
+pub(super) fn scripted_group_participants() -> Vec<FakeParticipant> {
     [FAKE_DM_JID, FAKE_MEMBER2_JID, FAKE_MEMBER3_JID]
         .iter()
         .map(|jid| FakeParticipant {
@@ -69,7 +69,7 @@ fn scripted_group_participants() -> Vec<FakeParticipant> {
         .collect()
 }
 
-pub(super) fn try_handle_groups(ctx: &mut FakeCtx, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::CreateGroup { name, participants } => {
             if let Some(log) = &ctx.command_log {
@@ -78,7 +78,7 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx, cmd: BackendCommand) -> Resul
                     .push(format!("create_group:{name}:{}", participants.len()));
             }
             ctx.group_counter += 1;
-            let new_jid = format!("200000000{group_counter}@g.us");
+            let new_jid = format!("200000000{ctx.group_counter}@g.us");
             ctx.group_state.insert(
                 new_jid.clone(),
                 participants

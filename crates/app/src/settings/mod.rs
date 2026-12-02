@@ -189,10 +189,10 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Status privacy",
         keywords: "status audience except share with story",
     },
-    // Linux-only: the tray lives on StatusNotifier over D-Bus,
-    // which macOS and Windows hosts do not run, so the row (and
-    // its search hit) exists only where the toggle can act.
-    #[cfg(target_os = "linux")]
+    // The row (and its search hit) exists only where a tray
+    // backend exists (Linux ksni, Windows tray-icon), so the
+    // toggle can never look functional while doing nothing.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     SettingEntry {
         id: "notifications.tray",
         tab: "Notifications",

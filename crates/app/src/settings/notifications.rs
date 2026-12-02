@@ -62,13 +62,13 @@ impl App {
             );
             self.settings.notify_preview = v;
         });
-        // Linux-only: the tray lives on StatusNotifier over
-        // D-Bus, which macOS and Windows hosts do not run. The
-        // row is not rendered there at all, so the toggle can
-        // never look functional while doing nothing.
-        #[cfg(target_os = "linux")]
+        // The row is rendered only where a tray backend
+        // exists (Linux ksni, Windows tray-icon), so the
+        // toggle can never look functional while doing
+        // nothing.
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         ui.add_space(SP_4);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         settings_card(ui, t, |ui| {
             let mut v = self.services.tray_residence;
             switch_row_hl(

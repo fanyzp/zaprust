@@ -9,7 +9,6 @@ file crates/app/src/attach.rs 1582
 file crates/app/src/call_ui.rs 3423
 file crates/app/src/calls.rs 1969
 file crates/app/src/chatlist/mod.rs 2087
-file crates/app/src/community.rs 2193
 file crates/app/src/connect.rs 1800
 file crates/app/src/conversation/bubble/mod.rs 3648
 file crates/app/src/conversation/composer.rs 1877
@@ -29,6 +28,7 @@ file crates/app/src/live/mod.rs 3559
 file crates/app/src/live/session.rs 3405
 file crates/app/src/markdown.rs 1118
 file crates/app/src/panels/channels.rs 1024
+file crates/app/src/panels/communities.rs 2193
 file crates/app/src/panels/status.rs 2912
 file crates/app/src/profile/dock.rs 1293
 file crates/app/src/profile/panel.rs 2363
@@ -61,7 +61,6 @@ implapp crates/app/src/chatlist/filters.rs
 implapp crates/app/src/chatlist/header.rs
 implapp crates/app/src/chatlist/mod.rs
 implapp crates/app/src/chatlist/rows.rs
-implapp crates/app/src/community.rs
 implapp crates/app/src/connect.rs
 implapp crates/app/src/conversation/composer.rs
 implapp crates/app/src/conversation/mod.rs
@@ -86,6 +85,7 @@ implapp crates/app/src/lock_ui.rs
 implapp crates/app/src/motion.rs
 implapp crates/app/src/notify.rs
 implapp crates/app/src/panels/channels.rs
+implapp crates/app/src/panels/communities.rs
 implapp crates/app/src/panels/status.rs
 implapp crates/app/src/portrait.rs
 implapp crates/app/src/profile/panel.rs
@@ -144,8 +144,6 @@ bigfn crates/app/src/calls.rs draw_link_join_dialog 119
 bigfn crates/app/src/chatlist/mod.rs draw_chat_list 1173
 bigfn crates/app/src/chatlist/mod.rs draw_global_search_results 111
 bigfn crates/app/src/chatlist/mod.rs refresh_global_search 105
-bigfn crates/app/src/community.rs draw_communities_panel 247
-bigfn crates/app/src/community.rs draw_community_home 315
 bigfn crates/app/src/connect.rs connect_code_panel 166
 bigfn crates/app/src/connect.rs connect_status_line 114
 bigfn crates/app/src/connect.rs draw_account_menu 303
@@ -205,6 +203,8 @@ bigfn crates/app/src/markdown.rs parse_mentions 101
 bigfn crates/app/src/panels/channels.rs draw_channel_info_dialog 162
 bigfn crates/app/src/panels/channels.rs draw_channel_poll_composer 122
 bigfn crates/app/src/panels/channels.rs draw_channels_panel 232
+bigfn crates/app/src/panels/communities.rs draw_communities_panel 247
+bigfn crates/app/src/panels/communities.rs draw_community_home 315
 bigfn crates/app/src/panels/status.rs draw_status_composer 174
 bigfn crates/app/src/panels/status.rs draw_status_viewer 565
 bigfn crates/app/src/panels/status.rs updates_content 273

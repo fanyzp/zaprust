@@ -49,6 +49,7 @@ mod calls;
 mod channels;
 #[path = "chatlist/mod.rs"]
 mod chat_list;
+#[path = "panels/communities.rs"]
 mod community;
 mod connect;
 mod conversation;

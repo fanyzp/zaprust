@@ -18,7 +18,7 @@ mod panels;
 pub(crate) use chatlist::ChatListState;
 pub(crate) use conversation::ConversationState;
 pub(crate) use panels::PanelState;
-pub(crate) use panels::{GallerySection, MediaHubState};
+pub(crate) use panels::{dock_overlays, GallerySection, MediaHubState, DOCK_WIDTH};
 
 mod calls;
 mod media;
@@ -2279,19 +2279,17 @@ impl App {
             (Vec::new(), Vec::new())
         } else {
             let mut chats = core::model::demo_chats();
-            // Every demo chat carries its own consistent
-            // conversation (see core::model::demo_messages_for and
-            // its invariants).
+            // Every demo chat carries its own consistent conversation
+            // (see core::model::demo_messages_for and its invariants).
             for chat in &mut chats {
                 chat.messages = core::model::demo_messages_for(chat.id);
                 chat.sync_preview_from_last();
             }
-            // Demo presentation seeds: a few archived chats (so
-            // the Archived screen and its rail badge have real
-            // content) and a few starred messages (so the Starred
-            // screen is not empty). Chat 4 keeps unread 2 and
-            // chat 12 unread 1, so the archived unread badge
-            // counts 2; chat 11 is archived with no unread.
+            // Demo presentation seeds: a few archived chats (so the
+            // Archived screen and its rail badge have real content) and
+            // a few starred messages (so the Starred screen is not
+            // empty). Chat 4 keeps unread 2 and chat 12 unread 1, so
+            // the archived unread badge counts 2; chat 11 has none.
             // Channels stay unarchived so that screen stays
             // populated.
             for chat in &mut chats {
@@ -2653,6 +2651,7 @@ impl App {
                 group_desc_edit_open: false,
                 add_member_open: false,
                 profile_open: args.profile,
+                profile_dock_overlay: false,
                 profile_verify: args.verify,
                 my_profile: crate::profile::MyProfileState::default(),
                 my_profile_open: false,
@@ -2844,10 +2843,9 @@ impl App {
         app.shell.tokens = app.base_tokens();
         crate::update::cleanup_stale_backup();
         if !args.live {
-            // Demo data exercises the chat list's two transient
-            // row states: Alex is typing in the Sunrise Yoga Club
-            // group, and a draft is parked in the Maple Street
-            // Neighbors group.
+            // Demo data exercises the chat list's two transient row
+            // states: Alex is typing in the Sunrise Yoga Club group,
+            // and a draft is parked in the Maple Street Neighbors group.
             app.session.typing_names.insert(3, "Alex".to_owned());
             app.conversation
                 .composer
@@ -2866,14 +2864,11 @@ impl App {
                 // Connected event then moves to Chats on its own
                 // (see live.rs). An explicit --screen always wins.
                 app.shell.screen = Screen::Connect;
-                // Session-restore gate: with a
-                // stored session, the link screen's pairing
-                // composition must never paint, not even for one
-                // frame: the shell holds the first paint on the
-                // restoring spinner until the backend's outcome
-                // is known. A start failure owns the connect
-                // screen instead (it is recorded as start state,
-                // and the gate never arms over it).
+                // Session-restore gate: with a stored session, the link
+                // screen's pairing composition must never paint, not even
+                // for one frame: the shell holds the first paint on the
+                // restoring spinner until the backend's outcome is known.
+                // A start failure owns the connect screen instead.
                 if app.session.stored_session
                     && app.session.live_start_error.is_none()
                     && app.session.live.is_some()

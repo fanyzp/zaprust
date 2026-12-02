@@ -384,6 +384,7 @@ statefield PanelState my_profile
 statefield PanelState my_profile_open
 statefield PanelState new_chat
 statefield PanelState open_community
+statefield PanelState profile_dock_overlay
 statefield PanelState profile_form_for
 statefield PanelState profile_open
 statefield PanelState profile_verify

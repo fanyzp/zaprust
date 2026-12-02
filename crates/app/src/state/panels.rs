@@ -4,6 +4,7 @@
 //! as `app.panels`; see MODULES.md rule 1 and
 //! docs/STATE-FIELDS.md for the partition map.
 
+use super::CHAT_MIN_WIDTH;
 use super::{BusinessState, GlobalSearch, GroupsState, NewChatState, UpdatesState};
 
 /// Which gallery section the profile dock is showing
@@ -86,6 +87,12 @@ pub(crate) struct PanelState {
     pub(crate) add_member_open: bool,
     /// Profile panel (contact/group info) open for the selected chat.
     pub(crate) profile_open: bool,
+    /// The profile dock is in its overlay placement for the
+    /// current frame (see `dock_overlays`): set by the
+    /// conversation layout before the dock draws, read by the
+    /// dock header, which carries its edit pencil only in
+    /// this placement (the native narrow-window header).
+    pub(crate) profile_dock_overlay: bool,
     /// The profile dock is showing the verify-security-code
     /// panel instead of the info body (opened from the info
     /// body's Encryption row).
@@ -187,4 +194,45 @@ pub(crate) struct PanelState {
     /// moves (see `starred.rs`), so a steady frame runs no
     /// archive query and rebuilds nothing.
     pub(crate) starred_memo: std::cell::RefCell<Option<crate::starred::StarredMemo>>,
+}
+
+/// The info dock's full width: the widest panel the wide
+/// three-column layout ever gives the contact/group info
+/// surface (the conversation layout caps its inline dock at
+/// this, at most 55 percent of the zone beside the list).
+pub(crate) const DOCK_WIDTH: f32 = 360.0;
+
+/// Whether the info dock overlays the conversation zone
+/// instead of taking layout space inside it (owner ruling,
+/// 1 Dec 2026): when the zone beside the chat list cannot
+/// hold the conversation at its minimum plus the dock at
+/// its full width, the three columns do not all fit, so the
+/// dock docks over the conversation area at the zone's right
+/// edge, the chat list stays fully visible, and closing the
+/// dock returns to the conversation. At or above the sum the
+/// inline three-column layout stands. Pure, so the decision
+/// is testable without a frame.
+pub(crate) fn dock_overlays(zone_width: f32) -> bool {
+    zone_width < CHAT_MIN_WIDTH + DOCK_WIDTH
+}
+
+#[cfg(test)]
+mod dock_overlay_tests {
+
+    /// The dock overlay threshold: the dock takes layout
+    /// space only while the zone beside the list holds the
+    /// conversation at its minimum plus the dock at full
+    /// width; below that sum it docks over the conversation.
+    #[test]
+    fn dock_overlays_below_chat_minimum_plus_dock_width() {
+        use crate::state::{dock_overlays, CHAT_MIN_WIDTH, DOCK_WIDTH};
+        let fit = CHAT_MIN_WIDTH + DOCK_WIDTH;
+        assert!(!dock_overlays(fit), "at the sum the three columns fit inline");
+        assert!(!dock_overlays(fit + 200.0), "a wide zone keeps the inline dock");
+        assert!(dock_overlays(fit - 1.0), "one point under the sum overlays");
+        // The narrow rig band: a 1100-wide window leaves a
+        // 550-wide zone beside its 474-wide list, far under
+        // the sum, so its dock overlays.
+        assert!(dock_overlays(550.0), "the narrow band overlays");
+    }
 }

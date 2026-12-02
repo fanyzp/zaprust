@@ -4,6 +4,7 @@
 
 pub(crate) mod anchor;
 mod composer;
+mod dock_overlay;
 pub(crate) mod selection;
 mod stream;
 
@@ -805,33 +806,25 @@ impl App {
         // (scroll to the newest messages, composer use, a sent
         // reply). Flushed after the panel; see live.rs.
         let mut engaged = false;
-        // The chat info dock: a right panel that takes layout
-        // space from the conversation column (Telegram-style)
-        // instead of floating over it as a popup. Its width
+        // The chat info dock: a right panel beside the
+        // conversation column (Telegram-style). Its width
         // glides on the house slide duration; while it closes,
         // the body still renders into the shrinking panel but
         // its intents are discarded. The scalar runs every frame
-        // so the width state exists before the first open. The
-        // width caps at 360 px and at just over half the zone
-        // beside the chat list, so at the minimum window size
-        // the conversation column keeps a usable share instead
-        // of being squeezed to a sliver.
-        let dock_target = if self.panels.profile_open {
-            if self.shell.single_pane {
-                // Single-pane: the dock is the only thing on
-                // screen, so it takes the whole content width
-                // instead of squeezing the conversation beside it.
-                root.available_rect_before_wrap().width()
-            } else {
-                (root.available_rect_before_wrap().width() * 0.55).min(360.0)
-            }
-        } else {
-            0.0
-        };
+        // so the width state exists before the first open. At
+        // narrow widths the dock overlays the conversation
+        // instead of taking layout space (see dock_overlay).
+        let zone_rect = root.available_rect_before_wrap();
+        let (dock_overlay, dock_target) = dock_overlay::dock_layout(
+            zone_rect.width(),
+            self.shell.single_pane,
+            self.panels.profile_open,
+        );
+        self.panels.profile_dock_overlay = dock_overlay;
         let dock_secs = (self.settings.motion.duration(crate::motion::dur::SLIDE) / 1000.0) as f32;
         let dock_w = crate::anim::scalar(root, "profile_dock_w", dock_target, dock_secs);
-        if dock_w > 0.5 {
-            let dock_exiting = !self.panels.profile_open;
+        let dock_exiting = !self.panels.profile_open;
+        if dock_w > 0.5 && !dock_overlay {
             let panel = egui::Panel::right("profile_dock")
                 .exact_size(dock_w)
                 .resizable(false)
@@ -1197,6 +1190,12 @@ impl App {
             // only zero resurrects from the archive on restart.
             let chat_id = self.chatlist.selected_chat;
             self.apply_chat_read_changed(chat_id, true, 0);
+        }
+        // The overlay dock (see dock_overlay): drawn over
+        // the central panel the conversation just rendered
+        // into, at the zone's right edge.
+        if dock_overlay && dock_w > 0.5 {
+            dock_overlay::paint_overlay_dock(self, root, t, zone_rect, dock_w, dock_exiting);
         }
         self.draw_conversation_popups(root.ctx());
         self.draw_header_menu(root.ctx());

@@ -150,11 +150,18 @@ impl App {
             self.panels.group_desc_edit = String::new();
             self.panels.add_participant_input = String::new();
             self.panels.add_member_open = false;
+            self.panels.groups.member_search.clear();
+            self.panels.groups.member_search_open = false;
+            self.panels.groups.members_expanded = false;
+            self.panels.groups.member_label_open = false;
             // The member-label draft reseeds for the new chat.
             self.panels.groups.member_label_draft_chat = None;
         }
         let live_members = self.panels.groups.live_members.get(&chat.id).cloned();
         let mut close = false;
+        // The docked header's edit pencil was clicked: applied
+        // after the draw like the other header actions.
+        let mut edit_pencil = false;
         let mut toggle_mute = false;
         let mut export = false;
         let mut open_sibling: Option<u64> = None;
@@ -402,6 +409,39 @@ impl App {
                                 .font(crate::theme::semibold(15.0))
                                 .color(rgb(t.text_primary)),
                         );
+                        // The docked (overlay) placement's header
+                        // carries the edit pencil at its far right,
+                        // the native narrow-window anatomy. The
+                        // pencil exists only where the panel has a
+                        // real edit entry: a live group's
+                        // description editor (the same action the
+                        // description row's own pencil performs)
+                        // or the own chat's profile editor. A plain
+                        // contact has no edit surface in this
+                        // client, so it gets no pencil rather than
+                        // a dead one.
+                        let can_edit = (kind == ProfileKind::Group && self.session.live.is_some())
+                            || self.is_own_chat(&chat);
+                        if self.panels.profile_dock_overlay && can_edit {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if crate::widgets::icon_button(
+                                        ui,
+                                        t,
+                                        Icon::Edit,
+                                        28.0,
+                                        &crate::i18n::t("common.edit"),
+                                        None,
+                                    )
+                                    .clicked()
+                                        && !exiting
+                                    {
+                                        edit_pencil = true;
+                                    }
+                                },
+                            );
+                        }
                     }
                 },
             );
@@ -1642,6 +1682,18 @@ impl App {
             self.start_call_from_header();
         }
         self.dispatch_dock_commands(dock_commands);
+        if edit_pencil {
+            // The header pencil performs the panel's own edit
+            // action: for a group it toggles the description
+            // editor, exactly like the pencil beside the
+            // description; for the own chat it opens the own
+            // profile editor.
+            if kind == ProfileKind::Group {
+                self.panels.group_desc_edit_open = !self.panels.group_desc_edit_open;
+            } else {
+                self.panels.my_profile_open = true;
+            }
+        }
         if close || intents.close {
             self.panels.profile_open = false;
             self.panels.business.catalog_open_for = None;

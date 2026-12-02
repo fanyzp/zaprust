@@ -78,7 +78,7 @@ pub(super) async fn try_handle_core(ctx: &mut super::SessionCtx<'_>, cmd: Backen
             if let Ok(jid) = chat_jid.parse::<Jid>() {
                 let client = ctx.client.clone();
                 tokio::spawn(async move {
-                    warm_chat_cache(&ctx.client, &jid).await;
+                    warm_chat_cache(&client, &jid).await;
                 });
             }
         }
@@ -98,7 +98,7 @@ pub(super) async fn try_handle_core(ctx: &mut super::SessionCtx<'_>, cmd: Backen
             // intent and the local teardown stand): the
             // caller wipes the account directory once the
             // session has fully ended.
-            logged_out.store(true, std::sync::atomic::Ordering::SeqCst);
+            ctx.logged_out.store(true, std::sync::atomic::Ordering::SeqCst);
             if let Some(problem) = logout_problem(&report.deregistration) {
                 ctx.events.emit(BackendEvent::Error { message: problem });
             }
@@ -176,3 +176,5 @@ pub(super) async fn dispatch_command(ctx: &mut SessionCtx<'_>, cmd: BackendComma
     let _ = cmd;
     unreachable!("a command reached the end of dispatch unclaimed");
 }
+
+use super::super::session_helpers::logout_problem;

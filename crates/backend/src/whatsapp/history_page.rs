@@ -90,7 +90,7 @@ pub(super) async fn try_handle_history_page(ctx: &mut super::session::SessionCtx
                     let events = ctx.events.clone();
                     let pending = ctx.pending_history.clone();
                     tokio::spawn(async move {
-                        let sent = ctx.client
+                        let sent = client
                             .fetch_message_history_with_id(
                                 &jid,
                                 &oldest_message_id,
@@ -105,7 +105,7 @@ pub(super) async fn try_handle_history_page(ctx: &mut super::session::SessionCtx
                                 .lock()
                                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                                 .remove(&session_id);
-                            ctx.events.emit(BackendEvent::HistoryFetchFailed {
+                            events.emit(BackendEvent::HistoryFetchFailed {
                                 chat_jid,
                                 message: format!(
                                     "Asking the phone for older messages failed: {e}"
@@ -128,7 +128,7 @@ pub(super) async fn try_handle_history_page(ctx: &mut super::session::SessionCtx
                             .remove(&session_id)
                             .is_some();
                         if unanswered {
-                            ctx.events.emit(BackendEvent::HistoryFetchFailed {
+                            events.emit(BackendEvent::HistoryFetchFailed {
                                 chat_jid,
                                 message: "The phone did not answer the request \
                                           for older messages."
@@ -137,7 +137,7 @@ pub(super) async fn try_handle_history_page(ctx: &mut super::session::SessionCtx
                         }
                     });
                 }
-                Err(e) => ctx.events.emit(BackendEvent::HistoryFetchFailed {
+                Err(e) => events.emit(BackendEvent::HistoryFetchFailed {
                     chat_jid,
                     message: format!("Invalid chat address: {}", error_words(&e)),
                 }),

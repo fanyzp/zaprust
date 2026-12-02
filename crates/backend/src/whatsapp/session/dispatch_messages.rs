@@ -1156,3 +1156,5 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
     }
     Ok(())
 }
+
+use super::super::send_queue::is_broadcast_list;

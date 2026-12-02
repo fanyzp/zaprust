@@ -1013,12 +1013,12 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
             let client = ctx.client.clone();
             let events = ctx.events.clone();
             tokio::spawn(async move {
-                match super::profile::set_group_picture(&ctx.client, &chat_jid, image).await {
+                match super::profile::set_group_picture(&client, &chat_jid, image).await {
                     Ok(()) => {
-                        ctx.events.emit(BackendEvent::GroupPictureChanged { chat_jid });
+                        events.emit(BackendEvent::GroupPictureChanged { chat_jid });
                     }
                     Err(message) => {
-                        ctx.events.emit(BackendEvent::GroupPictureFailed { chat_jid, message });
+                        events.emit(BackendEvent::GroupPictureFailed { chat_jid, message });
                     }
                 }
             });

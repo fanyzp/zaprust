@@ -543,12 +543,12 @@ pub(super) async fn try_handle_profile(ctx: &mut super::session::SessionCtx<'_>,
                 let parsed = jid.parse::<Jid>();
                 let answer = match &parsed {
                     Ok(parsed_jid) => {
-                        super::profile::fetch_verified_name(&ctx.client, parsed_jid).await
+                        super::profile::fetch_verified_name(&client, parsed_jid).await
                     }
                     Err(_) => Some(None),
                 };
                 if let Some(name) = answer {
-                    ctx.events.emit(BackendEvent::VerifiedNameResult { jid, name });
+                    events.emit(BackendEvent::VerifiedNameResult { jid, name });
                 }
             });
         }
@@ -569,23 +569,23 @@ pub(super) async fn try_handle_profile(ctx: &mut super::session::SessionCtx<'_>,
             tokio::spawn(async move {
                 use super::profile::ContactOutcome;
                 match crate::phone_digits(&phone) {
-                    None => ctx.events.emit(BackendEvent::ContactLookupFailed {
+                    None => events.emit(BackendEvent::ContactLookupFailed {
                         phone,
                         message: "That does not look like a phone number: \
                                   use the full international format, digits only."
                             .to_owned(),
                     }),
                     Some(digits) => {
-                        match super::profile::lookup_contact(&ctx.client, &digits).await {
+                        match super::profile::lookup_contact(&client, &digits).await {
                             ContactOutcome::Resolved { chat, alt_jid } => {
-                                ctx.events
+                                events
                                     .emit(BackendEvent::ContactResolved { chat, alt_jid });
                             }
                             ContactOutcome::NotFound => {
-                                ctx.events.emit(BackendEvent::ContactNotFound { phone });
+                                events.emit(BackendEvent::ContactNotFound { phone });
                             }
                             ContactOutcome::Failed(message) => {
-                                ctx.events.emit(BackendEvent::ContactLookupFailed {
+                                events.emit(BackendEvent::ContactLookupFailed {
                                     phone,
                                     message,
                                 });

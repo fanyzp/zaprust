@@ -211,7 +211,7 @@ pub(super) async fn try_handle_calls(ctx: &mut super::SessionCtx<'_>, cmd: Backe
             let client = ctx.client.clone();
             reject_incoming_call(&ctx.call_incoming, &ctx.events, move |event| async move {
                 match &*event {
-                    Event::IncomingCall(ic) => ctx.client
+                    Event::IncomingCall(ic) => client
                         .voip()
                         .reject(ic)
                         .await

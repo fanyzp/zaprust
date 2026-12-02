@@ -78,7 +78,7 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                     let message_id = message_id.clone();
                     tokio::spawn(async move {
                         let saved = super::super::util::download_document_by_ref(
-                            &ctx.client, &reference, &dir, &stem,
+                            &client, &reference, &dir, &stem,
                         )
                         .await;
                         let saved = match saved {
@@ -86,8 +86,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                             Err(message) => {
                                 let fields = super::super::util::document_fields(&reference);
                                 retry_download_file(
-                                    &ctx.client,
-                                    &ctx.events,
+                                    &client,
+                                    &events,
                                     &targets,
                                     &chat_jid,
                                     &message_id,
@@ -101,13 +101,13 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                             }
                         };
                         match saved {
-                            Ok(path) => ctx.events.emit(BackendEvent::MediaSaved {
+                            Ok(path) => events.emit(BackendEvent::MediaSaved {
                                 chat_jid,
                                 message_id,
                                 path: path.to_string_lossy().into_owned(),
                             }),
                             Err(e) => {
-                                ctx.events.emit(BackendEvent::Error { message: e });
+                                events.emit(BackendEvent::Error { message: e });
                             }
                         }
                     });
@@ -122,8 +122,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                         // included) must not wait behind it. The
                         // outcome arrives as the same MediaSaved
                         // / Error events as before.
-                        let client = ctx.client.clone();
-                        let events = ctx.events.clone();
+                        let client = client.clone();
+                        let events = events.clone();
                         let targets = ctx.retry_targets.clone();
                         let dir = ctx.config.data_dir.join("downloads");
                         // The stem is the naming contract the
@@ -131,7 +131,7 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                         // by (see `downloaded_media_stem`).
                         let stem = crate::downloaded_media_stem(&chat_jid, &message_id);
                         tokio::spawn(async move {
-                            let saved = download_proto(&ctx.client, &proto, &dir, &stem).await;
+                            let saved = download_proto(&client, &proto, &dir, &stem).await;
                             // One media-retry recovery on
                             // failure, same as the display
                             // fetches: an expired CDN object
@@ -160,8 +160,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                                                 _ => "bin",
                                             };
                                             retry_download_file(
-                                                &ctx.client,
-                                                &ctx.events,
+                                                &client,
+                                                &events,
                                                 &targets,
                                                 &chat_jid,
                                                 &message_id,
@@ -178,18 +178,18 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                                 }
                             };
                             match saved {
-                                Ok(path) => ctx.events.emit(BackendEvent::MediaSaved {
+                                Ok(path) => events.emit(BackendEvent::MediaSaved {
                                     chat_jid,
                                     message_id,
                                     path: path.to_string_lossy().into_owned(),
                                 }),
                                 Err(e) => {
-                                    ctx.events.emit(BackendEvent::Error { message: e });
+                                    events.emit(BackendEvent::Error { message: e });
                                 }
                             }
                         });
                     }
-                    None => ctx.events.emit(BackendEvent::Error {
+                    None => events.emit(BackendEvent::Error {
                         message: "That media is not available: it was received \
                                       before this session and has no stored \
                                       download reference."
@@ -227,9 +227,9 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                     Err(VIEW_ONCE_UNAVAILABLE.to_owned())
                 } else {
                     let fetched = match (&proto, &photo_ref) {
-                        (Some(proto), _) => fetch_photo_bytes(&ctx.client, proto).await,
+                        (Some(proto), _) => fetch_photo_bytes(&client, proto).await,
                         (None, Some(reference)) => {
-                            fetch_photo_by_ref(&ctx.client, reference).await
+                            fetch_photo_by_ref(&client, reference).await
                         }
                         (None, None) => {
                             Err("That photo is not available: it was received \
@@ -253,8 +253,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                                 });
                             match fields {
                                 Some(fields) => retry_fetch_bytes(
-                                    &ctx.client,
-                                    &ctx.events,
+                                    &client,
+                                    &events,
                                     &targets,
                                     &chat_jid,
                                     &message_id,
@@ -268,12 +268,12 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                     }
                 };
                 match fetched {
-                    Ok(bytes) => ctx.events.emit(BackendEvent::PhotoBytes {
+                    Ok(bytes) => events.emit(BackendEvent::PhotoBytes {
                         chat_jid,
                         message_id,
                         bytes,
                     }),
-                    Err(message) => ctx.events.emit(BackendEvent::PhotoFetchFailed {
+                    Err(message) => events.emit(BackendEvent::PhotoFetchFailed {
                         chat_jid,
                         message_id,
                         message,
@@ -306,9 +306,9 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                     Err(VIEW_ONCE_UNAVAILABLE.to_owned())
                 } else {
                     let fetched = match (&proto, &voice_ref) {
-                        (Some(proto), _) => fetch_voice_bytes(&ctx.client, proto).await,
+                        (Some(proto), _) => fetch_voice_bytes(&client, proto).await,
                         (None, Some(reference)) => {
-                            fetch_voice_by_ref(&ctx.client, reference).await
+                            fetch_voice_by_ref(&client, reference).await
                         }
                         (None, None) => {
                             Err("That voice note is not available: it was received \
@@ -330,8 +330,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                                 });
                             match fields {
                                 Some(fields) => retry_fetch_bytes(
-                                    &ctx.client,
-                                    &ctx.events,
+                                    &client,
+                                    &events,
                                     &targets,
                                     &chat_jid,
                                     &message_id,
@@ -345,12 +345,12 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                     }
                 };
                 match fetched {
-                    Ok(bytes) => ctx.events.emit(BackendEvent::VoiceBytes {
+                    Ok(bytes) => events.emit(BackendEvent::VoiceBytes {
                         chat_jid,
                         message_id,
                         bytes,
                     }),
-                    Err(message) => ctx.events.emit(BackendEvent::VoiceFetchFailed {
+                    Err(message) => events.emit(BackendEvent::VoiceFetchFailed {
                         chat_jid,
                         message_id,
                         message,
@@ -397,10 +397,10 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                 tokio::spawn(async move {
                     let fetched = match (&proto, &video_ref) {
                         (Some(proto), _) => {
-                            fetch_video_to_file(&ctx.client, proto, &dir, &stem).await
+                            fetch_video_to_file(&client, proto, &dir, &stem).await
                         }
                         (None, Some(reference)) => {
-                            fetch_video_file_by_ref(&ctx.client, reference, &dir, &stem).await
+                            fetch_video_file_by_ref(&client, reference, &dir, &stem).await
                         }
                         (None, None) => {
                             Err("That video is not available: it was received \
@@ -423,8 +423,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                                 });
                             match fields {
                                 Some(fields) => retry_download_file(
-                                    &ctx.client,
-                                    &ctx.events,
+                                    &client,
+                                    &events,
                                     &targets,
                                     &chat_jid,
                                     &message_id,
@@ -450,13 +450,13 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                                 crate::VIDEO_CACHE_CAP_BYTES,
                                 &path,
                             );
-                            ctx.events.emit(BackendEvent::VideoReady {
+                            events.emit(BackendEvent::VideoReady {
                                 chat_jid,
                                 message_id,
                                 path: path.to_string_lossy().into_owned(),
                             });
                         }
-                        Err(message) => ctx.events.emit(BackendEvent::VideoFetchFailed {
+                        Err(message) => events.emit(BackendEvent::VideoFetchFailed {
                             chat_jid,
                             message_id,
                             message,
@@ -492,10 +492,10 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                         Err(VIEW_ONCE_UNAVAILABLE.to_owned())
                     }
                     (Some(proto), _) => {
-                        super::super::util::fetch_poster_bytes(&ctx.client, proto).await
+                        super::super::util::fetch_poster_bytes(&client, proto).await
                     }
                     (None, Some(reference)) => {
-                        super::super::util::fetch_poster_by_ref(&ctx.client, reference).await
+                        super::super::util::fetch_poster_by_ref(&client, reference).await
                     }
                     (None, None) => Err("That video's poster is not available: it was \
                                          received before this session and has no stored \
@@ -503,12 +503,12 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                         .to_owned()),
                 };
                 match fetched {
-                    Ok(bytes) => ctx.events.emit(BackendEvent::VideoPosterBytes {
+                    Ok(bytes) => events.emit(BackendEvent::VideoPosterBytes {
                         chat_jid,
                         message_id,
                         bytes,
                     }),
-                    Err(message) => ctx.events.emit(BackendEvent::VideoPosterFetchFailed {
+                    Err(message) => events.emit(BackendEvent::VideoPosterFetchFailed {
                         chat_jid,
                         message_id,
                         message,
@@ -538,10 +538,10 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                 let fetched = match (&proto, &sticker_ref) {
                     _ if sealed => Err(String::new()),
                     (Some(proto), _) => {
-                        super::super::util::fetch_sticker_bytes(&ctx.client, proto).await
+                        super::super::util::fetch_sticker_bytes(&client, proto).await
                     }
                     (None, Some(reference)) => {
-                        super::super::util::fetch_sticker_by_ref(&ctx.client, reference).await
+                        super::super::util::fetch_sticker_by_ref(&client, reference).await
                     }
                     (None, None) => Err("That sticker is not available: it was received \
                                          before this session and has no stored \
@@ -560,8 +560,8 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                             });
                         match fields {
                             Some(fields) => retry_fetch_bytes(
-                                &ctx.client,
-                                &ctx.events,
+                                &client,
+                                &events,
                                 &targets,
                                 &chat_jid,
                                 &message_id,
@@ -574,12 +574,12 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                     }
                 };
                 match fetched {
-                    Ok(bytes) => ctx.events.emit(BackendEvent::StickerBytes {
+                    Ok(bytes) => events.emit(BackendEvent::StickerBytes {
                         chat_jid,
                         message_id,
                         bytes,
                     }),
-                    Err(_) => ctx.events
+                    Err(_) => events
                         .emit(BackendEvent::StickerFetchFailed { chat_jid, message_id }),
                 }
             });
@@ -596,12 +596,12 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
             let client = ctx.client.clone();
             let events = ctx.events.clone();
             tokio::spawn(async move {
-                match super::super::util::fetch_sticker_by_ref(&ctx.client, &sticker_ref).await {
+                match super::super::util::fetch_sticker_by_ref(&client, &sticker_ref).await {
                     Ok(bytes) => {
-                        ctx.events.emit(BackendEvent::StickerRefBytes { filehash, bytes });
+                        events.emit(BackendEvent::StickerRefBytes { filehash, bytes });
                     }
                     Err(_) => {
-                        ctx.events.emit(BackendEvent::StickerRefFetchFailed { filehash });
+                        events.emit(BackendEvent::StickerRefFetchFailed { filehash });
                     }
                 }
             });
@@ -615,15 +615,15 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
             let events = ctx.events.clone();
             tokio::spawn(async move {
                 use super::super::profile::AvatarOutcome;
-                match super::super::profile::fetch_avatar(&ctx.client, &jid, community).await {
+                match super::super::profile::fetch_avatar(&client, &jid, community).await {
                     AvatarOutcome::Bytes { picture_id, bytes } => {
-                        ctx.events.emit(BackendEvent::AvatarBytes { jid, picture_id, bytes });
+                        events.emit(BackendEvent::AvatarBytes { jid, picture_id, bytes });
                     }
                     AvatarOutcome::Missing => {
-                        ctx.events.emit(BackendEvent::AvatarMissing { jid });
+                        events.emit(BackendEvent::AvatarMissing { jid });
                     }
                     AvatarOutcome::Unavailable => {
-                        ctx.events.emit(BackendEvent::AvatarUnavailable { jid });
+                        events.emit(BackendEvent::AvatarUnavailable { jid });
                     }
                 }
             });

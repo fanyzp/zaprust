@@ -47,7 +47,8 @@ file crates/backend/src/lib.rs 1258
 file crates/backend/src/whatsapp/calls.rs 1768
 file crates/backend/src/whatsapp/send.rs 1189
 file crates/backend/src/whatsapp/session.rs 6425
-file crates/backend/src/whatsapp/translate.rs 7272
+file crates/backend/src/whatsapp/translate/messages.rs 2301
+file crates/backend/src/whatsapp/translate/mod.rs 1173
 file crates/backend/src/whatsapp/util.rs 2909
 file crates/core/src/credentials.rs 1095
 file crates/core/src/model.rs 2218
@@ -254,8 +255,9 @@ bigfn crates/backend/src/fake.rs scripted_group_messages 133
 bigfn crates/backend/src/fake.rs scripted_messages 231
 bigfn crates/backend/src/fake.rs scripted_stress_messages 530
 bigfn crates/backend/src/whatsapp/calls.rs handle_call_event 111
-bigfn crates/backend/src/whatsapp/translate.rs structured_text 5333
-bigfn crates/backend/src/whatsapp/translate.rs translate_special 172
+bigfn crates/backend/src/whatsapp/translate/messages.rs structured_text 1567
+bigfn crates/backend/src/whatsapp/translate/messages.rs translate_special 172
+bigfn crates/backend/src/whatsapp/translate/tests/live_pairing_fix_tests.rs history_sync_resolves_identities_from_every_payload_source 113
 bigfn crates/backend/tests/contract.rs invite_link_approval_and_join_requests_flow_through_the_fake 160
 bigfn crates/camera/src/lib.rs negotiate 110
 bigfn crates/core/src/model.rs demo_chats 119

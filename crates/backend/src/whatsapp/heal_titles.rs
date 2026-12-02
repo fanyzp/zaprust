@@ -5,7 +5,6 @@ use whatsapp_rust::prelude::*;
 
 use crate::BackendEvent;
 
-#[cfg(feature = "calls")]
 use super::translate::participant_name;
 
 /// Heals chat titles a history payload could not resolve from
@@ -245,5 +244,3 @@ pub(super) fn heal_titles_with_retry(
         }
     });
 }
-
-use super::translate::participant_name;

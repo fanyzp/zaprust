@@ -5,7 +5,6 @@ use whatsapp_rust::prelude::*;
 
 use crate::{BackendCommand, BackendEvent};
 
-#[cfg(feature = "calls")]
 use super::util::{error_words, unix_now};
 
 /// The library's status privacy setting for one post, from
@@ -107,5 +106,3 @@ pub(super) async fn try_handle_status_privacy(
 }
 
 use super::privacy::emit_privacy_state_with_status;
-
-use super::util::{error_words, unix_now};

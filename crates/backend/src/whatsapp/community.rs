@@ -2,10 +2,8 @@
 
 use whatsapp_rust::prelude::*;
 
-use super::util::error_words;
 use crate::{BackendCommand, BackendEvent, LiveChat, LiveChatKind, ParticipantOp};
 
-#[cfg(feature = "calls")]
 use super::util::{error_words, parse_address, unix_now};
 
 /// Re-reports one group's community structure from a fresh
@@ -230,5 +228,3 @@ pub(super) async fn try_handle_community(
 }
 
 use super::groups::emit_group_members;
-
-use super::util::{parse_address, unix_now};

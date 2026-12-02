@@ -5,7 +5,6 @@ use whatsapp_rust::prelude::*;
 
 use crate::{BackendCommand, BackendEvent, EventSink};
 
-#[cfg(feature = "calls")]
 use super::translate::privacy_map;
 use super::util::error_words;
 
@@ -278,5 +277,3 @@ pub(super) async fn try_handle_privacy(
     }
     Ok(())
 }
-
-use super::translate::privacy_map;

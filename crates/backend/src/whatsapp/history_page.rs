@@ -5,7 +5,6 @@ use whatsapp_rust::prelude::*;
 
 use crate::{BackendCommand, BackendEvent};
 
-#[cfg(feature = "calls")]
 use super::util::error_words;
 
 /// What one landed on-demand history page means for its chat:
@@ -119,5 +118,3 @@ pub(super) async fn try_handle_history_page(
 }
 
 use super::session::{HISTORY_FETCH_TIMEOUT, HISTORY_PAGE_SIZE};
-
-use super::util::error_words;

@@ -3,7 +3,6 @@
 
 use crate::BackendEvent;
 
-#[cfg(feature = "calls")]
 use super::util::lock_cache;
 
 /// One media-retry recovery for a media fetch or download
@@ -74,5 +73,3 @@ pub(super) async fn retry_download_file(
     .await
     .ok()
 }
-
-use super::util::lock_cache;

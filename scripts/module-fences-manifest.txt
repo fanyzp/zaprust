@@ -42,14 +42,14 @@ file crates/app/src/video.rs 2483
 file crates/backend/src/contract/commands.rs 1613
 file crates/backend/src/contract/events.rs 2144
 file crates/backend/src/contract/types.rs 1747
-file crates/backend/src/lib.rs 1258
+file crates/backend/src/lib.rs 1256
 file crates/backend/src/whatsapp/calls.rs 1768
 file crates/backend/src/whatsapp/send.rs 1189
 file crates/backend/src/whatsapp/groups.rs 1042
-file crates/backend/src/whatsapp/session/dispatch_messages.rs 1011
+file crates/backend/src/whatsapp/session/dispatch_messages.rs 1009
 file crates/backend/src/whatsapp/session/mod.rs 1230
 file crates/backend/src/whatsapp/translate/messages.rs 2311
-file crates/backend/src/whatsapp/translate/mod.rs 1173
+file crates/backend/src/whatsapp/translate/mod.rs 1168
 file crates/backend/src/whatsapp/util.rs 2909
 file crates/core/src/credentials.rs 1095
 file crates/core/src/model.rs 2218
@@ -562,24 +562,24 @@ statefield ShellState theme_fade_target
 statefield ShellState tokens
 statefield ShellState ui_confirm
 
-file crates/backend/src/fake/messages.rs 2925
-bigfn crates/backend/src/fake/business.rs try_handle_business 198
-bigfn crates/backend/src/fake/calls.rs try_handle_calls 517
-bigfn crates/backend/src/fake/channels.rs try_handle_channels 455
+file crates/backend/src/fake/messages.rs 2901
+bigfn crates/backend/src/fake/business.rs try_handle_business 194
+bigfn crates/backend/src/fake/calls.rs try_handle_calls 510
+bigfn crates/backend/src/fake/channels.rs try_handle_channels 449
 bigfn crates/backend/src/fake/chats.rs scripted_chats 302
-bigfn crates/backend/src/fake/community.rs try_handle_community 190
+bigfn crates/backend/src/fake/community.rs try_handle_community 186
 bigfn crates/backend/src/fake/contacts.rs try_handle_contacts 115
-bigfn crates/backend/src/fake/groups.rs try_handle_groups 441
+bigfn crates/backend/src/fake/groups.rs try_handle_groups 426
 bigfn crates/backend/src/fake/messages.rs scripted_messages 231
 bigfn crates/backend/src/fake/messages.rs scripted_easter_egg_messages 168
 bigfn crates/backend/src/fake/messages.rs scripted_stress_messages 530
 bigfn crates/backend/src/fake/messages.rs scripted_group_messages 133
 bigfn crates/backend/src/fake/messages.rs demo_script 153
-bigfn crates/backend/src/fake/messages.rs try_handle_messages 1069
+bigfn crates/backend/src/fake/messages.rs try_handle_messages 1044
 bigfn crates/backend/src/fake/profile.rs try_handle_profile 144
-bigfn crates/backend/src/fake/status.rs try_handle_status 210
-bigfn crates/backend/src/fake/tests.rs group_long_tail_surface_is_scripted 179
-bigfn crates/backend/src/fake/tests.rs community_management_round_trip 110
+bigfn crates/backend/src/fake/status.rs try_handle_status 208
+bigfn crates/backend/src/fake/tests.rs group_long_tail_surface_is_scripted 174
+bigfn crates/backend/src/fake/tests.rs community_management_round_trip 103
 bigfn crates/backend/src/whatsapp/business.rs try_handle_business 214
 bigfn crates/backend/src/whatsapp/community.rs try_handle_community 200
 bigfn crates/backend/src/whatsapp/groups.rs try_handle_groups 486

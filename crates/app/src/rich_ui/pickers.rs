@@ -603,8 +603,7 @@ impl App {
     }
 
     /// The forward target picker: a small popup listing the other
-    /// chats; one tap forwards the message exactly once (there is
-    /// no multi-target fan-out, by design).
+    /// chats; one tap forwards the message exactly once.
     pub(crate) fn draw_forward_picker(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
         if let Some(id) = self.conversation.forward_from {
@@ -622,11 +621,10 @@ impl App {
         let Some(msg_id) = ctx.data(|d| d.get_temp::<u64>(egui::Id::unique("forward_snap"))) else {
             return;
         };
-        let current = self.chatlist.selected_chat;
+        let current = self.conversation.forward_source_chat.unwrap_or(self.chatlist.selected_chat);
         let photos = self.forward_photos(ctx);
         // Each target carries its display title (the self
-        // chat's "(You)" form) for the row text, and its
-        // resolved photo when the funnel has one.
+        // chat's "(You)" form) and its resolved photo.
         let targets: Vec<(u64, String, u8, bool, Option<egui::TextureId>)> = self
             .chatlist
             .chats
@@ -669,11 +667,8 @@ impl App {
                                 for (id, display_title, seed, group, photo) in &targets {
                                     // One row, one click target:
                                     // the avatar slot is part of
-                                    // the row itself, painted in
-                                    // the resting state at the
-                                    // same size and position it
-                                    // has on hover, and covered by
-                                    // the row's wash and click.
+                                    // the row itself, covered by
+                                    // its wash and click.
                                     let row = crate::widgets::list_row(
                                         ui,
                                         t,
@@ -693,9 +688,7 @@ impl App {
                                     // the chat list paints for
                                     // this chat (the silhouette
                                     // in the identity's tint pair,
-                                    // the group tile for groups),
-                                    // at the radius the 26 px slot
-                                    // actually holds.
+                                    // the group tile for groups).
                                     if let Some(tex) = photo {
                                         crate::widgets::paint_photo_avatar(
                                             ui.painter(),
@@ -765,11 +758,16 @@ impl App {
             fwd_p,
         );
         if let Some(target) = chosen {
-            self.do_forward(msg_id, target);
+            if current == self.chatlist.selected_chat {
+                self.do_forward(msg_id, target);
+            } else {
+                self.do_forward_from(msg_id, target, current);
+            }
             close = true;
         }
         if close {
             self.conversation.forward_from = None;
+            self.conversation.forward_source_chat = None;
         }
     }
 

@@ -396,8 +396,7 @@ impl App {
                     // client never offers a way to keep or relay
                     // it (the actions refuse as a backstop). An
                     // undecryptable placeholder has no content
-                    // to relay either, so it gets no Forward
-                    // (and no Reply above) for the same reason.
+                    // to relay either, so it gets no Forward.
                     let view_once = msg.is_view_once();
                     if !view_once
                         && msg.kind != MessageKind::Unavailable
@@ -412,6 +411,7 @@ impl App {
                         .clicked()
                     {
                         self.conversation.forward_from = Some(msg.id);
+                        self.conversation.forward_source_chat = None;
                         close = true;
                     }
                     if !in_channel && msg.starred {

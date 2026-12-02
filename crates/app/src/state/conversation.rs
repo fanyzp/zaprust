@@ -260,6 +260,11 @@ pub(crate) struct ConversationState {
     pub(crate) selection_drag: bool,
     /// Message id waiting for a forward target (picker popup).
     pub(crate) forward_from: Option<u64>,
+    /// The chat the forwarded message lives in, when it is not
+    /// the selected chat (the media hub forwards from any
+    /// chat). `None` keeps the original rule: the selected
+    /// chat's conversation.
+    pub(crate) forward_source_chat: Option<u64>,
     /// The chat a composing chat-state was sent to and not yet
     /// paused, if any (typing-indicator de-duplication). Per-chat:
     /// a single global flag orphaned the composing state on the old

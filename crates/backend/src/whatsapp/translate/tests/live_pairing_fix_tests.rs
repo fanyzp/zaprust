@@ -167,10 +167,7 @@ fn history_sync_message_carries_its_delivery_status() {
         .collect();
     assert_eq!(
         deliveries,
-        vec![
-            ("r1", Some(crate::DeliveryState::Read)),
-            ("r2", Some(crate::DeliveryState::Sent)),
-        ]
+        vec![("r1", Some(crate::DeliveryState::Read)), ("r2", Some(crate::DeliveryState::Sent)),]
     );
 }
 
@@ -297,10 +294,7 @@ fn history_forwarded_message_carries_its_score() {
     plain.conversation = Some("first hand".to_owned());
     let events = history_events(
         "12345@s.whatsapp.net",
-        vec![
-            history_info("fwd", false, 100, forwarded),
-            history_info("plain", false, 200, plain),
-        ],
+        vec![history_info("fwd", false, 100, forwarded), history_info("plain", false, 200, plain)],
     );
     let msgs = upserts(&events);
     let fwd = msgs.iter().find(|m| m.id == "fwd").expect("forwarded upsert");
@@ -660,8 +654,7 @@ fn call_record_files_under_the_right_chat() {
     assert_eq!(incoming.started_at, 1_700_000_000);
 
     let mut outgoing_record = call_log_record();
-    let mut participant =
-        whatsapp_rust::prelude::wa::call_log_record::ParticipantInfo::default();
+    let mut participant = whatsapp_rust::prelude::wa::call_log_record::ParticipantInfo::default();
     participant.user_jid = Some("628222@s.whatsapp.net".to_owned());
     outgoing_record.participants = vec![participant];
     let outgoing = call_record_of(&outgoing_record, None, Some(true), None, None).unwrap();
@@ -691,8 +684,7 @@ fn call_record_missed_and_identity_rules() {
     anonymous.call_id = None;
     assert!(call_record_of(&anonymous, None, Some(false), None, None).is_none());
     let rescued =
-        call_record_of(&anonymous, Some("sync-id".to_owned()), Some(false), None, None)
-            .unwrap();
+        call_record_of(&anonymous, Some("sync-id".to_owned()), Some(false), None, None).unwrap();
     assert_eq!(rescued.call_id, "sync-id");
 }
 
@@ -772,9 +764,7 @@ fn audio_ptt_flag_decides_voice_note_vs_audio_file() {
     for ptt in [Some(false), None] {
         let (kind, _) = classify_message(&build(ptt));
         match kind {
-            LiveMessageKind::Media {
-                media: crate::MediaKind::Audio, caption, seconds, ..
-            } => {
+            LiveMessageKind::Media { media: crate::MediaKind::Audio, caption, seconds, .. } => {
                 assert_eq!(caption, "MP3 audio file");
                 assert_eq!(seconds, 83);
             }
@@ -822,10 +812,7 @@ fn document_caption_is_the_caption_not_the_file_name() {
     let (kind, _) = classify_message(&msg);
     match kind {
         LiveMessageKind::Media {
-            media: crate::MediaKind::Document,
-            caption,
-            size_bytes,
-            ..
+            media: crate::MediaKind::Document, caption, size_bytes, ..
         } => {
             assert_eq!(caption, "the quarterly report");
             assert_eq!(size_bytes, 54_321);
@@ -1406,10 +1393,7 @@ fn hydrated_template_becomes_buttons_with_button_actions() {
         buttons[1].action,
         Some(crate::LiveButtonAction::Url("https://example.com/order/7".to_owned()))
     );
-    assert_eq!(
-        buttons[2].action,
-        Some(crate::LiveButtonAction::Call("+6281234567890".to_owned()))
-    );
+    assert_eq!(buttons[2].action, Some(crate::LiveButtonAction::Call("+6281234567890".to_owned())));
     assert_eq!(
         body_for(&kind, false, structured_text(&msg).as_deref()),
         "Your parcel is out for delivery"
@@ -1497,8 +1481,7 @@ fn unhandled_kinds_name_themselves() {
     comment.comment_message = MessageField::some(wa::message::CommentMessage::default());
     assert_eq!(unhandled_label(&comment), "Channel comment");
     let mut enc_comment = wa::Message::default();
-    enc_comment.enc_comment_message =
-        MessageField::some(wa::message::EncCommentMessage::default());
+    enc_comment.enc_comment_message = MessageField::some(wa::message::EncCommentMessage::default());
     assert_eq!(unhandled_label(&enc_comment), "Channel comment");
     let mut pack = wa::Message::default();
     pack.sticker_pack_message = MessageField::some(wa::message::StickerPackMessage::default());
@@ -1512,8 +1495,7 @@ fn unhandled_kinds_name_themselves() {
         MessageField::some(wa::message::PollResultSnapshotMessage::default());
     assert_eq!(unhandled_label(&snapshot), "Poll results");
     let mut bare_template = wa::Message::default();
-    bare_template.template_message =
-        MessageField::some(wa::message::TemplateMessage::default());
+    bare_template.template_message = MessageField::some(wa::message::TemplateMessage::default());
     assert_eq!(structured_text(&bare_template), None);
     assert_eq!(unhandled_label(&bare_template), "Template message");
     assert_eq!(unhandled_label(&wa::Message::default()), "Message");
@@ -1733,9 +1715,8 @@ fn history_sender_prefers_the_saved_name() {
     inner.conversation = Some("hello".to_owned());
     info.message = MessageField::some(inner);
     let mut resolved = Vec::new();
-    let msg =
-        super::history_message("6281234567890@s.whatsapp.net", &info, &book, &mut resolved)
-            .expect("the message translates");
+    let msg = super::history_message("6281234567890@s.whatsapp.net", &info, &book, &mut resolved)
+        .expect("the message translates");
     assert_eq!(msg.sender.as_deref(), Some("Saved Sarah"));
 }
 
@@ -1754,17 +1735,15 @@ fn history_sender_skips_a_server_masked_push_name() {
     key.participant = Some("6281234567890@s.whatsapp.net".to_owned());
     info.key = MessageField::some(key);
     info.push_name = Some(
-        "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}90"
-            .to_owned(),
+        "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}90".to_owned(),
     );
     info.message_timestamp = Some(1_700_000_000);
     let mut inner = wa::Message::default();
     inner.conversation = Some("hello".to_owned());
     info.message = MessageField::some(inner);
     let mut resolved = Vec::new();
-    let msg =
-        super::history_message("6281234567890@s.whatsapp.net", &info, &book, &mut resolved)
-            .expect("the message translates");
+    let msg = super::history_message("6281234567890@s.whatsapp.net", &info, &book, &mut resolved)
+        .expect("the message translates");
     assert_eq!(
         msg.sender.as_deref(),
         Some("+6281234567890"),
@@ -1796,9 +1775,8 @@ fn unhandled_history_payload_files_as_unsupported() {
     inner.template_message = MessageField::some(wa::message::TemplateMessage::default());
     info.message = MessageField::some(inner);
     let mut resolved = Vec::new();
-    let msg =
-        super::history_message("6281234567890@s.whatsapp.net", &info, &book, &mut resolved)
-            .expect("the message translates");
+    let msg = super::history_message("6281234567890@s.whatsapp.net", &info, &book, &mut resolved)
+        .expect("the message translates");
     assert!(
         matches!(&msg.kind, LiveMessageKind::Unsupported(label) if label == "Template message"),
         "got {:?}",
@@ -1814,8 +1792,7 @@ fn unhandled_history_payload_files_as_unsupported() {
 fn live_labels_skip_a_server_masked_push_name() {
     let book = super::IdentityBook::default();
     let pn = "6281234567849@s.whatsapp.net";
-    let masked =
-        "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
+    let masked = "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
     assert_eq!(book.sender_label(pn, masked), "+6281234567849");
     assert_eq!(book.dm_title(pn, Some(masked)), "+6281234567849");
 }
@@ -1827,16 +1804,11 @@ fn live_labels_skip_a_server_masked_push_name() {
 #[test]
 fn masked_names_never_enter_or_replace_in_the_book() {
     let pn = "6281234567849@s.whatsapp.net";
-    let masked =
-        "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
+    let masked = "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
     let mut book = super::IdentityBook::default();
     book.note_push(pn, "Alice");
     book.note_push(pn, masked);
-    assert_eq!(
-        book.name_for(pn).as_deref(),
-        Some("Alice"),
-        "a mask does not replace a push name"
-    );
+    assert_eq!(book.name_for(pn).as_deref(), Some("Alice"), "a mask does not replace a push name");
     book.note_saved(pn, masked);
     assert!(book.saved_contacts().is_empty(), "a mask is not a saved name");
     let mut payload = super::IdentityBook::default();
@@ -1951,8 +1923,7 @@ fn device_suffixed_history_identities_resolve_like_the_bare_jid() {
 /// all (so the mask never reaches the saved report).
 #[test]
 fn masked_full_name_falls_through_to_the_next_candidate() {
-    let masked =
-        "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
+    let masked = "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}49";
     let mut sync = wa::HistorySync::default();
     sync.inline_contacts = vec![
         {

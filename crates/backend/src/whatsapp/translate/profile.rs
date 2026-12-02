@@ -1,9 +1,7 @@
 //! Identity and privacy translation: JID spellings, title
 //! resolution and the privacy-settings map.
 
-
 use crate::LiveChatKind;
-
 
 /// Maps the library's privacy-settings response into our
 /// category → value spelling map. Every category the library

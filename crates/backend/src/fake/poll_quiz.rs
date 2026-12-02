@@ -1,13 +1,13 @@
 //! Fake poll and quiz command handlers.
 
-
 use crate::{BackendCommand, BackendEvent, LiveMessage};
 
 use super::*;
 
-
-
-pub(super) fn try_handle_poll_quiz(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_poll_quiz(
+    ctx: &mut FakeCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::CreatePoll { chat_jid, question, options, multiple } => {
             ctx.sent_counter += 1;
@@ -74,8 +74,7 @@ pub(super) fn try_handle_poll_quiz(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -
                 ctx.events.emit(BackendEvent::PollVoteFailed {
                     chat_jid,
                     message_id,
-                    message: "Voting failed: that poll is not part of this chat."
-                        .to_owned(),
+                    message: "Voting failed: that poll is not part of this chat.".to_owned(),
                 });
             }
         }

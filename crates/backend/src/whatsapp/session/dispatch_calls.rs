@@ -1,15 +1,19 @@
 //! Command dispatch: calls.
 
-
-
 use crate::{BackendCommand, BackendEvent};
 
 #[cfg(feature = "calls")]
-use super::super::calls::{accept_incoming_call, create_call_link, join_call_link, offer_call_id, preview_call_link, reject_incoming_call, set_call_video, start_group_call, start_outgoing_call};
+use super::super::calls::{
+    accept_incoming_call, create_call_link, join_call_link, offer_call_id, preview_call_link,
+    reject_incoming_call, set_call_video, start_group_call, start_outgoing_call,
+};
 #[cfg(feature = "calls")]
 use super::super::util::{error_words, lock_cache};
 
-pub(super) async fn try_handle_calls(ctx: &mut super::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
+pub(super) async fn try_handle_calls(
+    ctx: &mut super::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
     match cmd {
         #[cfg(feature = "calls")]
         BackendCommand::StartCall { chat_jid, video } => {
@@ -51,10 +55,7 @@ pub(super) async fn try_handle_calls(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                     if let Err(e) = handle.send_reaction(emoji) {
                         ctx.events.emit(BackendEvent::CallControlFailed {
                             control: crate::CallControl::Reaction,
-                            message: format!(
-                                "Sending the reaction failed: {}",
-                                error_words(&e)
-                            ),
+                            message: format!("Sending the reaction failed: {}", error_words(&e)),
                         });
                     }
                 }
@@ -72,10 +73,7 @@ pub(super) async fn try_handle_calls(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                     if let Err(e) = handle.set_hand_raised(raised).await {
                         ctx.events.emit(BackendEvent::CallControlFailed {
                             control: crate::CallControl::Hand,
-                            message: format!(
-                                "Raising your hand failed: {}",
-                                error_words(&e)
-                            ),
+                            message: format!("Raising your hand failed: {}", error_words(&e)),
                         });
                     }
                 }
@@ -174,18 +172,17 @@ pub(super) async fn try_handle_calls(ctx: &mut super::SessionCtx<'_>, cmd: Backe
         }
         #[cfg(feature = "calls")]
         BackendCommand::AcceptCall => {
-            accept_incoming_call(&ctx.client, &ctx.events, &ctx.call_active, &ctx.call_incoming).await;
+            accept_incoming_call(&ctx.client, &ctx.events, &ctx.call_active, &ctx.call_incoming)
+                .await;
         }
         #[cfg(feature = "calls")]
         BackendCommand::RejectCall => {
             let client = ctx.client.clone();
             reject_incoming_call(&ctx.call_incoming, &ctx.events, move |event| async move {
                 match &*event {
-                    Event::IncomingCall(ic) => client
-                        .voip()
-                        .reject(ic)
-                        .await
-                        .map_err(|e| error_words(&e).to_owned()),
+                    Event::IncomingCall(ic) => {
+                        client.voip().reject(ic).await.map_err(|e| error_words(&e).to_owned())
+                    }
                     _ => Ok(()),
                 }
             })
@@ -274,10 +271,8 @@ pub(super) async fn try_handle_calls(ctx: &mut super::SessionCtx<'_>, cmd: Backe
             match audio_speaker {
                 Some(flag) => {
                     flag.store(speaker, std::sync::atomic::Ordering::Relaxed);
-                    ctx.events.emit(BackendEvent::CallAudioState {
-                        muted: None,
-                        speaker: Some(speaker),
-                    });
+                    ctx.events
+                        .emit(BackendEvent::CallAudioState { muted: None, speaker: Some(speaker) });
                 }
                 None => ctx.events.emit(BackendEvent::CallAudioFailed {
                     control: crate::CallAudioControl::Speaker,

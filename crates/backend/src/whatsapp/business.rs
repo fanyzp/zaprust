@@ -259,30 +259,25 @@ pub(super) fn map_hours_update(hours: &LiveBusinessHoursUpdate) -> BusinessHours
     }
 }
 
-pub(super) async fn try_handle_business(ctx: &mut super::session::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
+pub(super) async fn try_handle_business(
+    ctx: &mut super::session::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
     match cmd {
-        BackendCommand::FetchBusinessProfile { chat_jid } => {
-            match chat_jid.parse::<Jid>() {
-                Ok(jid) => {
-                    match super::business::fetch_business_profile(&ctx.client, &jid).await {
-                        Ok(profile) => ctx.events.emit(BackendEvent::BusinessProfileFetched {
-                            chat_jid,
-                            profile,
-                        }),
-                        Err(message) => {
-                            ctx.events.emit(BackendEvent::BusinessProfileFetchFailed {
-                                chat_jid,
-                                message,
-                            })
-                        }
-                    }
+        BackendCommand::FetchBusinessProfile { chat_jid } => match chat_jid.parse::<Jid>() {
+            Ok(jid) => match super::business::fetch_business_profile(&ctx.client, &jid).await {
+                Ok(profile) => {
+                    ctx.events.emit(BackendEvent::BusinessProfileFetched { chat_jid, profile })
                 }
-                Err(e) => ctx.events.emit(BackendEvent::BusinessProfileFetchFailed {
-                    chat_jid,
-                    message: format!("Invalid address: {}", error_words(&e)),
-                }),
-            }
-        }
+                Err(message) => {
+                    ctx.events.emit(BackendEvent::BusinessProfileFetchFailed { chat_jid, message })
+                }
+            },
+            Err(e) => ctx.events.emit(BackendEvent::BusinessProfileFetchFailed {
+                chat_jid,
+                message: format!("Invalid address: {}", error_words(&e)),
+            }),
+        },
         BackendCommand::FetchCatalog { chat_jid, after } => match chat_jid.parse::<Jid>() {
             Ok(jid) => match super::business::fetch_catalog(&ctx.client, &jid, after).await {
                 Ok((products, after_cursor)) => ctx.events.emit(BackendEvent::CatalogFetched {
@@ -299,29 +294,27 @@ pub(super) async fn try_handle_business(ctx: &mut super::session::SessionCtx<'_>
                 message: format!("Invalid address: {}", error_words(&e)),
             }),
         },
-        BackendCommand::FetchCollections { chat_jid } => {
-            match chat_jid.parse::<Jid>() {
-                Ok(jid) => match super::business::fetch_collections(&ctx.client, &jid).await {
-                    Ok(collections) => ctx.events
-                        .emit(BackendEvent::CollectionsFetched { chat_jid, collections }),
-                    Err(message) => ctx.events
-                        .emit(BackendEvent::CollectionsFetchFailed { chat_jid, message }),
-                },
-                Err(e) => ctx.events.emit(BackendEvent::CollectionsFetchFailed {
-                    chat_jid,
-                    message: format!("Invalid address: {}", error_words(&e)),
-                }),
-            }
-        }
+        BackendCommand::FetchCollections { chat_jid } => match chat_jid.parse::<Jid>() {
+            Ok(jid) => match super::business::fetch_collections(&ctx.client, &jid).await {
+                Ok(collections) => {
+                    ctx.events.emit(BackendEvent::CollectionsFetched { chat_jid, collections })
+                }
+                Err(message) => {
+                    ctx.events.emit(BackendEvent::CollectionsFetchFailed { chat_jid, message })
+                }
+            },
+            Err(e) => ctx.events.emit(BackendEvent::CollectionsFetchFailed {
+                chat_jid,
+                message: format!("Invalid address: {}", error_words(&e)),
+            }),
+        },
         BackendCommand::FetchProductImage { url } => {
             // A hosted image download, on a blocking
             // thread like the profile picture download.
             let sink_image = ctx.events.clone();
             tokio::task::spawn_blocking(move || {
                 match super::business::download_product_image(&url) {
-                    Some(bytes) => {
-                        sink_image.emit(BackendEvent::ProductImageBytes { url, bytes })
-                    }
+                    Some(bytes) => sink_image.emit(BackendEvent::ProductImageBytes { url, bytes }),
                     None => sink_image.emit(BackendEvent::ProductImageFetchFailed { url }),
                 }
             });
@@ -329,21 +322,17 @@ pub(super) async fn try_handle_business(ctx: &mut super::session::SessionCtx<'_>
         BackendCommand::FetchOrderDetails { chat_jid, order_id, token } => {
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
-                    match super::business::fetch_order(&ctx.client, &jid, &order_id, &token)
-                        .await
-                    {
+                    match super::business::fetch_order(&ctx.client, &jid, &order_id, &token).await {
                         Ok(order) => ctx.events.emit(BackendEvent::OrderDetailsFetched {
                             chat_jid,
                             order_id,
                             order,
                         }),
-                        Err(message) => {
-                            ctx.events.emit(BackendEvent::OrderDetailsFetchFailed {
-                                chat_jid,
-                                order_id,
-                                message,
-                            })
-                        }
+                        Err(message) => ctx.events.emit(BackendEvent::OrderDetailsFetchFailed {
+                            chat_jid,
+                            order_id,
+                            message,
+                        }),
                     }
                 }
                 Err(e) => ctx.events.emit(BackendEvent::OrderDetailsFetchFailed {
@@ -364,8 +353,9 @@ pub(super) async fn try_handle_business(ctx: &mut super::session::SessionCtx<'_>
                         Ok(profile) => {
                             ctx.events.emit(BackendEvent::OwnBusinessProfileFetched { profile })
                         }
-                        Err(message) => ctx.events
-                            .emit(BackendEvent::OwnBusinessProfileFetchFailed { message }),
+                        Err(message) => {
+                            ctx.events.emit(BackendEvent::OwnBusinessProfileFetchFailed { message })
+                        }
                     }
                 }
                 None => ctx.events.emit(BackendEvent::OwnBusinessProfileFetchFailed {
@@ -429,13 +419,11 @@ pub(super) async fn try_handle_business(ctx: &mut super::session::SessionCtx<'_>
                     ))
                 })
                 .and_then(|jid| {
-                    whatsapp_rust::MessageId::new(&message_id)
-                        .map(|mid| (jid, mid))
-                        .map_err(|_| {
-                            whatsapp_rust::AppStateError::InvalidRequest(
-                                "invalid message id".to_owned(),
-                            )
-                        })
+                    whatsapp_rust::MessageId::new(&message_id).map(|mid| (jid, mid)).map_err(|_| {
+                        whatsapp_rust::AppStateError::InvalidRequest(
+                            "invalid message id".to_owned(),
+                        )
+                    })
                 });
             let result = match parsed {
                 Ok((jid, mid)) => {
@@ -460,7 +448,8 @@ pub(super) async fn try_handle_business(ctx: &mut super::session::SessionCtx<'_>
             }
         }
         BackendCommand::SaveQuickReply { id, shortcut, message, keywords, count } => {
-            if let Err(e) = ctx.client
+            if let Err(e) = ctx
+                .client
                 .quick_replies()
                 .set_quick_reply(&id, &shortcut, &message, keywords, count)
                 .await
@@ -476,10 +465,7 @@ pub(super) async fn try_handle_business(ctx: &mut super::session::SessionCtx<'_>
                 Ok(()) => ctx.events.emit(BackendEvent::QuickReplyDeleted { id }),
                 Err(e) => ctx.events.emit(BackendEvent::QuickReplyDeleteFailed {
                     id,
-                    message: format!(
-                        "Deleting the quick reply failed: {}",
-                        error_words(&e)
-                    ),
+                    message: format!("Deleting the quick reply failed: {}", error_words(&e)),
                 }),
             }
         }
@@ -487,6 +473,5 @@ pub(super) async fn try_handle_business(ctx: &mut super::session::SessionCtx<'_>
     }
     Ok(())
 }
-
 
 use crate::{BackendCommand, BackendEvent};

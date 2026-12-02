@@ -1,6 +1,5 @@
 //! Fake status fixtures and command handlers.
 
-
 use crate::{BackendCommand, BackendEvent, LiveStatus};
 
 use super::*;
@@ -86,13 +85,16 @@ pub fn scripted_statuses() -> Vec<LiveStatus> {
     ]
 }
 
-pub(super) fn try_handle_status(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_status(
+    ctx: &mut FakeCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::PostTextStatus { text, recipients, privacy } => {
             if let Some(log) = &ctx.command_log {
-                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(
-                    format!("post_text_status:{text}:{}:{privacy}", recipients.len()),
-                );
+                log.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(format!("post_text_status:{text}:{}:{privacy}", recipients.len()));
             }
             // The recorded success is deterministic, but
             // the refusals are the real backend's too: an
@@ -130,8 +132,7 @@ pub(super) fn try_handle_status(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                         author_jid: FAKE_OWN_JID.to_owned(),
                         author_name: None,
                         body: text,
-                        timestamp: 1_700_000_400
-                            + i64::try_from(ctx.status_counter).unwrap_or(0),
+                        timestamp: 1_700_000_400 + i64::try_from(ctx.status_counter).unwrap_or(0),
                         from_me: true,
                         kind: crate::LiveMessageKind::Text,
                         background_argb: Some(0xFF00_A884),
@@ -158,13 +159,11 @@ pub(super) fn try_handle_status(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
             ..
         } => {
             if let Some(log) = &ctx.command_log {
-                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(
-                    format!(
-                        "post_media_status:{kind:?}:{}:{}",
-                        data.len(),
-                        recipients.len()
-                    ),
-                );
+                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!(
+                    "post_media_status:{kind:?}:{}:{}",
+                    data.len(),
+                    recipients.len()
+                ));
             }
             // The real backend's refusal rules, in its
             // order: empty payload, unpostable kind,
@@ -180,8 +179,7 @@ pub(super) fn try_handle_status(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                 });
             } else if !matches!(kind, crate::MediaKind::Photo | crate::MediaKind::Video) {
                 ctx.events.emit(BackendEvent::StatusPostFailed {
-                    message: "Only a photo or a video can be posted as a status."
-                        .to_owned(),
+                    message: "Only a photo or a video can be posted as a status.".to_owned(),
                 });
             } else if recipients.is_empty() {
                 ctx.events.emit(BackendEvent::StatusPostFailed {
@@ -229,9 +227,8 @@ pub(super) fn try_handle_status(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                     video_width: None,
                     video_height: None,
                 };
-                ctx.events.emit(BackendEvent::StatusMediaPosted {
-                    status: Box::new(status.clone()),
-                });
+                ctx.events
+                    .emit(BackendEvent::StatusMediaPosted { status: Box::new(status.clone()) });
                 ctx.events.emit(BackendEvent::StatusReceived { status: Box::new(status) });
             }
         }

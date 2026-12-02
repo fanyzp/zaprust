@@ -1,14 +1,18 @@
 //! Command dispatch: media fetches.
 
-
-
 use crate::{BackendCommand, BackendEvent};
 
-use super::super::util::{download_proto, fetch_photo_by_ref, fetch_photo_bytes, fetch_video_file_by_ref, fetch_video_to_file, fetch_voice_by_ref, fetch_voice_bytes, lock_cache, proto_is_view_once};
-use super::VIEW_ONCE_UNAVAILABLE;
 use super::super::reupload::{retry_download_file, retry_fetch_bytes};
+use super::super::util::{
+    download_proto, fetch_photo_by_ref, fetch_photo_bytes, fetch_video_file_by_ref,
+    fetch_video_to_file, fetch_voice_by_ref, fetch_voice_bytes, lock_cache, proto_is_view_once,
+};
+use super::VIEW_ONCE_UNAVAILABLE;
 
-pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
+pub(super) async fn try_handle_media(
+    ctx: &mut super::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
     match cmd {
         BackendCommand::DownloadMedia { chat_jid, message_id, document_ref } => {
             let proto = lock_cache(&ctx.proto_cache)
@@ -110,15 +114,9 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                                     match fields {
                                         Some(fields) => {
                                             let ext = match fields.media_type {
-                                                whatsapp_rust::download::MediaType::Image => {
-                                                    "jpg"
-                                                }
-                                                whatsapp_rust::download::MediaType::Video => {
-                                                    "mp4"
-                                                }
-                                                whatsapp_rust::download::MediaType::Audio => {
-                                                    "ogg"
-                                                }
+                                                whatsapp_rust::download::MediaType::Image => "jpg",
+                                                whatsapp_rust::download::MediaType::Video => "mp4",
+                                                whatsapp_rust::download::MediaType::Audio => "ogg",
                                                 whatsapp_rust::download::MediaType::Sticker => {
                                                     "webp"
                                                 }
@@ -193,15 +191,11 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                 } else {
                     let fetched = match (&proto, &photo_ref) {
                         (Some(proto), _) => fetch_photo_bytes(&client, proto).await,
-                        (None, Some(reference)) => {
-                            fetch_photo_by_ref(&client, reference).await
-                        }
-                        (None, None) => {
-                            Err("That photo is not available: it was received \
+                        (None, Some(reference)) => fetch_photo_by_ref(&client, reference).await,
+                        (None, None) => Err("That photo is not available: it was received \
                                              before this session and has no stored \
                                              download reference."
-                                .to_owned())
-                        }
+                            .to_owned()),
                     };
                     // A failed download gets one media-retry
                     // recovery: WhatsApp media objects expire
@@ -233,11 +227,9 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                     }
                 };
                 match fetched {
-                    Ok(bytes) => events.emit(BackendEvent::PhotoBytes {
-                        chat_jid,
-                        message_id,
-                        bytes,
-                    }),
+                    Ok(bytes) => {
+                        events.emit(BackendEvent::PhotoBytes { chat_jid, message_id, bytes })
+                    }
                     Err(message) => events.emit(BackendEvent::PhotoFetchFailed {
                         chat_jid,
                         message_id,
@@ -272,15 +264,11 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                 } else {
                     let fetched = match (&proto, &voice_ref) {
                         (Some(proto), _) => fetch_voice_bytes(&client, proto).await,
-                        (None, Some(reference)) => {
-                            fetch_voice_by_ref(&client, reference).await
-                        }
-                        (None, None) => {
-                            Err("That voice note is not available: it was received \
+                        (None, Some(reference)) => fetch_voice_by_ref(&client, reference).await,
+                        (None, None) => Err("That voice note is not available: it was received \
                                              before this session and has no stored \
                                              download reference."
-                                .to_owned())
-                        }
+                            .to_owned()),
                     };
                     // One media-retry recovery on failure,
                     // same as FetchPhoto.
@@ -310,11 +298,9 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                     }
                 };
                 match fetched {
-                    Ok(bytes) => events.emit(BackendEvent::VoiceBytes {
-                        chat_jid,
-                        message_id,
-                        bytes,
-                    }),
+                    Ok(bytes) => {
+                        events.emit(BackendEvent::VoiceBytes { chat_jid, message_id, bytes })
+                    }
                     Err(message) => events.emit(BackendEvent::VoiceFetchFailed {
                         chat_jid,
                         message_id,
@@ -361,18 +347,14 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                 let stem = crate::downloaded_media_stem(&chat_jid, &message_id);
                 tokio::spawn(async move {
                     let fetched = match (&proto, &video_ref) {
-                        (Some(proto), _) => {
-                            fetch_video_to_file(&client, proto, &dir, &stem).await
-                        }
+                        (Some(proto), _) => fetch_video_to_file(&client, proto, &dir, &stem).await,
                         (None, Some(reference)) => {
                             fetch_video_file_by_ref(&client, reference, &dir, &stem).await
                         }
-                        (None, None) => {
-                            Err("That video is not available: it was received \
+                        (None, None) => Err("That video is not available: it was received \
                                              before this session and has no stored \
                                              download reference."
-                                .to_owned())
-                        }
+                            .to_owned()),
                     };
                     // One media-retry recovery on failure,
                     // same as FetchPhoto, streaming into
@@ -410,11 +392,7 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                             // working set: landing a new
                             // video evicts the oldest
                             // ones past the cap.
-                            crate::evict_video_cache(
-                                &dir,
-                                crate::VIDEO_CACHE_CAP_BYTES,
-                                &path,
-                            );
+                            crate::evict_video_cache(&dir, crate::VIDEO_CACHE_CAP_BYTES, &path);
                             events.emit(BackendEvent::VideoReady {
                                 chat_jid,
                                 message_id,
@@ -468,11 +446,9 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                         .to_owned()),
                 };
                 match fetched {
-                    Ok(bytes) => events.emit(BackendEvent::VideoPosterBytes {
-                        chat_jid,
-                        message_id,
-                        bytes,
-                    }),
+                    Ok(bytes) => {
+                        events.emit(BackendEvent::VideoPosterBytes { chat_jid, message_id, bytes })
+                    }
                     Err(message) => events.emit(BackendEvent::VideoPosterFetchFailed {
                         chat_jid,
                         message_id,
@@ -539,13 +515,12 @@ pub(super) async fn try_handle_media(ctx: &mut super::SessionCtx<'_>, cmd: Backe
                     }
                 };
                 match fetched {
-                    Ok(bytes) => events.emit(BackendEvent::StickerBytes {
-                        chat_jid,
-                        message_id,
-                        bytes,
-                    }),
-                    Err(_) => events
-                        .emit(BackendEvent::StickerFetchFailed { chat_jid, message_id }),
+                    Ok(bytes) => {
+                        events.emit(BackendEvent::StickerBytes { chat_jid, message_id, bytes })
+                    }
+                    Err(_) => {
+                        events.emit(BackendEvent::StickerFetchFailed { chat_jid, message_id })
+                    }
                 }
             });
         }

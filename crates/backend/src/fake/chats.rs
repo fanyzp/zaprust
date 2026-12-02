@@ -1,6 +1,5 @@
 //! The fake's scripted chat roster.
 
-
 use crate::{LiveChat, LiveChatKind};
 
 use super::*;

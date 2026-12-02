@@ -1,6 +1,5 @@
 //! Fake contacts: the scripted directory and saved contacts.
 
-
 use crate::{BackendCommand, BackendEvent, LiveChat, LiveChatKind, SavedContact};
 
 use super::*;
@@ -31,7 +30,10 @@ pub(super) fn directory_person(digits: &str) -> Option<(&'static str, &'static s
     }
 }
 
-pub(super) fn try_handle_contacts(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_contacts(
+    ctx: &mut FakeCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::LookupContact { phone } => match crate::phone_digits(&phone) {
             None => ctx.events.emit(BackendEvent::ContactLookupFailed {
@@ -40,7 +42,8 @@ pub(super) fn try_handle_contacts(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                               use the full international format, digits only."
                     .to_owned(),
             }),
-            Some(digits) => match ctx.saved_directory
+            Some(digits) => match ctx
+                .saved_directory
                 .get(&digits)
                 .map(|(jid, name)| (jid.clone(), name.clone(), true))
                 .or_else(|| {
@@ -48,26 +51,25 @@ pub(super) fn try_handle_contacts(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                         .map(|(jid, name)| (jid.to_owned(), name.to_owned(), false))
                 }) {
                 Some((jid, name, from_save)) => {
-                    let mut chat =
-                        ctx.chat_state.get(&jid).cloned().unwrap_or_else(|| LiveChat {
-                            jid: jid.clone(),
-                            title: name.clone(),
-                            kind: LiveChatKind::Dm,
-                            preview: String::new(),
-                            preview_sender: None,
-                            timestamp: 0,
-                            unread: 0,
-                            unread_reported: false,
-                            archived: false,
-                            locked: false,
-                            pinned: false,
-                            ephemeral_secs: 0,
-                            muted: false,
-                            mute_until: 0,
-                            parent_jid: None,
-                            is_parent: false,
-                            from_history: false,
-                        });
+                    let mut chat = ctx.chat_state.get(&jid).cloned().unwrap_or_else(|| LiveChat {
+                        jid: jid.clone(),
+                        title: name.clone(),
+                        kind: LiveChatKind::Dm,
+                        preview: String::new(),
+                        preview_sender: None,
+                        timestamp: 0,
+                        unread: 0,
+                        unread_reported: false,
+                        archived: false,
+                        locked: false,
+                        pinned: false,
+                        ephemeral_secs: 0,
+                        muted: false,
+                        mute_until: 0,
+                        parent_jid: None,
+                        is_parent: false,
+                        from_history: false,
+                    });
                     // A contact saved this session
                     // resolves under its saved name even
                     // when the chat already exists in the
@@ -103,8 +105,7 @@ pub(super) fn try_handle_contacts(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     // that person).
                     let mut contacts = scripted_saved_contacts();
                     for (saved_jid, saved_name) in ctx.saved_directory.values() {
-                        if let Some(row) = contacts.iter_mut().find(|c| &c.jid == saved_jid)
-                        {
+                        if let Some(row) = contacts.iter_mut().find(|c| &c.jid == saved_jid) {
                             row.name = saved_name.clone();
                         } else {
                             contacts.push(SavedContact {

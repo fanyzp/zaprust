@@ -1,16 +1,18 @@
 //! Command dispatch: status posting.
 
-
 use whatsapp_rust::prelude::*;
 
 use crate::{BackendCommand, BackendEvent};
 
 #[cfg(feature = "calls")]
 use super::super::send::{delete_status, post_media_status, post_text_status};
-use super::super::util::{error_words, unix_now};
 use super::super::status_privacy::status_privacy_setting;
+use super::super::util::{error_words, unix_now};
 
-pub(super) async fn try_handle_status(ctx: &mut super::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
+pub(super) async fn try_handle_status(
+    ctx: &mut super::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
     match cmd {
         BackendCommand::PostTextStatus { text, recipients, privacy } => {
             // A status post is a sender-key fan-out to
@@ -75,8 +77,7 @@ pub(super) async fn try_handle_status(ctx: &mut super::SessionCtx<'_>, cmd: Back
                 });
             } else if !matches!(kind, crate::MediaKind::Photo | crate::MediaKind::Video) {
                 ctx.events.emit(BackendEvent::StatusPostFailed {
-                    message: "Only a photo or a video can be posted as a status."
-                        .to_owned(),
+                    message: "Only a photo or a video can be posted as a status.".to_owned(),
                 });
             } else if audience.is_empty() {
                 ctx.events.emit(BackendEvent::StatusPostFailed {
@@ -110,10 +111,7 @@ pub(super) async fn try_handle_status(ctx: &mut super::SessionCtx<'_>, cmd: Back
                         // them for the session view).
                         let status = crate::LiveStatus {
                             id: sent.message_id.to_string(),
-                            author_jid: ctx.client
-                                .pn()
-                                .map(|j| j.to_string())
-                                .unwrap_or_default(),
+                            author_jid: ctx.client.pn().map(|j| j.to_string()).unwrap_or_default(),
                             author_name: None,
                             body: caption.clone(),
                             timestamp: unix_now(),
@@ -135,9 +133,8 @@ pub(super) async fn try_handle_status(ctx: &mut super::SessionCtx<'_>, cmd: Back
                             video_width: None,
                             video_height: None,
                         };
-                        ctx.events.emit(BackendEvent::StatusMediaPosted {
-                            status: Box::new(status),
-                        });
+                        ctx.events
+                            .emit(BackendEvent::StatusMediaPosted { status: Box::new(status) });
                     }
                     Err(e) => ctx.events.emit(BackendEvent::StatusPostFailed {
                         message: format!("Posting the status failed: {e}"),

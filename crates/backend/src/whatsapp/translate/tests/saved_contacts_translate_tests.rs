@@ -123,8 +123,7 @@ fn contact_update_reports_the_new_saved_contact() {
 fn contact_update_skips_a_server_masked_full_name() {
     let mut action = wa::sync_action_value::ContactAction::default();
     action.full_name = Some(
-        "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}33"
-            .to_owned(),
+        "+62\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}\u{2219}33".to_owned(),
     );
     action.first_name = Some("Sari".to_owned());
     action.pn_jid = Some("628111222333@s.whatsapp.net".to_owned());
@@ -274,10 +273,7 @@ fn history_inline_contact_with_both_forms_is_one_saved_person_without_a_mappings
         "6281234567890@s.whatsapp.net",
         "the LID resolves to the phone form the saved set uses"
     );
-    assert_eq!(
-        book.canonical_key("6281234567890@s.whatsapp.net"),
-        "6281234567890@s.whatsapp.net"
-    );
+    assert_eq!(book.canonical_key("6281234567890@s.whatsapp.net"), "6281234567890@s.whatsapp.net");
     // A replay of the same payload changes nothing in the
     // book, so it reports nothing again.
     translate_history_sync(&sync, &sink, &mut book);
@@ -499,10 +495,7 @@ fn repoint_through_note_mapping_keeps_one_saved_entry_under_the_new_number() {
         "after the re-point the set carries one entry, under the new number"
     );
     assert_eq!(book.canonical_key("57243458396358@lid"), "628999000111@s.whatsapp.net");
-    assert_eq!(
-        book.canonical_key("628999000111@s.whatsapp.net"),
-        "628999000111@s.whatsapp.net"
-    );
+    assert_eq!(book.canonical_key("628999000111@s.whatsapp.net"), "628999000111@s.whatsapp.net");
     assert_eq!(
         book.canonical_key("6281234567890@s.whatsapp.net"),
         "6281234567890@s.whatsapp.net",
@@ -769,10 +762,7 @@ fn self_pair_records_teach_no_pairing() {
         }]],
         "the contact stands as one entry with no alternate form, not as its own alternate"
     );
-    assert_eq!(
-        book.canonical_key("6281234567890@s.whatsapp.net"),
-        "6281234567890@s.whatsapp.net"
-    );
+    assert_eq!(book.canonical_key("6281234567890@s.whatsapp.net"), "6281234567890@s.whatsapp.net");
 }
 
 /// The book a history payload with two mapped contacts
@@ -830,10 +820,7 @@ fn canonical_key_names_the_saved_form_in_both_directions() {
         "6281234567890@s.whatsapp.net",
         "a LID whose phone form is saved keys under the phone form"
     );
-    assert_eq!(
-        book.canonical_key("6281234567890@s.whatsapp.net"),
-        "6281234567890@s.whatsapp.net"
-    );
+    assert_eq!(book.canonical_key("6281234567890@s.whatsapp.net"), "6281234567890@s.whatsapp.net");
     assert_eq!(
         book.canonical_key("128815045062660@lid"),
         "128815045062660@lid",

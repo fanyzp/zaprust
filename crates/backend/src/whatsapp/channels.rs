@@ -491,7 +491,10 @@ mod tests {
     }
 }
 
-pub(super) async fn try_handle_channels(ctx: &mut super::session::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
+pub(super) async fn try_handle_channels(
+    ctx: &mut super::session::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
     match cmd {
         BackendCommand::FetchChannels => {
             super::channels::fetch_channels(&ctx.client, &ctx.events).await;
@@ -519,13 +522,22 @@ pub(super) async fn try_handle_channels(ctx: &mut super::session::SessionCtx<'_>
         }
         BackendCommand::ReactToChannelUpdate { jid, server_id, emoji } => {
             super::channels::react_to_channel_update(
-                &ctx.client, &ctx.events, &jid, server_id, &emoji,
+                &ctx.client,
+                &ctx.events,
+                &jid,
+                server_id,
+                &emoji,
             )
             .await;
         }
         BackendCommand::CreateChannelPoll { jid, question, options, multiple } => {
             super::channels::create_channel_poll(
-                &ctx.client, &ctx.events, &jid, &question, &options, multiple,
+                &ctx.client,
+                &ctx.events,
+                &jid,
+                &question,
+                &options,
+                multiple,
             )
             .await;
         }
@@ -557,6 +569,5 @@ pub(super) async fn try_handle_channels(ctx: &mut super::session::SessionCtx<'_>
     }
     Ok(())
 }
-
 
 use crate::BackendCommand;

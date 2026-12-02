@@ -1,7 +1,6 @@
 //! On-demand history pages: the outcome of a history sync
 //! answer and the older-messages command.
 
-
 use whatsapp_rust::prelude::*;
 
 use crate::{BackendCommand, BackendEvent};
@@ -33,7 +32,10 @@ pub(super) fn history_page_outcome(
     (added, marked_complete || added == 0)
 }
 
-pub(super) async fn try_handle_history_page(ctx: &mut super::session::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
+pub(super) async fn try_handle_history_page(
+    ctx: &mut super::session::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
     match cmd {
         BackendCommand::FetchOlderMessages {
             chat_jid,
@@ -77,9 +79,7 @@ pub(super) async fn try_handle_history_page(ctx: &mut super::session::SessionCtx
                                 .remove(&session_id);
                             events.emit(BackendEvent::HistoryFetchFailed {
                                 chat_jid,
-                                message: format!(
-                                    "Asking the phone for older messages failed: {e}"
-                                ),
+                                message: format!("Asking the phone for older messages failed: {e}"),
                             });
                             return;
                         }

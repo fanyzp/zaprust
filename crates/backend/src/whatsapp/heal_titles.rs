@@ -1,7 +1,6 @@
 //! Chat title healing: resolving titles a history payload
 //! could not resolve, from the client's stores.
 
-
 use whatsapp_rust::prelude::*;
 
 use crate::BackendEvent;

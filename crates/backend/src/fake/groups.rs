@@ -1,6 +1,5 @@
 //! Fake group fixtures and command handlers.
 
-
 use crate::{BackendCommand, BackendEvent, LiveChat, LiveChatKind};
 
 use super::*;
@@ -44,10 +43,10 @@ pub(super) fn default_members() -> Vec<crate::GroupMemberRow> {
 /// One scripted participant in a fake group or link call.
 #[derive(Debug, Clone)]
 pub(super) struct FakeParticipant {
-    pub(super)jid: String,
-    pub(super)state: String,
-    pub(super)hand_raised: bool,
-    pub(super)sharing: bool,
+    pub(super) jid: String,
+    pub(super) state: String,
+    pub(super) hand_raised: bool,
+    pub(super) sharing: bool,
 }
 
 /// The scripted group call's roster at ring time: the DM
@@ -64,7 +63,10 @@ pub(super) fn scripted_group_participants() -> Vec<FakeParticipant> {
         .collect()
 }
 
-pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_groups(
+    ctx: &mut FakeCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::CreateGroup { name, participants } => {
             if let Some(log) = &ctx.command_log {
@@ -76,10 +78,7 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
             let new_jid = format!("200000000{}@g.us", ctx.group_counter);
             ctx.group_state.insert(
                 new_jid.clone(),
-                participants
-                    .iter()
-                    .map(|p| (p.clone(), String::new(), false, None))
-                    .collect(),
+                participants.iter().map(|p| (p.clone(), String::new(), false, None)).collect(),
             );
             ctx.chat_state.insert(
                 new_jid.clone(),
@@ -125,12 +124,10 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
         }
         BackendCommand::GroupParticipants { chat_jid, participants, op } => {
             if let Some(log) = &ctx.command_log {
-                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(
-                    format!(
-                        "group_participants:{chat_jid}:{op:?}:{}",
-                        participants.join(",")
-                    ),
-                );
+                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!(
+                    "group_participants:{chat_jid}:{op:?}:{}",
+                    participants.join(",")
+                ));
             }
             // Scripted refusal, the add-with-history
             // convention: an address carrying "refused"
@@ -140,8 +137,7 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
             // per-participant answers.
             let (effective, refused): (Vec<&String>, Vec<&String>) =
                 participants.iter().partition(|p| !p.contains("refused"));
-            let members =
-                ctx.group_state.entry(chat_jid.clone()).or_insert_with(default_members);
+            let members = ctx.group_state.entry(chat_jid.clone()).or_insert_with(default_members);
             match op {
                 crate::ParticipantOp::Add => {
                     for p in &effective {
@@ -186,19 +182,13 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                 });
             }
         }
-        BackendCommand::AddGroupParticipantsWithHistory {
-            chat_jid,
-            participants,
-            history,
-        } => {
+        BackendCommand::AddGroupParticipantsWithHistory { chat_jid, participants, history } => {
             if let Some(log) = &ctx.command_log {
-                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(
-                    format!(
-                        "add_with_history:{chat_jid}:{}:{}",
-                        participants.join(","),
-                        history.len()
-                    ),
-                );
+                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!(
+                    "add_with_history:{chat_jid}:{}:{}",
+                    participants.join(","),
+                    history.len()
+                ));
             }
             if take_failure(&mut ctx.fail_next, "AddGroupParticipantsWithHistory") {
                 ctx.events.emit(BackendEvent::Error {
@@ -340,8 +330,7 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
             if take_failure(&mut ctx.fail_next, "FetchReportedMessages") {
                 ctx.events.emit(BackendEvent::ReportedMessagesFailed {
                     chat_jid,
-                    message: "Loading the reported messages failed: connection lost"
-                        .to_owned(),
+                    message: "Loading the reported messages failed: connection lost".to_owned(),
                 });
             } else {
                 let reports = ctx.reported_state.get(&chat_jid).cloned().unwrap_or_default();
@@ -350,13 +339,11 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
         }
         BackendCommand::SetGroupInfo { chat_jid, subject, description } => {
             if let Some(log) = &ctx.command_log {
-                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(
-                    format!(
-                        "group_info:{chat_jid}:{}:{}",
-                        subject.as_deref().unwrap_or("-"),
-                        description.as_deref().unwrap_or("-")
-                    ),
-                );
+                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!(
+                    "group_info:{chat_jid}:{}:{}",
+                    subject.as_deref().unwrap_or("-"),
+                    description.as_deref().unwrap_or("-")
+                ));
             }
             if take_failure(&mut ctx.fail_next, "SetGroupInfo") {
                 ctx.events.emit(BackendEvent::GroupInfoFailed {
@@ -364,9 +351,7 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
                     message: "Renaming the group failed: connection lost".to_owned(),
                 });
             } else {
-                if let (Some(subject), Some(chat)) =
-                    (subject, ctx.chat_state.get_mut(&chat_jid))
-                {
+                if let (Some(subject), Some(chat)) = (subject, ctx.chat_state.get_mut(&chat_jid)) {
                     chat.title = subject;
                     let chat = chat.clone();
                     ctx.events.emit(BackendEvent::ChatUpsert(chat));
@@ -437,9 +422,8 @@ pub(super) fn try_handle_groups(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> R
             } else if code.contains("invalid") || code.contains("revoked") {
                 // Scripted refusal shape.
                 ctx.events.emit(BackendEvent::Error {
-                    message:
-                        "Joining that group failed: the invite link is invalid or revoked."
-                            .to_owned(),
+                    message: "Joining that group failed: the invite link is invalid or revoked."
+                        .to_owned(),
                 });
             } else {
                 let jid = "10000000077@g.us".to_owned();

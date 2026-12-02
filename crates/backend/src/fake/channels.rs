@@ -1,6 +1,5 @@
 //! Fake channel fixtures and command handlers.
 
-
 use crate::{BackendCommand, BackendEvent, LiveChannel, LiveChat, LiveChatKind, LiveMessage};
 
 use super::*;
@@ -160,7 +159,10 @@ pub fn scripted_channel_history() -> Vec<LiveMessage> {
     vec![first, photo, third, poll, fifth, own_first, own_second]
 }
 
-pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_channels(
+    ctx: &mut FakeCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::FetchChannels => {
             if take_failure(&mut ctx.fail_next, "FetchChannels") {
@@ -168,7 +170,8 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     message: "Loading the channel list failed: connection lost".to_owned(),
                 });
             } else {
-                let channels = ctx.channel_state
+                let channels = ctx
+                    .channel_state
                     .iter()
                     .filter(|c| c.role != crate::LiveChannelRole::Guest)
                     .cloned()
@@ -178,8 +181,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
         }
         BackendCommand::LookupChannel { code } => {
             let tail = code.rsplit("channel/").next().unwrap_or(&code);
-            let pasted: String =
-                tail.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+            let pasted: String = tail.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
             let found = if pasted.eq_ignore_ascii_case(FAKE_CHANNEL_INVITE) {
                 ctx.channel_state.iter().find(|c| c.jid == FAKE_CHANNEL_JID).cloned()
             } else if pasted.eq_ignore_ascii_case(FAKE_DISCOVERABLE_INVITE) {
@@ -191,8 +193,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             };
             if take_failure(&mut ctx.fail_next, "LookupChannel") {
                 ctx.events.emit(BackendEvent::ChannelLookupFailed {
-                    message: "No channel was found for that link: connection lost"
-                        .to_owned(),
+                    message: "No channel was found for that link: connection lost".to_owned(),
                 });
             } else if let Some(channel) = found {
                 ctx.events.emit(BackendEvent::ChannelFound { channel });
@@ -241,9 +242,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 ctx.chat_state.insert(jid.clone(), chat.clone());
                 ctx.events.emit(BackendEvent::ChatUpsert(chat));
                 ctx.events.emit(BackendEvent::ChannelFollowed { channel });
-            } else if let Some(channel) =
-                ctx.channel_state.iter().find(|c| c.jid == jid).cloned()
-            {
+            } else if let Some(channel) = ctx.channel_state.iter().find(|c| c.jid == jid).cloned() {
                 ctx.events.emit(BackendEvent::ChannelFollowed { channel });
             } else {
                 ctx.events.emit(BackendEvent::ChannelFollowFailed {
@@ -258,7 +257,8 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     jid: jid.clone(),
                     message: "Unfollowing the channel failed: connection lost".to_owned(),
                 });
-            } else if let Some(channel) = ctx.channel_state
+            } else if let Some(channel) = ctx
+                .channel_state
                 .iter_mut()
                 .find(|c| c.jid == jid && c.role == crate::LiveChannelRole::Follower)
             {
@@ -268,8 +268,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             } else {
                 ctx.events.emit(BackendEvent::ChannelUnfollowFailed {
                     jid: jid.clone(),
-                    message: "That channel is not followed in the test-mode script."
-                        .to_owned(),
+                    message: "That channel is not followed in the test-mode script.".to_owned(),
                 });
             }
         }
@@ -325,11 +324,11 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             if take_failure(&mut ctx.fail_next, "FetchChannelHistory") {
                 ctx.events.emit(BackendEvent::ChannelHistoryFailed {
                     jid: jid.clone(),
-                    message: "Loading the channel's updates failed: connection lost"
-                        .to_owned(),
+                    message: "Loading the channel's updates failed: connection lost".to_owned(),
                 });
             } else {
-                let mut page: Vec<LiveMessage> = ctx.message_state
+                let mut page: Vec<LiveMessage> = ctx
+                    .message_state
                     .values()
                     .filter(|m| {
                         m.chat_jid == jid
@@ -359,7 +358,8 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             // contract's fire-and-forget shape.
         }
         BackendCommand::ReactToChannelUpdate { jid, server_id, emoji } => {
-            let key = ctx.message_state
+            let key = ctx
+                .message_state
                 .iter()
                 .find(|(_, m)| m.chat_jid == jid && m.server_id == Some(server_id))
                 .map(|(k, _)| k.clone());
@@ -371,8 +371,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 });
             } else if let Some(key) = key {
                 if let Some(msg) = ctx.message_state.get_mut(&key) {
-                    msg.my_reaction =
-                        if emoji.is_empty() { None } else { Some(emoji.clone()) };
+                    msg.my_reaction = if emoji.is_empty() { None } else { Some(emoji.clone()) };
                     let updated = msg.clone();
                     ctx.events.emit(BackendEvent::MessageUpsert(updated));
                 }
@@ -390,10 +389,8 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::CreateChannelPoll { jid, question, options, multiple } => {
-            let can_post = ctx.channel_state
-                .iter()
-                .find(|c| c.jid == jid)
-                .is_some_and(|c| c.role.can_post());
+            let can_post =
+                ctx.channel_state.iter().find(|c| c.jid == jid).is_some_and(|c| c.role.can_post());
             if take_failure(&mut ctx.fail_next, "CreateChannelPoll") {
                 ctx.events.emit(BackendEvent::ChannelPollFailed {
                     jid: jid.clone(),
@@ -405,7 +402,8 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     message: "Only admins can post to that channel.".to_owned(),
                 });
             } else {
-                let server_id = ctx.message_state
+                let server_id = ctx
+                    .message_state
                     .values()
                     .filter(|m| m.chat_jid == jid)
                     .filter_map(|m| m.server_id)
@@ -436,7 +434,8 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::VoteChannelPoll { jid, server_id, options } => {
-            let key = ctx.message_state
+            let key = ctx
+                .message_state
                 .iter()
                 .find(|(_, m)| m.chat_jid == jid && m.server_id == Some(server_id))
                 .map(|(k, _)| k.clone());
@@ -450,9 +449,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 let mut voted = false;
                 if let Some(msg) = ctx.message_state.get_mut(&key) {
                     if let crate::LiveMessageKind::Poll {
-                        options: poll_options,
-                        my_votes,
-                        ..
+                        options: poll_options, my_votes, ..
                     } = &mut msg.kind
                     {
                         // The server record moves
@@ -483,10 +480,7 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     ctx.events.emit(BackendEvent::MessageUpsert(updated));
                 }
                 if voted {
-                    ctx.events.emit(BackendEvent::ChannelPollVoted {
-                        jid: jid.clone(),
-                        server_id,
-                    });
+                    ctx.events.emit(BackendEvent::ChannelPollVoted { jid: jid.clone(), server_id });
                 } else {
                     ctx.events.emit(BackendEvent::ChannelPollVoteFailed {
                         jid: jid.clone(),
@@ -559,14 +553,13 @@ pub(super) fn try_handle_channels(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             }
         }
         BackendCommand::FetchChannelInfo { jid } => {
-            let known =
-                ctx.channel_state.iter().find(|c| c.jid == jid).cloned().or_else(|| {
-                    if jid == FAKE_DISCOVERABLE_CHANNEL_JID {
-                        Some(scripted_discoverable_channel())
-                    } else {
-                        None
-                    }
-                });
+            let known = ctx.channel_state.iter().find(|c| c.jid == jid).cloned().or_else(|| {
+                if jid == FAKE_DISCOVERABLE_CHANNEL_JID {
+                    Some(scripted_discoverable_channel())
+                } else {
+                    None
+                }
+            });
             if take_failure(&mut ctx.fail_next, "FetchChannelInfo") {
                 ctx.events.emit(BackendEvent::ChannelInfoFailed {
                     jid: jid.clone(),

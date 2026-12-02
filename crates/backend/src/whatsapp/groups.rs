@@ -31,7 +31,10 @@ pub(super) fn new_history_retries() -> HistoryRetries {
 /// library re-checks eligibility (acknowledged plain text,
 /// inside the window) on its side; a record it drops is
 /// simply not in the bundle.
-pub(super) fn history_record_to_proto(chat_jid: &str, record: &HistoryMessageRecord) -> wa::WebMessageInfo {
+pub(super) fn history_record_to_proto(
+    chat_jid: &str,
+    record: &HistoryMessageRecord,
+) -> wa::WebMessageInfo {
     let mut key = wa::MessageKey::default();
     key.remote_jid = Some(chat_jid.to_owned());
     key.id = Some(record.id.clone());
@@ -482,7 +485,10 @@ mod tests {
     }
 }
 
-pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
+pub(super) async fn try_handle_groups(
+    ctx: &mut super::session::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
     match cmd {
         BackendCommand::CreateGroup { name, participants } => {
             let jids: Result<Vec<Jid>, String> =
@@ -519,10 +525,7 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
                             }));
                         }
                         Err(e) => ctx.events.emit(BackendEvent::Error {
-                            message: format!(
-                                "Creating the group failed: {}",
-                                error_words(&e)
-                            ),
+                            message: format!("Creating the group failed: {}", error_words(&e)),
                         }),
                     }
                 }
@@ -532,25 +535,16 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
         BackendCommand::GroupParticipants { chat_jid, participants, op } => {
             let parsed = (
                 chat_jid.parse::<Jid>(),
-                participants
-                    .iter()
-                    .map(|p| parse_address(p))
-                    .collect::<Result<Vec<Jid>, String>>(),
+                participants.iter().map(|p| parse_address(p)).collect::<Result<Vec<Jid>, String>>(),
             );
             match parsed {
                 (Ok(jid), Ok(parts)) => {
                     let groups = ctx.client.groups();
                     let result = match op {
                         ParticipantOp::Add => groups.add_participants(jid, &parts).await,
-                        ParticipantOp::Remove => {
-                            groups.remove_participants(jid, &parts).await
-                        }
-                        ParticipantOp::Promote => {
-                            groups.promote_participants(jid, &parts).await
-                        }
-                        ParticipantOp::Demote => {
-                            groups.demote_participants(jid, &parts).await
-                        }
+                        ParticipantOp::Remove => groups.remove_participants(jid, &parts).await,
+                        ParticipantOp::Promote => groups.promote_participants(jid, &parts).await,
+                        ParticipantOp::Demote => groups.demote_participants(jid, &parts).await,
                     };
                     match result {
                         Ok(changes) => {
@@ -573,10 +567,7 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
                             }
                         }
                         Err(e) => ctx.events.emit(BackendEvent::Error {
-                            message: format!(
-                                "That group change failed: {}",
-                                error_words(&e)
-                            ),
+                            message: format!("That group change failed: {}", error_words(&e)),
                         }),
                     }
                 }
@@ -586,11 +577,7 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
                 (_, Err(e)) => ctx.events.emit(BackendEvent::Error { message: e }),
             }
         }
-        BackendCommand::AddGroupParticipantsWithHistory {
-            chat_jid,
-            participants,
-            history,
-        } => {
+        BackendCommand::AddGroupParticipantsWithHistory { chat_jid, participants, history } => {
             super::groups::add_participants_with_history(
                 &ctx.client,
                 &ctx.events,
@@ -666,18 +653,14 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
                         let parsed = if description.is_empty() {
                             Ok(None)
                         } else {
-                            whatsapp_rust::GroupDescription::new(description)
-                                .map(Some)
-                                .map_err(|e| {
-                                    format!(
-                                        "That description is not allowed: {}",
-                                        error_words(&e)
-                                    )
-                                })
+                            whatsapp_rust::GroupDescription::new(description).map(Some).map_err(
+                                |e| format!("That description is not allowed: {}", error_words(&e)),
+                            )
                         };
                         match parsed {
                             Ok(description) => {
-                                if let Err(e) = ctx.client
+                                if let Err(e) = ctx
+                                    .client
                                     .groups()
                                     .set_description(
                                         jid,
@@ -705,10 +688,9 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
                 }
             }
             match failure {
-                Some(message) => ctx.events.emit(BackendEvent::GroupInfoFailed {
-                    chat_jid: chat_jid.clone(),
-                    message,
-                }),
+                Some(message) => ctx
+                    .events
+                    .emit(BackendEvent::GroupInfoFailed { chat_jid: chat_jid.clone(), message }),
                 None => {
                     ctx.events.emit(BackendEvent::GroupInfoSaved { chat_jid: chat_jid.clone() })
                 }
@@ -727,9 +709,9 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
                     let own_admin =
                         [ctx.client.pn(), ctx.client.lid()].into_iter().flatten().any(|own| {
                             let own = own.to_non_ad().to_string();
-                            meta.participants.iter().any(|p| {
-                                p.is_admin() && p.jid.to_non_ad().to_string() == own
-                            })
+                            meta.participants
+                                .iter()
+                                .any(|p| p.is_admin() && p.jid.to_non_ad().to_string() == own)
                         });
                     let own_label = own_label_of(&ctx.client, &members);
                     ctx.events.emit(BackendEvent::GroupMembers {
@@ -743,9 +725,7 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
                     // raw group title, and its participant
                     // names heal raw sender labels, under
                     // the host's monotonic guards.
-                    if let Some(subject) =
-                        meta.subject.clone().filter(|s| !s.trim().is_empty())
-                    {
+                    if let Some(subject) = meta.subject.clone().filter(|s| !s.trim().is_empty()) {
                         ctx.events.emit(BackendEvent::ChatRenamed {
                             chat_jid: chat_jid.clone(),
                             title: subject,
@@ -779,25 +759,19 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
                 message: format!("Invalid group address: {}", error_words(&e)),
             }),
         },
-        BackendCommand::FetchGroupInviteLink { chat_jid, reset } => {
-            match chat_jid.parse::<Jid>() {
-                Ok(jid) => match ctx.client.groups().get_invite_link(jid, reset).await {
-                    Ok(link) => ctx.events.emit(BackendEvent::GroupInviteLink {
-                        chat_jid: chat_jid.clone(),
-                        link,
-                    }),
-                    Err(e) => ctx.events.emit(BackendEvent::Error {
-                        message: format!(
-                            "Could not load the invite link: {}",
-                            error_words(&e)
-                        ),
-                    }),
-                },
+        BackendCommand::FetchGroupInviteLink { chat_jid, reset } => match chat_jid.parse::<Jid>() {
+            Ok(jid) => match ctx.client.groups().get_invite_link(jid, reset).await {
+                Ok(link) => ctx
+                    .events
+                    .emit(BackendEvent::GroupInviteLink { chat_jid: chat_jid.clone(), link }),
                 Err(e) => ctx.events.emit(BackendEvent::Error {
-                    message: format!("Invalid group address: {}", error_words(&e)),
+                    message: format!("Could not load the invite link: {}", error_words(&e)),
                 }),
-            }
-        }
+            },
+            Err(e) => ctx.events.emit(BackendEvent::Error {
+                message: format!("Invalid group address: {}", error_words(&e)),
+            }),
+        },
         BackendCommand::SetMembershipApproval { chat_jid, enabled } => {
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
@@ -828,10 +802,8 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
             Ok(jid) => match ctx.client.groups().get_membership_requests(jid).await {
                 Ok(list) => {
                     let requests = request_rows(&list);
-                    ctx.events.emit(BackendEvent::JoinRequests {
-                        chat_jid: chat_jid.clone(),
-                        requests,
-                    });
+                    ctx.events
+                        .emit(BackendEvent::JoinRequests { chat_jid: chat_jid.clone(), requests });
                 }
                 Err(e) => ctx.events.emit(BackendEvent::Error {
                     message: format!("Could not load the requests: {}", error_words(&e)),
@@ -847,15 +819,9 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
                 (Ok(jid), Ok(who)) => {
                     let groups = ctx.client.groups();
                     let result = if approve {
-                        groups
-                            .approve_membership_requests(jid.clone(), &[who])
-                            .await
-                            .map(|_| ())
+                        groups.approve_membership_requests(jid.clone(), &[who]).await.map(|_| ())
                     } else {
-                        groups
-                            .reject_membership_requests(jid.clone(), &[who])
-                            .await
-                            .map(|_| ())
+                        groups.reject_membership_requests(jid.clone(), &[who]).await.map(|_| ())
                     };
                     match result {
                         Ok(()) => match groups.get_membership_requests(jid).await {
@@ -874,10 +840,7 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
                             }),
                         },
                         Err(e) => ctx.events.emit(BackendEvent::Error {
-                            message: format!(
-                                "That review did not go through: {}",
-                                error_words(&e)
-                            ),
+                            message: format!("That review did not go through: {}", error_words(&e)),
                         }),
                     }
                 }
@@ -887,64 +850,46 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
                 (_, Err(e)) => ctx.events.emit(BackendEvent::Error { message: e }),
             }
         }
-        BackendCommand::SetGroupAnnounce { chat_jid, announce } => {
-            match chat_jid.parse::<Jid>() {
-                Ok(jid) => {
-                    match ctx.client.groups().set_announce(jid.clone(), announce).await {
-                        Ok(()) => match ctx.client.groups().fetch_metadata(&jid).await {
-                            Ok(meta) => ctx.events.emit(BackendEvent::GroupModesState {
-                                chat_jid: chat_jid.clone(),
-                                announce: meta.is_announcement,
-                                locked: meta.is_locked,
-                            }),
-                            Err(e) => ctx.events.emit(BackendEvent::Error {
-                                message: format!(
-                                    "Could not reload the group modes: {}",
-                                    error_words(&e)
-                                ),
-                            }),
-                        },
-                        Err(e) => ctx.events.emit(BackendEvent::Error {
-                            message: format!(
-                                "Changing who can send messages failed: {}",
-                                error_words(&e)
-                            ),
-                        }),
-                    }
-                }
-                Err(e) => ctx.events.emit(BackendEvent::Error {
-                    message: format!("Invalid group address: {}", error_words(&e)),
-                }),
-            }
-        }
-        BackendCommand::SetGroupLocked { chat_jid, locked } => {
-            match chat_jid.parse::<Jid>() {
-                Ok(jid) => match ctx.client.groups().set_locked(jid.clone(), locked).await {
-                    Ok(()) => match ctx.client.groups().fetch_metadata(&jid).await {
-                        Ok(meta) => ctx.events.emit(BackendEvent::GroupModesState {
-                            chat_jid: chat_jid.clone(),
-                            announce: meta.is_announcement,
-                            locked: meta.is_locked,
-                        }),
-                        Err(e) => ctx.events.emit(BackendEvent::Error {
-                            message: format!(
-                                "Could not reload the group modes: {}",
-                                error_words(&e)
-                            ),
-                        }),
-                    },
+        BackendCommand::SetGroupAnnounce { chat_jid, announce } => match chat_jid.parse::<Jid>() {
+            Ok(jid) => match ctx.client.groups().set_announce(jid.clone(), announce).await {
+                Ok(()) => match ctx.client.groups().fetch_metadata(&jid).await {
+                    Ok(meta) => ctx.events.emit(BackendEvent::GroupModesState {
+                        chat_jid: chat_jid.clone(),
+                        announce: meta.is_announcement,
+                        locked: meta.is_locked,
+                    }),
                     Err(e) => ctx.events.emit(BackendEvent::Error {
-                        message: format!(
-                            "Changing who can edit the group failed: {}",
-                            error_words(&e)
-                        ),
+                        message: format!("Could not reload the group modes: {}", error_words(&e)),
                     }),
                 },
                 Err(e) => ctx.events.emit(BackendEvent::Error {
-                    message: format!("Invalid group address: {}", error_words(&e)),
+                    message: format!("Changing who can send messages failed: {}", error_words(&e)),
                 }),
-            }
-        }
+            },
+            Err(e) => ctx.events.emit(BackendEvent::Error {
+                message: format!("Invalid group address: {}", error_words(&e)),
+            }),
+        },
+        BackendCommand::SetGroupLocked { chat_jid, locked } => match chat_jid.parse::<Jid>() {
+            Ok(jid) => match ctx.client.groups().set_locked(jid.clone(), locked).await {
+                Ok(()) => match ctx.client.groups().fetch_metadata(&jid).await {
+                    Ok(meta) => ctx.events.emit(BackendEvent::GroupModesState {
+                        chat_jid: chat_jid.clone(),
+                        announce: meta.is_announcement,
+                        locked: meta.is_locked,
+                    }),
+                    Err(e) => ctx.events.emit(BackendEvent::Error {
+                        message: format!("Could not reload the group modes: {}", error_words(&e)),
+                    }),
+                },
+                Err(e) => ctx.events.emit(BackendEvent::Error {
+                    message: format!("Changing who can edit the group failed: {}", error_words(&e)),
+                }),
+            },
+            Err(e) => ctx.events.emit(BackendEvent::Error {
+                message: format!("Invalid group address: {}", error_words(&e)),
+            }),
+        },
         BackendCommand::JoinGroupByLink { link } => {
             match ctx.client.groups().join_with_invite_code(&link).await {
                 Ok(whatsapp_rust::JoinGroupResult::PendingApproval(_)) => {
@@ -958,7 +903,8 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
                 Ok(joined) => {
                     let group_jid = joined.group_jid().clone();
                     let jid = group_jid.to_string();
-                    let title = ctx.client
+                    let title = ctx
+                        .client
                         .groups()
                         .fetch_metadata(&group_jid)
                         .await
@@ -992,10 +938,8 @@ pub(super) async fn try_handle_groups(ctx: &mut super::session::SessionCtx<'_>, 
         }
         BackendCommand::LeaveGroup { chat_jid } => {
             let fail = |message: String| {
-                ctx.events.emit(BackendEvent::LeaveGroupFailed {
-                    chat_jid: chat_jid.clone(),
-                    message,
-                });
+                ctx.events
+                    .emit(BackendEvent::LeaveGroupFailed { chat_jid: chat_jid.clone(), message });
             };
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
@@ -1090,9 +1034,8 @@ pub(super) async fn emit_group_members(
     });
 }
 
-
-use crate::{BackendCommand, ParticipantOp};
-use crate::{LiveChat, LiveChatKind};
+use super::session_helpers::request_rows;
 use super::translate::participant_name;
 use super::util::unix_now;
-use super::session_helpers::request_rows;
+use crate::{BackendCommand, ParticipantOp};
+use crate::{LiveChat, LiveChatKind};

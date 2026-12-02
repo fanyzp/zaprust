@@ -34,12 +34,8 @@ fn an_attached_preview_is_carried_through() {
 
 #[test]
 fn a_title_alone_still_counts_as_a_preview() {
-    let msg = extended_text(
-        "https://example.com",
-        Some("https://example.com"),
-        Some("Example"),
-        None,
-    );
+    let msg =
+        extended_text("https://example.com", Some("https://example.com"), Some("Example"), None);
     let preview = embedded_link_preview(&msg).expect("title-only preview");
     assert_eq!(preview.title, "Example");
     assert_eq!(preview.description, "");

@@ -1,6 +1,6 @@
-use super::*;
 use super::super::send_queue::run_send_isolated;
 use super::super::session_helpers::logout_problem;
+use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -18,8 +18,8 @@ fn run_test(future: impl std::future::Future<Output = ()>) {
 /// local store the logout does not own, is untouched.
 #[test]
 fn logout_wipe_removes_the_session_dir_and_keeps_the_archive() {
-    let root = std::env::temp_dir()
-        .join(format!("whatsheaven-logout-wipe-test-{}", std::process::id()));
+    let root =
+        std::env::temp_dir().join(format!("whatsheaven-logout-wipe-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let account = root.join("accounts").join("default");
     std::fs::create_dir_all(&account).expect("account dir");
@@ -71,10 +71,7 @@ fn offline_logout_reports_a_problem() {
 /// A handler that announces it started, then sleeps far past
 /// every test budget: the stand-in for a slow network call
 /// occupying the dispatch loop.
-async fn slow_handler(
-    started: std::sync::Arc<AtomicBool>,
-    finished: std::sync::Arc<AtomicBool>,
-) {
+async fn slow_handler(started: std::sync::Arc<AtomicBool>, finished: std::sync::Arc<AtomicBool>) {
     started.store(true, Ordering::SeqCst);
     tokio::time::sleep(Duration::from_secs(30)).await;
     finished.store(true, Ordering::SeqCst);
@@ -90,8 +87,7 @@ fn spawn_wait(
     let handle = tokio::spawn(async move {
         let mut pending: VecDeque<BackendCommand> = VecDeque::new();
         let mut run = std::future::pending::<()>();
-        match await_handler(slow_handler(started, finished), &mut rx, &mut pending, &mut run)
-            .await
+        match await_handler(slow_handler(started, finished), &mut rx, &mut pending, &mut run).await
         {
             HandlerEnd::Finished => "finished",
             HandlerEnd::Shutdown => "shutdown",
@@ -166,12 +162,7 @@ fn run_end_preempts_a_slow_handler() {
         let mut run = std::future::ready(7_u32);
         let end = tokio::time::timeout(
             Duration::from_secs(5),
-            await_handler(
-                slow_handler(started_in, finished_in),
-                &mut rx,
-                &mut pending,
-                &mut run,
-            ),
+            await_handler(slow_handler(started_in, finished_in), &mut rx, &mut pending, &mut run),
         )
         .await
         .expect("the run outcome must preempt promptly");
@@ -208,10 +199,7 @@ fn chat_send_queues_drain_in_order_per_chat() {
     let mut queues = ChatSendQueues::new();
     assert!(queues.enqueue("a@x".to_owned(), text("a@x", "a1")), "first send spawns a drain");
     assert!(queues.enqueue("b@x".to_owned(), text("b@x", "b1")), "another chat, its own drain");
-    assert!(
-        !queues.enqueue("a@x".to_owned(), text("a@x", "a2")),
-        "a live drain takes the append"
-    );
+    assert!(!queues.enqueue("a@x".to_owned(), text("a@x", "a2")), "a live drain takes the append");
     // Chat B drains fully while A still holds its queue.
     assert_eq!(body_of(&queues.pop_next("b@x").unwrap()), "b1");
     assert!(queues.pop_next("b@x").is_none(), "an empty pop releases the drain slot");
@@ -220,10 +208,7 @@ fn chat_send_queues_drain_in_order_per_chat() {
     // executing the last popped send, a fresh enqueue still
     // appends instead of spawning a competing drain.
     assert_eq!(body_of(&queues.pop_next("a@x").unwrap()), "a1");
-    assert!(
-        !queues.enqueue("a@x".to_owned(), text("a@x", "a3")),
-        "mid-drain append, no new drain"
-    );
+    assert!(!queues.enqueue("a@x".to_owned(), text("a@x", "a3")), "mid-drain append, no new drain");
     assert_eq!(body_of(&queues.pop_next("a@x").unwrap()), "a2");
     assert_eq!(body_of(&queues.pop_next("a@x").unwrap()), "a3");
     assert!(queues.pop_next("a@x").is_none());
@@ -254,10 +239,7 @@ fn chat_send_queues_close_takes_all_queued_sends() {
     // One send is in flight (popped) when the session ends;
     // it is the executing drain's to settle, not the close's.
     let in_flight = queues.pop_next("a@x").expect("a1 popped");
-    assert_eq!(
-        queued_send_identity(&in_flight).map(|(_, id)| id),
-        Some(Some("id-a1".to_owned()))
-    );
+    assert_eq!(queued_send_identity(&in_flight).map(|(_, id)| id), Some(Some("id-a1".to_owned())));
     let stranded = queues.close_and_take_all();
     assert!(queues.is_closed());
     // Chats come back in no particular order relative to

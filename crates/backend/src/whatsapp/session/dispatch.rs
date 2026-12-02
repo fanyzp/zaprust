@@ -1,6 +1,5 @@
 //! Command dispatch: the router and the core commands.
 
-
 use whatsapp_rust::pair_code::PairCodeOptions;
 use whatsapp_rust::prelude::*;
 
@@ -11,7 +10,10 @@ use super::super::send::warm_chat_cache;
 use super::super::util::error_words;
 use super::SessionCtx;
 
-pub(super) async fn try_handle_core(ctx: &mut super::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
+pub(super) async fn try_handle_core(
+    ctx: &mut super::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
     match cmd {
         BackendCommand::ConnectQr => {
             // The bot emits QR payloads on its own while

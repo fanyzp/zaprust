@@ -1,7 +1,5 @@
 //! Group translation helpers.
 
-
-
 use super::*;
 
 /// The display name the server rendered for a group participant:

@@ -1,9 +1,5 @@
 //! Small session helpers shared by the session modules.
 
-
-
-
-
 /// (jid, display name) rows for a membership-request list. The
 /// protocol carries no name for a requester, so the display name
 /// is empty: the app resolves a label from its own data or masks

@@ -530,7 +530,10 @@ mod tests {
     }
 }
 
-pub(super) async fn try_handle_profile(ctx: &mut super::session::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
+pub(super) async fn try_handle_profile(
+    ctx: &mut super::session::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
     match cmd {
         BackendCommand::FetchVerifiedName { jid } => {
             // Verified-name lookup (see the command's
@@ -575,23 +578,17 @@ pub(super) async fn try_handle_profile(ctx: &mut super::session::SessionCtx<'_>,
                                   use the full international format, digits only."
                             .to_owned(),
                     }),
-                    Some(digits) => {
-                        match super::profile::lookup_contact(&client, &digits).await {
-                            ContactOutcome::Resolved { chat, alt_jid } => {
-                                events
-                                    .emit(BackendEvent::ContactResolved { chat, alt_jid });
-                            }
-                            ContactOutcome::NotFound => {
-                                events.emit(BackendEvent::ContactNotFound { phone });
-                            }
-                            ContactOutcome::Failed(message) => {
-                                events.emit(BackendEvent::ContactLookupFailed {
-                                    phone,
-                                    message,
-                                });
-                            }
+                    Some(digits) => match super::profile::lookup_contact(&client, &digits).await {
+                        ContactOutcome::Resolved { chat, alt_jid } => {
+                            events.emit(BackendEvent::ContactResolved { chat, alt_jid });
                         }
-                    }
+                        ContactOutcome::NotFound => {
+                            events.emit(BackendEvent::ContactNotFound { phone });
+                        }
+                        ContactOutcome::Failed(message) => {
+                            events.emit(BackendEvent::ContactLookupFailed { phone, message });
+                        }
+                    },
                 }
             });
         }
@@ -607,8 +604,7 @@ pub(super) async fn try_handle_profile(ctx: &mut super::session::SessionCtx<'_>,
             // its setup above), whose single drain task
             // runs the app-state round trip and emits
             // the outcome.
-            let _ =
-                ctx.save_tx.send((phone, full_name, first_name, save_on_primary, request_id));
+            let _ = ctx.save_tx.send((phone, full_name, first_name, save_on_primary, request_id));
         }
         BackendCommand::FetchOwnProfile => {
             // Answered by a fresh read-back on the profile
@@ -644,7 +640,6 @@ pub(super) async fn try_handle_profile(ctx: &mut super::session::SessionCtx<'_>,
     }
     Ok(())
 }
-
 
 use crate::{BackendCommand, BackendEvent};
 

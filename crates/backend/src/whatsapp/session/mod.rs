@@ -14,15 +14,14 @@ use std::sync::mpsc::Receiver;
 
 use std::sync::Arc;
 
-
 use whatsapp_rust::prelude::*;
 
 use whatsapp_rust::store::{SqliteDatabase, SqliteDatabaseConfig};
 
 use whatsapp_rust::wacore::types::events::Event;
 
-use super::history_page::history_page_outcome;
 use super::heal_titles::{emit_mapping_learned, heal_unresolved_titles, on_mapping_learned};
+use super::history_page::history_page_outcome;
 use super::send_queue::{
     chat_send_target, execute_chat_send_guarded, fail_queued_sends, is_broadcast_list,
     queued_send_identity, ChatSendQueues,
@@ -32,10 +31,15 @@ use crate::{BackendCommand, BackendConfig, BackendEvent, EventSink};
 #[cfg(feature = "calls")]
 use super::calls::{handle_call_event, CallActive, CallIncoming, CallJoining};
 
+use super::translate::{
+    privacy_map, translate_event, translate_message, translate_special, translate_status,
+};
 
-use super::translate::{privacy_map, translate_event, translate_message, translate_special, translate_status};
-
-use super::util::{abort_latest, cap_event_secrets, cap_poll_secrets, error_words, event_response_payload, lock_cache, poll_vote_payload, received_event_secret, received_poll_secret, selected_indices, spawn_latest, EventSecrets, LatestTask, PollSecrets, ProtoCache};
+use super::util::{
+    abort_latest, cap_event_secrets, cap_poll_secrets, error_words, event_response_payload,
+    lock_cache, poll_vote_payload, received_event_secret, received_poll_secret, selected_indices,
+    spawn_latest, EventSecrets, LatestTask, PollSecrets, ProtoCache,
+};
 
 /// How many session events may wait for the event callbacks.
 /// Delivery is ordered (see the builder call in `run_async`), and a
@@ -979,7 +983,6 @@ pub(super) async fn run_async(
     // app discards the stale outcome event, which would
     // otherwise hide the revert completely).
     let save_tx = super::contact_ops::spawn_contact_save_queue(client.clone(), events.clone());
-
 
     // Dispatch contract: non-send commands run one at a time, in
     // arrival order, and chat sends run one at a time PER CHAT,

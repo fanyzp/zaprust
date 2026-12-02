@@ -45,10 +45,7 @@ fn read_self_receipt_keeps_its_kind_across_the_boundary() {
         &[],
         &mut super::IdentityBook::default(),
     );
-    assert!(matches!(
-        rx.try_recv(),
-        Ok(BackendEvent::Receipt { kind: ReceiptKind::ReadSelf, .. })
-    ));
+    assert!(matches!(rx.try_recv(), Ok(BackendEvent::Receipt { kind: ReceiptKind::ReadSelf, .. })));
 }
 
 /// A partner's read receipt stays a plain Read: the two

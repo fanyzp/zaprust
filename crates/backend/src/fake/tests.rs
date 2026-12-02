@@ -116,8 +116,7 @@ fn group_long_tail_surface_is_scripted() {
             history: vec![record("h1", "first"), record("h2", "second")],
         })
         .unwrap();
-    let events =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::GroupHistoryReported { .. }));
+    let events = collect_until(&ch, &|e| matches!(e, BackendEvent::GroupHistoryReported { .. }));
     let reported = events
         .iter()
         .find_map(|e| match e {
@@ -141,8 +140,7 @@ fn group_long_tail_surface_is_scripted() {
             history: Vec::new(),
         })
         .unwrap();
-    let events =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::GroupHistoryReported { .. }));
+    let events = collect_until(&ch, &|e| matches!(e, BackendEvent::GroupHistoryReported { .. }));
     assert!(
         events.iter().any(|e| matches!(
             e,
@@ -162,8 +160,7 @@ fn group_long_tail_surface_is_scripted() {
             history: vec![record("h3", "third")],
         })
         .unwrap();
-    let events =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::GroupHistoryReported { .. }));
+    let events = collect_until(&ch, &|e| matches!(e, BackendEvent::GroupHistoryReported { .. }));
     assert!(
         events.iter().any(|e| matches!(
             e,
@@ -177,8 +174,7 @@ fn group_long_tail_surface_is_scripted() {
     ch.commands
         .send(BackendCommand::RetryGroupHistoryShare { chat_jid: FAKE_GROUP_JID.to_owned() })
         .unwrap();
-    let events =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::GroupHistoryReported { .. }));
+    let events = collect_until(&ch, &|e| matches!(e, BackendEvent::GroupHistoryReported { .. }));
     assert!(
         events.iter().any(|e| matches!(
             e,
@@ -233,8 +229,7 @@ fn group_long_tail_surface_is_scripted() {
             message_id: "fake-loc-1".to_owned(),
         })
         .unwrap();
-    let events =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::MessageReportedToAdmins { .. }));
+    let events = collect_until(&ch, &|e| matches!(e, BackendEvent::MessageReportedToAdmins { .. }));
     assert!(
         events.iter().any(|e| matches!(e, BackendEvent::MessageReportedToAdmins { .. })),
         "the report is answered: {events:?}"
@@ -299,9 +294,7 @@ fn participant_change_reports_a_scripted_refusal() {
     let (op, refused) = events
         .iter()
         .find_map(|e| match e {
-            BackendEvent::ParticipantsRefused { op, refused, .. } => {
-                Some((*op, refused.clone()))
-            }
+            BackendEvent::ParticipantsRefused { op, refused, .. } => Some((*op, refused.clone())),
             _ => None,
         })
         .expect("the refusal is reported");
@@ -338,10 +331,7 @@ fn injected_start_group_call_failure_then_success() {
         matches!(e, BackendEvent::CallChanged { phase: crate::CallPhase::Ended, .. })
     });
     ch.commands
-        .send(BackendCommand::StartGroupCall {
-            chat_jid: FAKE_GROUP_JID.to_owned(),
-            video: false,
-        })
+        .send(BackendCommand::StartGroupCall { chat_jid: FAKE_GROUP_JID.to_owned(), video: false })
         .unwrap();
     // The declined call's log entry may land first; collect
     // until the injected failure itself arrives.
@@ -355,10 +345,7 @@ fn injected_start_group_call_failure_then_success() {
         "expected the injected failure: {events:?}"
     );
     ch.commands
-        .send(BackendCommand::StartGroupCall {
-            chat_jid: FAKE_GROUP_JID.to_owned(),
-            video: false,
-        })
+        .send(BackendCommand::StartGroupCall { chat_jid: FAKE_GROUP_JID.to_owned(), video: false })
         .unwrap();
     let events = collect_until(&ch, &|e| {
         matches!(e, BackendEvent::CallChanged { phase: crate::CallPhase::Ringing, .. })
@@ -398,8 +385,7 @@ fn injected_history_retry_failure_keeps_the_share() {
             }],
         })
         .unwrap();
-    let events =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::GroupHistoryReported { .. }));
+    let events = collect_until(&ch, &|e| matches!(e, BackendEvent::GroupHistoryReported { .. }));
     assert!(
         events.iter().any(|e| matches!(
             e,
@@ -415,8 +401,7 @@ fn injected_history_retry_failure_keeps_the_share() {
     ch.commands
         .send(BackendCommand::RetryGroupHistoryShare { chat_jid: FAKE_GROUP_JID.to_owned() })
         .unwrap();
-    let events =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::GroupHistoryReported { .. }));
+    let events = collect_until(&ch, &|e| matches!(e, BackendEvent::GroupHistoryReported { .. }));
     assert!(
         events.iter().any(|e| matches!(
             e,
@@ -432,8 +417,7 @@ fn injected_history_retry_failure_keeps_the_share() {
     ch.commands
         .send(BackendCommand::RetryGroupHistoryShare { chat_jid: FAKE_GROUP_JID.to_owned() })
         .unwrap();
-    let events =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::GroupHistoryReported { .. }));
+    let events = collect_until(&ch, &|e| matches!(e, BackendEvent::GroupHistoryReported { .. }));
     assert!(
         events.iter().any(|e| matches!(
             e,
@@ -563,9 +547,7 @@ fn demo_backend_emits_scripted_events_after_linking() {
 #[test]
 fn pair_code_flow_is_deterministic() {
     let ch = start(FakeBackend::auto());
-    ch.commands
-        .send(BackendCommand::ConnectPairCode { phone: "12025550123".to_owned() })
-        .unwrap();
+    ch.commands.send(BackendCommand::ConnectPairCode { phone: "12025550123".to_owned() }).unwrap();
     let code = match next(&ch) {
         BackendEvent::PairCode { code } => code,
         other => panic!("expected PairCode, got {other:?}"),
@@ -687,10 +669,7 @@ fn injected_clear_chat_failure_leaves_the_chat_intact() {
     let ch = start(fake);
     linked(&ch);
     ch.commands
-        .send(BackendCommand::ClearChat {
-            chat_jid: FAKE_DM_JID.to_owned(),
-            keep_starred: false,
-        })
+        .send(BackendCommand::ClearChat { chat_jid: FAKE_DM_JID.to_owned(), keep_starred: false })
         .unwrap();
     let failed = collect_until(&ch, &|e| matches!(e, BackendEvent::ClearChatFailed { .. }));
     assert!(
@@ -698,10 +677,7 @@ fn injected_clear_chat_failure_leaves_the_chat_intact() {
         "the injected failure answers with the typed event: {failed:?}"
     );
     ch.commands
-        .send(BackendCommand::ClearChat {
-            chat_jid: FAKE_DM_JID.to_owned(),
-            keep_starred: false,
-        })
+        .send(BackendCommand::ClearChat { chat_jid: FAKE_DM_JID.to_owned(), keep_starred: false })
         .unwrap();
     let cleared = collect_until(&ch, &|e| matches!(e, BackendEvent::ChatCleared { .. }));
     assert!(
@@ -780,11 +756,7 @@ fn event_create_respond_edit_round_trip() {
     assert!(
         matches!(
             &answered[answered.len() - 1],
-            BackendEvent::EventResponse {
-                from_me: true,
-                response: crate::EventRsvp::Going,
-                ..
-            }
+            BackendEvent::EventResponse { from_me: true, response: crate::EventRsvp::Going, .. }
         ),
         "my answer echoes back: {answered:?}"
     );
@@ -878,8 +850,7 @@ fn injected_delete_for_me_failure_then_success() {
         "a failed delete removes nothing: {failed:?}"
     );
     ch.commands.send(delete).unwrap();
-    let deleted =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::MessageDeletedForMe { .. }));
+    let deleted = collect_until(&ch, &|e| matches!(e, BackendEvent::MessageDeletedForMe { .. }));
     assert!(
         matches!(&deleted[deleted.len() - 1], BackendEvent::MessageDeletedForMe { message_id, .. } if message_id == "fake-poll-1"),
         "the retry lands: {deleted:?}"
@@ -889,10 +860,7 @@ fn injected_delete_for_me_failure_then_success() {
 
 /// Collects events until `done` matches one, with a
 /// deadline; returns everything collected, match included.
-fn collect_until(
-    ch: &BackendChannels,
-    done: &dyn Fn(&BackendEvent) -> bool,
-) -> Vec<BackendEvent> {
+fn collect_until(ch: &BackendChannels, done: &dyn Fn(&BackendEvent) -> bool) -> Vec<BackendEvent> {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     let mut out = Vec::new();
     while std::time::Instant::now() < deadline {
@@ -929,10 +897,8 @@ fn channel_list_lookup_follow_and_unfollow_flow() {
     assert_eq!(city.role, crate::LiveChannelRole::Follower);
     assert_eq!(city.followers, 12_483);
     assert!(city.verified);
-    let own = channels
-        .iter()
-        .find(|c| c.jid == FAKE_OWN_CHANNEL_JID)
-        .expect("the owned channel listed");
+    let own =
+        channels.iter().find(|c| c.jid == FAKE_OWN_CHANNEL_JID).expect("the owned channel listed");
     assert_eq!(own.role, crate::LiveChannelRole::Owner);
 
     ch.commands
@@ -963,8 +929,7 @@ fn channel_list_lookup_follow_and_unfollow_flow() {
     ch.commands
         .send(BackendCommand::UnfollowChannel { jid: FAKE_DISCOVERABLE_CHANNEL_JID.to_owned() })
         .unwrap();
-    let unfollowed =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelUnfollowed { .. }));
+    let unfollowed = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelUnfollowed { .. }));
     assert!(
         matches!(&unfollowed[unfollowed.len() - 1], BackendEvent::ChannelUnfollowed { jid }
             if jid == FAKE_DISCOVERABLE_CHANNEL_JID),
@@ -1101,10 +1066,7 @@ fn channel_reaction_and_poll_vote_land_in_the_record() {
         .unwrap();
     let voted = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelPollVoted { .. }));
     assert!(
-        matches!(
-            &voted[voted.len() - 1],
-            BackendEvent::ChannelPollVoted { server_id: 104, .. }
-        ),
+        matches!(&voted[voted.len() - 1], BackendEvent::ChannelPollVoted { server_id: 104, .. }),
         "the vote settles: {voted:?}"
     );
     ch.commands
@@ -1114,8 +1076,7 @@ fn channel_reaction_and_poll_vote_land_in_the_record() {
             before: None,
         })
         .unwrap();
-    let history =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelHistoryFetched { .. }));
+    let history = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelHistoryFetched { .. }));
     let first = history
         .iter()
         .filter_map(|e| match e {
@@ -1160,8 +1121,7 @@ fn community_management_round_trip() {
             group_jids: vec![FAKE_UNLINKED_GROUP_JID.to_owned(), "99999999999@g.us".to_owned()],
         })
         .unwrap();
-    let linked_events =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::ChatCommunity { .. }));
+    let linked_events = collect_until(&ch, &|e| matches!(e, BackendEvent::ChatCommunity { .. }));
     let answer = linked_events
         .iter()
         .find_map(|e| match e {
@@ -1235,8 +1195,7 @@ fn community_management_round_trip() {
             group_jids: vec![subgroup_jid.clone()],
         })
         .unwrap();
-    let unlinked_events =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::ChatCommunity { .. }));
+    let unlinked_events = collect_until(&ch, &|e| matches!(e, BackendEvent::ChatCommunity { .. }));
     assert!(
         unlinked_events.iter().any(|e| matches!(
             e,
@@ -1246,17 +1205,12 @@ fn community_management_round_trip() {
         "the unlink is answered: {unlinked_events:?}"
     );
     ch.commands
-        .send(BackendCommand::DeactivateCommunity {
-            community_jid: FAKE_COMMUNITY_JID.to_owned(),
-        })
+        .send(BackendCommand::DeactivateCommunity { community_jid: FAKE_COMMUNITY_JID.to_owned() })
         .unwrap();
     let deactivated =
         collect_until(&ch, &|e| matches!(e, BackendEvent::CommunityDeactivated { .. }));
     assert!(
-        matches!(
-            &deactivated[deactivated.len() - 1],
-            BackendEvent::CommunityDeactivated { .. }
-        ),
+        matches!(&deactivated[deactivated.len() - 1], BackendEvent::CommunityDeactivated { .. }),
         "the deactivation is answered: {deactivated:?}"
     );
     ch.commands.send(BackendCommand::Shutdown).unwrap();
@@ -1317,8 +1271,7 @@ fn channel_admin_powers_and_info() {
             message_id: "fake-own-2".to_owned(),
         })
         .unwrap();
-    let revoked =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelUpdateRevoked { .. }));
+    let revoked = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelUpdateRevoked { .. }));
     assert!(
         matches!(&revoked[revoked.len() - 1], BackendEvent::ChannelUpdateRevoked { message_id, .. }
             if message_id == "fake-own-2"),
@@ -1472,15 +1425,9 @@ fn group_picture_set_and_remove_show_in_fetch_avatar() {
         other => panic!("expected the set picture, got {other:?}"),
     }
     ch.commands
-        .send(BackendCommand::SetGroupPicture {
-            chat_jid: FAKE_GROUP_JID.to_owned(),
-            image: None,
-        })
+        .send(BackendCommand::SetGroupPicture { chat_jid: FAKE_GROUP_JID.to_owned(), image: None })
         .unwrap();
-    assert!(
-        matches!(next(&ch), BackendEvent::GroupPictureChanged { .. }),
-        "the remove confirms"
-    );
+    assert!(matches!(next(&ch), BackendEvent::GroupPictureChanged { .. }), "the remove confirms");
     ch.commands
         .send(BackendCommand::FetchAvatar { jid: FAKE_GROUP_JID.to_owned(), community: false })
         .unwrap();
@@ -1518,9 +1465,7 @@ fn lookup_resolves_the_directory_and_refuses_the_rest() {
         other => panic!("expected a resolution, got {other:?}"),
     }
     // A roster person resolves to the roster chat itself.
-    ch.commands
-        .send(BackendCommand::LookupContact { phone: "10000000001".to_owned() })
-        .unwrap();
+    ch.commands.send(BackendCommand::LookupContact { phone: "10000000001".to_owned() }).unwrap();
     match next(&ch) {
         BackendEvent::ContactResolved { chat, .. } => {
             assert_eq!(chat.jid, FAKE_DM_JID);
@@ -1549,9 +1494,7 @@ fn save_contact_lands_in_the_directory_and_the_saved_reports() {
     let ch = start(FakeBackend::auto());
     linked(&ch);
     // A number nobody owns yet: not on WhatsApp.
-    ch.commands
-        .send(BackendCommand::LookupContact { phone: "10000000099".to_owned() })
-        .unwrap();
+    ch.commands.send(BackendCommand::LookupContact { phone: "10000000099".to_owned() }).unwrap();
     assert!(
         matches!(next(&ch), BackendEvent::ContactNotFound { .. }),
         "before the save the number is unknown"
@@ -1575,9 +1518,9 @@ fn save_contact_lands_in_the_directory_and_the_saved_reports() {
     match next(&ch) {
         BackendEvent::SavedContacts { contacts } => {
             assert!(
-                contacts.iter().any(|c| {
-                    c.jid == "10000000099@s.whatsapp.net" && c.name == "Nadia Rahman"
-                }),
+                contacts
+                    .iter()
+                    .any(|c| { c.jid == "10000000099@s.whatsapp.net" && c.name == "Nadia Rahman" }),
                 "the saved contact stands in the report: {contacts:?}"
             );
         }
@@ -1585,9 +1528,7 @@ fn save_contact_lands_in_the_directory_and_the_saved_reports() {
     }
     // And a later lookup resolves the number to the
     // saved person, under the saved name.
-    ch.commands
-        .send(BackendCommand::LookupContact { phone: "10000000099".to_owned() })
-        .unwrap();
+    ch.commands.send(BackendCommand::LookupContact { phone: "10000000099".to_owned() }).unwrap();
     match next(&ch) {
         BackendEvent::ContactResolved { chat, .. } => {
             assert_eq!(chat.jid, "10000000099@s.whatsapp.net");
@@ -1631,9 +1572,7 @@ fn save_contact_lands_in_the_directory_and_the_saved_reports() {
         matches!(next(&ch), BackendEvent::SavedContacts { .. }),
         "the rename lands in the saved reports"
     );
-    ch.commands
-        .send(BackendCommand::LookupContact { phone: "10000000001".to_owned() })
-        .unwrap();
+    ch.commands.send(BackendCommand::LookupContact { phone: "10000000001".to_owned() }).unwrap();
     match next(&ch) {
         BackendEvent::ContactResolved { chat, .. } => {
             assert_eq!(chat.jid, FAKE_DM_JID);
@@ -1725,19 +1664,11 @@ fn post_media_status_refuses_like_the_real_backend() {
     ch.commands
         .send(post(Vec::new(), crate::MediaKind::Photo, vec![FAKE_DM_JID.to_owned()]))
         .unwrap();
-    assert!(
-        matches!(next(&ch), BackendEvent::StatusPostFailed { .. }),
-        "empty payload refused"
-    );
-    ch.commands
-        .send(post(vec![1], crate::MediaKind::Voice, vec![FAKE_DM_JID.to_owned()]))
-        .unwrap();
+    assert!(matches!(next(&ch), BackendEvent::StatusPostFailed { .. }), "empty payload refused");
+    ch.commands.send(post(vec![1], crate::MediaKind::Voice, vec![FAKE_DM_JID.to_owned()])).unwrap();
     assert!(matches!(next(&ch), BackendEvent::StatusPostFailed { .. }), "voice kind refused");
     ch.commands.send(post(vec![1], crate::MediaKind::Photo, Vec::new())).unwrap();
-    assert!(
-        matches!(next(&ch), BackendEvent::StatusPostFailed { .. }),
-        "empty audience refused"
-    );
+    assert!(matches!(next(&ch), BackendEvent::StatusPostFailed { .. }), "empty audience refused");
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
 

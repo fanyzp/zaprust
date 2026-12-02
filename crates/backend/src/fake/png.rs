@@ -1,8 +1,5 @@
 //! Fake PNG fixture rendering.
 
-
-
-
 pub(super) fn fixture_png(seed: &str) -> Vec<u8> {
     const SIZE: usize = 96;
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;

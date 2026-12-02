@@ -1,13 +1,13 @@
 //! Fake community command handlers.
 
-
 use crate::{BackendCommand, BackendEvent, LiveChat, LiveChatKind};
 
 use super::*;
 
-
-
-pub(super) fn try_handle_community(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_community(
+    ctx: &mut FakeCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::CreateCommunity { name } => {
             if let Some(log) = &ctx.command_log {
@@ -21,20 +21,17 @@ pub(super) fn try_handle_community(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -
         }
         BackendCommand::LinkCommunityGroups { community_jid, group_jids } => {
             if let Some(log) = &ctx.command_log {
-                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(
-                    format!(
-                        "link_community_groups:{community_jid}:{}",
-                        group_jids.join(",")
-                    ),
-                );
+                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!(
+                    "link_community_groups:{community_jid}:{}",
+                    group_jids.join(",")
+                ));
             }
             let mut linked = Vec::new();
             let mut failed = Vec::new();
             for group_jid in &group_jids {
                 match ctx.chat_state.get_mut(group_jid) {
                     Some(chat)
-                        if chat.kind == LiveChatKind::Group
-                            && *group_jid != community_jid =>
+                        if chat.kind == LiveChatKind::Group && *group_jid != community_jid =>
                     {
                         chat.parent_jid = Some(community_jid.clone());
                         linked.push(group_jid.clone());
@@ -57,20 +54,16 @@ pub(super) fn try_handle_community(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -
         }
         BackendCommand::UnlinkCommunityGroups { community_jid, group_jids } => {
             if let Some(log) = &ctx.command_log {
-                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(
-                    format!(
-                        "unlink_community_groups:{community_jid}:{}",
-                        group_jids.join(",")
-                    ),
-                );
+                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!(
+                    "unlink_community_groups:{community_jid}:{}",
+                    group_jids.join(",")
+                ));
             }
             let mut unlinked = Vec::new();
             let mut failed = Vec::new();
             for group_jid in &group_jids {
                 match ctx.chat_state.get_mut(group_jid) {
-                    Some(chat)
-                        if chat.parent_jid.as_deref() == Some(community_jid.as_str()) =>
-                    {
+                    Some(chat) if chat.parent_jid.as_deref() == Some(community_jid.as_str()) => {
                         chat.parent_jid = None;
                         unlinked.push(group_jid.clone());
                     }
@@ -122,12 +115,10 @@ pub(super) fn try_handle_community(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -
         }
         BackendCommand::RemoveCommunityParticipants { community_jid, participants } => {
             if let Some(log) = &ctx.command_log {
-                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(
-                    format!(
-                        "remove_community_participants:{community_jid}:{}",
-                        participants.join(",")
-                    ),
-                );
+                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!(
+                    "remove_community_participants:{community_jid}:{}",
+                    participants.join(",")
+                ));
             }
             // Scripted refusal, the group-change
             // convention: an address carrying "refused"
@@ -138,7 +129,8 @@ pub(super) fn try_handle_community(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -
                 participants.iter().partition(|p| !p.contains("refused"));
             // Removal covers the parent group and every
             // linked subgroup, like the real backend.
-            let affected: Vec<String> = ctx.chat_state
+            let affected: Vec<String> = ctx
+                .chat_state
                 .values()
                 .filter(|c| {
                     c.jid == community_jid
@@ -165,7 +157,8 @@ pub(super) fn try_handle_community(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -
                         .collect(),
                 });
             }
-            let members = ctx.group_state
+            let members = ctx
+                .group_state
                 .entry(community_jid.clone())
                 .or_insert_with(default_members)
                 .clone();

@@ -1,7 +1,6 @@
 //! Status privacy: the setting spelling map and the
 //! status-privacy commands.
 
-
 use whatsapp_rust::prelude::*;
 
 use crate::{BackendCommand, BackendEvent};
@@ -21,7 +20,10 @@ pub(super) fn status_privacy_setting(spelling: &str) -> whatsapp_rust::StatusPri
     }
 }
 
-pub(super) async fn try_handle_status_privacy(ctx: &mut super::session::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
+pub(super) async fn try_handle_status_privacy(
+    ctx: &mut super::session::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
     match cmd {
         BackendCommand::SetStatusPrivacy { mode, jids } => {
             use wa::sync_action_value::status_privacy_action::StatusDistributionMode as Mode;
@@ -44,9 +46,8 @@ pub(super) async fn try_handle_status_privacy(ctx: &mut super::session::SessionC
                     // compares against, on this device and
                     // on the phone.
                     let jids = {
-                        let book = ctx.identities
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        let book =
+                            ctx.identities.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                         let mut seen = std::collections::HashSet::new();
                         jids.iter()
                             .map(|jid| book.canonical_key(jid))
@@ -61,12 +62,9 @@ pub(super) async fn try_handle_status_privacy(ctx: &mut super::session::SessionC
                     let mut value = wa::SyncActionValue::default();
                     value.status_privacy = MessageField::some(action);
                     value.timestamp = Some(unix_now() * 1000);
-                    match ctx.client
-                        .send_app_state_action(
-                            &whatsapp_rust::schemas::STATUS_PRIVACY,
-                            &[],
-                            &value,
-                        )
+                    match ctx
+                        .client
+                        .send_app_state_action(&whatsapp_rust::schemas::STATUS_PRIVACY, &[], &value)
                         .await
                     {
                         Ok(()) => {

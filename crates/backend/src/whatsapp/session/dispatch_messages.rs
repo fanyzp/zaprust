@@ -1,15 +1,20 @@
 //! Command dispatch: messages, polls and events.
 
-
 use whatsapp_rust::prelude::*;
 
 use crate::{BackendCommand, BackendEvent, ChatAction};
 
 #[cfg(feature = "calls")]
 use super::super::translate::{event_creation_upsert, forward_upsert, poll_creation_upsert};
-use super::super::util::{app_state_error_words, build_message_target, cap_event_secrets, cap_poll_secrets, error_words, lock_cache, proto_is_view_once, unix_now};
+use super::super::util::{
+    app_state_error_words, build_message_target, cap_event_secrets, cap_poll_secrets, error_words,
+    lock_cache, proto_is_view_once, unix_now,
+};
 
-pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
+pub(super) async fn try_handle_messages(
+    ctx: &mut super::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
     match cmd {
         BackendCommand::SetDisappearingTimer { chat_jid, duration_secs } => {
             match chat_jid.parse::<Jid>() {
@@ -32,10 +37,9 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                             .map_err(|e| error_words(&e).to_string())
                     };
                     match result {
-                        Ok(()) => ctx.events.emit(BackendEvent::DisappearingChanged {
-                            chat_jid,
-                            duration_secs,
-                        }),
+                        Ok(()) => ctx
+                            .events
+                            .emit(BackendEvent::DisappearingChanged { chat_jid, duration_secs }),
                         Err(e) => ctx.events.emit(BackendEvent::DisappearingTimerFailed {
                             chat_jid: chat_jid.clone(),
                             message: format!(
@@ -56,12 +60,10 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
         BackendCommand::CreatePoll { chat_jid, question, options, multiple } => {
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
-                    let selectable = if multiple {
-                        u32::try_from(options.len()).unwrap_or(1).max(1)
-                    } else {
-                        1
-                    };
-                    match ctx.client
+                    let selectable =
+                        if multiple { u32::try_from(options.len()).unwrap_or(1).max(1) } else { 1 };
+                    match ctx
+                        .client
                         .polls()
                         .create(jid.clone(), &question, &options, selectable)
                         .await
@@ -71,10 +73,7 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                             // this poll stays votable for
                             // the rest of the session.
                             lock_cache(&ctx.poll_secrets).insert(
-                                (
-                                    jid.to_string(),
-                                    created.send_result().message_id.to_string(),
-                                ),
+                                (jid.to_string(), created.send_result().message_id.to_string()),
                                 (
                                     created.creator().to_string(),
                                     created.secret().as_bytes().to_vec(),
@@ -99,10 +98,7 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                             )));
                         }
                         Err(e) => ctx.events.emit(BackendEvent::Error {
-                            message: format!(
-                                "Creating the poll failed: {}",
-                                error_words(&e)
-                            ),
+                            message: format!("Creating the poll failed: {}", error_words(&e)),
                         }),
                     }
                 }
@@ -137,9 +133,8 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
             // polls from earlier sessions. A poll whose
             // secret none of those paths supplied gets an
             // honest error, never a fake vote.
-            let cached = lock_cache(&ctx.poll_secrets)
-                .get(&(chat_jid.clone(), message_id.clone()))
-                .cloned();
+            let cached =
+                lock_cache(&ctx.poll_secrets).get(&(chat_jid.clone(), message_id.clone())).cloned();
             // Failures answer with PollVoteFailed, not
             // the generic Error: the app applied the vote
             // optimistically and can only roll it back if
@@ -157,7 +152,8 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                         options.iter().filter_map(|i| names.get(*i).cloned()).collect();
                     match creator.parse::<Jid>() {
                         Ok(creator_jid) => {
-                            if let Err(e) = ctx.client
+                            if let Err(e) = ctx
+                                .client
                                 .polls()
                                 .vote_raw(jid, &message_id, &creator_jid, &secret, &options)
                                 .await
@@ -166,10 +162,7 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                             }
                         }
                         Err(e) => {
-                            fail(format!(
-                                "Invalid poll creator address: {}",
-                                error_words(&e)
-                            ));
+                            fail(format!("Invalid poll creator address: {}", error_words(&e)));
                         }
                     }
                 }
@@ -229,18 +222,10 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                         } else {
                             Some(description)
                         })
-                        .maybe_start_time(if start_time > 0 {
-                            Some(start_time)
-                        } else {
-                            None
-                        })
+                        .maybe_start_time(if start_time > 0 { Some(start_time) } else { None })
                         .maybe_end_time(if end_time > 0 { Some(end_time) } else { None })
                         .maybe_location(location_msg)
-                        .maybe_join_link(if join_link.is_empty() {
-                            None
-                        } else {
-                            Some(join_link)
-                        })
+                        .maybe_join_link(if join_link.is_empty() { None } else { Some(join_link) })
                         .maybe_is_scheduled_call(scheduled_call.then_some(true))
                         .maybe_extra_guests_allowed(extra_guests.then_some(true))
                         .build();
@@ -251,10 +236,7 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                             // and editable for the rest of
                             // the session.
                             lock_cache(&ctx.event_secrets).insert(
-                                (
-                                    jid.to_string(),
-                                    created.send_result().message_id.to_string(),
-                                ),
+                                (jid.to_string(), created.send_result().message_id.to_string()),
                                 (
                                     created.creator().to_string(),
                                     created.secret().as_bytes().to_vec(),
@@ -266,29 +248,24 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                             // event send gets, carrying
                             // the secret and creator
                             // the app archives.
-                            ctx.events.emit(BackendEvent::MessageUpsert(
-                                event_creation_upsert(
-                                    &chat_jid,
-                                    &sent_name,
-                                    &sent_description,
-                                    start_time,
-                                    end_time,
-                                    &sent_location,
-                                    &sent_join_link,
-                                    scheduled_call,
-                                    extra_guests,
-                                    created.send_result().message_id.as_ref(),
-                                    created.secret().as_bytes(),
-                                    &created.creator().to_string(),
-                                    unix_now(),
-                                ),
-                            ));
+                            ctx.events.emit(BackendEvent::MessageUpsert(event_creation_upsert(
+                                &chat_jid,
+                                &sent_name,
+                                &sent_description,
+                                start_time,
+                                end_time,
+                                &sent_location,
+                                &sent_join_link,
+                                scheduled_call,
+                                extra_guests,
+                                created.send_result().message_id.as_ref(),
+                                created.secret().as_bytes(),
+                                &created.creator().to_string(),
+                                unix_now(),
+                            )));
                         }
                         Err(e) => ctx.events.emit(BackendEvent::Error {
-                            message: format!(
-                                "Creating the event failed: {}",
-                                error_words(&e)
-                            ),
+                            message: format!("Creating the event failed: {}", error_words(&e)),
                         }),
                     }
                 }
@@ -297,28 +274,17 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                 }),
             }
         }
-        BackendCommand::RegisterEventSecret {
-            chat_jid,
-            message_id,
-            creator_jid,
-            secret,
-        } => {
+        BackendCommand::RegisterEventSecret { chat_jid, message_id, creator_jid, secret } => {
             // The app kept this event's creation secret in
             // its archive from an earlier session; putting
             // it in the session cache makes the event
             // answerable and its incoming responses
             // decryptable again. Silent by contract:
             // nothing answers.
-            lock_cache(&ctx.event_secrets)
-                .insert((chat_jid, message_id), (creator_jid, secret));
+            lock_cache(&ctx.event_secrets).insert((chat_jid, message_id), (creator_jid, secret));
             cap_event_secrets(&ctx.event_secrets);
         }
-        BackendCommand::RespondEvent {
-            chat_jid,
-            message_id,
-            response,
-            extra_guest_count,
-        } => {
+        BackendCommand::RespondEvent { chat_jid, message_id, response, extra_guest_count } => {
             // Answering needs the event's creation secret,
             // cached at creation for own events and on
             // receipt for other people's events, and
@@ -348,7 +314,8 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
             match (cached, chat_jid.parse::<Jid>()) {
                 (Some((creator, secret)), Ok(jid)) => match creator.parse::<Jid>() {
                     Ok(creator_jid) => {
-                        if let Err(e) = ctx.client
+                        if let Err(e) = ctx
+                            .client
                             .events()
                             .respond_raw(
                                 jid,
@@ -437,14 +404,11 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                         whatsapp_rust::MessageSecret::try_from(secret.as_slice()),
                     ) {
                         (Ok((jid, sender, mid)), Ok(creator_jid), Ok(secret)) => {
-                            match whatsapp_rust::MessageRef::new(
-                                &jid,
-                                mid,
-                                sender.as_ref(),
-                                true,
-                            ) {
+                            match whatsapp_rust::MessageRef::new(&jid, mid, sender.as_ref(), true) {
                                 Ok(target) => {
-                                    let mut event = whatsapp_rust::prelude::wa::message::EventMessage::default();
+                                    let mut event =
+                                        whatsapp_rust::prelude::wa::message::EventMessage::default(
+                                        );
                                     event.name = Some(name);
                                     if !description.is_empty() {
                                         event.description = Some(description);
@@ -477,9 +441,8 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                                         whatsapp_rust::prelude::wa::Message::default();
                                     content.event_message =
                                         whatsapp_rust::prelude::MessageField::some(event);
-                                    let request =
-                                        whatsapp_rust::EditRequest::new(target, content)
-                                            .with_secret(&creator_jid, &secret);
+                                    let request = whatsapp_rust::EditRequest::new(target, content)
+                                        .with_secret(&creator_jid, &secret);
                                     if let Err(e) = ctx.client.edit_message(request).await {
                                         fail(format!(
                                             "Editing the event failed: {}",
@@ -494,16 +457,10 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                         }
                         (Err(e), _, _) => fail(e),
                         (_, Err(e), _) => {
-                            fail(format!(
-                                "Invalid event creator address: {}",
-                                error_words(&e)
-                            ));
+                            fail(format!("Invalid event creator address: {}", error_words(&e)));
                         }
                         (_, _, Err(_)) => {
-                            fail(
-                                "The event's archived creation secret is malformed."
-                                    .to_owned(),
-                            );
+                            fail("The event's archived creation secret is malformed.".to_owned());
                         }
                     }
                 }
@@ -535,9 +492,7 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                                 fail(format!("Reaction failed: {}", error_words(&e)));
                             }
                         }
-                        Err(e) => {
-                            fail(format!("Reaction target invalid: {}", error_words(&e)))
-                        }
+                        Err(e) => fail(format!("Reaction target invalid: {}", error_words(&e))),
                     }
                 }
                 Err(e) => fail(format!("Invalid chat address: {}", error_words(&e))),
@@ -653,21 +608,12 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                     message,
                 });
             };
-            match build_message_target(&chat_jid, &message_id, sender_jid.as_ref(), from_me)
-            {
+            match build_message_target(&chat_jid, &message_id, sender_jid.as_ref(), from_me) {
                 Ok((jid, sender, mid)) => {
-                    match whatsapp_rust::MessageRef::new(
-                        &jid,
-                        mid,
-                        sender.as_ref(),
-                        from_me,
-                    ) {
+                    match whatsapp_rust::MessageRef::new(&jid, mid, sender.as_ref(), from_me) {
                         Ok(target) => {
                             if let Err(e) = ctx.client.revoke_message(&target).await {
-                                fail(format!(
-                                    "Deleting for everyone failed: {}",
-                                    error_words(&e)
-                                ));
+                                fail(format!("Deleting for everyone failed: {}", error_words(&e)));
                             }
                         }
                         Err(_) => {
@@ -696,29 +642,17 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                     message,
                 });
             };
-            match build_message_target(&chat_jid, &message_id, sender_jid.as_ref(), from_me)
-            {
+            match build_message_target(&chat_jid, &message_id, sender_jid.as_ref(), from_me) {
                 Ok((jid, sender, mid)) => {
-                    match whatsapp_rust::MessageRef::new(
-                        &jid,
-                        mid,
-                        sender.as_ref(),
-                        from_me,
-                    ) {
+                    match whatsapp_rust::MessageRef::new(&jid, mid, sender.as_ref(), from_me) {
                         Ok(target) => {
-                            if let Err(e) = ctx.client
+                            if let Err(e) = ctx
+                                .client
                                 .chat_actions()
-                                .delete_message_for_me(
-                                    &target,
-                                    delete_media,
-                                    message_timestamp,
-                                )
+                                .delete_message_for_me(&target, delete_media, message_timestamp)
                                 .await
                             {
-                                fail(format!(
-                                    "Deleting the message failed: {}",
-                                    error_words(&e)
-                                ));
+                                fail(format!("Deleting the message failed: {}", error_words(&e)));
                             }
                         }
                         Err(_) => {
@@ -741,21 +675,12 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                     message,
                 });
             };
-            match build_message_target(&chat_jid, &message_id, sender_jid.as_ref(), from_me)
-            {
+            match build_message_target(&chat_jid, &message_id, sender_jid.as_ref(), from_me) {
                 Ok((jid, sender, mid)) => {
-                    match whatsapp_rust::MessageRef::new(
-                        &jid,
-                        mid,
-                        sender.as_ref(),
-                        from_me,
-                    ) {
+                    match whatsapp_rust::MessageRef::new(&jid, mid, sender.as_ref(), from_me) {
                         Ok(target) => {
                             if let Err(e) = ctx.client.keep_message(&target, keep).await {
-                                fail(format!(
-                                    "Keeping the message failed: {}",
-                                    error_words(&e)
-                                ));
+                                fail(format!("Keeping the message failed: {}", error_words(&e)));
                             }
                         }
                         Err(_) => {
@@ -799,7 +724,8 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                             // a forward gets, built
                             // from the send result's
                             // own encoded proto.
-                            let book = ctx.identities
+                            let book = ctx
+                                .identities
                                 .lock()
                                 .unwrap_or_else(|poisoned| poisoned.into_inner());
                             if let Some(msg) = forward_upsert(
@@ -844,15 +770,9 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                     message,
                 });
             };
-            match build_message_target(&chat_jid, &message_id, sender_jid.as_ref(), from_me)
-            {
+            match build_message_target(&chat_jid, &message_id, sender_jid.as_ref(), from_me) {
                 Ok((jid, sender, mid)) => {
-                    match whatsapp_rust::MessageRef::new(
-                        &jid,
-                        mid,
-                        sender.as_ref(),
-                        from_me,
-                    ) {
+                    match whatsapp_rust::MessageRef::new(&jid, mid, sender.as_ref(), from_me) {
                         Ok(target) => {
                             let result = if star {
                                 ctx.client.chat_actions().star_message(&target).await
@@ -871,14 +791,7 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                 Err(e) => fail(e),
             }
         }
-        BackendCommand::PinMessage {
-            chat_jid,
-            message_id,
-            sender_jid,
-            from_me,
-            pin,
-            duration,
-        } => {
+        BackendCommand::PinMessage { chat_jid, message_id, sender_jid, from_me, pin, duration } => {
             // PinFailed, not the generic Error, for the
             // same reason as StarFailed above: only the
             // app can roll the optimistic pin back, and
@@ -890,24 +803,16 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                     message,
                 });
             };
-            match build_message_target(&chat_jid, &message_id, sender_jid.as_ref(), from_me)
-            {
+            match build_message_target(&chat_jid, &message_id, sender_jid.as_ref(), from_me) {
                 Ok((jid, sender, mid)) => {
-                    match whatsapp_rust::MessageRef::new(
-                        &jid,
-                        mid,
-                        sender.as_ref(),
-                        from_me,
-                    ) {
+                    match whatsapp_rust::MessageRef::new(&jid, mid, sender.as_ref(), from_me) {
                         Ok(target) => {
                             let result = if pin {
                                 let duration = match duration {
                                     crate::PinDuration::Hours24 => {
                                         whatsapp_rust::PinDuration::Hours24
                                     }
-                                    crate::PinDuration::Days7 => {
-                                        whatsapp_rust::PinDuration::Days7
-                                    }
+                                    crate::PinDuration::Days7 => whatsapp_rust::PinDuration::Days7,
                                     crate::PinDuration::Days30 => {
                                         whatsapp_rust::PinDuration::Days30
                                     }
@@ -917,10 +822,7 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                                 ctx.client.unpin_message(&target).await
                             };
                             if let Err(e) = result {
-                                fail(format!(
-                                    "Pinning the message failed: {}",
-                                    error_words(&e)
-                                ));
+                                fail(format!("Pinning the message failed: {}", error_words(&e)));
                             }
                         }
                         Err(_) => {
@@ -972,10 +874,8 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
             // confirming ChatCleared sync event lands, so
             // a failure only needs its notice.
             let fail = |message: String| {
-                ctx.events.emit(BackendEvent::ClearChatFailed {
-                    chat_jid: chat_jid.clone(),
-                    message,
-                });
+                ctx.events
+                    .emit(BackendEvent::ClearChatFailed { chat_jid: chat_jid.clone(), message });
             };
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
@@ -986,10 +886,8 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                             whatsapp_rust::StarredMessages::Delete
                         })
                         .with_media(whatsapp_rust::MediaDeletion::Delete);
-                    if let Err(e) = ctx.client
-                        .chat_actions()
-                        .clear_chat_with_options(&jid, options, None)
-                        .await
+                    if let Err(e) =
+                        ctx.client.chat_actions().clear_chat_with_options(&jid, options, None).await
                     {
                         fail(format!("Clearing the chat failed: {}", error_words(&e)));
                     }
@@ -999,16 +897,12 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
         }
         BackendCommand::DeleteChat { chat_jid } => {
             let fail = |message: String| {
-                ctx.events.emit(BackendEvent::DeleteChatFailed {
-                    chat_jid: chat_jid.clone(),
-                    message,
-                });
+                ctx.events
+                    .emit(BackendEvent::DeleteChatFailed { chat_jid: chat_jid.clone(), message });
             };
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
-                    if let Err(e) =
-                        ctx.client.chat_actions().delete_chat(&jid, true, None).await
-                    {
+                    if let Err(e) = ctx.client.chat_actions().delete_chat(&jid, true, None).await {
                         fail(format!("Deleting the chat failed: {}", error_words(&e)));
                     }
                 }
@@ -1017,10 +911,8 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
         }
         BackendCommand::MarkChatUnread { chat_jid } => {
             let fail = |message: String| {
-                ctx.events.emit(BackendEvent::MarkUnreadFailed {
-                    chat_jid: chat_jid.clone(),
-                    message,
-                });
+                ctx.events
+                    .emit(BackendEvent::MarkUnreadFailed { chat_jid: chat_jid.clone(), message });
             };
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
@@ -1038,10 +930,8 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
         }
         BackendCommand::MarkChatRead { chat_jid } => {
             let fail = |message: String| {
-                ctx.events.emit(BackendEvent::MarkReadFailed {
-                    chat_jid: chat_jid.clone(),
-                    message,
-                });
+                ctx.events
+                    .emit(BackendEvent::MarkReadFailed { chat_jid: chat_jid.clone(), message });
             };
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
@@ -1057,12 +947,7 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                 Err(e) => fail(format!("Invalid chat address: {}", error_words(&e))),
             }
         }
-        BackendCommand::ReportSpam {
-            chat_jid,
-            message_id,
-            sender_jid,
-            message_timestamp,
-        } => {
+        BackendCommand::ReportSpam { chat_jid, message_id, sender_jid, message_timestamp } => {
             let fail = |message: String| {
                 ctx.events.emit(BackendEvent::SpamReportFailed { message });
             };
@@ -1082,9 +967,9 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
                         request.from_jid = sender.clone().or_else(|| Some(jid.clone()));
                     }
                     match ctx.client.send_spam_report(request).await {
-                        Ok(_) => ctx.events.emit(BackendEvent::SpamReported {
-                            chat_jid: chat_jid.clone(),
-                        }),
+                        Ok(_) => ctx
+                            .events
+                            .emit(BackendEvent::SpamReported { chat_jid: chat_jid.clone() }),
                         Err(e) => fail(format!("Reporting failed: {}", error_words(&e))),
                     }
                 }
@@ -1093,10 +978,7 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
         }
         BackendCommand::BlockContact { chat_jid, block } => {
             let fail = |message: String| {
-                ctx.events.emit(BackendEvent::BlockFailed {
-                    chat_jid: chat_jid.clone(),
-                    message,
-                });
+                ctx.events.emit(BackendEvent::BlockFailed { chat_jid: chat_jid.clone(), message });
             };
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
@@ -1115,10 +997,7 @@ pub(super) async fn try_handle_messages(ctx: &mut super::SessionCtx<'_>, cmd: Ba
         BackendCommand::SetDefaultDisappearingTimer { duration_secs } => {
             if let Err(e) = ctx.client.set_default_disappearing_mode(duration_secs).await {
                 ctx.events.emit(BackendEvent::Error {
-                    message: format!(
-                        "Setting the default timer failed: {}",
-                        error_words(&e)
-                    ),
+                    message: format!("Setting the default timer failed: {}", error_words(&e)),
                 });
             }
         }

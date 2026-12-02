@@ -3,7 +3,9 @@
 
 use whatsapp_rust::prelude::*;
 
-use crate::{BackendEvent, EventSink, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LivePreview};
+use crate::{
+    BackendEvent, EventSink, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LivePreview,
+};
 
 use super::*;
 
@@ -660,7 +662,11 @@ fn carry_media_extras(msg: &mut LiveMessage, proto: &whatsapp_rust::prelude::wa:
 /// it up as ordinary text. No bracketed placeholder is ever
 /// produced: the old "[non-text message]" literal rendered as a
 /// fake text bubble for every unwrapped media payload.
-pub(in super::super) fn body_for(kind: &LiveMessageKind, view_once: bool, text: Option<&str>) -> String {
+pub(in super::super) fn body_for(
+    kind: &LiveMessageKind,
+    view_once: bool,
+    text: Option<&str>,
+) -> String {
     if let Some(text) = text {
         if !text.is_empty() {
             return text.to_owned();
@@ -729,7 +735,9 @@ pub(in super::super) fn body_for(kind: &LiveMessageKind, view_once: bool, text: 
 /// still carries an unsubstituted parameter marker is not
 /// recovered: showing raw markers would be worse than the
 /// typed label the fallthrough gives it.
-pub(in super::super) fn structured_text(msg: &whatsapp_rust::prelude::wa::Message) -> Option<String> {
+pub(in super::super) fn structured_text(
+    msg: &whatsapp_rust::prelude::wa::Message,
+) -> Option<String> {
     let base = msg.get_base_message();
     let clean = |s: Option<String>| s.filter(|t| !t.trim().is_empty());
     // A channel comment's words live in its inner message
@@ -1522,7 +1530,11 @@ impl EventFields {
     }
 
     /// The fields as an edit report for one message.
-    pub(in super::super) fn into_edited(self, chat_jid: String, message_id: String) -> BackendEvent {
+    pub(in super::super) fn into_edited(
+        self,
+        chat_jid: String,
+        message_id: String,
+    ) -> BackendEvent {
         BackendEvent::EventEdited {
             chat_jid,
             message_id,
@@ -2181,7 +2193,9 @@ fn audio_format_label(mimetype: Option<&str>) -> String {
 /// stanza id + participant + quoted payload. The author crosses
 /// as its JID; the caller resolves it to a display name through
 /// the identity book, like any sender.
-pub(in super::super) fn quoted_context(ctx: &MessageContext) -> Option<(Option<String>, Option<String>)> {
+pub(in super::super) fn quoted_context(
+    ctx: &MessageContext,
+) -> Option<(Option<String>, Option<String>)> {
     let extended = ctx.message.get_base_message().extended_text_message.as_option()?;
     let context = extended.context_info.as_option()?;
     context.stanza_id.as_ref()?;

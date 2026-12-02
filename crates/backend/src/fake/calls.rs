@@ -1,7 +1,6 @@
 //! Fake call simulation: fixtures, the ticker, and command
 //! handlers.
 
-
 use crate::{BackendCommand, BackendEvent, EventSink, LiveMessage};
 
 use super::*;
@@ -9,37 +8,37 @@ use super::*;
 /// One simulated call in the fake's phase machine.
 #[derive(Debug)]
 pub(super) struct FakeCall {
-    pub(super)call_id: String,
-    pub(super)chat_jid: String,
-    pub(super)outgoing: bool,
-    pub(super)video: bool,
-    pub(super)phase: crate::CallPhase,
-    pub(super)seconds: u32,
+    pub(super) call_id: String,
+    pub(super) chat_jid: String,
+    pub(super) outgoing: bool,
+    pub(super) video: bool,
+    pub(super) phase: crate::CallPhase,
+    pub(super) seconds: u32,
     /// Ticks (250 ms) spent in the current phase.
-    pub(super)ticks: u32,
+    pub(super) ticks: u32,
     /// A group or call-link call (its roster is scripted).
-    pub(super)group: bool,
+    pub(super) group: bool,
     /// Joined through a call link.
-    pub(super)link: bool,
+    pub(super) link: bool,
     /// The scripted roster (group and link calls only).
-    pub(super)participants: Vec<FakeParticipant>,
+    pub(super) participants: Vec<FakeParticipant>,
     /// Ticks (250 ms) spent Active; the group script's beats
     /// are scheduled against it.
-    pub(super)active_ticks: u64,
+    pub(super) active_ticks: u64,
     /// Script beats already played (bit flags, see the BEAT_
     /// constants in the ticker).
-    pub(super)beats: u32,
+    pub(super) beats: u32,
     /// The waiting-room guest's JID while they wait (the
     /// waiting-room fixture and hosted link calls).
-    pub(super)waiting: Option<String>,
+    pub(super) waiting: Option<String>,
     /// The waiting room currently requires approval.
-    pub(super)approval: bool,
+    pub(super) approval: bool,
     /// An invited participant and the active-tick at which
     /// they connect.
-    pub(super)pending_invite: Option<(String, u64)>,
+    pub(super) pending_invite: Option<(String, u64)>,
     /// The fixture video stream thread is running for this
     /// call.
-    pub(super)video_stream_started: bool,
+    pub(super) video_stream_started: bool,
 }
 
 /// Emits the call's roster snapshot, the way the real backend
@@ -134,11 +133,11 @@ pub(super) fn fake_video_stream(
 /// the ticker thread.
 #[derive(Debug, Default)]
 pub(crate) struct FakeCallState {
-    pub(super)current: Option<FakeCall>,
+    pub(super) current: Option<FakeCall>,
     /// Total calls started or received (id source).
-    pub(super)counter: u64,
+    pub(super) counter: u64,
     /// Call-log message ids.
-    pub(super)log_counter: u64,
+    pub(super) log_counter: u64,
 }
 
 /// Script beats for group calls, as bit flags on
@@ -356,7 +355,12 @@ pub(super) fn set_participant_state(call: &mut FakeCall, jid: &str, state: &str)
 
 /// Emits the Ended transition plus the call-log entry in the
 /// chat, the way a real call leaves a line in the transcript.
-pub(super) fn emit_call_end(events: &EventSink, state: &mut FakeCallState, call: &FakeCall, reason: &str) {
+pub(super) fn emit_call_end(
+    events: &EventSink,
+    state: &mut FakeCallState,
+    call: &FakeCall,
+    reason: &str,
+) {
     events.emit(BackendEvent::CallChanged {
         call_id: call.call_id.clone(),
         chat_jid: call.chat_jid.clone(),
@@ -392,7 +396,10 @@ pub(super) fn emit_call_end(events: &EventSink, state: &mut FakeCallState, call:
     events.emit(BackendEvent::MessageUpsert(msg));
 }
 
-pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_calls(
+    ctx: &mut FakeCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::StartCall { chat_jid, video } => {
             if let Some(log) = &ctx.command_log {
@@ -439,8 +446,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
             } else {
                 state.counter += 1;
                 let call_id = format!("fake-call-{}", state.counter);
-                let mut call =
-                    FakeCall::plain(call_id.clone(), chat_jid.clone(), true, video);
+                let mut call = FakeCall::plain(call_id.clone(), chat_jid.clone(), true, video);
                 call.group = true;
                 call.participants = scripted_group_participants();
                 state.current = Some(call);
@@ -534,8 +540,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                         reason: Some("Joining the call failed: connection lost".to_owned()),
                     });
                 } else {
-                    let mut call =
-                        FakeCall::plain(call_id.clone(), String::new(), true, video);
+                    let mut call = FakeCall::plain(call_id.clone(), String::new(), true, video);
                     call.group = true;
                     call.link = true;
                     call.phase = crate::CallPhase::Connecting;
@@ -765,10 +770,7 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                         let users: Vec<crate::CallWaitingUser> = call
                             .waiting
                             .iter()
-                            .map(|jid| crate::CallWaitingUser {
-                                jid: jid.clone(),
-                                phone: None,
-                            })
+                            .map(|jid| crate::CallWaitingUser { jid: jid.clone(), phone: None })
                             .collect();
                         ctx.events.emit(BackendEvent::CallWaitingRoom {
                             is_admin: true,
@@ -838,17 +840,16 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                 ctx.call_state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             match state.current.take() {
                 Some(call) => {
-                    let reason = if call.phase == crate::CallPhase::Ringing && call.outgoing
-                    {
+                    let reason = if call.phase == crate::CallPhase::Ringing && call.outgoing {
                         "No answer"
                     } else {
                         "Call ended"
                     };
                     emit_call_end(&ctx.events, &mut state, &call, reason);
                 }
-                None => ctx.events.emit(BackendEvent::Error {
-                    message: "No call is in progress.".to_owned(),
-                }),
+                None => ctx
+                    .events
+                    .emit(BackendEvent::Error { message: "No call is in progress.".to_owned() }),
             }
         }
         BackendCommand::SetCallMuted { muted } => {
@@ -871,10 +872,8 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                         message: "No call is in progress.".to_owned(),
                     });
                 } else {
-                    ctx.events.emit(BackendEvent::CallAudioState {
-                        muted: Some(muted),
-                        speaker: None,
-                    });
+                    ctx.events
+                        .emit(BackendEvent::CallAudioState { muted: Some(muted), speaker: None });
                 }
             }
         }
@@ -898,10 +897,8 @@ pub(super) fn try_handle_calls(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Re
                         message: "No call is in progress.".to_owned(),
                     });
                 } else {
-                    ctx.events.emit(BackendEvent::CallAudioState {
-                        muted: None,
-                        speaker: Some(speaker),
-                    });
+                    ctx.events
+                        .emit(BackendEvent::CallAudioState { muted: None, speaker: Some(speaker) });
                 }
             }
         }

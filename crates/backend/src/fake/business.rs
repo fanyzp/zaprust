@@ -1,6 +1,5 @@
 //! Fake business fixtures and command handlers.
 
-
 use crate::{BackendCommand, BackendEvent, LiveMessage};
 
 use super::*;
@@ -83,7 +82,9 @@ pub(super) fn fixture_product(
 
 /// One page of the scripted catalog: three products and a
 /// cursor, then two more and the end.
-pub(super) fn fixture_catalog_page(after: Option<&str>) -> (Vec<crate::LiveProduct>, Option<String>) {
+pub(super) fn fixture_catalog_page(
+    after: Option<&str>,
+) -> (Vec<crate::LiveProduct>, Option<String>) {
     match after {
         None => (
             vec![
@@ -259,14 +260,16 @@ pub(super) fn merge_business_update(
     }
 }
 
-pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_business(
+    ctx: &mut FakeCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::FetchBusinessProfile { chat_jid } => {
             if take_failure(&mut ctx.fail_next, "FetchBusinessProfile") {
                 ctx.events.emit(BackendEvent::BusinessProfileFetchFailed {
                     chat_jid,
-                    message: "Could not load the business profile: connection lost"
-                        .to_owned(),
+                    message: "Could not load the business profile: connection lost".to_owned(),
                 });
             } else {
                 let profile = if business_fixture_enabled() && chat_jid == FAKE_BIZ_JID {
@@ -285,11 +288,7 @@ pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 });
             } else if business_fixture_enabled() && chat_jid == FAKE_BIZ_JID {
                 let (products, after_cursor) = fixture_catalog_page(after.as_deref());
-                ctx.events.emit(BackendEvent::CatalogFetched {
-                    chat_jid,
-                    products,
-                    after_cursor,
-                });
+                ctx.events.emit(BackendEvent::CatalogFetched { chat_jid, products, after_cursor });
             } else {
                 ctx.events.emit(BackendEvent::CatalogFetched {
                     chat_jid,
@@ -305,8 +304,7 @@ pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     message: "Could not load the collections: connection lost".to_owned(),
                 });
             } else {
-                let collections = if business_fixture_enabled() && chat_jid == FAKE_BIZ_JID
-                {
+                let collections = if business_fixture_enabled() && chat_jid == FAKE_BIZ_JID {
                     fixture_collections()
                 } else {
                     Vec::new()
@@ -349,8 +347,7 @@ pub(super) fn try_handle_business(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
         BackendCommand::FetchOwnBusinessProfile => {
             if take_failure(&mut ctx.fail_next, "FetchOwnBusinessProfile") {
                 ctx.events.emit(BackendEvent::OwnBusinessProfileFetchFailed {
-                    message: "Could not load the business profile: connection lost"
-                        .to_owned(),
+                    message: "Could not load the business profile: connection lost".to_owned(),
                 });
             } else {
                 ctx.events.emit(BackendEvent::OwnBusinessProfileFetched {

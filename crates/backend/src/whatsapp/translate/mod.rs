@@ -10,15 +10,14 @@ mod messages;
 mod profile;
 
 use calls::call_record_of;
-use messages::{now_millis, translate_history_conversation};
 pub(super) use groups::participant_name;
 pub(super) use messages::*;
+use messages::{now_millis, translate_history_conversation};
 pub(super) use profile::*;
 
 use crate::{BackendEvent, EventSink, LiveChatKind, ReceiptKind};
 
 use whatsapp_rust::wacore::types::events::Event;
-
 
 /// Chats whose titles translation could not resolve, reported
 /// so the session can heal them from the client's own stores:
@@ -1126,29 +1125,32 @@ impl IdentityBook {
 }
 
 #[cfg(test)]
-#[path = "tests/mute_action_tests.rs"]
-mod mute_action_tests;
-#[cfg(test)]
-#[path = "tests/pin_archive_action_tests.rs"]
-mod pin_archive_action_tests;
-#[cfg(test)]
-#[path = "tests/star_mark_read_action_tests.rs"]
-mod star_mark_read_action_tests;
-#[cfg(test)]
 #[path = "tests/clear_chat_action_tests.rs"]
 mod clear_chat_action_tests;
+#[cfg(test)]
+#[path = "tests/creation_upsert_tests.rs"]
+mod creation_upsert_tests;
 #[cfg(test)]
 #[path = "tests/embedded_link_preview_tests.rs"]
 mod embedded_link_preview_tests;
 #[cfg(test)]
+#[path = "tests/live_pairing_fix_tests.rs"]
+mod live_pairing_fix_tests;
+#[cfg(test)]
+#[path = "tests/mute_action_tests.rs"]
+mod mute_action_tests;
+#[cfg(test)]
+#[path = "tests/mute_until_tests.rs"]
+mod mute_until_tests;
+#[cfg(test)]
+#[path = "tests/pin_archive_action_tests.rs"]
+mod pin_archive_action_tests;
+#[cfg(test)]
+#[path = "tests/presence_translate_tests.rs"]
+mod presence_translate_tests;
+#[cfg(test)]
 #[path = "tests/qr_expiry_translate_tests.rs"]
 mod qr_expiry_translate_tests;
-#[cfg(test)]
-#[path = "tests/sticker_sync_translate_tests.rs"]
-mod sticker_sync_translate_tests;
-#[cfg(test)]
-#[path = "tests/status_mute_translate_tests.rs"]
-mod status_mute_translate_tests;
 #[cfg(test)]
 #[path = "tests/receipt_translate_tests.rs"]
 mod receipt_translate_tests;
@@ -1156,14 +1158,11 @@ mod receipt_translate_tests;
 #[path = "tests/saved_contacts_translate_tests.rs"]
 mod saved_contacts_translate_tests;
 #[cfg(test)]
-#[path = "tests/presence_translate_tests.rs"]
-mod presence_translate_tests;
+#[path = "tests/star_mark_read_action_tests.rs"]
+mod star_mark_read_action_tests;
 #[cfg(test)]
-#[path = "tests/live_pairing_fix_tests.rs"]
-mod live_pairing_fix_tests;
+#[path = "tests/status_mute_translate_tests.rs"]
+mod status_mute_translate_tests;
 #[cfg(test)]
-#[path = "tests/mute_until_tests.rs"]
-mod mute_until_tests;
-#[cfg(test)]
-#[path = "tests/creation_upsert_tests.rs"]
-mod creation_upsert_tests;
+#[path = "tests/sticker_sync_translate_tests.rs"]
+mod sticker_sync_translate_tests;

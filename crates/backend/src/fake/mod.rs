@@ -61,7 +61,10 @@ use std::sync::mpsc::Receiver;
 
 use std::time::Duration;
 
-use crate::{Backend, BackendCommand, BackendConfig, BackendEvent, EventSink, LiveChannel, LiveChat, LiveMessage, OwnProfile};
+use crate::{
+    Backend, BackendCommand, BackendConfig, BackendEvent, EventSink, LiveChannel, LiveChat,
+    LiveMessage, OwnProfile,
+};
 
 /// The payload the fake backend asks the UI to render as a QR code.
 /// Obviously not a real linking payload.
@@ -460,16 +463,14 @@ impl Backend for FakeBackend {
         // Reports to admins per group, seeded with one
         // report of a scripted group message so the admin view
         // has content before anything is reported in the demo.
-        let reported_state: std::collections::HashMap<
-            String,
-            Vec<crate::ReportedMessageEntry>,
-        > = std::collections::HashMap::from([(
-            FAKE_GROUP_JID.to_owned(),
-            vec![crate::ReportedMessageEntry {
-                message_id: "fake-carousel-1".to_owned(),
-                reporters: vec!["Emma Wilson".to_owned()],
-            }],
-        )]);
+        let reported_state: std::collections::HashMap<String, Vec<crate::ReportedMessageEntry>> =
+            std::collections::HashMap::from([(
+                FAKE_GROUP_JID.to_owned(),
+                vec![crate::ReportedMessageEntry {
+                    message_id: "fake-carousel-1".to_owned(),
+                    reporters: vec!["Emma Wilson".to_owned()],
+                }],
+            )]);
         // The scripted account's own member label per group,
         // set through SetOwnMemberLabel.
         let own_label_state: std::collections::HashMap<String, String> =

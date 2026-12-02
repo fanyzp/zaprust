@@ -1,6 +1,5 @@
 //! Fake profile and privacy fixtures and command handlers.
 
-
 use crate::{BackendCommand, BackendEvent, LiveChatKind, OwnProfile};
 
 use super::*;
@@ -44,7 +43,10 @@ pub(super) fn baseline_own_profile() -> OwnProfile {
     }
 }
 
-pub(super) fn try_handle_profile(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_profile(
+    ctx: &mut FakeCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::SetPrivacy { category, value } => {
             if let Some(log) = &ctx.command_log {
@@ -81,9 +83,7 @@ pub(super) fn try_handle_profile(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> 
                 }
                 if let Some(photo) = &photo {
                     match photo {
-                        Some(bytes) => {
-                            log.push(format!("profile:photo=set:{}", bytes.len()))
-                        }
+                        Some(bytes) => log.push(format!("profile:photo=set:{}", bytes.len())),
                         None => log.push("profile:photo=remove".to_owned()),
                     }
                 }
@@ -146,8 +146,7 @@ pub(super) fn try_handle_profile(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> 
                  Out on the water most weekends."
                     .to_owned()
             } else if chat_jid == FAKE_MALVO_JID {
-                "I help people with problems. Risk, insurance, that sort of thing."
-                    .to_owned()
+                "I help people with problems. Risk, insurance, that sort of thing.".to_owned()
             } else if known_dm {
                 "Available (test contact)".to_owned()
             } else {

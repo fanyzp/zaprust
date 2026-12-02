@@ -1854,7 +1854,10 @@ pub(super) fn emit_linked_script(
     events.emit(BackendEvent::TypingReceived { chat_jid: FAKE_DM_JID.to_owned(), typing: true });
 }
 
-pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_messages(
+    ctx: &mut FakeCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::WarmChatCache { .. } => {
             // No-op: the fake holds no send caches to
@@ -1869,14 +1872,8 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             // ID, so the app's binding path is the real one.
             let id = send_id.unwrap_or_else(|| format!("fake-sent-{}", ctx.sent_counter));
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
-            let mut echo = LiveMessage::text(
-                id.clone(),
-                chat_jid.clone(),
-                None,
-                body.clone(),
-                ts,
-                true,
-            );
+            let mut echo =
+                LiveMessage::text(id.clone(), chat_jid.clone(), None, body.clone(), ts, true);
             if ephemeral_secs > 0 {
                 echo.expires_at = ts + i64::from(ephemeral_secs);
             }
@@ -1929,8 +1926,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("interactive_response:{chat_jid}:{choice_text}"));
             }
-            let send_id =
-                send_id.unwrap_or_else(|| format!("fake-sent-{}", ctx.sent_counter + 1));
+            let send_id = send_id.unwrap_or_else(|| format!("fake-sent-{}", ctx.sent_counter + 1));
             if take_failure(&mut ctx.fail_next, "SendInteractiveResponse") {
                 // The real backend answers a failed send
                 // with the structured event, never a
@@ -1947,14 +1943,8 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 ctx.sent_counter += 1;
                 let id = send_id;
                 let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
-                let echo = LiveMessage::text(
-                    id.clone(),
-                    chat_jid.clone(),
-                    None,
-                    choice_text,
-                    ts,
-                    true,
-                );
+                let echo =
+                    LiveMessage::text(id.clone(), chat_jid.clone(), None, choice_text, ts, true);
                 ctx.events.emit(BackendEvent::MessageSent {
                     chat_jid: chat_jid.clone(),
                     message_id: id.clone(),
@@ -1973,8 +1963,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             if take_failure(&mut ctx.fail_next, "SetDisappearingTimer") {
                 ctx.events.emit(BackendEvent::DisappearingTimerFailed {
                     chat_jid,
-                    message: "Changing disappearing messages failed: connection lost"
-                        .to_owned(),
+                    message: "Changing disappearing messages failed: connection lost".to_owned(),
                 });
             } else {
                 if let Some(chat) = ctx.chat_state.get_mut(&chat_jid) {
@@ -2024,8 +2013,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             } else {
                 label.to_owned()
             };
-            let mut msg =
-                LiveMessage::text(id.clone(), chat_jid.clone(), None, body, ts, true);
+            let mut msg = LiveMessage::text(id.clone(), chat_jid.clone(), None, body, ts, true);
             if ephemeral_secs > 0 {
                 msg.expires_at = ts + i64::from(ephemeral_secs);
             }
@@ -2070,8 +2058,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             let id = send_id.unwrap_or_else(|| format!("fake-location-{}", ctx.sent_counter));
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
             let label = if name.is_empty() { "Location".to_owned() } else { name.clone() };
-            let mut msg =
-                LiveMessage::text(id.clone(), chat_jid.clone(), None, label, ts, true);
+            let mut msg = LiveMessage::text(id.clone(), chat_jid.clone(), None, label, ts, true);
             if ephemeral_secs > 0 {
                 msg.expires_at = ts + i64::from(ephemeral_secs);
             }
@@ -2140,12 +2127,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .push(format!("event_secret_registration:{chat_jid}:{message_id}"));
             }
         }
-        BackendCommand::RespondEvent {
-            chat_jid,
-            message_id,
-            response,
-            extra_guest_count,
-        } => {
+        BackendCommand::RespondEvent { chat_jid, message_id, response, extra_guest_count } => {
             // The contract matches the real backend: an
             // answer is answered by an EventResponse event
             // carrying my new current answer (last-response-
@@ -2177,8 +2159,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 ctx.events.emit(BackendEvent::EventRespondFailed {
                     chat_jid,
                     message_id,
-                    message: "Answering failed: that event is not part of this chat."
-                        .to_owned(),
+                    message: "Answering failed: that event is not part of this chat.".to_owned(),
                 });
             }
         }
@@ -2248,9 +2229,8 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 ctx.events.emit(BackendEvent::EventEditFailed {
                     chat_jid,
                     message_id,
-                    message:
-                        "Editing the event failed: that event is not part of this chat."
-                            .to_owned(),
+                    message: "Editing the event failed: that event is not part of this chat."
+                        .to_owned(),
                 });
             }
         }
@@ -2326,7 +2306,8 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             // and channels have no presence to report.
             if subscribed {
                 let online = chat_jid == FAKE_DM_JID
-                    || ctx.chat_state
+                    || ctx
+                        .chat_state
                         .get(&chat_jid)
                         .is_some_and(|c| c.kind == LiveChatKind::Dm && c.unread == 0);
                 let is_dm =
@@ -2409,9 +2390,8 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     message: "Clearing the chat failed: connection lost".to_owned(),
                 });
             } else {
-                ctx.message_state.retain(|(chat, _), msg| {
-                    *chat != chat_jid || (keep_starred && msg.starred)
-                });
+                ctx.message_state
+                    .retain(|(chat, _), msg| *chat != chat_jid || (keep_starred && msg.starred));
                 ctx.events.emit(BackendEvent::ChatCleared {
                     chat_jid,
                     delete_starred: !keep_starred,
@@ -2445,8 +2425,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             if take_failure(&mut ctx.fail_next, "MarkChatUnread") {
                 ctx.events.emit(BackendEvent::MarkUnreadFailed {
                     chat_jid,
-                    message: "Marking the chat as unread failed: connection lost"
-                        .to_owned(),
+                    message: "Marking the chat as unread failed: connection lost".to_owned(),
                 });
             } else if let Some(chat) = ctx.chat_state.get_mut(&chat_jid) {
                 chat.unread = chat.unread.max(1);
@@ -2488,10 +2467,8 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 echo.expires_at = ts + i64::from(ephemeral_secs);
             }
             ctx.message_state.insert((chat_jid.clone(), id.clone()), echo.clone());
-            ctx.events.emit(BackendEvent::MessageSent {
-                chat_jid: chat_jid.clone(),
-                message_id: id,
-            });
+            ctx.events
+                .emit(BackendEvent::MessageSent { chat_jid: chat_jid.clone(), message_id: id });
             ctx.events.emit(BackendEvent::MessageUpsert(echo));
         }
         BackendCommand::ReportSpam { chat_jid, message_id, .. } => {
@@ -2514,7 +2491,8 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("forward:{from_chat_jid}:{message_id}->{to_chat_jid}"));
             }
-            let source = ctx.message_state
+            let source = ctx
+                .message_state
                 .get(&(from_chat_jid.clone(), message_id.clone()))
                 .cloned()
                 .or_else(|| ctx.polls.values().find(|m| m.id == message_id).cloned());
@@ -2529,10 +2507,8 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     msg.from_me = true;
                     msg.sender = None;
                     msg.forwarded = true;
-                    msg.timestamp =
-                        1_700_000_400 + i64::try_from(ctx.sent_counter).unwrap_or(0);
-                    ctx.message_state
-                        .insert((msg.chat_jid.clone(), msg.id.clone()), msg.clone());
+                    msg.timestamp = 1_700_000_400 + i64::try_from(ctx.sent_counter).unwrap_or(0);
+                    ctx.message_state.insert((msg.chat_jid.clone(), msg.id.clone()), msg.clone());
                     ctx.events.emit(BackendEvent::MessageUpsert(msg));
                 }
                 None => ctx.events.emit(BackendEvent::Error {
@@ -2554,7 +2530,8 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 });
             } else {
                 let key = (chat_jid.clone(), message_id.clone());
-                let entry = ctx.message_state
+                let entry = ctx
+                    .message_state
                     .get(&key)
                     .cloned()
                     .or_else(|| ctx.polls.values().find(|m| m.id == message_id).cloned());
@@ -2568,11 +2545,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 }
                 // The server echo, as app-state sync
                 // delivers it from a real session.
-                ctx.events.emit(BackendEvent::StarChanged {
-                    chat_jid,
-                    message_id,
-                    starred: star,
-                });
+                ctx.events.emit(BackendEvent::StarChanged { chat_jid, message_id, starred: star });
             }
         }
         BackendCommand::PinMessage { chat_jid, message_id, pin, .. } => {
@@ -2722,7 +2695,8 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 // answers. A view-once message refuses,
                 // as the real one does; an unknown
                 // message keeps the honest demo error.
-                let scripted = ctx.message_state
+                let scripted = ctx
+                    .message_state
                     .get(&(chat_jid.clone(), message_id.clone()))
                     .map(|m| (m.kind.clone(), m.view_once))
                     .or_else(|| {
@@ -2819,7 +2793,8 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     message_id,
                     message: "That media is not available in the demo.".to_owned(),
                 });
-            } else if ctx.message_state
+            } else if ctx
+                .message_state
                 .get(&(chat_jid.clone(), message_id.clone()))
                 .is_some_and(|m| m.view_once)
             {
@@ -2832,8 +2807,8 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 let dir = ctx.config.data_dir.join("video-cache");
                 let stem = crate::downloaded_media_stem(&chat_jid, &message_id);
                 let path = dir.join(format!("{stem}.mp4"));
-                let saved = std::fs::create_dir_all(&dir)
-                    .and_then(|()| std::fs::write(&path, FIXTURE_MP4));
+                let saved =
+                    std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, FIXTURE_MP4));
                 match saved {
                     Ok(()) => ctx.events.emit(BackendEvent::VideoReady {
                         chat_jid,

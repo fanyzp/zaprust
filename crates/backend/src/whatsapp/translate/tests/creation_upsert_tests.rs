@@ -22,8 +22,7 @@ fn poll_creation_upsert_carries_the_contract_fields() {
     assert!(msg.from_me && !msg.from_history);
     assert_eq!(msg.timestamp, NOW);
     assert_eq!(msg.delivery, Some(DeliveryState::Sent));
-    let LiveMessageKind::Poll { question, options, multiple, my_votes, correct } = &msg.kind
-    else {
+    let LiveMessageKind::Poll { question, options, multiple, my_votes, correct } = &msg.kind else {
         panic!("a poll kind: {:?}", msg.kind);
     };
     assert_eq!(question, "Lunch?");

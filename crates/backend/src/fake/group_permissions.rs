@@ -1,13 +1,13 @@
 //! Fake group permission command handlers.
 
-
 use crate::{BackendCommand, BackendEvent};
 
 use super::*;
 
-
-
-pub(super) fn try_handle_group_permissions(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Result<ArmFlow, BackendCommand> {
+pub(super) fn try_handle_group_permissions(
+    ctx: &mut FakeCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<ArmFlow, BackendCommand> {
     match cmd {
         BackendCommand::SetGroupAnnounce { chat_jid, announce } => {
             if let Some(log) = &ctx.command_log {
@@ -46,9 +46,9 @@ pub(super) fn try_handle_group_permissions(ctx: &mut FakeCtx<'_>, cmd: BackendCo
         }
         BackendCommand::ReviewJoinRequest { chat_jid, participant, approve } => {
             if let Some(log) = &ctx.command_log {
-                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(
-                    format!("review_join_request:{chat_jid}:{participant}:{approve}"),
-                );
+                log.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(format!("review_join_request:{chat_jid}:{participant}:{approve}"));
             }
             let mut approved_name = None;
             if let Some(list) = ctx.join_request_state.get_mut(&chat_jid) {

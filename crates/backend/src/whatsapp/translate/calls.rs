@@ -1,8 +1,5 @@
 //! Call translation: library call events become call records.
 
-
-
-
 /// Builds the app's call record from one wire call-log record
 /// (the pairing-time history and app-state mutations share the
 /// record shape). Direction comes from the event's own creator

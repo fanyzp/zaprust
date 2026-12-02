@@ -42,10 +42,6 @@ fn presence_unavailable_carries_the_last_seen_instant() {
     translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
     assert!(matches!(
         rx.try_recv(),
-        Ok(BackendEvent::PresenceReceived {
-            online: false,
-            last_seen: Some(1_700_000_000),
-            ..
-        })
+        Ok(BackendEvent::PresenceReceived { online: false, last_seen: Some(1_700_000_000), .. })
     ));
 }

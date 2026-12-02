@@ -1,10 +1,9 @@
 //! Community session operations.
 
-
 use whatsapp_rust::prelude::*;
 
-use crate::{BackendCommand, BackendEvent, LiveChat, LiveChatKind, ParticipantOp};
 use super::util::error_words;
+use crate::{BackendCommand, BackendEvent, LiveChat, LiveChatKind, ParticipantOp};
 
 #[cfg(feature = "calls")]
 use super::util::{error_words, parse_address, unix_now};
@@ -29,7 +28,10 @@ pub(super) async fn emit_community_structure(
     }
 }
 
-pub(super) async fn try_handle_community(ctx: &mut super::session::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
+pub(super) async fn try_handle_community(
+    ctx: &mut super::session::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
     match cmd {
         BackendCommand::CreateCommunity { name } => {
             match whatsapp_rust::CreateCommunityOptions::new(name.clone()) {
@@ -41,10 +43,7 @@ pub(super) async fn try_handle_community(ctx: &mut super::session::SessionCtx<'_
                         });
                     }
                     Err(e) => ctx.events.emit(BackendEvent::Error {
-                        message: format!(
-                            "Creating the community failed: {}",
-                            error_words(&e)
-                        ),
+                        message: format!("Creating the community failed: {}", error_words(&e)),
                     }),
                 },
                 Err(e) => ctx.events.emit(BackendEvent::Error {
@@ -55,10 +54,7 @@ pub(super) async fn try_handle_community(ctx: &mut super::session::SessionCtx<'_
         BackendCommand::LinkCommunityGroups { community_jid, group_jids } => {
             let parsed = (
                 community_jid.parse::<Jid>(),
-                group_jids
-                    .iter()
-                    .map(|g| g.parse::<Jid>())
-                    .collect::<Result<Vec<Jid>, _>>(),
+                group_jids.iter().map(|g| g.parse::<Jid>()).collect::<Result<Vec<Jid>, _>>(),
             );
             match parsed {
                 (Ok(parent), Ok(groups)) => {
@@ -80,10 +76,7 @@ pub(super) async fn try_handle_community(ctx: &mut super::session::SessionCtx<'_
                             }
                         }
                         Err(e) => ctx.events.emit(BackendEvent::Error {
-                            message: format!(
-                                "Linking the group failed: {}",
-                                error_words(&e)
-                            ),
+                            message: format!("Linking the group failed: {}", error_words(&e)),
                         }),
                     }
                 }
@@ -95,21 +88,14 @@ pub(super) async fn try_handle_community(ctx: &mut super::session::SessionCtx<'_
         BackendCommand::UnlinkCommunityGroups { community_jid, group_jids } => {
             let parsed = (
                 community_jid.parse::<Jid>(),
-                group_jids
-                    .iter()
-                    .map(|g| g.parse::<Jid>())
-                    .collect::<Result<Vec<Jid>, _>>(),
+                group_jids.iter().map(|g| g.parse::<Jid>()).collect::<Result<Vec<Jid>, _>>(),
             );
             match parsed {
                 (Ok(parent), Ok(groups)) => {
-                    match ctx.client.community().unlink_subgroups(parent, &groups, false).await
-                    {
+                    match ctx.client.community().unlink_subgroups(parent, &groups, false).await {
                         Ok(result) => {
-                            let unlinked: Vec<String> = result
-                                .unlinked_jids
-                                .iter()
-                                .map(|j| j.to_string())
-                                .collect();
+                            let unlinked: Vec<String> =
+                                result.unlinked_jids.iter().map(|j| j.to_string()).collect();
                             ctx.events.emit(BackendEvent::CommunityGroupsUnlinked {
                                 community_jid: community_jid.clone(),
                                 unlinked: unlinked.clone(),
@@ -124,10 +110,7 @@ pub(super) async fn try_handle_community(ctx: &mut super::session::SessionCtx<'_
                             }
                         }
                         Err(e) => ctx.events.emit(BackendEvent::Error {
-                            message: format!(
-                                "Unlinking the group failed: {}",
-                                error_words(&e)
-                            ),
+                            message: format!("Unlinking the group failed: {}", error_words(&e)),
                         }),
                     }
                 }
@@ -139,11 +122,7 @@ pub(super) async fn try_handle_community(ctx: &mut super::session::SessionCtx<'_
         BackendCommand::CreateCommunitySubgroup { community_jid, name } => {
             match community_jid.parse::<Jid>() {
                 Ok(parent) => {
-                    match ctx.client
-                        .community()
-                        .create_subgroup(name.clone(), &[], parent)
-                        .await
-                    {
+                    match ctx.client.community().create_subgroup(name.clone(), &[], parent).await {
                         Ok(result) => {
                             let meta = result.metadata;
                             ctx.events.emit(BackendEvent::CommunitySubgroupCreated {
@@ -170,10 +149,7 @@ pub(super) async fn try_handle_community(ctx: &mut super::session::SessionCtx<'_
                             });
                         }
                         Err(e) => ctx.events.emit(BackendEvent::Error {
-                            message: format!(
-                                "Creating the subgroup failed: {}",
-                                error_words(&e)
-                            ),
+                            message: format!("Creating the subgroup failed: {}", error_words(&e)),
                         }),
                     }
                 }
@@ -185,10 +161,7 @@ pub(super) async fn try_handle_community(ctx: &mut super::session::SessionCtx<'_
         BackendCommand::RemoveCommunityParticipants { community_jid, participants } => {
             let parsed = (
                 community_jid.parse::<Jid>(),
-                participants
-                    .iter()
-                    .map(|p| parse_address(p))
-                    .collect::<Result<Vec<Jid>, String>>(),
+                participants.iter().map(|p| parse_address(p)).collect::<Result<Vec<Jid>, String>>(),
             );
             match parsed {
                 (Ok(parent), Ok(parts)) => {
@@ -224,10 +197,7 @@ pub(super) async fn try_handle_community(ctx: &mut super::session::SessionCtx<'_
                             emit_group_members(&ctx.client, &ctx.events, &community_jid).await;
                         }
                         Err(e) => ctx.events.emit(BackendEvent::Error {
-                            message: format!(
-                                "Removing the member failed: {}",
-                                error_words(&e)
-                            ),
+                            message: format!("Removing the member failed: {}", error_words(&e)),
                         }),
                     }
                 }
@@ -246,10 +216,7 @@ pub(super) async fn try_handle_community(ctx: &mut super::session::SessionCtx<'_
                         });
                     }
                     Err(e) => ctx.events.emit(BackendEvent::Error {
-                        message: format!(
-                            "Deactivating the community failed: {}",
-                            error_words(&e)
-                        ),
+                        message: format!("Deactivating the community failed: {}", error_words(&e)),
                     }),
                 },
                 Err(e) => ctx.events.emit(BackendEvent::Error {

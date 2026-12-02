@@ -1,7 +1,6 @@
 //! Privacy session operations: the privacy state map and
 //! exception lists.
 
-
 use whatsapp_rust::prelude::*;
 
 use crate::{BackendCommand, BackendEvent, EventSink};
@@ -103,7 +102,10 @@ pub(super) async fn disallowed_entry(
     Some(whatsapp_rust::privacy_settings::DisallowedListUserEntry { action, jid: lid_jid, pn_jid })
 }
 
-pub(super) async fn try_handle_privacy(ctx: &mut super::session::SessionCtx<'_>, cmd: BackendCommand) -> Result<(), BackendCommand> {
+pub(super) async fn try_handle_privacy(
+    ctx: &mut super::session::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
     match cmd {
         BackendCommand::SetPrivacy { category, value } => {
             use whatsapp_rust::privacy_settings::{PrivacyCategory, PrivacyValue};
@@ -163,10 +165,7 @@ pub(super) async fn try_handle_privacy(ctx: &mut super::session::SessionCtx<'_>,
                         }
                         Err(e) => {
                             ctx.events.emit(BackendEvent::Error {
-                                message: format!(
-                                    "Privacy change failed: {}",
-                                    error_words(&e)
-                                ),
+                                message: format!("Privacy change failed: {}", error_words(&e)),
                             });
                             // Re-assert the account's actual
                             // settings after the failure: the
@@ -219,21 +218,15 @@ pub(super) async fn try_handle_privacy(ctx: &mut super::session::SessionCtx<'_>,
                     let mut users = Vec::new();
                     let mut unaddressable: Option<String> = None;
                     for jid in desired.iter().filter(|j| !known.contains(j)) {
-                        match disallowed_entry(&ctx.client, jid, DisallowedListAction::Add)
-                            .await
-                        {
+                        match disallowed_entry(&ctx.client, jid, DisallowedListAction::Add).await {
                             Some(entry) => users.push(entry),
                             None => unaddressable = Some(jid.clone()),
                         }
                     }
                     if unaddressable.is_none() {
                         for jid in known.iter().filter(|j| !desired.contains(j)) {
-                            match disallowed_entry(
-                                &ctx.client,
-                                jid,
-                                DisallowedListAction::Remove,
-                            )
-                            .await
+                            match disallowed_entry(&ctx.client, jid, DisallowedListAction::Remove)
+                                .await
                             {
                                 Some(entry) => users.push(entry),
                                 None => unaddressable = Some(jid.clone()),
@@ -247,9 +240,9 @@ pub(super) async fn try_handle_privacy(ctx: &mut super::session::SessionCtx<'_>,
                             ),
                         }),
                         None => {
-                            let update =
-                                DisallowedListUpdate { dhash, users };
-                            match ctx.client
+                            let update = DisallowedListUpdate { dhash, users };
+                            match ctx
+                                .client
                                 .set_privacy_disallowed_list(parsed_category, update)
                                 .await
                             {
@@ -258,12 +251,9 @@ pub(super) async fn try_handle_privacy(ctx: &mut super::session::SessionCtx<'_>,
                                         category.clone(),
                                         (resp.dhash.unwrap_or_default(), desired),
                                     );
-                                    if let Ok(resp) =
-                                        ctx.client.fetch_privacy_settings().await
-                                    {
-                                        ctx.events.emit(BackendEvent::PrivacyState(
-                                            privacy_map(&resp),
-                                        ));
+                                    if let Ok(resp) = ctx.client.fetch_privacy_settings().await {
+                                        ctx.events
+                                            .emit(BackendEvent::PrivacyState(privacy_map(&resp)));
                                     }
                                 }
                                 Err(e) => {
@@ -273,12 +263,9 @@ pub(super) async fn try_handle_privacy(ctx: &mut super::session::SessionCtx<'_>,
                                             error_words(&e)
                                         ),
                                     });
-                                    if let Ok(resp) =
-                                        ctx.client.fetch_privacy_settings().await
-                                    {
-                                        ctx.events.emit(BackendEvent::PrivacyState(
-                                            privacy_map(&resp),
-                                        ));
+                                    if let Ok(resp) = ctx.client.fetch_privacy_settings().await {
+                                        ctx.events
+                                            .emit(BackendEvent::PrivacyState(privacy_map(&resp)));
                                     }
                                 }
                             }

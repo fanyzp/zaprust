@@ -1,8 +1,6 @@
 //! Media reupload retries: asking the author's device to
 //! re-upload media a download failed on.
 
-
-
 use crate::BackendEvent;
 
 #[cfg(feature = "calls")]

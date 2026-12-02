@@ -295,10 +295,10 @@ impl App {
 
     /// Stars or unstars one hub item in its own chat:
     /// `App::toggle_star_message` generalised from the
-    /// selected chat to the item's chat. The star target is
-    /// the selection's shared state: starring applies the
-    /// majority rule the native bar implies, star unless
-    /// every selected item is already starred.
+    /// selected chat to the item's chat. The selection
+    /// bar's bulk star is `media_hub_star_selection`,
+    /// which decides one target state for the selection
+    /// as a whole before toggling any item.
     pub(crate) fn media_hub_toggle_star(&mut self, chat_id: u64, msg_id: u64) {
         let Some(msg) = self.media_hub_message(chat_id, msg_id) else {
             return;
@@ -329,6 +329,26 @@ impl App {
         self.media_hub_set_starred(chat_id, msg_id, on);
         if self.session.live.is_some() {
             self.set_live_flag(chat_id, msg_id, store::FLAG_STARRED, on);
+        }
+    }
+
+    /// The selection bar's star action: one target state
+    /// for the whole selection, decided by majority. A
+    /// majority starred unstars all; otherwise (majority
+    /// unstarred, or an exact tie) all star, so a mixed
+    /// selection always lands uniform, never re-mixed.
+    pub(crate) fn media_hub_star_selection(&mut self) {
+        let picked = self.panels.media_hub.selected.clone();
+        let starred = picked
+            .iter()
+            .filter(|&&(c, m)| self.media_hub_message(c, m).is_some_and(|x| x.starred))
+            .count();
+        let on = starred * 2 <= picked.len();
+        for (chat_id, msg_id) in picked {
+            let is = self.media_hub_message(chat_id, msg_id).is_some_and(|m| m.starred);
+            if is != on {
+                self.media_hub_toggle_star(chat_id, msg_id);
+            }
         }
     }
 
@@ -920,12 +940,7 @@ impl App {
                 }
                 self.panels.media_hub.selecting = false;
             }
-            Some("star") => {
-                let picked = self.panels.media_hub.selected.clone();
-                for (chat_id, msg_id) in picked {
-                    self.media_hub_toggle_star(chat_id, msg_id);
-                }
-            }
+            Some("star") => self.media_hub_star_selection(),
             Some("download") => {
                 let picked = self.panels.media_hub.selected.clone();
                 for (chat_id, msg_id) in picked {

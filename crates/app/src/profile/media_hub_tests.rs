@@ -166,3 +166,39 @@ fn hub_docs_action_targets_the_items_own_chat_when_ids_collide() {
     app.media_hub_toggle_selected(victim, shared_id);
     assert_eq!(app.panels.media_hub.selected, vec![(victim, shared_id)]);
 }
+
+#[test]
+fn hub_star_selection_applies_the_majority_rule() {
+    let mut app = demo_app();
+    // Star state read back through the hub's own resolver,
+    // so items from any chat (selected or not) qualify.
+    let starred =
+        |app: &App, key: (u64, u64)| app.media_hub_message(key.0, key.1).is_some_and(|m| m.starred);
+    let items: Vec<(u64, u64)> = app
+        .media_hub_section_items(GallerySection::Media)
+        .into_iter()
+        .take(3)
+        .map(|i| (i.chat_id, i.msg.id))
+        .collect();
+    assert_eq!(items.len(), 3, "demo media carries three hub items");
+    for &key in &items {
+        if starred(&app, key) {
+            app.media_hub_toggle_star(key.0, key.1);
+        }
+        assert!(!starred(&app, key), "the case starts unstarred");
+    }
+    app.panels.media_hub.selected = items.clone();
+    // Majority unstarred (one of three starred): star all.
+    app.media_hub_toggle_star(items[0].0, items[0].1);
+    app.media_hub_star_selection();
+    assert!(items.iter().all(|&k| starred(&app, k)), "a mixed selection stars uniformly");
+    // Majority starred (two of three): unstar all.
+    app.media_hub_toggle_star(items[0].0, items[0].1);
+    app.media_hub_star_selection();
+    assert!(items.iter().all(|&k| !starred(&app, k)), "a majority-starred selection unstars");
+    // Exact tie (one of two starred): star all.
+    app.panels.media_hub.selected = items[..2].to_vec();
+    app.media_hub_toggle_star(items[0].0, items[0].1);
+    app.media_hub_star_selection();
+    assert!(items[..2].iter().all(|&k| starred(&app, k)), "a tie stars all");
+}

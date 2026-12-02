@@ -2,7 +2,6 @@
 
 
 
-use super::*;
 
 pub(super) fn fixture_png(seed: &str) -> Vec<u8> {
     const SIZE: usize = 96;

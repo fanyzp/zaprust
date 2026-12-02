@@ -1,9 +1,7 @@
 //! Call translation: library call events become call records.
 
-use whatsapp_rust::prelude::*;
 
 
-use super::*;
 
 /// Builds the app's call record from one wire call-log record
 /// (the pairing-time history and app-state mutations share the

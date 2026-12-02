@@ -1,11 +1,9 @@
 //! Identity and privacy translation: JID spellings, title
 //! resolution and the privacy-settings map.
 
-use whatsapp_rust::prelude::*;
 
 use crate::LiveChatKind;
 
-use super::*;
 
 /// Maps the library's privacy-settings response into our
 /// category → value spelling map. Every category the library

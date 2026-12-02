@@ -2,7 +2,6 @@
 //! become `LiveMessage`s, and the classification of every kind.
 
 use whatsapp_rust::prelude::*;
-use whatsapp_rust::wacore::types::events::Event;
 
 use crate::{BackendEvent, EventSink, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LivePreview};
 

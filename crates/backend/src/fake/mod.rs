@@ -40,17 +40,11 @@ mod status;
 pub(super) use business::*;
 use calls::*;
 pub(super) use channels::*;
-pub(super) use chats::*;
-pub(super) use community::*;
-pub(super) use contacts::*;
 use env::*;
-pub(super) use group_permissions::*;
 use groups::*;
 pub(super) use messages::*;
 use png::*;
-pub(super) use poll_quiz::*;
 use profile::*;
-pub(super) use status::*;
 
 pub use business::scripted_business_messages;
 pub use channels::{scripted_channel_history, scripted_discoverable_channel};
@@ -442,31 +436,31 @@ impl Backend for FakeBackend {
         commands: Receiver<BackendCommand>,
         events: EventSink,
     ) -> Result<(), String> {
-        let mut sent_counter: u64 = 0;
-        let mut status_counter: u64 = 0;
+        let sent_counter: u64 = 0;
+        let status_counter: u64 = 0;
         let command_log = self.command_log.clone();
         // Session state: commands mutate these maps, so sequences
         // like archive-then-pin compose instead of restarting from
         // the script on every command.
-        let mut group_counter: u32 = 0;
-        let mut community_counter: u32 = 0;
-        let mut subgroup_counter: u32 = 0;
-        let mut group_state: std::collections::HashMap<String, Vec<crate::GroupMemberRow>> =
+        let group_counter: u32 = 0;
+        let community_counter: u32 = 0;
+        let subgroup_counter: u32 = 0;
+        let group_state: std::collections::HashMap<String, Vec<crate::GroupMemberRow>> =
             std::collections::HashMap::new();
         // Group invite, approval and join-request state. The
         // scripted group starts with approval on and two pending
         // requests so the review flow is exercisable end to end.
-        let mut invite_resets: std::collections::HashMap<String, u32> =
+        let invite_resets: std::collections::HashMap<String, u32> =
             std::collections::HashMap::new();
-        let mut approval_state: std::collections::HashMap<String, bool> =
+        let approval_state: std::collections::HashMap<String, bool> =
             std::collections::HashMap::from([(FAKE_GROUP_JID.to_owned(), true)]);
         // (announce, locked) modes per group; both start off.
-        let mut mode_state: std::collections::HashMap<String, (bool, bool)> =
+        let mode_state: std::collections::HashMap<String, (bool, bool)> =
             std::collections::HashMap::new();
         // Reports to admins per group, seeded with one
         // report of a scripted group message so the admin view
         // has content before anything is reported in the demo.
-        let mut reported_state: std::collections::HashMap<
+        let reported_state: std::collections::HashMap<
             String,
             Vec<crate::ReportedMessageEntry>,
         > = std::collections::HashMap::from([(
@@ -478,14 +472,14 @@ impl Backend for FakeBackend {
         )]);
         // The scripted account's own member label per group,
         // set through SetOwnMemberLabel.
-        let mut own_label_state: std::collections::HashMap<String, String> =
+        let own_label_state: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
         // A history share whose send failed retryably:
         // the eligible message count kept per group until
         // the retry is spent, mirroring the live token.
-        let mut history_retry_state: std::collections::HashMap<String, usize> =
+        let history_retry_state: std::collections::HashMap<String, usize> =
             std::collections::HashMap::new();
-        let mut join_request_state: std::collections::HashMap<String, Vec<(String, String)>> =
+        let join_request_state: std::collections::HashMap<String, Vec<(String, String)>> =
             std::collections::HashMap::from([(
                 FAKE_GROUP_JID.to_owned(),
                 vec![
@@ -493,7 +487,7 @@ impl Backend for FakeBackend {
                     ("10000000022@s.whatsapp.net".to_owned(), "David Kim".to_owned()),
                 ],
             )]);
-        let mut chat_state: std::collections::HashMap<String, LiveChat> =
+        let chat_state: std::collections::HashMap<String, LiveChat> =
             scripted_chats().into_iter().map(|c| (c.jid.clone(), c)).collect();
         // Contacts saved through SaveContact this session, by
         // number digits: (JID, saved name). Number lookups
@@ -503,44 +497,44 @@ impl Backend for FakeBackend {
         // reports carry the saved people alongside the
         // scripted ones, the convergence the real backend's
         // app-state echo produces.
-        let mut saved_directory: std::collections::HashMap<String, (String, String)> =
+        let saved_directory: std::collections::HashMap<String, (String, String)> =
             std::collections::HashMap::new();
         // Group pictures changed through SetGroupPicture, keyed
         // by group JID: Some(bytes) after a set, None after a
         // remove. FetchAvatar consults this before its default
         // answer, so a change is visible through the same funnel
         // the real backend's refetch uses.
-        let mut group_picture_state: std::collections::HashMap<String, Option<Vec<u8>>> =
+        let group_picture_state: std::collections::HashMap<String, Option<Vec<u8>>> =
             std::collections::HashMap::new();
         // Blocked contact JIDs, mirroring the server-side list the
         // real backend fetches at connect: BlockContact mutates it
         // and the full list is re-emitted as a Blocklist event.
         // The lock fixture starts with the promo sender blocked,
         // as the account left it before this session.
-        let mut blocked_state: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let blocked_state: std::collections::HashSet<String> = std::collections::HashSet::new();
         if lock_fixture_enabled() {
             blocked_state.insert(FAKE_PROMO_JID.to_owned());
         }
         // The account's privacy settings, mirroring the real
         // backend's fetch: SetPrivacy mutates one entry and the
         // full map is re-emitted, as the real refetch reports it.
-        let mut privacy_state = baseline_privacy_state();
+        let privacy_state = baseline_privacy_state();
         // The account's own profile, mirroring the real backend's
         // read-back: UpdateOwnProfile mutates the given fields and
         // the full profile is re-emitted, as the real re-read
         // reports it.
-        let mut own_profile_state = baseline_own_profile();
+        let own_profile_state = baseline_own_profile();
         // The account's own business profile (business
         // fixture only): UpdateOwnBusinessProfile merges the
         // delta into it, and the fetch reads it back, like
         // the server-side state the real backend queries.
-        let mut own_business_state: Option<crate::LiveBusinessProfile> =
+        let own_business_state: Option<crate::LiveBusinessProfile> =
             if business_fixture_enabled() || self.business_account {
                 Some(fixture_own_business_profile())
             } else {
                 None
             };
-        let mut message_state: std::collections::HashMap<(String, String), LiveMessage> =
+        let message_state: std::collections::HashMap<(String, String), LiveMessage> =
             scripted_messages()
                 .into_iter()
                 .chain(scripted_easter_egg_messages())
@@ -553,11 +547,11 @@ impl Backend for FakeBackend {
         // it, follow/unfollow/create mutate it, and the info
         // fetch reads roles from it, mirroring the server-side
         // state the real backend queries per command.
-        let mut channel_state: Vec<LiveChannel> = scripted_channels();
+        let channel_state: Vec<LiveChannel> = scripted_channels();
         // Channels created during the run get sequential JIDs
         // above the scripted range.
-        let mut created_channel_counter: u64 = 0;
-        let mut polls: std::collections::HashMap<String, LiveMessage> = scripted_messages()
+        let created_channel_counter: u64 = 0;
+        let polls: std::collections::HashMap<String, LiveMessage> = scripted_messages()
             .into_iter()
             .filter(|m| matches!(m.kind, crate::LiveMessageKind::Poll { .. }))
             .map(|m| (m.id.clone(), m))
@@ -565,7 +559,7 @@ impl Backend for FakeBackend {
         // Events by message ID, from both scripted chats: the
         // state RespondEvent and EditEvent mutate and answer
         // from, like the polls map above.
-        let mut events_map: std::collections::HashMap<String, LiveMessage> = scripted_messages()
+        let events_map: std::collections::HashMap<String, LiveMessage> = scripted_messages()
             .into_iter()
             .chain(scripted_group_messages())
             .chain(if marathon_enabled() { scripted_marathon_messages() } else { Vec::new() })
@@ -590,7 +584,7 @@ impl Backend for FakeBackend {
         // The demo event script starts at most once per session,
         // on the first link, and shares the call ticker's lifetime
         // flag so Shutdown stops it too.
-        let mut script_started = false;
+        let script_started = false;
         let mut ctx = FakeCtx {
             events,
             command_log,

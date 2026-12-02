@@ -19,7 +19,6 @@ use crate::{BackendEvent, EventSink, LiveChatKind, ReceiptKind};
 
 use whatsapp_rust::wacore::types::events::Event;
 
-use whatsapp_rust::prelude::*;
 
 /// Chats whose titles translation could not resolve, reported
 /// so the session can heal them from the client's own stores:

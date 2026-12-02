@@ -110,6 +110,10 @@ pub enum Icon {
     ScreenShare,
     GroupAdd,
     Eye,
+    GridView,
+    Dialpad,
+    VideoCall,
+    Mail,
     PersonAdd,
     Heart,
     Cancel,
@@ -237,6 +241,10 @@ pub fn glyph(icon: Icon) -> char {
         Icon::ScreenShare => '\u{e0e2}',         // screen_share
         Icon::GroupAdd => '\u{e7f0}',            // group_add
         Icon::Eye => '\u{e8f4}',                 // visibility
+        Icon::GridView => '\u{e9b0}',            // grid_view
+        Icon::Dialpad => '\u{e0bc}',             // dialpad
+        Icon::VideoCall => '\u{e070}',           // video_call
+        Icon::Mail => '\u{e159}',                // mail
         Icon::PersonAdd => '\u{ea4d}',           // person_add
         Icon::Heart => '\u{e87e}',               // favorite_border
         Icon::Cancel => '\u{e888}',              // cancel

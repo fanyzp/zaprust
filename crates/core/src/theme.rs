@@ -349,6 +349,14 @@ pub struct Tokens {
     /// family app-sheet tone, UNVERIFIED against the Windows
     /// app (no native light reference exists yet).
     pub bg_search: Rgb,
+    /// The empty-state tile rung (the Calls tiles), measured
+    /// on the native dark scheme (#262828, owner's Calls
+    /// screenshot); the light value is the family app-sheet
+    /// tone, UNVERIFIED like `bg_search`. Documents written
+    /// before this token existed fall back to the measured
+    /// dark value (see `default_bg_tile`).
+    #[serde(default = "default_bg_tile")]
+    pub bg_tile: Rgb,
     /// The selected filter chip's resting fill. Measured on
     /// the native dark scheme (#103529); the light value is
     /// the family pale green, UNVERIFIED the same way.
@@ -408,6 +416,13 @@ fn default_glow() -> bool {
     true
 }
 
+/// The serde default for [`Tokens::bg_tile`]: the measured
+/// native dark tile rung.
+fn default_bg_tile() -> Rgb {
+    Rgb(0x26, 0x28, 0x28)
+}
+
+
 impl Tokens {
     /// Blends this token set toward `other` by `p` (0 = self,
     /// 1 = other), field by field: the theme crossfade's
@@ -421,6 +436,7 @@ impl Tokens {
             bg_panel: m(self.bg_panel, other.bg_panel),
             bg_panel_alt: m(self.bg_panel_alt, other.bg_panel_alt),
             bg_search: m(self.bg_search, other.bg_search),
+            bg_tile: m(self.bg_tile, other.bg_tile),
             chip_active: m(self.chip_active, other.chip_active),
             bg_chat: m(self.bg_chat, other.bg_chat),
             text_primary: m(self.text_primary, other.text_primary),
@@ -486,6 +502,7 @@ impl Tokens {
             bg_panel: Rgb(0x16, 0x17, 0x17),
             bg_panel_alt: Rgb(0x24, 0x26, 0x26),
             bg_search: Rgb(0x2E, 0x2F, 0x2F),
+            bg_tile: Rgb(0x26, 0x28, 0x28),
             chip_active: Rgb(0x10, 0x35, 0x29),
             bg_chat: Rgb(0x16, 0x17, 0x17),
             text_primary: Rgb(0xED, 0xED, 0xED),
@@ -533,6 +550,7 @@ impl Tokens {
             bg_panel: Rgb(0xFF, 0xFF, 0xFF),
             bg_panel_alt: Rgb(0xF0, 0xF2, 0xF5),
             bg_search: Rgb(0xF0, 0xF2, 0xF5),
+            bg_tile: Rgb(0xF0, 0xF2, 0xF5),
             chip_active: Rgb(0xD9, 0xFD, 0xD3),
             bg_chat: Rgb(0xEF, 0xEA, 0xE2),
             text_primary: Rgb(0x11, 0x1B, 0x21),
@@ -608,190 +626,6 @@ impl Tokens {
         Self::dynamic_treated(seed, dark, Treatment::for_scheme(dark))
     }
 
-    /// Generates a complete token set from one seed color under
-    /// an explicit [`Treatment`]: the treatment's
-    /// warmth picks the surface hue (the shipped dark scheme
-    /// runs cool, a fixed indigo-slate hue at the WhatsHeaven
-    /// dark tint; the shipped light scheme runs warm, about 35
-    /// degrees, at the clamped 2-6% whisper), and its ladder separation
-    /// widens the inter-surface lightness deltas around the
-    /// ladder's extreme anchor (the chat step on dark schemes,
-    /// the app sheet on light), so ordering is preserved and
-    /// every step only moves away from its neighbour. The
-    /// treatment is stamped onto the result, so the app paints
-    /// the emboss the theme was generated with. [`Tokens::dynamic`]
-    /// is this function at the shipped treatment.
-    #[must_use]
-    pub fn dynamic_treated(seed: Rgb, dark: bool, treatment: Treatment) -> Tokens {
-        /// Semantic hue for danger (red family), in HSL turns.
-        const DANGER_HUE: f32 = 0.008;
-        /// Fixed hue for read ticks (blue family, 199 degrees),
-        /// in HSL turns. Seed-independent on purpose: blue ticks
-        /// mean "read" whatever color the user picked.
-        const READ_HUE: f32 = 199.0 / 360.0;
-        /// Fixed hue for cool surfaces (indigo-slate family,
-        /// about 234 degrees, the WhatsHeaven dark range), in HSL
-        /// turns. Seed-independent like the warm hue: every
-        /// generated cool scheme shares the same surface hue.
-        const COOL_HUE: f32 = 234.0 / 360.0;
-
-        let (h, seed_s, seed_l) = rgb_to_hsl(seed);
-        // Surface tint: only a hint of hue in the neutrals
-        // (see the scheme notes above). Which hue is the
-        // treatment's warmth: a fixed indigo-slate (cool), none
-        // (true neutral), or the warm neutral at about 35
-        // degrees the built-in light scheme ships with.
-        let s_surf = (seed_s * 0.10).clamp(0.02, 0.06);
-        let (surf_h, surf_s) = match treatment.warmth {
-            Warmth::Cool => (COOL_HUE, s_surf),
-            Warmth::Neutral => (h, 0.0),
-            Warmth::Warm => (35.0 / 360.0, s_surf),
-        };
-        // Cool surfaces carry the full indigo-slate tint of
-        // the WhatsHeaven dark ladder (a fixed 20% saturation at
-        // the cool hue), not the whisper: at the ladder's
-        // lightness stops that tint is what gives the surfaces
-        // their dusk blue-violet read. Text keeps
-        // the whisper through the `ink` ramp below, so words
-        // stay near-neutral like the native text colors.
-        let surf_s = match treatment.warmth {
-            Warmth::Cool => 0.20,
-            _ => surf_s,
-        };
-        let separation = treatment.ladder_separation();
-        // Widening around the ladder's extreme anchor: every
-        // surface stop's distance from the anchor scales by
-        // the separation, so adjacent deltas widen together
-        // and the ladder's order cannot invert. The dark
-        // ladder's floor is the WhatsHeaven chat surface value
-        // (lightness 0.073): a deep indigo-slate, not the
-        // retired near-black 0.04 floor. The authored
-        // stops keep their offsets above the old base,
-        // re-based on the new floor.
-        const DARK_FLOOR: f32 = 0.073;
-        let widen_dark = |l: f32| (DARK_FLOOR + (l - 0.04) * separation).clamp(0.01, 0.99);
-        let widen_light = |l: f32| (0.99 - (0.99 - l) * separation).clamp(0.01, 0.99);
-        // Accent saturation: the seed's own, floored so pastel seeds
-        // still produce a confident accent, capped so neon seeds
-        // stay usable.
-        let s_acc = seed_s.clamp(0.45, 0.90);
-        let at = |s: f32, l: f32| hsl_to_rgb(h, s, l);
-        let surf = |l: f32| hsl_to_rgb(surf_h, surf_s, l);
-        // Text ramp: the whisper tint at the surface hue, so
-        // text stays near-neutral even where the surfaces
-        // carry the full cool tint.
-        let ink_s = match treatment.warmth {
-            Warmth::Cool | Warmth::Warm => s_surf,
-            Warmth::Neutral => 0.0,
-        };
-        let ink = |l: f32| hsl_to_rgb(surf_h, ink_s, l);
-
-        if dark {
-            // The dark surface stops are authored so the
-            // widened ladder lands on the WhatsHeaven dark
-            // values: app (lightness 0.098), panel (0.163),
-            // panel alt (0.212), with the chat at the floor
-            // itself.
-            let bg_panel = surf(widen_dark(0.085));
-            let bg_panel_alt = surf(widen_dark(0.110));
-            // The dark accent is the seed at full strength:
-            // the brand indigo reads on dark panels exactly
-            // as shipped (#4F46E5), not as a pale tint. A seed
-            // whose own lightness cannot clear the UI contrast
-            // floor on the panel steps up until it does, the
-            // same legibility guard the light scheme runs.
-            let mut accent_l = seed_l.clamp(0.30, 0.70);
-            let mut accent = at(s_acc, accent_l);
-            while contrast_ratio(accent, bg_panel) < 3.2 && accent_l < 0.85 {
-                accent_l += 0.02;
-                accent = at(s_acc, accent_l);
-            }
-            let badge_bg = hsl_to_rgb(h, 0.55, 0.55);
-            Tokens {
-                bg_app: surf(widen_dark(0.053)),
-                bg_panel,
-                bg_panel_alt,
-                bg_search: mix(bg_panel_alt, Rgb(0xFF, 0xFF, 0xFF), 0.10),
-                chip_active: mix(accent, bg_panel, 0.78),
-                bg_chat: surf(DARK_FLOOR),
-                // Soft off-whites, not pure white: full-brightness
-                // text on dark surfaces glares in a dim room.
-                // Primary and faint sit at the canonical ink
-                // steps (ink #DCD8D1, faint #929292): 0.84 / 0.57.
-                // Secondary steps up to 0.70: the canonical muted
-                // (#A3A3A3, 0.64) was authored against the darker
-                // canonical surfaces and falls under the AA floor
-                // on the lifted panel.
-                text_primary: ink(0.84),
-                text_secondary: ink(0.70),
-                text_faint: ink(0.57),
-                accent,
-                bubble_in: bg_panel_alt,
-                bubble_out: hsl_to_rgb(h, seed_s.clamp(0.35, 0.60), 0.15),
-                badge_bg,
-                badge_text: on_color(badge_bg),
-                border: surf(widen_dark(0.088)),
-                system_chip: surf(widen_dark(0.144)),
-                // The doodle sits about 0.07 of lightness
-                // above the chat floor: present enough to
-                // read as a pattern at a glance, the level
-                // the reference wallpaper holds (its line
-                // color against its chat background), and
-                // still far under any content color.
-                doodle: surf(widen_dark(0.076)),
-                danger: hsl_to_rgb(DANGER_HUE, 0.65, 0.60),
-                tick_read: hsl_to_rgb(READ_HUE, 0.80, 0.62),
-                system_text: ink(0.92),
-                glow: true,
-                treatment,
-            }
-        } else {
-            // The light ladder: white panels (the 0.99 stop)
-            // over a pale warm app sheet (the 0.95 stop), the
-            // chat a step below it.
-            let bg_panel = surf(widen_light(0.99));
-            let bg_panel_alt = surf(widen_light(0.928));
-            // The light accent starts at the seed's own lightness,
-            // capped at 0.45, so the canonical seed reproduces its
-            // canonical value (the brand indigo) instead of a
-            // ladder-shifted neighbour. Legibility guard: bright
-            // hues are naturally luminous, so step the lightness
-            // down until the accent clears 3.2:1 on the panel (the
-            // suite's AA floor for UI colors is 3:1).
-            let mut accent_l = seed_l.clamp(0.30, 0.45);
-            let mut accent = at(s_acc, accent_l);
-            while contrast_ratio(accent, bg_panel) < 3.2 && accent_l > 0.20 {
-                accent_l -= 0.02;
-                accent = at(s_acc, accent_l);
-            }
-            let badge_bg = hsl_to_rgb(h, 0.52, 0.40);
-            Tokens {
-                bg_app: surf(widen_light(0.97)),
-                bg_panel,
-                bg_panel_alt,
-                bg_search: bg_panel_alt,
-                chip_active: hsl_to_rgb(h, seed_s.clamp(0.30, 0.55), 0.87),
-                bg_chat: surf(widen_light(0.943)),
-                text_primary: ink(0.10),
-                text_secondary: ink(0.32),
-                text_faint: ink(0.47),
-                accent,
-                bubble_in: bg_panel_alt,
-                bubble_out: hsl_to_rgb(h, seed_s.clamp(0.30, 0.55), 0.87),
-                badge_bg,
-                badge_text: on_color(badge_bg),
-                border: surf(widen_light(0.76)),
-                system_chip: surf(widen_light(0.865)),
-                doodle: surf(widen_light(0.86)),
-                danger: hsl_to_rgb(DANGER_HUE, 0.62, 0.44),
-                tick_read: hsl_to_rgb(READ_HUE, 0.80, 0.45),
-                system_text: ink(0.28),
-                glow: true,
-                treatment,
-            }
-        }
-    }
-
     /// Applies the user's Saturation / Contrast appearance controls
     /// to a token set. Pure and deterministic.
     ///
@@ -826,6 +660,7 @@ impl Tokens {
             bg_panel: map(self.bg_panel),
             bg_panel_alt: map(self.bg_panel_alt),
             bg_search: map(self.bg_search),
+            bg_tile: map(self.bg_tile),
             chip_active: map(self.chip_active),
             bg_chat: map(self.bg_chat),
             text_primary: map(self.text_primary),
@@ -1082,7 +917,7 @@ fn adjust_color(c: Rgb, saturation: f32, contrast: f32, anchor: Rgb) -> Rgb {
     Rgb(scale(saturated.0, anchor.0), scale(saturated.1, anchor.1), scale(saturated.2, anchor.2))
 }
 
-fn rgb_to_hsl(c: Rgb) -> (f32, f32, f32) {
+pub(crate) fn rgb_to_hsl(c: Rgb) -> (f32, f32, f32) {
     let (r, g, b) = (f32::from(c.0) / 255.0, f32::from(c.1) / 255.0, f32::from(c.2) / 255.0);
     let max = r.max(g).max(b);
     let min = r.min(g).min(b);
@@ -1106,7 +941,7 @@ fn rgb_to_hsl(c: Rgb) -> (f32, f32, f32) {
     (h / 6.0, s, l)
 }
 
-fn hsl_to_rgb(h: f32, s: f32, l: f32) -> Rgb {
+pub(crate) fn hsl_to_rgb(h: f32, s: f32, l: f32) -> Rgb {
     if s.abs() < f32::EPSILON {
         let v = (l.clamp(0.0, 1.0) * 255.0).round() as u8;
         return Rgb(v, v, v);
@@ -1273,6 +1108,11 @@ mod tests {
         // buttons rest at #2E2F2F; the active filter chip rests
         // at the fixed #103529, never a formula mix.
         assert_eq!(t.bg_search, Rgb(0x2E, 0x2F, 0x2F));
+        // The Calls tile rungs, measured from the same Calls
+        // screenshot: the first tile rests at #262828, one step
+        // above the app ground and below the card rung, and
+        // the second and third tiles rest at #343636.
+        assert_eq!(t.bg_tile, Rgb(0x26, 0x28, 0x28));
         assert_eq!(t.chip_active, Rgb(0x10, 0x35, 0x29));
         let (panel, app, alt) = (
             relative_luminance(t.bg_panel),
@@ -1879,3 +1719,4 @@ mod tests {
         assert!(spread <= 2, "the light panel reads as white, channel spread {spread}: {panel:?}");
     }
 }
+

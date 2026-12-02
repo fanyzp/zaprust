@@ -257,7 +257,7 @@ bigfn crates/camera/src/lib.rs negotiate 110
 bigfn crates/core/src/model.rs demo_chats 119
 bigfn crates/core/src/model.rs demo_conversation 131
 bigfn crates/core/src/model.rs demo_messages_for 238
-bigfn crates/core/src/theme.rs dynamic_treated 169
+bigfn crates/core/src/theme_seed.rs dynamic_treated 169
 bigfn crates/store/src/lib.rs corrupt_payload_rows_degrade_per_row_and_fail_loudly_on_write 1693
 bigfn crates/store/src/schema.rs migrate 414
 bigfn crates/store/src/messages.rs write_message 275

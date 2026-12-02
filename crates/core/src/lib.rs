@@ -28,6 +28,7 @@ pub mod model;
 pub mod net;
 pub mod rich;
 pub mod theme;
+pub mod theme_seed;
 pub mod update;
 
 #[cfg(test)]

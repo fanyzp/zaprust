@@ -34,7 +34,7 @@ file crates/app/src/profile/panel.rs 2363
 file crates/app/src/rich_ui/menus.rs 2926
 file crates/app/src/rich_ui/mod.rs 1692
 file crates/app/src/rich_ui/pickers.rs 1446
-file crates/app/src/settings/mod.rs 2343
+file crates/app/src/settings/mod.rs 1754
 file crates/app/src/shell/viewer.rs 1001
 file crates/app/src/state/mod.rs 5006
 file crates/app/src/updates.rs 2912
@@ -100,9 +100,9 @@ implapp crates/app/src/settings/appearance.rs
 implapp crates/app/src/settings/blocked.rs
 implapp crates/app/src/settings/chats.rs
 implapp crates/app/src/settings/help.rs
-implapp crates/app/src/settings/mod.rs
 implapp crates/app/src/settings/notifications.rs
 implapp crates/app/src/settings/privacy.rs
+implapp crates/app/src/settings/shell.rs
 implapp crates/app/src/settings/shortcuts.rs
 implapp crates/app/src/shell/layout.rs
 implapp crates/app/src/shell/mod.rs
@@ -225,7 +225,7 @@ bigfn crates/app/src/settings/appearance.rs page_appearance 136
 bigfn crates/app/src/settings/blocked.rs page_blocked 233
 bigfn crates/app/src/settings/chats.rs page_chats 140
 bigfn crates/app/src/settings/help.rs page_help 117
-bigfn crates/app/src/settings/mod.rs settings_panel_body 103
+bigfn crates/app/src/settings/shell.rs settings_panel_body 103
 bigfn crates/app/src/settings/notifications.rs page_notifications 102
 bigfn crates/app/src/settings/privacy.rs lock_code_section 158
 bigfn crates/app/src/settings/privacy.rs page_privacy 383

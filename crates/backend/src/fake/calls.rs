@@ -1,7 +1,6 @@
 //! Fake call simulation: fixtures, the ticker, and command
 //! handlers.
 
-use std::time::Duration;
 
 use crate::{BackendCommand, BackendEvent, EventSink, LiveMessage};
 

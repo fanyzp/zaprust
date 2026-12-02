@@ -2,7 +2,6 @@
 
 
 
-use super::*;
 
 /// Whether the marathon fixture joins the scripted roster.
 pub(super) fn marathon_enabled() -> bool {

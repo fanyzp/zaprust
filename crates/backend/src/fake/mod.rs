@@ -511,7 +511,7 @@ impl Backend for FakeBackend {
         // and the full list is re-emitted as a Blocklist event.
         // The lock fixture starts with the promo sender blocked,
         // as the account left it before this session.
-        let blocked_state: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut blocked_state: std::collections::HashSet<String> = std::collections::HashSet::new();
         if lock_fixture_enabled() {
             blocked_state.insert(FAKE_PROMO_JID.to_owned());
         }

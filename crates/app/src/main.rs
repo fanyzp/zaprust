@@ -45,6 +45,7 @@ mod bubble;
 mod business;
 mod call_ui;
 mod calls;
+#[path = "panels/channels.rs"]
 mod channels;
 #[path = "chatlist/mod.rs"]
 mod chat_list;

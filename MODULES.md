@@ -7,9 +7,14 @@ the small shared registries listed below, by appending at the
 marked points only.
 
 The boundaries are enforced mechanically by
-`scripts/check-modules.sh` (see "Fences" below) and, from
-modularization step 10, by CI. Rules here are not conventions: if a
-rule has a fence, the fence failing means the change does not land.
+`scripts/check-modules.sh` (see "Fences" below) and by CI: the
+`fences` job in `.github/workflows/ci.yml` runs the same script.
+Rules here are not conventions: if a rule has a fence, the fence
+failing means the change does not land.
+
+The modularization program (steps 0 to 10) is complete. This
+document stands as the official ownership record for the
+codebase structure it produced.
 
 ## Layers and dependency direction
 
@@ -49,7 +54,7 @@ sees `App`, session state, or the backend.
 | `live/` | session lifecycle, event handlers per domain in `live/events/`, actions, message model | `SessionState` | `cargo test -p app live::` |
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray.rs`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
 
-The split steps through step 7 have landed: `chatlist/` and
+The split steps through step 9 have landed: `chatlist/` and
 `shell/` (step 6, without `chatlist/archived.rs`: archived is a
 filter mode of the one list, drawn by the same row loop; and
 without `shell/effects.rs`: the Effect queue was deferred at
@@ -57,7 +62,9 @@ step 2, so there is no enum to move yet), `settings/shell.rs`
 (step 7), and the destination panels under `panels/` (step 7:
 status, channels, communities, calls, starred; the panel files
 keep their pre-split module names via #[path] attributes in
-main.rs, so call sites and test paths are unchanged).
+main.rs, so call sites and test paths are unchanged). The
+backend (step 8) and store (step 9) layouts are in their own
+sections below.
 
 ## Backend modules (layer 2, step 8)
 
@@ -143,8 +150,15 @@ path if it grows past its ceiling.
 
 ## Fences (scripts/check-modules.sh)
 
-Run locally and in CI. Exit code 1 with named violations when any
-fence fails.
+Where the fences run: locally with `scripts/check-modules.sh`,
+and in CI by the `fences` job in `.github/workflows/ci.yml`.
+That workflow is manual-dispatch only (owner rule for this
+repository), so the fences run on every manual dispatch. The
+`--ratchet <base-ref>` comparison is a local / pre-push gate run
+against the change's own base; a manual dispatch has no
+per-change base ref, so CI runs the plain fence pass, which
+enforces every ceiling in the manifest directly. Exit code 1
+with named violations when any fence fails.
 
 | Fence | Rule | Number |
 |---|---|---|
@@ -163,15 +177,17 @@ fence fails.
 RATCHET RULE (owner directive): every number above, every
 threshold in `clippy.toml`, and every ceiling in the manifest may
 only ever decrease. `scripts/check-modules.sh --ratchet <base-ref>`
-verifies this against a base commit and runs in CI from step 10.
-Loosening any limit requires the repository owner's explicit
-approval.
+verifies this against a base commit; it runs locally and
+pre-push, against the change's own base (CI runs the plain fence
+pass, per "Where the fences run" above). Loosening any limit
+requires the repository owner's explicit approval.
 
-Tightening schedule: each modularization split step lowers the
+Tightening schedule: each modularization split step lowered the
 clippy thresholds to the new measured maximum of the tree and
-removes or lowers the manifest entries for the files it split. By
-step 10 the legacy manifest is expected to hold only entries for
-code no step owned, each with a named split plan here.
+removed or lowered the manifest entries for the files it split.
+The entries that remain at program end are the standing legacy
+ceilings; successor files over 1,500 lines carry split plans in
+the module sections above.
 
 Split successors: when a step splits a manifest file, the file's
 entries are replaced by entries for the successor files at their

@@ -442,24 +442,45 @@ fn take_focus_request(ui: &mut egui::Ui, field: EditField) -> bool {
 /// intent, which the settings flow answers by returning
 /// to the settings landing) plus the "Edit profile" title.
 /// Under it: the large avatar with its camera badge, then
-/// the native rows (About, Name, Phone). Name and About
-/// carry a pencil opening the field's inline editor; the
-/// explicit Save button applies the buffers through the
-/// same save path the old modal used. The reserved
-/// username row is not drawn: the account model carries
-/// no username anywhere in this client (the Account page
-/// records the same fact). The Phone row is drawn only
-/// when the read-back supplied a number (`phone`); its
-/// copy button copies it through the real clipboard path.
+/// the native rows in the S5 order (About, Name, reserved
+/// username, Phone). Name and About carry a pencil opening
+/// the field's inline editor; the explicit Save button
+/// applies the buffers through the same save path the old
+/// modal used. The reserved username row is display-only
+/// (no pencil: no username edit path exists in this
+/// client) and is drawn only when the host supplied a
+/// username (`rows.username`): the live account model
+/// carries no username, so a live host passes none and
+/// the row stays absent, while the demo account seed
+/// carries one. The native row's numeric key is not
+/// drawn: no client data backs it. The Phone row is drawn
+/// only when the read-back supplied a number
+/// (`rows.phone`); its copy button copies it through the
+/// real clipboard path.
 /// Modes behave as the modal's did: demo edits the local
 /// values, live edits the account (loading / saving /
 /// failure notes), not-linked explains itself.
+/// The panel's display-only rows, supplied by the host
+/// from its read-backs: the reserved username and the
+/// phone number. Each row is drawn only when its value
+/// is present and non-empty.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MyProfileRows<'a> {
+    /// The account's reserved username, when the host's
+    /// world carries one (the demo seed does; the live
+    /// account model does not).
+    pub username: Option<&'a str>,
+    /// The account's phone number, when the read-back
+    /// supplied one.
+    pub phone: Option<&'a str>,
+}
+
 pub fn draw_my_profile_body(
     ui: &mut egui::Ui,
     t: Tokens,
     state: &mut MyProfileState,
     mode: MyProfileMode,
-    phone: Option<&str>,
+    rows: MyProfileRows<'_>,
 ) -> MyProfileIntents {
     let mut intents = MyProfileIntents::default();
     my_profile_sync_photo(ui.ctx(), state, mode);
@@ -499,7 +520,7 @@ pub fn draw_my_profile_body(
                 t.text_secondary,
             );
         }
-        _ => draw_editor_form(ui, t, state, mode, phone, &mut intents),
+        _ => draw_editor_form(ui, t, state, mode, rows, &mut intents),
     });
     intents
 }
@@ -513,7 +534,7 @@ fn draw_editor_form(
     t: Tokens,
     state: &mut MyProfileState,
     mode: MyProfileMode,
-    phone: Option<&str>,
+    rows: MyProfileRows<'_>,
     intents: &mut MyProfileIntents,
 ) {
     let saving = state.save_phase == SavePhase::Saving;
@@ -541,7 +562,18 @@ fn draw_editor_form(
             &crate::i18n::t("profile.my_name_placeholder"),
             &mut state.name,
         );
-        if let Some(phone) = phone {
+        if let Some(username) = rows.username.filter(|name| !name.trim().is_empty()) {
+            hairline(ui, t);
+            value_row(
+                ui,
+                t,
+                &crate::i18n::t("profile.my_username"),
+                username,
+                username,
+                RowTrailing::None,
+            );
+        }
+        if let Some(phone) = rows.phone {
             hairline(ui, t);
             if value_row(ui, t, &crate::i18n::t("account_page.phone"), phone, "", RowTrailing::Copy)
             {
@@ -652,6 +684,9 @@ enum RowTrailing {
     Pencil,
     /// The copy button (the Phone row).
     Copy,
+    /// No trailing action: a display-only row (the
+    /// reserved username row).
+    None,
 }
 
 /// One native profile row: the small label over the value,
@@ -712,20 +747,23 @@ fn value_row(
         egui::FontId::proportional(15.0),
         rgb(value_color),
     );
-    let (icon, tip) = match trailing {
-        RowTrailing::Pencil => (Icon::Edit, crate::i18n::t("common.edit")),
-        RowTrailing::Copy => (Icon::Copy, crate::i18n::t("crash.copy")),
+    let trailing_icon = match trailing {
+        RowTrailing::Pencil => Some((Icon::Edit, crate::i18n::t("common.edit"))),
+        RowTrailing::Copy => Some((Icon::Copy, crate::i18n::t("crash.copy"))),
+        RowTrailing::None => None,
     };
     let mut action = false;
-    let slot = egui::Rect::from_min_size(
-        egui::Pos2::new(rect.right() - 40.0, rect.center().y - 14.0),
-        Vec2::splat(28.0),
-    );
-    ui.scope_builder(egui::UiBuilder::new().max_rect(slot), |ui| {
-        if crate::widgets::icon_button(ui, t, icon, 28.0, &tip, None).clicked() {
-            action = true;
-        }
-    });
+    if let Some((icon, tip)) = trailing_icon {
+        let slot = egui::Rect::from_min_size(
+            egui::Pos2::new(rect.right() - 40.0, rect.center().y - 14.0),
+            Vec2::splat(28.0),
+        );
+        ui.scope_builder(egui::UiBuilder::new().max_rect(slot), |ui| {
+            if crate::widgets::icon_button(ui, t, icon, 28.0, &tip, None).clicked() {
+                action = true;
+            }
+        });
+    }
     // A click anywhere on an editable row opens its editor,
     // like the pencil; a copy row's body is inert.
     let row_clicked = response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();

@@ -29,7 +29,7 @@ mod panel;
 
 pub use my_profile::{
     draw_my_profile_body, my_profile_sync_photo, paint_my_avatar_disc, AccountProfile,
-    MyProfileIntents, MyProfileMode, MyProfileState, SavePhase,
+    MyProfileIntents, MyProfileMode, MyProfileRows, MyProfileState, SavePhase,
 };
 
 /// Which profile layout a chat gets. The signed-in user's own

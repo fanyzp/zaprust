@@ -1109,7 +1109,7 @@ pub(super) fn the_my_profile_panel_fits_the_minimum_window() {
                     tokens,
                     &mut app.panels.my_profile,
                     mode,
-                    None,
+                    Default::default(),
                 );
             });
         });

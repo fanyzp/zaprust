@@ -152,7 +152,13 @@ fn my_profile_name_and_about_fields_fit_the_minimum_window_panel() {
                 ui.data_mut(|d| {
                     d.insert_persisted(egui::Id::unique("my_profile_editing"), 2_u8);
                 });
-                draw_my_profile_body(ui, t, &mut state, MyProfileMode::Demo, None);
+                draw_my_profile_body(
+                    ui,
+                    t,
+                    &mut state,
+                    MyProfileMode::Demo,
+                    MyProfileRows::default(),
+                );
             });
         });
         frame_out.textures_delta.clear();
@@ -204,7 +210,13 @@ fn row_click_opens_the_inline_editor() {
                 egui::Id::unique("my_profile_click_root"),
                 egui::UiBuilder::new().max_rect(screen),
             );
-            draw_my_profile_body(&mut root, t, state, MyProfileMode::Demo, None);
+            draw_my_profile_body(
+                &mut root,
+                t,
+                state,
+                MyProfileMode::Demo,
+                MyProfileRows::default(),
+            );
         });
         out.textures_delta.clear();
         out
@@ -240,6 +252,62 @@ fn row_click_opens_the_inline_editor() {
         _ => false,
     });
     assert_eq!(fields.count(), 1, "the click opened exactly one inline editor");
+}
+
+/// The reserved username row follows the Phone row's
+/// rule: it paints, with its label, only when the draw
+/// was given a username, and paints nothing at all (no
+/// empty or placeholder row) when it was not.
+#[test]
+fn username_row_paints_only_when_a_username_is_supplied() {
+    let t = Tokens::dark();
+    let draw_texts = |username: Option<&str>| -> Vec<String> {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut state = state_with_account();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(532.0, 800.0));
+        let mut out = None;
+        for frame in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(f64::from(frame) * 0.05),
+                ..Default::default()
+            };
+            let mut frame_out = ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    draw_my_profile_body(
+                        ui,
+                        t,
+                        &mut state,
+                        MyProfileMode::Demo,
+                        MyProfileRows { username, ..Default::default() },
+                    );
+                });
+            });
+            frame_out.textures_delta.clear();
+            out = Some(frame_out);
+        }
+        out.unwrap()
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(g) => Some(g.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let with = draw_texts(Some("t3z4"));
+    assert!(with.iter().any(|text| text.contains("t3z4")), "the username paints: {with:?}");
+    assert!(
+        with.iter().any(|text| text.contains("Reserved username")),
+        "the row label paints: {with:?}"
+    );
+    let without = draw_texts(None);
+    assert!(!without.iter().any(|text| text.contains("t3z4")), "no username, no row: {without:?}");
+    assert!(
+        !without.iter().any(|text| text.contains("Reserved username")),
+        "no username, no label: {without:?}"
+    );
 }
 
 #[test]

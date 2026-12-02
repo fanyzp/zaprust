@@ -244,12 +244,16 @@ impl App {
     ) -> crate::profile::MyProfileIntents {
         let mode = self.my_profile_mode();
         let phone = self.own_phone_number();
+        let username = self.own_username();
         crate::profile::draw_my_profile_body(
             ui,
             t,
             &mut self.panels.my_profile,
             mode,
-            phone.as_deref(),
+            crate::profile::MyProfileRows {
+                username: if username.is_empty() { None } else { Some(username.as_str()) },
+                phone: phone.as_deref(),
+            },
         )
     }
 

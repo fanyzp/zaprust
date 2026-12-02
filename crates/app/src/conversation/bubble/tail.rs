@@ -15,7 +15,7 @@ pub(super) fn paint_tail(
     rect: Rect,
     bubble_color: Color32,
     msg_tags: Vec<crate::labels::ChatTag>,
-    meta_text: &String,
+    meta_text: &str,
     meta_w: f32,
     ticks: usize,
     sending: bool,
@@ -59,9 +59,9 @@ pub(super) fn paint_tail(
         );
         mx += 15.0;
     }
-    let g = layout_text(ui, &meta_text, small_font.clone(), meta_color, meta_w + 4.0);
+    let g = layout_text(ui, meta_text, small_font.clone(), meta_color, meta_w + 4.0);
     painter.galley(Pos2::new(mx, meta_y), g, meta_color);
-    mx += measure_text(ui, &meta_text, small_font.clone()) + 4.0;
+    mx += measure_text(ui, meta_text, small_font.clone()) + 4.0;
     if ticks > 0 {
         paint_ticks(painter, mx, meta_y + 3.0, ticks, tick_color);
     } else if sending {

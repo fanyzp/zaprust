@@ -1871,7 +1871,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
             // way the real backend sends under it: the
             // confirmation and the echo carry the supplied
             // ID, so the app's binding path is the real one.
-            let id = send_id.unwrap_or_else(|| format!("fake-sent-{}"), ctx.sent_counter);
+            let id = send_id.unwrap_or_else(|| format!("fake-sent-{}", ctx.sent_counter));
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
             let mut echo = LiveMessage::text(
                 id.clone(),
@@ -2011,7 +2011,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                 return Ok(ArmFlow::Continue);
             }
             ctx.sent_counter += 1;
-            let id = send_id.unwrap_or_else(|| format!("fake-media-{}"), ctx.sent_counter);
+            let id = send_id.unwrap_or_else(|| format!("fake-media-{}", ctx.sent_counter));
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
             let label = match kind {
                 crate::MediaKind::Photo => "[photo]",
@@ -2071,7 +2071,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .push(format!("send_location:{chat_jid}:{latitude}:{longitude}"));
             }
             ctx.sent_counter += 1;
-            let id = send_id.unwrap_or_else(|| format!("fake-location-{}"), ctx.sent_counter);
+            let id = send_id.unwrap_or_else(|| format!("fake-location-{}", ctx.sent_counter));
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
             let label = if name.is_empty() { "Location".to_owned() } else { name.clone() };
             let mut msg =
@@ -2482,7 +2482,7 @@ pub(super) fn try_handle_messages(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) ->
                     .push(format!("send_contact:{chat_jid}:{phone}"));
             }
             ctx.sent_counter += 1;
-            let id = send_id.unwrap_or_else(|| format!("fake-sent-{}"), ctx.sent_counter);
+            let id = send_id.unwrap_or_else(|| format!("fake-sent-{}", ctx.sent_counter));
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
             let mut echo = LiveMessage {
                 kind: crate::LiveMessageKind::Contact { name: name.clone(), phone },

@@ -4,12 +4,11 @@
 //! dock gathers (group edits, participant ops, block toggles).
 
 use super::dock::{
-    dock_card_section, dock_info_row, dock_member_row, dock_member_row_labeled, dock_prose,
-    dock_row, dock_separator, ephemeral_menu, ephemeral_value, info_bottom_rows, on_off,
-    profile_ai_body, profile_counts_section, profile_header, profile_user_body, InfoDanger,
-    DOCK_LABEL_X,
+    dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator, ephemeral_menu,
+    ephemeral_value, info_bottom_rows, on_off, profile_ai_body, profile_counts_section,
+    profile_header, profile_user_body, InfoDanger, DOCK_LABEL_X,
 };
-use super::{profile_kind, MemberAction, ProfileIntents, ProfileKind};
+use super::{profile_kind, ProfileIntents, ProfileKind};
 use crate::icons::Icon;
 use crate::state::{App, Notice, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
@@ -176,6 +175,9 @@ impl App {
         // gallery's tiles (the one predicate every fixture
         // lookup gates on).
         let demo_allowed = self.demo_fixtures_allowed();
+        // The business Share row was clicked: the notice is
+        // posted after the draw, like every dock outcome.
+        let mut business_share = false;
 
         // Member names for groups: the subtitle lists participants
         // in demo data; in live mode fall back to recent senders.
@@ -216,6 +218,18 @@ impl App {
         let count_source = self.profile_count_source(&chat);
         let counts = core::model::conversation_counts(count_source);
         let (media_count, link_count, doc_count) = (counts.media, counts.links, counts.docs);
+        // Cloned first: resolving textures borrows the
+        // media state mutably, which the borrowed count
+        // source would forbid.
+        let strip_msgs: Vec<core::model::Message> = core::model::gallery_media(count_source)
+            .into_iter()
+            .rev()
+            .filter(|m| !m.is_view_once())
+            .take(4)
+            .cloned()
+            .collect();
+        let strip_tiles =
+            super::members_panel::group_strip_tiles(self, &chat, &strip_msgs, demo_allowed, &ctx);
         let siblings: Vec<(u64, String)> = chat
             .community
             .as_ref()
@@ -528,6 +542,34 @@ impl App {
                         profile_ai_body(ui, t, &ai_description, &ai_suggestions, &mut intents);
                     }
                     ProfileKind::User => {
+                        // The business surfaces lead the panel,
+                        // as native orders them: the category
+                        // and open lines under the name, then
+                        // the business section in the upper
+                        // half, before the Media row. A contact
+                        // with no business profile gets none of
+                        // it and no mute toggle row.
+                        let biz_profile = user_id_line.as_deref().and_then(|jid| {
+                            super::business::business_profile(&self.panels.business, jid)
+                        });
+                        if let Some(profile) = &biz_profile {
+                            super::business::business_identity_lines(ui, t, profile);
+                        }
+                        if let Some(jid) = &user_id_line {
+                            let jid = jid.clone();
+                            let number = jid.split(['@', ':']).next().unwrap_or(&jid);
+                            let share_text = format!("{header_title}\n+{number}");
+                            if super::business::business_section(
+                                ui,
+                                t,
+                                &mut self.panels.business,
+                                &jid,
+                                &share_text,
+                                &mut dock_commands,
+                            ) {
+                                business_share = true;
+                            }
+                        }
                         profile_user_body(
                             ui,
                             t,
@@ -537,30 +579,29 @@ impl App {
                             chat.favorite,
                             chat.locked,
                             chat.ephemeral_secs,
+                            biz_profile.as_ref().map(|_| chat.muted),
                             &mut intents,
                         );
-                        if let Some(jid) = &user_id_line {
-                            let jid = jid.clone();
-                            super::business::business_section(
-                                ui,
-                                t,
-                                &mut self.panels.business,
-                                &jid,
-                                &mut dock_commands,
-                            );
-                        }
                     }
                     ProfileKind::Group | ProfileKind::Channel => {
                         // The native group info structure, top to
                         // bottom: description with its edit pencil,
-                        // the single Media row, the settings rows,
-                        // then this client's group management and
-                        // member sections, then the bottom action
-                        // group. (The native media thumbnail strip
-                        // is not painted here: the dock has no
-                        // thumbnail paint path of its own, and the
-                        // Media row opens the gallery where the
-                        // real thumbnails live.)
+                        // the single Media row with its thumbnail
+                        // strip, the settings rows, the member
+                        // list, the bottom action group, and only
+                        // then this client's group management
+                        // blocks (Community, Group settings,
+                        // reported messages, join requests), so
+                        // the native sequence leads and the member
+                        // list lands in the first scrolled frame.
+                        // Two native bottom elements are absent
+                        // honestly: "View membership changes" (no
+                        // membership-change data reaches the app)
+                        // and the "Group created by ..." footer
+                        // (no creator or creation date is carried
+                        // by the group data the backend reports:
+                        // GroupMembers carries only the member
+                        // rows, their admin flags and labels).
                         if chat.kind == ChatKind::Group {
                             ui.add_space(SP_3);
                             let desc = if self.panels.group_desc_edit.is_empty() {
@@ -629,6 +670,7 @@ impl App {
                             {
                                 intents.gallery = Some(crate::state::GallerySection::Media);
                             }
+                            super::dock::media_thumb_strip(ui, t, &strip_tiles, &mut intents);
                             dock_separator(ui, t);
                             if dock_info_row(
                                 ui,
@@ -643,19 +685,22 @@ impl App {
                             {
                                 intents.open_starred = true;
                             }
-                            let (bell_icon, _) =
-                                if chat.muted { (Icon::BellOff, ()) } else { (Icon::Bell, ()) };
-                            if dock_info_row(
+                            // The notifications row is a mute
+                            // toggle, presented the way the
+                            // native business contact panel
+                            // presents it (bell + switch): this
+                            // client has no per-chat
+                            // notification settings surface for
+                            // it to open, so it wears no
+                            // "settings" label.
+                            let bell_icon = if chat.muted { Icon::BellOff } else { Icon::Bell };
+                            if super::dock::dock_toggle_row(
                                 ui,
                                 t,
                                 Some((bell_icon, t.text_secondary)),
-                                &crate::i18n::t("profile.notification_settings"),
-                                None,
-                                None,
-                                t.text_primary,
-                            )
-                            .clicked()
-                                && !exiting
+                                &crate::i18n::t("profile.mute_notifications"),
+                                chat.muted,
+                            ) && !exiting
                             {
                                 toggle_mute = true;
                             }
@@ -698,6 +743,44 @@ impl App {
                             dock_separator(ui, t);
                         }
 
+                        if chat.kind == ChatKind::Group
+                            && super::members_panel::members_section(
+                                self,
+                                ui,
+                                t,
+                                &chat,
+                                &live_members,
+                                &members,
+                                extra_members,
+                                &ctx,
+                            )
+                        {
+                            close = true;
+                        }
+
+                        // Channels keep the counts section (their
+                        // info surface is out of this program's
+                        // scope); groups close with the native
+                        // bottom action group instead.
+                        if chat.kind == ChatKind::Group {
+                            dock_separator(ui, t);
+                            info_bottom_rows(
+                                ui,
+                                t,
+                                chat.favorite,
+                                InfoDanger::ExitGroup,
+                                &mut intents,
+                            );
+                        } else {
+                            profile_counts_section(
+                                ui,
+                                t,
+                                media_count,
+                                link_count,
+                                doc_count,
+                                &mut intents,
+                            );
+                        }
                         // Community + sibling groups.
                         if let Some(name) = &chat.community {
                             let name = name.clone();
@@ -1430,316 +1513,6 @@ impl App {
                                 );
                             }
                         }
-
-                        // Members (live list wins over demo names).
-                        // Each row is one clean unit; every per-member
-                        // action lives in the row's kebab menu.
-                        if chat.kind == ChatKind::Group {
-                            if let Some(live_list) = &live_members {
-                                // The painted list is capped:
-                                // a group can exceed 1,000 members,
-                                // and painting every row (plus a
-                                // per-member avatar lookup) every
-                                // frame degrades the whole panel. The
-                                // tail states the remainder honestly,
-                                // the demo fallback's own pattern.
-                                const MEMBER_LIST_CAP: usize = 200;
-                                let shown = live_list.len().min(MEMBER_LIST_CAP);
-                                let member_photos: Vec<Option<egui::TextureId>> = live_list
-                                    .iter()
-                                    .take(shown)
-                                    .map(|row| {
-                                        self.member_avatar_photo(&ctx, &row.address, &row.label)
-                                    })
-                                    .collect();
-                                let mut member_action: Option<MemberAction> = None;
-                                dock_card_section(
-                                    ui,
-                                    t,
-                                    &crate::i18n::tf(
-                                        "profile.members_count",
-                                        "count",
-                                        &live_list.len().to_string(),
-                                    ),
-                                    None,
-                                    |ui| {
-                                        for (row, photo) in
-                                            live_list.iter().take(shown).zip(member_photos.iter())
-                                        {
-                                            let Some(kebab) = dock_member_row_labeled(
-                                                ui,
-                                                t,
-                                                &row.label,
-                                                row.detail.as_deref(),
-                                                row.admin,
-                                                true,
-                                                *photo,
-                                                row.member_label.as_deref(),
-                                            ) else {
-                                                continue;
-                                            };
-                                            egui::Popup::menu(&kebab)
-                                                .frame(crate::theme::glass_panel_frame(
-                                                    t,
-                                                    crate::theme::RADIUS_PANEL,
-                                                ))
-                                                .width(208.0)
-                                                .show(|ui| {
-                                                    // Message is offered
-                                                    // only when a DM chat
-                                                    // with this member
-                                                    // actually exists.
-                                                    let dm_id =
-                                                        self.session.live.as_ref().and_then(|s| {
-                                                            s.jids
-                                                                .iter()
-                                                                .find(|(_, jid)| {
-                                                                    **jid == row.address
-                                                                })
-                                                                .map(|(id, _)| *id)
-                                                        });
-                                                    if let Some(dm_id) = dm_id {
-                                                        if crate::widgets::menu_item_icon(
-                                                            ui,
-                                                            t,
-                                                            Some(Icon::Chat),
-                                                            &crate::i18n::t("profile.message"),
-                                                            None,
-                                                        )
-                                                        .clicked()
-                                                        {
-                                                            member_action =
-                                                                Some(MemberAction::Message(dm_id));
-                                                            ui.close();
-                                                        }
-                                                    }
-                                                    let (label_key, op) = if row.admin {
-                                                        (
-                                                            "profile.remove_admin",
-                                                            backend::ParticipantOp::Demote,
-                                                        )
-                                                    } else {
-                                                        (
-                                                            "profile.make_admin",
-                                                            backend::ParticipantOp::Promote,
-                                                        )
-                                                    };
-                                                    if crate::widgets::menu_item_icon(
-                                                        ui,
-                                                        t,
-                                                        Some(Icon::Shield),
-                                                        &crate::i18n::t(label_key),
-                                                        None,
-                                                    )
-                                                    .clicked()
-                                                    {
-                                                        member_action = Some(MemberAction::Op(
-                                                            row.address.clone(),
-                                                            op,
-                                                        ));
-                                                        ui.close();
-                                                    }
-                                                    // A painted hairline, not
-                                                    // ui.separator(): the split
-                                                    // before the danger item
-                                                    // takes the standard soft
-                                                    // form, inset to the item
-                                                    // text line at the soft
-                                                    // alpha (design standard,
-                                                    // hairline discipline).
-                                                    ui.add_space(SP_1);
-                                                    let (line, _) = ui.allocate_exact_size(
-                                                        egui::vec2(ui.available_width(), 1.0),
-                                                        egui::Sense::hover(),
-                                                    );
-                                                    let inset =
-                                                        crate::theme::LIST_PANEL_INSET_X as f32;
-                                                    let c = rgb(t.border);
-                                                    ui.painter().hline(
-                                                        (line.left() + inset)
-                                                            ..=(line.right() - inset),
-                                                        line.center().y,
-                                                        egui::Stroke::new(
-                                                            1.0_f32,
-                                                            egui::Color32::from_rgba_unmultiplied(
-                                                                c.r(),
-                                                                c.g(),
-                                                                c.b(),
-                                                                100,
-                                                            ),
-                                                        ),
-                                                    );
-                                                    ui.add_space(SP_1);
-                                                    if crate::widgets::menu_item_danger(
-                                                        ui,
-                                                        t,
-                                                        Icon::Delete,
-                                                        &crate::i18n::t("common.remove"),
-                                                    )
-                                                    .clicked()
-                                                    {
-                                                        member_action = Some(MemberAction::Remove(
-                                                            row.address.clone(),
-                                                            row.label.clone(),
-                                                        ));
-                                                        ui.close();
-                                                    }
-                                                });
-                                            crate::anim::stock_popup_enter(
-                                                ui.ctx(),
-                                                egui::Popup::default_response_id(&kebab),
-                                                kebab.rect.center(),
-                                            );
-                                            ui.add_space(SP_1);
-                                        }
-                                        if live_list.len() > shown {
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "… and {} more",
-                                                    live_list.len() - shown
-                                                ))
-                                                .size(12.0)
-                                                .color(rgb(t.text_faint)),
-                                            );
-                                        }
-                                    },
-                                );
-                                match member_action {
-                                    Some(MemberAction::Message(dm_id)) => {
-                                        self.select_chat_now(dm_id);
-                                        close = true;
-                                    }
-                                    Some(MemberAction::Op(address, op)) => {
-                                        self.group_participant_op(chat.id, Some(address), op);
-                                    }
-                                    Some(MemberAction::Remove(address, name)) => {
-                                        self.shell.ui_confirm = Some(UiConfirm::RemoveMember {
-                                            chat_id: chat.id,
-                                            address,
-                                            name,
-                                        });
-                                    }
-                                    None => {}
-                                }
-                            }
-                        }
-                        // Members (demo names from the subtitle).
-                        // Demo rows carry no actions (there is no
-                        // backend behind them), so they render
-                        // without a kebab: a menu with no working
-                        // items would be a dead control.
-                        if chat.kind == ChatKind::Group
-                            && live_members.is_none()
-                            && !members.is_empty()
-                        {
-                            dock_card_section(
-                                ui,
-                                t,
-                                &crate::i18n::tf(
-                                    "profile.members_count",
-                                    "count",
-                                    &(members.len() + extra_members).to_string(),
-                                ),
-                                None,
-                                |ui| {
-                                    // Add member row: in live groups it
-                                    // opens the inline add form right here;
-                                    // demo mode says group management is
-                                    // live-only.
-                                    if dock_row(
-                                        ui,
-                                        t,
-                                        Some((Icon::Plus, t.accent)),
-                                        &crate::i18n::t("profile.add_member"),
-                                        t.accent,
-                                        false,
-                                    )
-                                    .on_hover_text(crate::i18n::t("profile.add_member_caption"))
-                                    .clicked()
-                                    {
-                                        if self.session.live.is_some() {
-                                            self.panels.add_member_open =
-                                                !self.panels.add_member_open;
-                                            self.panels.add_participant_input.clear();
-                                        } else {
-                                            self.shell.notice = Some(Notice::info(crate::i18n::t(
-                                                "profile.add_member_caption",
-                                            )));
-                                        }
-                                    }
-                                    if self.panels.add_member_open && self.session.live.is_some() {
-                                        ui.add_space(SP_1);
-                                        ui.allocate_ui_with_layout(
-                                            egui::vec2(ui.available_width(), 40.0),
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                if button(ui, t, "Add", Btn::Primary).clicked() {
-                                                    self.group_participant_op(
-                                                        chat.id,
-                                                        None,
-                                                        backend::ParticipantOp::Add,
-                                                    );
-                                                    self.panels.add_participant_input.clear();
-                                                    self.panels.add_member_open = false;
-                                                }
-                                                let w = ui.available_width();
-                                                text_field(
-                                                    ui,
-                                                    t,
-                                                    &mut self.panels.add_participant_input,
-                                                    "Phone number or address",
-                                                    w,
-                                                );
-                                            },
-                                        );
-                                    }
-                                    for (i, name) in members.iter().enumerate() {
-                                        if i > 0 {
-                                            dock_separator(ui, t);
-                                        }
-                                        let photo = self.demo_avatar(&ctx, name);
-                                        dock_member_row(ui, t, name, None, i == 0, false, photo);
-                                        ui.add_space(SP_1);
-                                    }
-                                    if extra_members > 0 {
-                                        ui.horizontal(|ui| {
-                                            ui.add_space(DOCK_LABEL_X);
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "See all ({extra_members} more)"
-                                                ))
-                                                .size(12.0)
-                                                .color(rgb(t.accent)),
-                                            );
-                                        });
-                                    }
-                                },
-                            );
-                        }
-
-                        // Channels keep the counts section (their
-                        // info surface is out of this program's
-                        // scope); groups close with the native
-                        // bottom action group instead.
-                        if chat.kind == ChatKind::Group {
-                            dock_separator(ui, t);
-                            info_bottom_rows(
-                                ui,
-                                t,
-                                chat.favorite,
-                                InfoDanger::ExitGroup,
-                                &mut intents,
-                            );
-                        } else {
-                            profile_counts_section(
-                                ui,
-                                t,
-                                media_count,
-                                link_count,
-                                doc_count,
-                                &mut intents,
-                            );
-                        }
                     }
                 }
             },
@@ -1784,6 +1557,12 @@ impl App {
         }
         if intents.toggle_lock {
             self.request_lock_chat(chat.id, !chat.locked);
+        }
+        if intents.toggle_mute {
+            toggle_mute = true;
+        }
+        if business_share {
+            self.shell.notice = Some(Notice::info(crate::i18n::t("business.profile_copied")));
         }
         if intents.clear_chat {
             self.shell.ui_confirm =

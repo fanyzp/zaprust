@@ -39,7 +39,6 @@ file crates/app/src/settings/mod.rs 1754
 file crates/app/src/shell/viewer.rs 1001
 file crates/app/src/state/mod.rs 5006
 file crates/app/src/video.rs 2483
-file crates/backend/src/fake.rs 9228
 file crates/backend/src/contract/commands.rs 1613
 file crates/backend/src/contract/events.rs 2144
 file crates/backend/src/contract/types.rs 1747
@@ -246,14 +245,6 @@ bigfn crates/app/src/state/mod.rs new 682
 bigfn crates/app/src/state/mod.rs parse 302
 bigfn crates/backend/examples/pair_harness.rs main 142
 bigfn crates/backend/examples/pair_harness.rs summarize 104
-bigfn crates/backend/src/fake.rs community_management_round_trip 110
-bigfn crates/backend/src/fake.rs demo_script 153
-bigfn crates/backend/src/fake.rs group_long_tail_surface_is_scripted 179
-bigfn crates/backend/src/fake.rs scripted_chats 302
-bigfn crates/backend/src/fake.rs scripted_easter_egg_messages 168
-bigfn crates/backend/src/fake.rs scripted_group_messages 133
-bigfn crates/backend/src/fake.rs scripted_messages 231
-bigfn crates/backend/src/fake.rs scripted_stress_messages 530
 bigfn crates/backend/src/whatsapp/calls.rs handle_call_event 111
 bigfn crates/backend/src/whatsapp/translate/messages.rs structured_text 1567
 bigfn crates/backend/src/whatsapp/translate/messages.rs translate_special 172
@@ -567,3 +558,22 @@ statefield ShellState theme_fade_start
 statefield ShellState theme_fade_target
 statefield ShellState tokens
 statefield ShellState ui_confirm
+
+file crates/backend/src/fake/messages.rs 2925
+bigfn crates/backend/src/fake/business.rs try_handle_business 198
+bigfn crates/backend/src/fake/calls.rs try_handle_calls 517
+bigfn crates/backend/src/fake/channels.rs try_handle_channels 455
+bigfn crates/backend/src/fake/chats.rs scripted_chats 302
+bigfn crates/backend/src/fake/community.rs try_handle_community 190
+bigfn crates/backend/src/fake/contacts.rs try_handle_contacts 113
+bigfn crates/backend/src/fake/groups.rs try_handle_groups 441
+bigfn crates/backend/src/fake/messages.rs scripted_messages 231
+bigfn crates/backend/src/fake/messages.rs scripted_easter_egg_messages 168
+bigfn crates/backend/src/fake/messages.rs scripted_stress_messages 530
+bigfn crates/backend/src/fake/messages.rs scripted_group_messages 133
+bigfn crates/backend/src/fake/messages.rs demo_script 153
+bigfn crates/backend/src/fake/messages.rs try_handle_messages 1069
+bigfn crates/backend/src/fake/profile.rs try_handle_profile 144
+bigfn crates/backend/src/fake/status.rs try_handle_status 210
+bigfn crates/backend/src/fake/tests.rs group_long_tail_surface_is_scripted 179
+bigfn crates/backend/src/fake/tests.rs community_management_round_trip 110

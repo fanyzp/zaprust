@@ -91,6 +91,35 @@ grows. `whatsapp/util.rs` (2,909) and `whatsapp/calls.rs`
 (1,768) predate step 8 and are owned by step 9's remainder
 pass.
 
+## Store modules (layer 1, step 9)
+
+Step 9 split the store monolith per entity; `lib.rs` keeps the
+crate root (the error type, the encryption entry points, the
+shared message payload type, the flag constants, the `Store`
+struct and its counters, and the crate's test module, which is
+most of the file's remaining lines) and re-exports the public
+API, so callers are unchanged.
+
+| File | Owns |
+|---|---|
+| `schema.rs` | schema version, the migration ladder, the open path, and the one-time maintenance passes (freelist purge, view-once caption scrub, deleted-space reclaim) |
+| `messages.rs` | the message write path (the single owner of the drain path) and message reads: upserts, row decoding, deletes, flag and ref updates, tallies, delivery and reaction writes, starred reads |
+| `chats.rs` | chat rows and renames, favorites, labels, quick replies, the call history, and the JSON export |
+| `search.rs` | the global message search and its `SearchHit` type |
+| `media.rs` | profile picture rows and the sticker references derived from archived messages |
+| `settings_kv.rs` | the `store_meta` key-value settings: blocked chats, sticker favorites, recent-sticker removal cutoffs |
+
+Six helper methods are `pub(crate)` because a sibling module
+(or the crate-root test module) calls them across the new file
+boundaries: `Store::init`, `Store::scrub_view_once_captions_once`,
+`Store::reclaim_deleted` and `Store::checkpoint_truncate`
+(schema), `Store::parse_message_data` (messages), and
+`Store::set_meta_raw` (settings_kv). No public signature
+changed. Split plan for the one successor file over 1,500
+lines (rule 6): `messages.rs` (1,574) splits the read path
+(messages, newest, before, reporting, starred) from the write
+path if it grows past its ceiling.
+
 ## Interface rules
 
 1. A feature module mutates only its own domain state partition.

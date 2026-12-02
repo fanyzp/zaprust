@@ -54,7 +54,8 @@ file crates/backend/src/whatsapp/util.rs 2909
 file crates/core/src/credentials.rs 1095
 file crates/core/src/model.rs 2218
 file crates/core/src/theme.rs 1881
-file crates/store/src/lib.rs 6856
+file crates/store/src/lib.rs 3383
+file crates/store/src/messages.rs 1574
 file crates/ui-kit/src/doodle.rs 2355
 
 # Files allowed to contain `impl App` (frozen set).
@@ -258,8 +259,8 @@ bigfn crates/core/src/model.rs demo_conversation 131
 bigfn crates/core/src/model.rs demo_messages_for 238
 bigfn crates/core/src/theme.rs dynamic_treated 169
 bigfn crates/store/src/lib.rs corrupt_payload_rows_degrade_per_row_and_fail_loudly_on_write 1693
-bigfn crates/store/src/lib.rs migrate 414
-bigfn crates/store/src/lib.rs write_message 275
+bigfn crates/store/src/schema.rs migrate 414
+bigfn crates/store/src/messages.rs write_message 275
 bigfn crates/ui-kit/src/doodle.rs build_stamps 199
 bigfn crates/ui-kit/src/doodle.rs draw_glyph 1222
 bigfn crates/ui-kit/src/theme.rs apply_visuals 112

@@ -93,7 +93,7 @@ pub(super) fn privacy_state_with_status(
 /// PrivacyState (see [`privacy_state_with_status`]). Used by
 /// the status-privacy commands, whose answers must carry the
 /// audience keys alongside the categories.
-async fn emit_privacy_state_with_status(
+pub(super) async fn emit_privacy_state_with_status(
     client: &Client,
     events: &EventSink,
     identities: &std::sync::Mutex<super::translate::IdentityBook>,
@@ -112,7 +112,7 @@ async fn emit_privacy_state_with_status(
 /// be addressed in LID form at all, so the entry is `None` and
 /// the caller refuses the whole set rather than sending an
 /// update that names the wrong identity.
-async fn disallowed_entry(
+pub(super) async fn disallowed_entry(
     client: &Client,
     jid_str: &str,
     action: whatsapp_rust::privacy_settings::DisallowedListAction,

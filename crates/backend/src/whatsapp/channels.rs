@@ -560,4 +560,4 @@ pub(super) async fn try_handle_channels(ctx: &mut super::session::SessionCtx<'_>
 
 use super::session::SessionCtx;
 
-use crate::{BackendCommand, BackendEvent};
+use crate::BackendCommand;

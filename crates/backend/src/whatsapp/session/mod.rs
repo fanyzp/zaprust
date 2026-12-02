@@ -78,7 +78,7 @@ const EVENT_QUEUE_CAPACITY: usize = 4096;
 /// and thumbnails; these refusals are the session-side half,
 /// covering the payloads the session itself still holds in its
 /// protocol cache.
-const VIEW_ONCE_UNAVAILABLE: &str =
+pub(super) const VIEW_ONCE_UNAVAILABLE: &str =
     "View-once media is not available on this device. View it on your phone.";
 
 /// Total budget for one media send (upload plus send) at the
@@ -91,7 +91,7 @@ const VIEW_ONCE_UNAVAILABLE: &str =
 /// minutes sits far beyond a healthy upload of anything the app
 /// sends, and a send that hits it reports failure instead of
 /// wedging every later command.
-const SEND_MEDIA_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+pub(super) const SEND_MEDIA_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// Budget for the graceful shutdown flush. The flush writes the
 /// device snapshot, buffered receipts and message secrets over
@@ -105,12 +105,12 @@ const SHUTDOWN_FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_se
 /// library's fetch is fire-and-forget with no timeout of its
 /// own: a phone that is off would otherwise leave the app's
 /// loading state latched forever.
-const HISTORY_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
+pub(super) const HISTORY_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
 
 /// Messages requested per older-history page: the service's
 /// own default page size (its AB-prop default), so a page is
 /// what the phone would send a first-party client.
-const HISTORY_PAGE_SIZE: i32 = 50;
+pub(super) const HISTORY_PAGE_SIZE: i32 = 50;
 
 /// On-demand history requests in flight: request ID to chat
 /// JID. The command handler records an entry BEFORE the
@@ -290,6 +290,8 @@ pub(super) struct SessionCtx<'a> {
     pub(super) history_retries: super::groups::HistoryRetries,
     /// The ordered contact-save queue's sender.
     pub(super) save_tx: tokio::sync::mpsc::UnboundedSender<(String, String, String, bool, u64)>,
+    /// The own-profile fetch slot (see the session setup).
+    pub(super) own_profile_fetch: super::util::LatestTask,
     /// Set when the session ends in a logout.
     pub(super) logged_out: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The ringing incoming call, if any.
@@ -1217,6 +1219,7 @@ pub(super) async fn run_async(
             event_secrets: event_secrets.clone(),
             history_retries: history_retries.clone(),
             save_tx: save_tx.clone(),
+            own_profile_fetch: own_profile_fetch.clone(),
             logged_out: logged_out_flag.clone(),
             #[cfg(feature = "calls")]
             call_incoming: call_incoming.clone(),

@@ -48,7 +48,7 @@ use super::util::{
 /// (the message's addressing is unknown this session, or the
 /// flow did not answer with a fresh path): the original
 /// failure stands either way.
-async fn media_retry_path(
+pub(super) async fn media_retry_path(
     client: &whatsapp_rust::Client,
     events: &crate::EventSink,
     targets: &super::util::RetryTargets,
@@ -69,7 +69,7 @@ async fn media_retry_path(
 }
 
 /// The in-memory second attempt after [`media_retry_path`].
-async fn retry_fetch_bytes(
+pub(super) async fn retry_fetch_bytes(
     client: &whatsapp_rust::Client,
     events: &crate::EventSink,
     targets: &super::util::RetryTargets,
@@ -84,7 +84,7 @@ async fn retry_fetch_bytes(
 
 /// The to-file second attempt after [`media_retry_path`].
 #[allow(clippy::too_many_arguments)]
-async fn retry_download_file(
+pub(super) async fn retry_download_file(
     client: &whatsapp_rust::Client,
     events: &crate::EventSink,
     targets: &super::util::RetryTargets,

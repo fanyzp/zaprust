@@ -156,13 +156,13 @@ pub(super) fn fail_queued_sends(events: &EventSink, cmds: Vec<BackendCommand>) {
 /// for the caller instead of a silently dead task. Split out
 /// from the drain's guard so the isolation itself is testable
 /// without a live client.
-async fn run_send_isolated(
+pub(super) async fn run_send_isolated(
     fut: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> Result<(), tokio::task::JoinError> {
     tokio::spawn(fut).await
 }
 
-async fn execute_chat_send_guarded(
+pub(super) async fn execute_chat_send_guarded(
     client: &Arc<whatsapp_rust::Client>,
     events: &EventSink,
     link_previews_enabled: bool,
@@ -216,7 +216,7 @@ async fn execute_chat_send_guarded(
 /// one, otherwise an ID minted here in the same format, so the
 /// failure event can always name the exact ID the send carried
 /// (a library-minted ID would be unknowable on the error path).
-async fn execute_chat_send(
+pub(super) async fn execute_chat_send(
     client: &Arc<whatsapp_rust::Client>,
     events: &EventSink,
     link_previews_enabled: bool,
@@ -460,3 +460,5 @@ async fn execute_chat_send(
         }
     }
 }
+
+use super::session::SEND_MEDIA_TIMEOUT;

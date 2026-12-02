@@ -1069,7 +1069,7 @@ pub(super) fn own_label_of(
         .and_then(|(_, _, _, label)| label.clone())
 }
 
-async fn emit_group_members(
+pub(super) async fn emit_group_members(
     client: &whatsapp_rust::Client,
     events: &crate::EventSink,
     chat_jid: &str,
@@ -1092,4 +1092,5 @@ async fn emit_group_members(
 
 use super::session::SessionCtx;
 
-use crate::{BackendCommand, BackendEvent};
+use crate::{BackendCommand, BackendEvent, ParticipantOp};
+use super::session_helpers::request_rows;

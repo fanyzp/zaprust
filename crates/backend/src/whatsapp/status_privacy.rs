@@ -137,3 +137,5 @@ pub(super) async fn try_handle_status_privacy(ctx: &mut super::session::SessionC
     }
     Ok(())
 }
+
+use super::privacy::emit_privacy_state_with_status;

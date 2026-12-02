@@ -43,7 +43,7 @@ use super::util::{
 /// server-side. Best-effort: a failed fetch leaves the last
 /// known structure in place rather than failing the operation
 /// that already succeeded.
-async fn emit_community_structure(
+pub(super) async fn emit_community_structure(
     client: &whatsapp_rust::Client,
     events: &crate::EventSink,
     group_jid: &str,

@@ -112,7 +112,7 @@ pub(super) fn on_mapping_learned(
 /// true when the chat is settled (a rename was emitted, or the
 /// lookup succeeded and had nothing better to offer) and false
 /// when the lookup itself failed and a retry could succeed.
-async fn heal_one(
+pub(super) async fn heal_one(
     client: &whatsapp_rust::Client,
     sink: &crate::EventSink,
     jid: &str,

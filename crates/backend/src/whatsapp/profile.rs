@@ -64,7 +64,7 @@ pub(super) async fn fetch_own_profile(client: &Client) -> OwnProfile {
 /// panel. Empty when unset, when the identity's privacy
 /// refuses the query, or when the query fails: the wire does
 /// not distinguish the three.
-async fn fetch_about(client: &Client, jid: &Jid) -> String {
+pub(super) async fn fetch_about(client: &Client, jid: &Jid) -> String {
     let query = match UsyncQuery::new(
         UsyncMode::Query,
         UsyncContext::Interactive,
@@ -249,7 +249,7 @@ pub(super) async fn fetch_avatar(client: &Client, jid_str: &str, community: bool
 /// lookup (preview size) for the account's own JID, then a plain
 /// download of the URL it returns. `None` when the account has
 /// no picture or the bytes cannot be fetched.
-async fn fetch_own_picture(client: &Client, jid: &Jid) -> Option<Vec<u8>> {
+pub(super) async fn fetch_own_picture(client: &Client, jid: &Jid) -> Option<Vec<u8>> {
     let request =
         ProfilePictureRequest::new(ProfilePictureTarget::Contact(jid), ProfilePictureType::Preview);
     let found = client.pictures().lookup(request).await.ok()?.into_found()?;
@@ -616,7 +616,7 @@ pub(super) async fn try_handle_profile(ctx: &mut super::session::SessionCtx<'_>,
             // the connect is replaced rather than doubled.
             let sink_profile = ctx.events.clone();
             let client_profile = ctx.client.clone();
-            spawn_latest(&own_profile_fetch, async move {
+            spawn_latest(&ctx.own_profile_fetch, async move {
                 let profile = super::profile::fetch_own_profile(&client_profile).await;
                 sink_profile.emit(BackendEvent::OwnProfile(profile));
             });

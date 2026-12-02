@@ -37,7 +37,7 @@ sees `App`, session state, or the backend.
 |---|---|---|---|
 | `shell/` | rail, titlebar, layout (fixed list width, mobile mode), destination router, effect execution | `ShellState` | `cargo test -p app shell::` |
 | `chatlist/` | list header, filter chips, rows, archived row | `ChatListState` | `cargo test -p app chat_list::` |
-| `conversation/` | message stream, `bubble/` (text, media, poll, voice, system), composer | `ConversationState` | `cargo test -p app conversation::` |
+| `conversation/` | message stream, `bubble/` (text, media, poll, voice, system, measure, click, head, paint_media, paint_cards, paint_interactive, tail), composer | `ConversationState` | `cargo test -p app conversation::` |
 | `panels/status.rs` | Status panel (module `updates`) | `PanelState` | `cargo test -p app updates::` |
 | `panels/channels.rs` | Channels panel (module `channels`) | `PanelState` | `cargo test -p app channels::` |
 | `panels/communities.rs` | Communities panel (module `community`) | `PanelState` | `cargo test -p app community::` |

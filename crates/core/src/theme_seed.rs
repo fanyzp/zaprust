@@ -109,6 +109,7 @@ impl Tokens {
                 bg_panel_alt,
                 bg_search: mix(bg_panel_alt, Rgb(0xFF, 0xFF, 0xFF), 0.10),
                 bg_tile: mix(bg_panel_alt, Rgb(0xFF, 0xFF, 0xFF), 0.04),
+                bg_tile_alt: mix(bg_panel_alt, Rgb(0xFF, 0xFF, 0xFF), 0.10),
                 chip_active: mix(accent, bg_panel, 0.78),
                 bg_chat: surf(DARK_FLOOR),
                 // Soft off-whites, not pure white: full-brightness
@@ -168,6 +169,7 @@ impl Tokens {
                 bg_panel_alt,
                 bg_search: bg_panel_alt,
                 bg_tile: bg_panel_alt,
+                bg_tile_alt: bg_panel_alt,
                 chip_active: hsl_to_rgb(h, seed_s.clamp(0.30, 0.55), 0.87),
                 bg_chat: surf(widen_light(0.943)),
                 text_primary: ink(0.10),
@@ -190,4 +192,3 @@ impl Tokens {
         }
     }
 }
-

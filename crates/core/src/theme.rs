@@ -357,6 +357,11 @@ pub struct Tokens {
     /// dark value (see `default_bg_tile`).
     #[serde(default = "default_bg_tile")]
     pub bg_tile: Rgb,
+    /// The second Calls tile rung: tiles two and three rest
+    /// one step above `bg_tile` (#343636 on the same native
+    /// screenshot, pass-3 critique). Light follows `bg_tile`.
+    #[serde(default = "default_bg_tile_alt")]
+    pub bg_tile_alt: Rgb,
     /// The selected filter chip's resting fill. Measured on
     /// the native dark scheme (#103529); the light value is
     /// the family pale green, UNVERIFIED the same way.
@@ -422,6 +427,11 @@ fn default_bg_tile() -> Rgb {
     Rgb(0x26, 0x28, 0x28)
 }
 
+/// The serde default for [`Tokens::bg_tile_alt`]: the
+/// measured native dark second tile rung.
+fn default_bg_tile_alt() -> Rgb {
+    Rgb(0x34, 0x36, 0x36)
+}
 
 impl Tokens {
     /// Blends this token set toward `other` by `p` (0 = self,
@@ -437,6 +447,7 @@ impl Tokens {
             bg_panel_alt: m(self.bg_panel_alt, other.bg_panel_alt),
             bg_search: m(self.bg_search, other.bg_search),
             bg_tile: m(self.bg_tile, other.bg_tile),
+            bg_tile_alt: m(self.bg_tile_alt, other.bg_tile_alt),
             chip_active: m(self.chip_active, other.chip_active),
             bg_chat: m(self.bg_chat, other.bg_chat),
             text_primary: m(self.text_primary, other.text_primary),
@@ -503,6 +514,7 @@ impl Tokens {
             bg_panel_alt: Rgb(0x24, 0x26, 0x26),
             bg_search: Rgb(0x2E, 0x2F, 0x2F),
             bg_tile: Rgb(0x26, 0x28, 0x28),
+            bg_tile_alt: Rgb(0x34, 0x36, 0x36),
             chip_active: Rgb(0x10, 0x35, 0x29),
             bg_chat: Rgb(0x16, 0x17, 0x17),
             text_primary: Rgb(0xED, 0xED, 0xED),
@@ -551,6 +563,7 @@ impl Tokens {
             bg_panel_alt: Rgb(0xF0, 0xF2, 0xF5),
             bg_search: Rgb(0xF0, 0xF2, 0xF5),
             bg_tile: Rgb(0xF0, 0xF2, 0xF5),
+            bg_tile_alt: Rgb(0xF0, 0xF2, 0xF5),
             chip_active: Rgb(0xD9, 0xFD, 0xD3),
             bg_chat: Rgb(0xEF, 0xEA, 0xE2),
             text_primary: Rgb(0x11, 0x1B, 0x21),
@@ -661,6 +674,7 @@ impl Tokens {
             bg_panel_alt: map(self.bg_panel_alt),
             bg_search: map(self.bg_search),
             bg_tile: map(self.bg_tile),
+            bg_tile_alt: map(self.bg_tile_alt),
             chip_active: map(self.chip_active),
             bg_chat: map(self.bg_chat),
             text_primary: map(self.text_primary),
@@ -1113,6 +1127,7 @@ mod tests {
         // above the app ground and below the card rung, and
         // the second and third tiles rest at #343636.
         assert_eq!(t.bg_tile, Rgb(0x26, 0x28, 0x28));
+        assert_eq!(t.bg_tile_alt, Rgb(0x34, 0x36, 0x36));
         assert_eq!(t.chip_active, Rgb(0x10, 0x35, 0x29));
         let (panel, app, alt) = (
             relative_luminance(t.bg_panel),
@@ -1719,4 +1734,3 @@ mod tests {
         assert!(spread <= 2, "the light panel reads as white, channel spread {spread}: {panel:?}");
     }
 }
-

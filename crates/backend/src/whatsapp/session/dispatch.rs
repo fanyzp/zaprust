@@ -5,7 +5,6 @@ use whatsapp_rust::prelude::*;
 
 use crate::{BackendCommand, BackendEvent};
 
-#[cfg(feature = "calls")]
 use super::super::send::warm_chat_cache;
 use super::super::util::error_words;
 use super::SessionCtx;
@@ -152,5 +151,3 @@ pub(super) async fn dispatch_command(ctx: &mut SessionCtx<'_>, cmd: BackendComma
 }
 
 use super::super::session_helpers::logout_problem;
-
-use super::super::send::warm_chat_cache;

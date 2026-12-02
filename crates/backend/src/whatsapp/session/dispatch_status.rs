@@ -4,7 +4,6 @@ use whatsapp_rust::prelude::*;
 
 use crate::{BackendCommand, BackendEvent};
 
-#[cfg(feature = "calls")]
 use super::super::send::{delete_status, post_media_status, post_text_status};
 use super::super::status_privacy::status_privacy_setting;
 use super::super::util::{error_words, unix_now};
@@ -195,5 +194,3 @@ pub(super) async fn try_handle_status(
     }
     Ok(())
 }
-
-use super::super::send::{delete_status, post_media_status, post_text_status};

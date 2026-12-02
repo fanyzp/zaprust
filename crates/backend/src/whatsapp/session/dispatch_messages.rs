@@ -4,7 +4,6 @@ use whatsapp_rust::prelude::*;
 
 use crate::{BackendCommand, BackendEvent, ChatAction};
 
-#[cfg(feature = "calls")]
 use super::super::translate::{event_creation_upsert, forward_upsert, poll_creation_upsert};
 use super::super::util::{
     app_state_error_words, build_message_target, cap_event_secrets, cap_poll_secrets, error_words,
@@ -1007,5 +1006,3 @@ pub(super) async fn try_handle_messages(
 }
 
 use super::super::send_queue::is_broadcast_list;
-
-use super::super::translate::{event_creation_upsert, forward_upsert, poll_creation_upsert};

@@ -355,7 +355,7 @@ impl App {
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
                     let (btn_icon, btn_tip) = if verify {
-                        (Icon::ChevronLeft, crate::i18n::t("common.back"))
+                        (Icon::ArrowBack, crate::i18n::t("common.back"))
                     } else {
                         (Icon::X, crate::i18n::t("common.close"))
                     };

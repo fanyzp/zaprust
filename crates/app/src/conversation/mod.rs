@@ -266,24 +266,6 @@ impl App {
                             &crate::i18n::t("conversation.unmute_notifications"),
                             "mute",
                         );
-                        if chat.mute_until != 0 {
-                            // The timed mute's end, shown
-                            // where the state is managed
-                            // (section 24): a label row, not
-                            // an action.
-                            ui.add_space(SP_HALF);
-                            ui.label(
-                                egui::RichText::new(crate::i18n::tf(
-                                    "conversation.muted_until",
-                                    "time",
-                                    &crate::live::fmt_time(
-                                        i64::try_from(chat.mute_until).unwrap_or(0),
-                                    ),
-                                ))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
-                            );
-                        }
                     }
                     if !is_channel {
                         row(

@@ -28,14 +28,14 @@ mod my_profile;
 mod panel;
 
 pub use my_profile::{
-    draw_my_profile_panel, my_profile_sync_photo, paint_my_avatar_disc, AccountProfile,
-    MyProfileMode, MyProfileState, SavePhase,
+    draw_my_profile_body, my_profile_sync_photo, paint_my_avatar_disc, AccountProfile,
+    MyProfileIntents, MyProfileMode, MyProfileState, SavePhase,
 };
 
 /// Which profile layout a chat gets. The signed-in user's own
 /// profile is not a variant here: it has no chat to classify, and
 /// its editor is a separate panel with its own state and intents
-/// ([`draw_my_profile_panel`]).
+/// ([`draw_my_profile_body`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProfileKind {
     /// A one-to-one contact.

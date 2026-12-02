@@ -290,6 +290,14 @@ impl crate::state::App {
     /// it described that attempt, not this one.
     pub(crate) fn open_my_profile(&mut self) {
         self.panels.my_profile_open = true;
+        // The editor is a panel in the settings flow now
+        // (it was a floating modal): opening it lands on
+        // Settings, and its back arrow returns to the
+        // settings landing, so any open settings page is
+        // left behind.
+        self.shell.screen = crate::state::Screen::Settings;
+        self.shell.settings_dest_open = false;
+        self.shell.settings_page_open = false;
         if self.panels.my_profile.save_phase != crate::profile::SavePhase::Saving {
             self.panels.my_profile.save_phase = crate::profile::SavePhase::Idle;
         }

@@ -225,6 +225,7 @@
 
 # ---- my profile (own profile editing) ----
 "profile.my_title" = "My profile"
+"profile.my_edit_title" = "Edit profile"
 "profile.my_name" = "Name"
 "profile.my_name_hint" = "This is the name other people see for you."
 "profile.my_about" = "About"

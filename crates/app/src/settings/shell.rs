@@ -95,8 +95,14 @@ impl App {
         // at the standard list-panel width, and the content
         // area on its right shows the picked row's page, or
         // the empty conversation placeholder until a row is
-        // picked (the native landing state).
+        // picked (the native landing state). While the Edit
+        // profile panel is open it takes the left panel's
+        // place instead (the native S5 layout: the editor
+        // stays in the list zone, the right side keeps the
+        // landing placeholder).
         let width = crate::state::LIST_PANEL_WIDTH;
+        let profile_open = self.panels.my_profile_open;
+        let mut profile_intents = crate::profile::MyProfileIntents::default();
         let panel = egui::Panel::left("settings_panel")
             .exact_size(width)
             .frame(
@@ -105,10 +111,15 @@ impl App {
                     .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
             .show(root, |ui| {
-                self.settings_panel_body(ui, t);
+                if profile_open {
+                    profile_intents = self.settings_my_profile_body(ui, t);
+                } else {
+                    self.settings_panel_body(ui, t);
+                }
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
-        if self.shell.settings_dest_open || self.panels.settings_blocked_open {
+        self.apply_my_profile_intents(profile_intents);
+        if !profile_open && (self.shell.settings_dest_open || self.panels.settings_blocked_open) {
             egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
                 root,
                 |ui| {
@@ -136,6 +147,25 @@ impl App {
     /// two-step pattern the old full-screen settings used,
     /// generalized to the panel.
     fn draw_settings_single_pane(&mut self, root: &mut egui::Ui, t: core::theme::Tokens) {
+        if self.panels.my_profile_open {
+            // Single-pane: the Edit profile panel takes the
+            // whole width, like every settings sub-panel in
+            // this layout; its back arrow returns to the
+            // settings landing.
+            let mut profile_intents = crate::profile::MyProfileIntents::default();
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::new()
+                        .fill(rgb(t.bg_panel))
+                        .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
+                )
+                .show(root, |ui| {
+                    profile_intents = self.settings_my_profile_body(ui, t);
+                });
+            self.apply_my_profile_intents(profile_intents);
+            self.shell.settings_painted_frame = None;
+            return;
+        }
         if !self.shell.settings_page_open {
             egui::CentralPanel::default()
                 .frame(
@@ -200,6 +230,47 @@ impl App {
                 }
                 self.settings_page(ui, t);
             });
+    }
+
+    /// The Edit profile panel's body in the settings flow:
+    /// the profile editor drawn into the panel the settings
+    /// layout is hosting (the left panel, or the full width
+    /// in single-pane mode), with the account's phone number
+    /// from the same read-back the Account page reads.
+    fn settings_my_profile_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+    ) -> crate::profile::MyProfileIntents {
+        let mode = self.my_profile_mode();
+        let phone = self.own_phone_number();
+        crate::profile::draw_my_profile_body(
+            ui,
+            t,
+            &mut self.panels.my_profile,
+            mode,
+            phone.as_deref(),
+        )
+    }
+
+    /// Applies the Edit profile panel's intents after its
+    /// draw (the pattern the modal host used): the photo
+    /// picker and the save run through their existing App
+    /// paths, and the back arrow's close intent returns to
+    /// the settings landing by clearing the open flag.
+    /// `remove_photo` needs nothing here: the state already
+    /// reflects the removal, and it takes effect with the
+    /// next save.
+    fn apply_my_profile_intents(&mut self, intents: crate::profile::MyProfileIntents) {
+        if intents.pick_photo {
+            self.pick_my_profile_photo();
+        }
+        if intents.save {
+            self.save_my_profile();
+        }
+        if intents.close {
+            self.panels.my_profile_open = false;
+        }
     }
 
     /// The account name the panel header titles itself with:
@@ -290,10 +361,9 @@ impl App {
                                 self.shell.settings_page_open = true;
                             }
                             None => {
-                                // The Profile row opens the profile
-                                // editor, the existing profile
-                                // surface (its panel rebuild is a
-                                // separate slice).
+                                // The Profile row opens the Edit
+                                // profile panel in this same panel
+                                // zone (see draw_settings).
                                 self.open_my_profile();
                             }
                         }

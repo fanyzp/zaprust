@@ -209,7 +209,6 @@ impl eframe::App for App {
         self.draw_label_picker(&ctx);
         self.draw_shortcuts_dialog(&ctx);
         self.draw_order_dialog(&ctx);
-        self.draw_my_profile(&ctx);
         self.draw_status_composer(&ctx);
         self.draw_status_viewer(&ctx);
         self.draw_photo_viewer(ui);

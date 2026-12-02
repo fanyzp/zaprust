@@ -117,7 +117,7 @@ impl App {
     /// with any device suffix dropped. None before a
     /// read-back lands (demo mode, or a live session that
     /// has not adopted one yet).
-    fn own_phone_number(&self) -> Option<String> {
+    pub(crate) fn own_phone_number(&self) -> Option<String> {
         self.own_jids().into_iter().find_map(|jid| {
             if !jid.ends_with("@s.whatsapp.net") {
                 return None;

@@ -1079,7 +1079,7 @@ pub(super) fn an_own_profile_save_on_a_dead_channel_does_not_strand_saving() {
 }
 
 /// At the 320x480 minimum window the profile
-/// panel fits: the title and the close button stay on
+/// panel fits: the title and the back button stay on
 /// screen, and the form's Save row is reachable by
 /// scrolling the form.
 #[test]
@@ -1088,7 +1088,6 @@ pub(super) fn the_my_profile_panel_fits_the_minimum_window() {
     tx.send(own_profile("Account Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
     let tokens = app.tokens();
-    let motion = app.settings.motion;
     let mode = app.my_profile_mode();
     let screen = eframe::egui::Rect::from_min_size(
         eframe::egui::Pos2::ZERO,
@@ -1103,15 +1102,16 @@ pub(super) fn the_my_profile_panel_fits_the_minimum_window() {
             events,
             ..Default::default()
         };
-        let mut out = ctx.run_pass(input, |ctx| {
-            crate::profile::draw_my_profile_panel(
-                ctx,
-                tokens,
-                &mut app.panels.my_profile,
-                true,
-                motion,
-                mode,
-            );
+        let mut out = ctx.run_ui(input, |ui| {
+            eframe::egui::CentralPanel::default().show(ui, |ui| {
+                crate::profile::draw_my_profile_body(
+                    ui,
+                    tokens,
+                    &mut app.panels.my_profile,
+                    mode,
+                    None,
+                );
+            });
         });
         out.textures_delta.clear();
         out
@@ -1128,15 +1128,15 @@ pub(super) fn the_my_profile_panel_fits_the_minimum_window() {
             _ => None,
         })
     };
-    let title = text_rect(&out, "My profile").expect("the title paints");
+    let title = text_rect(&out, "Edit profile").expect("the title paints");
     assert!(
         title.top() >= 0.0 && title.bottom() <= 480.0,
         "the title {title:?} escapes the 320x480 window"
     );
-    let close = text_rect(&out, "\u{e5cd}").expect("the close glyph paints");
+    let close = text_rect(&out, "\u{e5c4}").expect("the back glyph paints");
     assert!(
         close.top() >= 0.0 && close.bottom() <= 480.0,
-        "the close button {close:?} escapes the 320x480 window"
+        "the back button {close:?} escapes the 320x480 window"
     );
     run(vec![eframe::egui::Event::PointerMoved(eframe::egui::pos2(160.0, 240.0))]);
     for _ in 0..8 {

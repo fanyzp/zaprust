@@ -1695,7 +1695,7 @@ impl App {
             if kind == ProfileKind::Group {
                 self.panels.group_desc_edit_open = !self.panels.group_desc_edit_open;
             } else {
-                self.panels.my_profile_open = true;
+                self.open_my_profile();
             }
         }
         if close || intents.close {

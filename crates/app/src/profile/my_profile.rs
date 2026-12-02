@@ -1,6 +1,7 @@
 //! The signed-in user's own profile editor panel: its state, its
-//! intents, and the draw routine the shell hosts. Kept apart from
-//! the chat profile dock because it edits instead of presenting.
+//! intents, and the draw routine the settings flow hosts. Kept
+//! apart from the chat profile dock because it edits instead of
+//! presenting.
 //!
 //! In live mode the editor edits the account itself: the shell
 //! seeds it from the backend's `OwnProfile` read-back, a save
@@ -9,13 +10,12 @@
 //! re-read lands (adopted as the new truth) or its failure event
 //! arrives (shown in the panel, buffers reverted to the account
 //! values). The settings.json copies of the name and About are a
-//! cache of the last adopted read-back only; they never stand in
-//! for the account. In demo mode there is no account, and the
-//! editor keeps its local behavior on the persisted values, as
-//! the rest of demo mode does.
+//! cache of the last adopted read-back only. In demo mode there
+//! is no account, and the editor keeps its local behavior on the
+//! persisted values.
 
 use crate::icons::Icon;
-use crate::theme::{rgb, SP_1_5, SP_2_5, SP_3, SP_4};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2_5, SP_4};
 use crate::widgets::{button_enabled, text_field, Btn};
 use core::theme::Tokens;
 use eframe::egui::{self, RichText, Stroke, Vec2};
@@ -383,165 +383,195 @@ pub struct MyProfileIntents {
     pub remove_photo: bool,
 }
 
-/// The panel's content width: the desktop 380, clamped so
-/// the framed panel (24 of frame margins) plus a breathing
-/// margin fits the screen at the minimum window.
-/// Unclamped, the panel painted 404 wide at 320 and its
-/// title-row close button landed entirely offscreen.
-pub(crate) fn panel_width(screen_w: f32) -> f32 {
-    (screen_w - 48.0).clamp(0.0, 380.0)
+/// Which field the panel's inline editor is open on. View
+/// state only, held in egui's frame data like the business
+/// panel's hours expansion: not account state, so it does
+/// not belong in [`MyProfileState`] (the statefield fence).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EditField {
+    Name,
+    About,
 }
 
-/// The "My profile" screen: the self variant of the profile
-/// family, laid out like WhatsApp's own-profile editor. Large
-/// avatar with a change-photo affordance, then the editable
-/// display name and about line as form rows, and an explicit
-/// Save button (nothing is sent or persisted until it is
-/// clicked).
-///
-/// What the screen offers depends on `mode`: demo edits the
-/// local values; live edits the account (and shows a loading
-/// note until the first read-back lands, a saving note while a
-/// save is in flight, and the server's refusal after a failed
-/// save); not-linked explains there is no account to edit yet.
-pub fn draw_my_profile_panel(
-    ctx: &egui::Context,
+/// The frame-data slot for [`EditField`], as a plain tag.
+fn editing_tag(ui: &egui::Ui) -> u8 {
+    ui.data_mut(|d| d.get_persisted::<u8>(egui::Id::unique("my_profile_editing"))).unwrap_or(0)
+}
+
+fn editing_field(ui: &egui::Ui) -> Option<EditField> {
+    match editing_tag(ui) {
+        1 => Some(EditField::Name),
+        2 => Some(EditField::About),
+        _ => None,
+    }
+}
+
+fn set_editing_field(ui: &mut egui::Ui, field: Option<EditField>) {
+    let tag: u8 = match field {
+        None => 0,
+        Some(EditField::Name) => 1,
+        Some(EditField::About) => 2,
+    };
+    ui.data_mut(|d| d.insert_persisted(egui::Id::unique("my_profile_editing"), tag));
+    if field.is_some() {
+        ui.data_mut(|d| d.insert_persisted(egui::Id::unique("my_profile_focus"), tag));
+    }
+}
+
+/// True once per editor opening: the caller focuses the
+/// field and the flag is spent.
+fn take_focus_request(ui: &mut egui::Ui, field: EditField) -> bool {
+    let want: u8 = match field {
+        EditField::Name => 1,
+        EditField::About => 2,
+    };
+    let pending =
+        ui.data_mut(|d| d.get_persisted::<u8>(egui::Id::unique("my_profile_focus"))).unwrap_or(0);
+    if pending == want {
+        ui.data_mut(|d| d.insert_persisted(egui::Id::unique("my_profile_focus"), 0_u8));
+        true
+    } else {
+        false
+    }
+}
+
+/// The "Edit profile" panel body: drawn by the settings
+/// flow into the left panel at the standard list width
+/// (the native S5 layout), replacing the settings panel
+/// list while it is open. Header: a back arrow (the close
+/// intent, which the settings flow answers by returning
+/// to the settings landing) plus the "Edit profile" title.
+/// Under it: the large avatar with its camera badge, then
+/// the native rows (About, Name, Phone). Name and About
+/// carry a pencil opening the field's inline editor; the
+/// explicit Save button applies the buffers through the
+/// same save path the old modal used. The reserved
+/// username row is not drawn: the account model carries
+/// no username anywhere in this client (the Account page
+/// records the same fact). The Phone row is drawn only
+/// when the read-back supplied a number (`phone`); its
+/// copy button copies it through the real clipboard path.
+/// Modes behave as the modal's did: demo edits the local
+/// values, live edits the account (loading / saving /
+/// failure notes), not-linked explains itself.
+pub fn draw_my_profile_body(
+    ui: &mut egui::Ui,
     t: Tokens,
     state: &mut MyProfileState,
-    open: bool,
-    motion: crate::motion::MotionSetting,
     mode: MyProfileMode,
+    phone: Option<&str>,
 ) -> MyProfileIntents {
     let mut intents = MyProfileIntents::default();
-    // Visibility runs through the popup phase machine, like the
-    // other panels: closed and fully exited draws nothing.
-    let Some(fade) = crate::anim::popup_phase(ctx, "my_profile_panel", open, motion) else {
-        return intents;
-    };
-    let exiting = !open;
-    my_profile_sync_photo(ctx, state, mode);
-    egui::Area::new(egui::Id::unique("my_profile_dim"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(egui::Pos2::ZERO)
-        .show(ctx, |ui| {
-            let screen = ui.ctx().content_rect();
-            let resp = ui.allocate_rect(screen, egui::Sense::click());
-            ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(fade));
-            if resp.clicked() {
-                intents.close = true;
-            }
-        });
-    let _win = egui::Window::new("my_profile")
-        // Foreground, above the dim area: at the default
-        // order the dim is the topmost area everywhere, the
-        // pointer's layer test fails inside the panel, and
-        // the form's wheel scroll never engages.
-        .order(egui::Order::Foreground)
-        .title_bar(false)
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .frame(crate::theme::popup_frame(t))
-        .show(ctx, |ui| {
-            if fade < 0.999 {
-                ui.set_opacity(fade);
-            }
-            ui.set_width(panel_width(ui.ctx().content_rect().width()));
-            // Title row: the title centred on the modal's axis
-            // (the close slot on the right is balanced by an
-            // equal slot on the left), closed by the shared icon
-            // button like every converged modal.
-            let title_row_w = ui.available_width();
-            ui.allocate_ui_with_layout(
-                egui::vec2(title_row_w, 28.0),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(title_row_w - 56.0, 28.0),
-                        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-                        |ui| {
-                            ui.label(
-                                RichText::new(crate::i18n::t("profile.my_title"))
-                                    .font(crate::theme::semibold(15.0))
-                                    .color(rgb(t.text_primary)),
-                            );
-                        },
-                    );
-                    if crate::widgets::icon_button(
-                        ui,
-                        t,
-                        crate::icons::Icon::X,
-                        28.0,
-                        &crate::i18n::t("common.close"),
-                        None,
-                    )
-                    .clicked()
-                    {
-                        intents.close = true;
-                    }
-                },
+    my_profile_sync_photo(ui.ctx(), state, mode);
+    ui.horizontal(|ui| {
+        if crate::widgets::icon_button(
+            ui,
+            t,
+            Icon::ArrowBack,
+            32.0,
+            &crate::i18n::t("common.back"),
+            None,
+        )
+        .clicked()
+        {
+            intents.close = true;
+        }
+        ui.add_space(SP_1);
+        ui.label(
+            RichText::new(crate::i18n::t("profile.my_edit_title"))
+                .font(crate::theme::semibold(crate::theme::TEXT_HEADING)),
+        );
+    });
+    ui.add_space(SP_4);
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match mode {
+        MyProfileMode::NotLinked => {
+            ui.label(
+                RichText::new(crate::i18n::t("profile.my_not_linked"))
+                    .size(12.0)
+                    .color(rgb(t.text_secondary)),
             );
-            ui.add_space(SP_3);
-            // The form scrolls when the window is too short
-            // for it: at the 320x480 minimum the full form is
-            // taller than the screen, and an unscrolled
-            // centered window pushed its title and close
-            // above the top edge and its Save row below the
-            // bottom one. The cap leaves the
-            // frame, the title row and a breathing margin
-            // outside the scroll region.
-            let form_max = (ui.ctx().content_rect().height() - 76.0).max(140.0);
-            egui::ScrollArea::vertical().max_height(form_max).show(ui, |ui| match mode {
-                MyProfileMode::NotLinked => {
-                    ui.label(
-                        RichText::new(crate::i18n::t("profile.my_not_linked"))
-                            .size(12.0)
-                            .color(rgb(t.text_secondary)),
-                    );
-                }
-                MyProfileMode::Live if state.account.is_none() => {
-                    crate::widgets::loading_row(
-                        ui,
-                        &crate::i18n::t("profile.my_loading"),
-                        14.0,
-                        t.text_secondary,
-                    );
-                }
-                _ => draw_editor_form(ui, t, state, mode, &mut intents),
-            });
-        });
-    if exiting {
-        // The exit run only replays the panel; its intents are
-        // discarded.
-        return MyProfileIntents::default();
-    }
+        }
+        MyProfileMode::Live if state.account.is_none() => {
+            crate::widgets::loading_row(
+                ui,
+                &crate::i18n::t("profile.my_loading"),
+                14.0,
+                t.text_secondary,
+            );
+        }
+        _ => draw_editor_form(ui, t, state, mode, phone, &mut intents),
+    });
     intents
 }
 
-/// The editable form itself, shared by demo and live mode: the
-/// two modes differ only in what a save does and in the status
-/// line (demo saves locally at once; live reports the save's
-/// progress and outcome).
+/// The editable form itself, shared by demo and live mode:
+/// the two modes differ only in what a save does and in the
+/// status line (demo saves locally at once; live reports the
+/// save's progress and outcome).
 fn draw_editor_form(
     ui: &mut egui::Ui,
     t: Tokens,
     state: &mut MyProfileState,
     mode: MyProfileMode,
+    phone: Option<&str>,
     intents: &mut MyProfileIntents,
 ) {
     let saving = state.save_phase == SavePhase::Saving;
-    // Avatar with the change-photo affordance: the whole
-    // disc is the button, with a small accent badge on its
-    // edge (camera swap affordance, WhatsApp style).
+    avatar_block(ui, t, state, mode, saving, intents);
+    ui.add_space(SP_4);
+    // While a live save is in flight the rows lock: the
+    // read-back that resolves it adopts the account values.
+    ui.add_enabled_ui(!saving, |ui| {
+        field_block(
+            ui,
+            t,
+            EditField::About,
+            &crate::i18n::t("profile.my_about"),
+            Some(&crate::i18n::t("profile.my_about_hint")),
+            &crate::i18n::t("profile.my_about_placeholder"),
+            &mut state.about,
+        );
+        hairline(ui, t);
+        field_block(
+            ui,
+            t,
+            EditField::Name,
+            &crate::i18n::t("profile.my_name"),
+            Some(&crate::i18n::t("profile.my_name_hint")),
+            &crate::i18n::t("profile.my_name_placeholder"),
+            &mut state.name,
+        );
+        if let Some(phone) = phone {
+            hairline(ui, t);
+            if value_row(ui, t, &crate::i18n::t("account_page.phone"), phone, "", RowTrailing::Copy)
+            {
+                ui.ctx().copy_text(phone.to_owned());
+            }
+        }
+    });
+    status_and_save(ui, t, state, mode, saving, intents);
+}
+
+/// The centred avatar with its camera badge: the whole disc
+/// is the change-photo button (the existing pick intent)
+/// and Remove photo stays reachable under the disc.
+fn avatar_block(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    state: &mut MyProfileState,
+    mode: MyProfileMode,
+    saving: bool,
+    intents: &mut MyProfileIntents,
+) {
     ui.vertical_centered(|ui| {
-        let (rect, resp) = ui.allocate_exact_size(egui::vec2(112.0, 112.0), egui::Sense::click());
-        paint_my_avatar(ui.painter(), rect.center(), 56.0, state, t);
-        let badge_c = rect.center() + Vec2::new(38.0, 38.0);
-        ui.painter().circle_filled(badge_c, 13.0, rgb(t.accent));
+        let radius = (ui.available_width() / 6.0).clamp(40.0, 80.0);
+        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(radius * 2.0), egui::Sense::click());
+        paint_my_avatar(ui.painter(), rect.center(), radius, state, t);
+        let badge_c = rect.center() + Vec2::new(radius * 0.72, radius * 0.72);
+        ui.painter().circle_filled(badge_c, 14.0, rgb(t.accent));
         crate::icons::draw(
             ui.painter(),
-            Icon::Plus,
+            Icon::PhotoCamera,
             badge_c,
             crate::icons::SIZE_ROW,
             rgb(t.on_accent()),
@@ -555,81 +585,16 @@ fn draw_editor_form(
         {
             intents.pick_photo = true;
         }
-        ui.label(
-            RichText::new(if state.name.trim().is_empty() {
-                crate::i18n::t("profile.my_default_name")
-            } else {
-                state.name.clone()
-            })
-            .font(crate::theme::semibold(19.0))
-            .color(rgb(t.text_primary)),
-        );
-        if !state.about.trim().is_empty() {
-            ui.label(RichText::new(state.about.clone()).size(12.0).color(rgb(t.text_secondary)));
-        }
-    });
-    ui.add_space(SP_4);
-    // Editable fields: the shared form builder, so labels
-    // and controls align with Settings. While a live save is
-    // in flight the fields lock: the read-back that resolves
-    // it adopts the account values, and typing into that
-    // moment would be silently overwritten.
-    ui.add_enabled_ui(!saving, |ui| {
-        crate::widgets::form_field(
-            ui,
-            t,
-            &crate::i18n::t("profile.my_name"),
-            Some(&crate::i18n::t("profile.my_name_hint")),
-            |ui| {
-                text_field(
-                    ui,
-                    t,
-                    &mut state.name,
-                    &crate::i18n::t("profile.my_name_placeholder"),
-                    crate::widgets::form_control_w(ui),
-                )
-            },
-        );
-        ui.add_space(SP_2_5);
-        crate::widgets::form_field(
-            ui,
-            t,
-            &crate::i18n::t("profile.my_about"),
-            Some(&crate::i18n::t("profile.my_about_hint")),
-            |ui| {
-                text_field(
-                    ui,
-                    t,
-                    &mut state.about,
-                    &crate::i18n::t("profile.my_about_placeholder"),
-                    crate::widgets::form_control_w(ui),
-                )
-            },
-        );
-    });
-    ui.add_space(SP_2_5);
-    crate::widgets::form_field(ui, t, &crate::i18n::t("profile.my_photo"), None, |ui| {
-        ui.horizontal(|ui| {
+        if state.has_effective_photo(mode) {
+            ui.add_space(SP_1_5);
             if button_enabled(
                 ui,
                 t,
-                &crate::i18n::t("profile.my_change_photo"),
-                Btn::Secondary,
+                &crate::i18n::t("profile.my_remove_photo"),
+                Btn::Danger,
                 !saving,
             )
             .clicked()
-            {
-                intents.pick_photo = true;
-            }
-            if state.has_effective_photo(mode)
-                && button_enabled(
-                    ui,
-                    t,
-                    &crate::i18n::t("profile.my_remove_photo"),
-                    Btn::Danger,
-                    !saving,
-                )
-                .clicked()
             {
                 match mode {
                     MyProfileMode::Demo => state.photo_path = None,
@@ -643,8 +608,150 @@ fn draw_editor_form(
                 }
                 intents.remove_photo = true;
             }
-        });
+        }
     });
+}
+
+/// One editable field's block: the native value row at
+/// rest, and the shared text field with its hint while the
+/// pencil has opened the inline editor.
+#[allow(clippy::too_many_arguments)]
+fn field_block(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    field: EditField,
+    label: &str,
+    hint: Option<&str>,
+    placeholder: &str,
+    buffer: &mut String,
+) {
+    if editing_field(ui) == Some(field) {
+        ui.label(RichText::new(label).size(12.0).color(rgb(t.text_secondary)));
+        ui.add_space(SP_1);
+        let resp = text_field(ui, t, buffer, placeholder, ui.available_width());
+        if take_focus_request(ui, field) {
+            resp.request_focus();
+        }
+        if let Some(hint) = hint {
+            ui.add_space(SP_1);
+            ui.label(RichText::new(hint).size(11.0).color(rgb(t.text_secondary)));
+        }
+        ui.add_space(SP_1_5);
+    } else {
+        let shown = if buffer.trim().is_empty() { placeholder } else { buffer.as_str() };
+        if value_row(ui, t, label, shown, buffer.as_str(), RowTrailing::Pencil) {
+            set_editing_field(ui, Some(field));
+        }
+    }
+}
+
+/// A value row's right-edge action.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RowTrailing {
+    /// The pencil that opens the field's inline editor.
+    Pencil,
+    /// The copy button (the Phone row).
+    Copy,
+}
+
+/// One native profile row: the small label over the value,
+/// with the trailing action at the right edge. Returns true
+/// when the row's action fired: the pencil (or the row
+/// itself) for an editable row, the copy button for a copy
+/// row. Painted like the settings rows: hover and press are
+/// the eased washes over the panel fill.
+fn value_row(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    label: &str,
+    value: &str,
+    raw: &str,
+    trailing: RowTrailing,
+) -> bool {
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 48.0), egui::Sense::click());
+    let hov = crate::anim::hover_factor(ui, ("my_profile_row", label), response.hovered());
+    if hov > 0.001 {
+        ui.painter().rect_filled(
+            rect,
+            egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
+            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
+        );
+    }
+    let press = crate::anim::press_factor(
+        ui,
+        ("my_profile_row", label),
+        response.is_pointer_button_down_on(),
+    );
+    if press > 0.001 {
+        ui.painter().rect_filled(
+            rect,
+            egui::CornerRadius::same(crate::theme::RADIUS_SMALL),
+            crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
+        );
+    }
+    let left = rect.left() + 12.0;
+    ui.painter().text(
+        egui::Pos2::new(left, rect.top() + 13.0),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(12.0),
+        rgb(t.text_secondary),
+    );
+    let value_color = if raw.trim().is_empty() { t.text_secondary } else { t.text_primary };
+    let shown = crate::widgets::ellipsize(
+        ui,
+        value,
+        egui::FontId::proportional(15.0),
+        (width - 64.0).max(80.0),
+    );
+    ui.painter().text(
+        egui::Pos2::new(left, rect.top() + 33.0),
+        egui::Align2::LEFT_CENTER,
+        shown,
+        egui::FontId::proportional(15.0),
+        rgb(value_color),
+    );
+    let (icon, tip) = match trailing {
+        RowTrailing::Pencil => (Icon::Edit, crate::i18n::t("common.edit")),
+        RowTrailing::Copy => (Icon::Copy, crate::i18n::t("crash.copy")),
+    };
+    let mut action = false;
+    let slot = egui::Rect::from_min_size(
+        egui::Pos2::new(rect.right() - 40.0, rect.center().y - 14.0),
+        Vec2::splat(28.0),
+    );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(slot), |ui| {
+        if crate::widgets::icon_button(ui, t, icon, 28.0, &tip, None).clicked() {
+            action = true;
+        }
+    });
+    // A click anywhere on an editable row opens its editor,
+    // like the pencil; a copy row's body is inert.
+    let row_clicked = response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+    action || (trailing == RowTrailing::Pencil && row_clicked)
+}
+
+/// The hairline between profile rows.
+fn hairline(ui: &mut egui::Ui, t: Tokens) {
+    let rect = ui.available_rect_before_wrap();
+    let y = rect.top();
+    ui.painter().hline(rect.x_range(), y, Stroke::new(1.0_f32, rgb(t.border)));
+    ui.add_space(1.0);
+}
+
+/// The form's tail: the photo error, the live save's status
+/// line, and the Save button with the modal's exact enable
+/// rules (demo always; live only with a pending change and
+/// a non-empty name; never while saving).
+fn status_and_save(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    state: &mut MyProfileState,
+    mode: MyProfileMode,
+    saving: bool,
+    intents: &mut MyProfileIntents,
+) {
     if state.photo_error {
         ui.add_space(SP_1_5);
         ui.label(
@@ -670,10 +777,6 @@ fn draw_editor_form(
         }
     }
     ui.add_space(SP_4);
-    // Dialog convention (the same one the agent confirm
-    // spells out): the safe action first, the primary
-    // action last. In live mode Save is offered only when
-    // there is something to send and no save is in flight.
     let save_enabled = match mode {
         MyProfileMode::Demo => true,
         MyProfileMode::Live => !saving && state.live_dirty() && !state.name.trim().is_empty(),
@@ -689,221 +792,5 @@ fn draw_editor_form(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn account() -> AccountProfile {
-        AccountProfile {
-            name: "Account Name".to_owned(),
-            jid: String::new(),
-            lid: String::new(),
-            about: "Account about".to_owned(),
-            photo: None,
-        }
-    }
-
-    fn state_with_account() -> MyProfileState {
-        let mut state = MyProfileState::default();
-        state.adopt_account(account());
-        state
-    }
-
-    /// A tiny valid PNG, produced by the image crate itself so
-    /// the fixture cannot drift from what the decoder accepts.
-    fn tiny_png() -> Vec<u8> {
-        let img = image::RgbaImage::from_pixel(8, 4, image::Rgba([10, 20, 30, 255]));
-        let mut out = Vec::new();
-        image::ImageEncoder::write_image(
-            image::codecs::png::PngEncoder::new(&mut out),
-            img.as_raw(),
-            8,
-            4,
-            image::ExtendedColorType::Rgba8,
-        )
-        .unwrap();
-        out
-    }
-
-    #[test]
-    fn panel_width_clamps_to_the_minimum_window() {
-        // At 320 the framed panel (content + 24 of margins)
-        // must fit with room to spare, so the close button
-        // stays on screen; on a desktop the width is the
-        // authored 380.
-        assert_eq!(panel_width(320.0), 272.0);
-        assert!(panel_width(320.0) + 24.0 <= 320.0);
-        assert_eq!(panel_width(1920.0), 380.0);
-    }
-
-    #[test]
-    fn adopt_account_seeds_the_buffers_and_clears_pending_photo_changes() {
-        let mut state = MyProfileState {
-            picked_photo: Some(vec![1, 2, 3]),
-            photo_removed: true,
-            ..Default::default()
-        };
-        state.adopt_account(account());
-        assert_eq!(state.name, "Account Name");
-        assert_eq!(state.about, "Account about");
-        assert!(state.picked_photo.is_none());
-        assert!(!state.photo_removed);
-        assert!(!state.live_dirty(), "a fresh read-back is clean by definition");
-    }
-
-    #[test]
-    fn pending_update_carries_only_the_changed_fields() {
-        let mut state = state_with_account();
-        assert_eq!(state.pending_update().unwrap(), None, "no edits, no update");
-
-        state.about = "  New about  ".to_owned();
-        let update = state.pending_update().unwrap().expect("an update");
-        assert_eq!(update.name, None);
-        assert_eq!(update.about.as_deref(), Some("New about"), "values are trimmed");
-        assert_eq!(update.photo, None);
-
-        state.name = "Renamed".to_owned();
-        state.about = "Account about".to_owned();
-        let update = state.pending_update().unwrap().expect("an update");
-        assert_eq!(update.name.as_deref(), Some("Renamed"));
-        assert_eq!(update.about, None, "reverting a field drops it from the update");
-    }
-
-    #[test]
-    fn pending_update_clears_the_about_with_an_empty_string() {
-        let mut state = state_with_account();
-        state.about = String::new();
-        let update = state.pending_update().unwrap().expect("an update");
-        assert_eq!(update.about.as_deref(), Some(""));
-    }
-
-    #[test]
-    fn pending_update_removes_and_sets_the_photo() {
-        let mut state = state_with_account();
-        state.account.as_mut().unwrap().photo = Some(vec![9, 9, 9]);
-        state.photo_removed = true;
-        let update = state.pending_update().unwrap().expect("an update");
-        assert_eq!(update.photo, Some(None), "removal is Some(None)");
-
-        let mut state = state_with_account();
-        state.picked_photo = Some(tiny_png());
-        let update = state.pending_update().unwrap().expect("an update");
-        let jpeg = update.photo.expect("a photo change").expect("a set, not a removal");
-        assert_eq!(&jpeg[..2], &[0xFF, 0xD8], "the pick is converted to JPEG");
-    }
-
-    #[test]
-    fn prepare_profile_jpeg_crops_to_a_square_and_caps_the_size() {
-        let big = image::RgbaImage::from_pixel(900, 300, image::Rgba([1, 2, 3, 255]));
-        let mut png = Vec::new();
-        image::ImageEncoder::write_image(
-            image::codecs::png::PngEncoder::new(&mut png),
-            big.as_raw(),
-            900,
-            300,
-            image::ExtendedColorType::Rgba8,
-        )
-        .unwrap();
-        let jpeg = prepare_profile_jpeg(&png).unwrap();
-        let decoded = image::load_from_memory(&jpeg).unwrap();
-        assert_eq!((decoded.width(), decoded.height()), (300, 300), "center square crop");
-
-        let huge = image::RgbaImage::from_pixel(900, 900, image::Rgba([1, 2, 3, 255]));
-        let mut png = Vec::new();
-        image::ImageEncoder::write_image(
-            image::codecs::png::PngEncoder::new(&mut png),
-            huge.as_raw(),
-            900,
-            900,
-            image::ExtendedColorType::Rgba8,
-        )
-        .unwrap();
-        let jpeg = prepare_profile_jpeg(&png).unwrap();
-        let decoded = image::load_from_memory(&jpeg).unwrap();
-        assert_eq!((decoded.width(), decoded.height()), (640, 640), "capped at 640");
-    }
-
-    #[test]
-    fn prepare_profile_jpeg_rejects_undecodable_bytes() {
-        assert!(prepare_profile_jpeg(b"not an image").is_err());
-        assert!(prepare_profile_jpeg(&[]).is_err());
-    }
-
-    /// At the 320x480 minimum
-    /// window the name and about fields are handed the
-    /// unclamped kit width (300) inside the clamped panel,
-    /// so their frames run past the panel content's right
-    /// edge. Harness imitates the panel test in
-    /// live/events.rs tests: fonts installed, a 320x480
-    /// screen, the state seeded with an account, the panel
-    /// drawn open; the field frames are located in the
-    /// painted output as the rects filled with the shared
-    /// field fill. The painted content box at this size is
-    /// x 16..304 (288 wide), measured on the fixed build;
-    /// the unclamped field measured 300 wide ending at
-    /// x 316. Twelve passes let the popup phase settle so
-    /// the fills paint at full opacity.
-    #[test]
-    fn my_profile_name_and_about_fields_fit_the_minimum_window_panel() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let t = Tokens::dark();
-        let mut state = state_with_account();
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
-        let mut frame = 0u32;
-        let mut out = None;
-        for _ in 0..12 {
-            frame += 1;
-            let input = egui::RawInput {
-                screen_rect: Some(screen),
-                time: Some(f64::from(frame) * 0.05),
-                ..Default::default()
-            };
-            let mut frame_out = ctx.run_pass(input, |ctx| {
-                draw_my_profile_panel(
-                    ctx,
-                    t,
-                    &mut state,
-                    true,
-                    crate::motion::MotionSetting::Off,
-                    MyProfileMode::Demo,
-                );
-            });
-            frame_out.textures_delta.clear();
-            out = Some(frame_out);
-        }
-        let out = out.unwrap();
-        let fill = crate::widgets::field_fill(t);
-        let mut fields: Vec<egui::Rect> = out
-            .shapes
-            .iter()
-            .filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Rect(r) if r.fill == fill => Some(r.rect),
-                _ => None,
-            })
-            .collect();
-        fields.sort_by(|a, b| a.top().total_cmp(&b.top()));
-        assert_eq!(fields.len(), 2, "both text fields paint a frame: {fields:?}");
-        for field in &fields {
-            assert!(
-                field.right() <= 304.5,
-                "the field frame {field:?} ends past the panel content's right edge (304)"
-            );
-            assert!(
-                field.width() <= 288.5,
-                "the field frame {field:?} is wider than the panel content width (288)"
-            );
-        }
-    }
-
-    #[test]
-    fn live_dirty_tracks_each_field() {
-        let mut state = state_with_account();
-        assert!(!state.live_dirty());
-        state.name = "Other".to_owned();
-        assert!(state.live_dirty());
-        state.name = "Account Name".to_owned();
-        assert!(!state.live_dirty());
-        state.photo_removed = true;
-        assert!(state.live_dirty());
-    }
-}
+#[path = "my_profile_tests.rs"]
+mod tests;

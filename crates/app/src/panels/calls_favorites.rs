@@ -68,12 +68,11 @@ impl FavoriteActions {
     }
 }
 
-/// The full-list view flag: pure view state in egui frame
-/// persisted data (temp data is cleared each frame; the
-/// status viewer snapshot precedent does not carry across
-/// frames, this flag must), read at's snapshot precedent), read at
-/// the top of the panel draw and written by the section's
-/// "See all" pill and the full list's back button.
+/// The full-list view flag: pure view state in egui
+/// persisted data (temp data is cleared each frame, so
+/// it cannot carry a view across frames), read at the
+/// top of the panel draw and written by the sections
+/// See all pill and the full lists back button.
 pub(super) fn favorites_all_open(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_persisted::<bool>(egui::Id::unique("calls_favorites_all")).unwrap_or(false))
 }

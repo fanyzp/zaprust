@@ -847,7 +847,10 @@ impl Camera {
     /// Tears down a failed open attempt: clears the shared
     /// reader slot (the cycle note is on Shared), then shuts
     /// the source down.
-    fn shutdown_attempt(shared: &Shared, source: &IMFMediaSource) {
+    fn shutdown_attempt(
+        shared: &Shared,
+        source: &windows::Win32::Media::MediaFoundation::IMFMediaSource,
+    ) {
         if let Ok(mut slot) = shared.reader.lock() {
             *slot = None;
         }

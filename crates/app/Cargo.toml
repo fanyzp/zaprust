@@ -57,6 +57,13 @@ unicode-segmentation = "1.13"
 epaint = { version = "0.37", features = ["monochrome_emoji_fonts", "color_fonts"] }
 
 serde_json = "1"
+# Passkey assertion production (see src/passkey.rs): the
+# base64url codec for the WebAuthn wire values, and the
+# runtime the authenticator client drives its transports on.
+# The ceremony thread owns the runtime; the app itself stays
+# synchronous.
+base64 = "0.22"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 # Pure-Rust Hunspell engine for the composer's spell checker,
 # over the bundled en_US and id_ID dictionaries in
 # assets/dicts/ (see the NOTICE file there for their licenses).
@@ -105,6 +112,14 @@ ksni = "0.2"
 # The session-bus client ksni rides on, used directly for
 # the tray-watcher liveness check.
 zbus = "4"
+# The WebAuthn client library behind the passkey linking
+# ceremony (src/passkey.rs): drives USB HID, Bluetooth LE
+# and hybrid (phone as authenticator) FIDO2 devices. Linux
+# only: it speaks to Linux transports; other platforms get
+# the honest unsupported engine. LGPL-2.1-or-later; the app
+# is open source and cargo-built, so the relink terms are
+# met by the published sources.
+libwebauthn = "0.11"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # System tray residence (notification area): the tauri-apps

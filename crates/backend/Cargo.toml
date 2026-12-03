@@ -18,7 +18,7 @@ default = ["whatsapp"]
 # tokio and tracing are used only by the whatsapp module (and, for
 # tokio, the calls-gated audio helper), so they ride along here
 # instead of taxing the fake-only build.
-whatsapp = ["dep:whatsapp-rust", "dep:diesel", "dep:tokio", "dep:tracing", "dep:ureq", "dep:image"]
+whatsapp = ["dep:whatsapp-rust", "dep:diesel", "dep:tokio", "dep:tracing", "dep:ureq", "dep:image", "whatsapp-rust/passkey"]
 # Voice/video calls. The feature set is assembled by hand instead of
 # using the library's umbrella `voip` feature: the umbrella pulls
 # voip-libopus (a C library binding), while WhatsApp calls natively

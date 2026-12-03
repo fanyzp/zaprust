@@ -947,51 +947,7 @@ impl Drop for Camera {
 }
 
 #[cfg(all(test, not(target_os = "windows")))]
-mod tests {
-    use super::*;
-
-    /// The hand-written ABI structs must match the kernel's
-    /// sizes exactly: an ioctl number encodes its struct size,
-    /// so a drift here would fail silently at runtime instead.
-    /// (Cross-checked against <linux/videodev2.h>: format 208,
-    /// requestbuffers 20, buffer 88.)
-    #[test]
-    fn v4l2_struct_layouts_match_the_kernel_abi() {
-        assert_eq!(std::mem::size_of::<V4l2Format>(), 208);
-        assert_eq!(std::mem::offset_of!(V4l2Format, width), 8);
-        assert_eq!(std::mem::offset_of!(V4l2Format, pixelformat), 16);
-        assert_eq!(std::mem::offset_of!(V4l2Format, sizeimage), 28);
-        assert_eq!(std::mem::size_of::<V4l2RequestBuffers>(), 20);
-        assert_eq!(std::mem::size_of::<V4l2Buffer>(), 88);
-        assert_eq!(std::mem::offset_of!(V4l2Buffer, bytesused), 8);
-        assert_eq!(std::mem::offset_of!(V4l2Buffer, memory), 60);
-        assert_eq!(std::mem::offset_of!(V4l2Buffer, m_offset), 64);
-        assert_eq!(std::mem::offset_of!(V4l2Buffer, length), 72);
-    }
-}
+mod tests;
 
 #[cfg(all(test, target_os = "windows"))]
-mod windows_tests {
-    use super::*;
-
-    /// An empty enumeration must answer with the no-camera
-    /// sentence, never panic and never block. The list is
-    /// injected, so the test holds on camera-equipped hosts
-    /// too, unlike the earlier real-open_first form.
-    #[test]
-    fn open_with_an_empty_device_list_reports_no_camera() {
-        use windows::Win32::Media::MediaFoundation::{MFStartup, MFSTARTUP_NOSOCKET, MF_VERSION};
-        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-        // Start COM and MF as open_first does, so the teardown
-        // in open_from_devices pairs with a real startup.
-        // SAFETY: plain COM/MF initialization on this thread;
-        // open_from_devices undoes it.
-        let com_initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-        let mf_started = unsafe { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) }.is_ok();
-        assert!(mf_started, "MFStartup must succeed for the teardown to pair");
-        match Camera::open_from_devices(Vec::new(), 640, 480, com_initialized) {
-            Ok(_) => panic!("an empty device list must not open a camera"),
-            Err(error) => assert_eq!(error, "No camera found on this machine."),
-        }
-    }
-}
+mod windows_tests;

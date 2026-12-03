@@ -841,6 +841,20 @@ impl Camera {
                 return Err(());
             }
         }
+        // A submitted ReadSample is not a working camera yet: if
+        // the first completion is an error, or no frame lands in
+        // the budget, this device is rejected like the open
+        // failures above and the caller tries the next one.
+        if Self::wait_first_frame(&shared).is_err() {
+            if let Ok(mut slot) = shared.reader.lock() {
+                *slot = None;
+            }
+            // SAFETY: as above.
+            unsafe {
+                let _ = source.Shutdown();
+            }
+            return Err(());
+        }
 
         Ok(Self {
             width,
@@ -855,6 +869,31 @@ impl Camera {
                 mf_started: true,
             },
         })
+    }
+
+    /// Waits up to the startup budget for the first frame (or a
+    /// failure) after the first ReadSample. The delivered frame
+    /// stays in the slot, so next_frame hands it out as usual.
+    fn wait_first_frame(shared: &Shared) -> Result<(), ()> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut slot = shared.slot.lock().map_err(|_| ())?;
+        loop {
+            if slot.failed {
+                return Err(());
+            }
+            if slot.latest.is_some() {
+                return Ok(());
+            }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(());
+            }
+            let (guard, outcome) = shared.ready.wait_timeout(slot, remaining).map_err(|_| ())?;
+            slot = guard;
+            if outcome.timed_out() && slot.latest.is_none() && !slot.failed {
+                return Err(());
+            }
+        }
     }
 
     /// There is no capture buffer to requeue; frames are owned

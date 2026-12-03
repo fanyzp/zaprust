@@ -848,8 +848,7 @@ pub(super) async fn run_async(
                     .collect();
                 // An on-demand history answer is claimed before
                 // translation: the pending entry comes out now,
-                // but the completion is reported only after
-                // translate_event has filed the page's messages,
+                // but the completion is reported only after translate_event has filed the page's messages,
                 // so the app clears its loading state against
                 // content that is already on screen.
                 let history_claim = match &*event {
@@ -879,7 +878,8 @@ pub(super) async fn run_async(
                     if let Event::HistorySync(lazy) = &*event {
                         match lazy.get() {
                             Some(sync) => {
-                                let (added, end_of_history) = history_page_outcome(sync, &chat_jid);
+                                let (added, end_of_history) =
+                                    history_page_outcome(sync, &chat_jid, &identities);
                                 sink.emit(BackendEvent::HistoryPageFetched {
                                     chat_jid,
                                     added,

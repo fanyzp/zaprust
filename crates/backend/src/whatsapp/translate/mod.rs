@@ -709,7 +709,7 @@ struct PairLearning {
 }
 
 impl IdentityBook {
-    fn from_sync(sync: &whatsapp_rust::prelude::wa::HistorySync) -> Self {
+    pub(super) fn from_sync(sync: &whatsapp_rust::prelude::wa::HistorySync) -> Self {
         let mut book = Self::default();
         for contact in &sync.inline_contacts {
             // A contact record carrying both JID forms is
@@ -1036,7 +1036,7 @@ impl IdentityBook {
 
     /// The same person's other JID form, when the payload's
     /// mappings know it.
-    fn counterpart(&self, jid: &str) -> Option<&str> {
+    pub(super) fn counterpart(&self, jid: &str) -> Option<&str> {
         self.lid_to_pn.get(jid).or_else(|| self.pn_to_lid.get(jid)).map(String::as_str)
     }
 

@@ -18,9 +18,24 @@ use super::util::error_words;
 pub(super) fn history_page_outcome(
     sync: &whatsapp_rust::prelude::wa::HistorySync,
     chat_jid: &str,
+    identities: &std::sync::Mutex<super::translate::IdentityBook>,
 ) -> (u32, bool) {
     use whatsapp_rust::prelude::wa::conversation::EndOfHistoryTransferType;
-    let Some(conv) = sync.conversations.iter().find(|c| c.id == chat_jid) else {
+    // The answering conversation is matched by person, not
+    // by exact spelling: a DM's answer can carry the person's
+    // LID form while the request named their phone-number
+    // JID (or the reverse), and an exact match would read
+    // that answer as end-of-history for messages that exist.
+    // The identity book resolves the two forms (its pairing
+    // maps are exact inverses, so one direction settles it;
+    // both are tried so a half-learned pairing still counts);
+    // with no mapping known the match is the exact one alone.
+    let book = identities.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some(conv) = sync.conversations.iter().find(|c| {
+        c.id == chat_jid
+            || book.counterpart(&c.id) == Some(chat_jid)
+            || book.counterpart(chat_jid) == Some(c.id.as_str())
+    }) else {
         return (0, true);
     };
     let added = u32::try_from(conv.messages.len()).unwrap_or(0);
@@ -119,3 +134,55 @@ pub(super) async fn try_handle_history_page(
 }
 
 use super::session::{HISTORY_FETCH_TIMEOUT, HISTORY_PAGE_SIZE};
+
+#[cfg(test)]
+mod tests {
+    use super::super::translate::IdentityBook;
+    use super::*;
+
+    fn book_knowing_the_pair() -> IdentityBook {
+        // The mapping reaches the book the way it does in a
+        // session: a payload whose inline contact carries
+        // both of the person's forms.
+        let mut contact = whatsapp_rust::prelude::wa::InlineContact::default();
+        contact.pn_jid = Some("6281234567890@s.whatsapp.net".to_owned());
+        contact.lid_jid = Some("57243458396358@lid".to_owned());
+        let mut sync = whatsapp_rust::prelude::wa::HistorySync::default();
+        sync.inline_contacts = vec![contact];
+        IdentityBook::from_sync(&sync)
+    }
+
+    fn lid_sync() -> whatsapp_rust::prelude::wa::HistorySync {
+        let mut conv = whatsapp_rust::prelude::wa::Conversation::default();
+        conv.id = "57243458396358@lid".to_owned();
+        conv.messages = vec![whatsapp_rust::prelude::wa::HistorySyncMsg::default()];
+        let mut sync = whatsapp_rust::prelude::wa::HistorySync::default();
+        sync.conversations = vec![conv];
+        sync
+    }
+
+    /// Regression (PR #146 N12): an on-demand history answer
+    /// whose conversation carries the person's LID form must
+    /// count for a request made under their phone-number JID:
+    /// the two forms are one person, and reading the answer as
+    /// a miss reports end-of-history for messages that exist.
+    #[test]
+    fn lid_answer_counts_for_a_phone_number_request() {
+        let sync = lid_sync();
+        let book = std::sync::Mutex::new(book_knowing_the_pair());
+        assert_eq!(history_page_outcome(&sync, "6281234567890@s.whatsapp.net", &book), (1, false));
+        // The reverse direction resolves the same way, and
+        // the exact spelling still matches on its own.
+        assert_eq!(history_page_outcome(&sync, "57243458396358@lid", &book), (1, false));
+        // With no mapping known the LID answer stays a miss:
+        // the fallback is the exact match, never a guess.
+        assert_eq!(
+            history_page_outcome(
+                &sync,
+                "6281234567890@s.whatsapp.net",
+                &std::sync::Mutex::new(IdentityBook::default())
+            ),
+            (0, true)
+        );
+    }
+}

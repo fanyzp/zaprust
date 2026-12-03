@@ -122,7 +122,7 @@ implapp crates/app/src/shell/viewer.rs
 implapp crates/app/src/shortcuts.rs
 implapp crates/app/src/spell.rs
 implapp crates/app/src/state/mod.rs
-implapp crates/app/src/tray.rs
+implapp crates/app/src/tray/mod.rs
 implapp crates/app/src/update.rs
 
 # Root App struct fields (frozen set; new state goes to
@@ -394,6 +394,7 @@ statefield PanelState updates
 statefield Services egui_ctx
 statefield Services quit_requested
 statefield Services tray
+statefield Services tray_hide_failed_notice_shown
 statefield Services tray_hide_notice_shown
 statefield Services tray_last_unread
 statefield Services tray_residence

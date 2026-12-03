@@ -2117,7 +2117,6 @@ impl App {
                 .unwrap_or_else(core::model::demo_conversation);
             (chats, conversation)
         };
-
         // The initially open chat (id 1) gets its unread divider snapshot, like any chat opened later.
         let initial_divider = unread_divider_for(
             chats.iter().find(|c| c.id == 1).map_or(0, |c| c.unread),
@@ -2592,6 +2591,7 @@ impl App {
                 tray_residence: true,
                 quit_requested: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 tray_hide_notice_shown: false,
+                tray_hide_failed_notice_shown: false,
                 tray: None,
                 tray_last_unread: 0,
                 update: UpdateState {

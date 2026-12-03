@@ -105,3 +105,11 @@ ksni = "0.2"
 # The session-bus client ksni rides on, used directly for
 # the tray-watcher liveness check.
 zbus = "4"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# System tray residence (notification area): the tauri-apps
+# tray crate over Shell_NotifyIcon, with its re-exported
+# muda menus. Windows only here: Linux keeps ksni over
+# D-Bus, and macOS joins this same crate family in its own
+# item when its tray lands.
+tray-icon = "0.27"

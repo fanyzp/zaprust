@@ -332,9 +332,9 @@ impl crate::state::App {
         // every queued event before reporting the closure, so
         // nothing the backend said is lost by tearing down after
         // the drain.
-        let backend_gone = match &self.session.live {
+        let (backend_gone, intake_capped) = match &self.session.live {
             Some(live) => intake::top_up_event_queue(live, &mut self.session.event_queue),
-            None => false,
+            None => (false, false),
         };
         if self.session.archive_load.is_none()
             && (!self.session.event_queue.is_empty() || self.session.event_batch.flush_pending)
@@ -390,7 +390,10 @@ impl crate::state::App {
                 }
                 self.finish_event_batch();
             }
-            if !self.session.event_queue.is_empty() || self.session.event_batch.flush_pending {
+            if intake_capped
+                || !self.session.event_queue.is_empty()
+                || self.session.event_batch.flush_pending
+            {
                 ctx.request_repaint();
             }
         }

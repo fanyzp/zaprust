@@ -4463,7 +4463,7 @@ pub(super) fn burst_drains_over_multiple_frames_in_order() {
         "one frame must stay within its budget, applied {after_first}"
     );
     assert!(after_first < TOTAL as usize, "the burst must not land in a single frame");
-    assert!(!app.session.event_queue.is_empty(), "the remainder waits in the queue");
+    assert!(ctx.has_requested_repaint(), "the remainder schedules its next frame");
 
     drain_all(&mut app, &ctx);
     let archived =

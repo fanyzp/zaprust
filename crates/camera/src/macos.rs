@@ -382,34 +382,14 @@ impl crate::Camera {
         // return below removes it again.
         let error_observer = observe_session_errors(&session, &shared);
 
-        let (negotiated_w, negotiated_h) = unsafe {
-            session.beginConfiguration();
-            if !session.canAddInput(&input) || !session.canAddOutput(&output) {
-                session.commitConfiguration();
-                remove_error_observer(&error_observer);
-                return Err(WOULD_NOT_OPEN.to_owned());
-            }
-            session.addInput(&input);
-            session.addOutput(&output);
-            // Choose the device format closest to the
-            // asked size before committing, so the output
-            // dimensions land near the request the way the
-            // V4L2 driver's S_FMT negotiation does.
-            select_closest_format(&device, width, height);
-            session.commitConfiguration();
-            session.startRunning();
-            if !session.isRunning() {
-                remove_error_observer(&error_observer);
-                return Err(WOULD_NOT_OPEN.to_owned());
-            }
-            // Read the negotiated shape only now, from the
-            // running session: macOS may adjust the active
-            // format during commit or startup, and the
-            // shape the Camera reports (and the delegate
-            // validates against) must be the final one,
-            // not the pre-commit selection.
-            active_format_dimensions(&device)
-        };
+        let (negotiated_w, negotiated_h) =
+            match start_session(&session, &device, &input, &output, width, height) {
+                Ok(dimensions) => dimensions,
+                Err(note) => {
+                    remove_error_observer(&error_observer);
+                    return Err(note);
+                }
+            };
         if negotiated_w == 0 || negotiated_h == 0 {
             unsafe {
                 session.stopRunning();
@@ -570,6 +550,46 @@ fn observe_session_errors(
             None,
             &block,
         ))
+    }
+}
+
+/// Configures the session (input, output, closest
+/// format), starts it running, and returns the
+/// negotiated dimensions read from the running session:
+/// macOS may adjust the active format during commit or
+/// startup, and the shape the Camera reports (and the
+/// delegate validates against) must be the final one,
+/// not the pre-commit selection.
+fn start_session(
+    session: &objc2_av_foundation::AVCaptureSession,
+    device: &objc2_av_foundation::AVCaptureDevice,
+    input: &objc2_av_foundation::AVCaptureDeviceInput,
+    output: &objc2_av_foundation::AVCaptureVideoDataOutput,
+    width: u32,
+    height: u32,
+) -> Result<(u32, u32), String> {
+    // SAFETY: documented AVFoundation accessors on
+    // objects the caller retains; failures are checked
+    // and mapped to the contract sentences.
+    unsafe {
+        session.beginConfiguration();
+        if !session.canAddInput(input) || !session.canAddOutput(output) {
+            session.commitConfiguration();
+            return Err(WOULD_NOT_OPEN.to_owned());
+        }
+        session.addInput(input);
+        session.addOutput(output);
+        // Choose the device format closest to the asked
+        // size before committing, so the output dimensions
+        // land near the request the way the V4L2 driver's
+        // S_FMT negotiation does.
+        select_closest_format(device, width, height);
+        session.commitConfiguration();
+        session.startRunning();
+        if !session.isRunning() {
+            return Err(WOULD_NOT_OPEN.to_owned());
+        }
+        Ok(active_format_dimensions(device))
     }
 }
 

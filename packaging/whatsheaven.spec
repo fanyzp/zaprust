@@ -1,6 +1,7 @@
 Name:           whatsheaven
 Version:        @VERSION@
 Release:        1
+Obsoletes:      whatshaven < @VERSION@
 Summary:        WhatsHeaven, a fast native WhatsApp client
 License:        MIT
 BuildArch:      @ARCH@

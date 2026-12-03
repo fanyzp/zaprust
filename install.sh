@@ -131,6 +131,22 @@ install_pkg() {
     fi
 }
 
+# --- remove the pre-rename package -------------------------------------
+
+# Releases up to 1.0.0 shipped as the `whatshaven` package.
+# The new package does not replace a differently named one
+# by itself (the spec's Obsoletes only takes effect when a
+# package manager resolves the install), so remove an
+# installed copy explicitly before acting on the state.
+if rpm -q whatshaven >/dev/null 2>&1; then
+    say "Removing the old WhatsHaven package (the app was renamed to WhatsHeaven)..."
+    if [ -n "$PKG_MGR" ]; then
+        $SUDO "$PKG_MGR" remove -y whatshaven
+    else
+        $SUDO rpm -e whatshaven
+    fi
+fi
+
 # --- act on the state ---------------------------------------------------
 
 if [ -z "$installed_version" ]; then

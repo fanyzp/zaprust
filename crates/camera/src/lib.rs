@@ -594,10 +594,12 @@ fn mf_teardown(com_initialized: bool) {
 impl Camera {
     /// Enumerates Media Foundation video capture devices in
     /// order and returns the first one that opens and accepts
-    /// YUYV output at (or near) the asked size; Media Foundation's
-    /// own video processing is enabled, so cameras that natively
-    /// offer only NV12 or MJPEG are converted to YUYV by the
-    /// source reader instead of being refused.
+    /// YUYV output at (or near) the asked size; the source
+    /// reader's advanced video processing is enabled, so cameras
+    /// that natively offer only NV12 or MJPEG are converted to
+    /// YUYV by its video processor instead of being refused.
+    /// (The basic video-processing attribute documents only
+    /// YUV-to-RGB32 conversion, not NV12-to-YUY2.)
     ///
     /// # Errors
     /// A user-readable sentence: no capture device answered, or
@@ -732,7 +734,7 @@ impl Camera {
                     .as_ref()
                     .ok_or(windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
                 attrs.SetUnknown(&MF_SOURCE_READER_ASYNC_CALLBACK, &callback)?;
-                attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)?;
+                attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
                 MFCreateSourceReaderFromMediaSource(&source, attrs)
             })();
             match built {

@@ -1026,6 +1026,10 @@ pub(crate) struct UpdatesState {
     /// delete of that post can fan out to the same recipient
     /// list (a status revoke is addressed like the post was).
     pub(crate) last_audience: Vec<String>,
+    /// The audience each of my posts used, by post ID: a
+    /// revoke is addressed to the audience its own post went
+    /// to, not to whatever audience the most recent post used.
+    pub(crate) post_audiences: std::collections::HashMap<String, Vec<String>>,
     /// Counter for the locally minted IDs of demo-mode posts
     /// (no session, so no protocol ID exists).
     pub(crate) local_seq: u64,
@@ -2582,6 +2586,7 @@ impl App {
                     error: None,
                     posting: false,
                     last_audience: Vec::new(),
+                    post_audiences: std::collections::HashMap::new(),
                     local_seq: 0,
                     reaction_actors: std::collections::HashMap::new(),
                     reaction_pending: std::collections::HashMap::new(),

@@ -1010,6 +1010,13 @@ impl App {
     /// for a completed action. The matching `StatusReceived`
     /// echo, when it lands, replaces this entry by ID.
     pub(crate) fn apply_status_posted(&mut self, text: String, message_id: String) {
+        // The audience this post used is recorded under its
+        // ID before anything else can post: the revoke for
+        // this post is addressed to this list.
+        self.panels.updates.post_audiences.insert(
+            message_id.clone(),
+            self.panels.updates.last_audience.clone(),
+        );
         let status = backend::LiveStatus {
             id: message_id,
             author_jid: String::new(),
@@ -1045,6 +1052,10 @@ impl App {
     /// with references), and the composer settles like a text
     /// post's.
     pub(crate) fn apply_status_media_posted(&mut self, status: backend::LiveStatus) {
+        self.panels.updates.post_audiences.insert(
+            status.id.clone(),
+            self.panels.updates.last_audience.clone(),
+        );
         let local_bytes = self.panels.updates.pending_media.take().map(|staged| staged.data);
         upsert_status(&mut self.panels.updates.mine, StatusEntry { status, local_bytes });
         self.panels.updates.posting = false;
@@ -1079,6 +1090,7 @@ impl App {
     /// `StatusDeleted`): the post leaves My Status, the
     /// viewer's run follows, and the notice confirms it.
     pub(crate) fn apply_status_deleted(&mut self, message_id: &str) {
+        self.panels.updates.post_audiences.remove(message_id);
         self.panels.updates.mine.retain(|e| e.status.id != message_id);
         self.panels.updates.status_viewers.remove(message_id);
         if let Some(viewer) = &mut self.panels.updates.viewer {
@@ -1402,10 +1414,16 @@ impl App {
             self.apply_status_deleted(message_id);
             return;
         }
-        let recipients = if self.panels.updates.last_audience.is_empty() {
-            self.status_recipients()
-        } else {
-            self.panels.updates.last_audience.clone()
+        // The revoke fans out to the audience this post
+        // itself used; only a post with no recorded audience
+        // (posted from another device, or before this session)
+        // falls back to the most recent post's list.
+        let recipients = match self.panels.updates.post_audiences.get(message_id) {
+            Some(audience) if !audience.is_empty() => audience.clone(),
+            _ if !self.panels.updates.last_audience.is_empty() => {
+                self.panels.updates.last_audience.clone()
+            }
+            _ => self.status_recipients(),
         };
         if recipients.is_empty() {
             self.apply_status_delete_failed(message_id, crate::i18n::t("updates.no_recipients"));

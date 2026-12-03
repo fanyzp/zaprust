@@ -1980,6 +1980,12 @@ impl crate::state::App {
             chat.locked = fresh.locked;
             chat.ephemeral_secs = fresh.ephemeral_secs;
             chat.muted = fresh.muted;
+            // The mute's end time rides with the flag: copying
+            // one without the other leaves the mirror holding
+            // a stale end, and the batch flush persists the
+            // mirror, so a timed mute could become indefinite
+            // (or an ended one revive).
+            chat.mute_until = fresh.mute_until;
             changed
         } else {
             // An append moves no other row, so the position map

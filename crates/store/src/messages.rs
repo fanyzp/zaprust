@@ -497,7 +497,7 @@ impl Store {
         }
         tx.commit()?;
         if !removed.is_empty() {
-            self.reclaim_deleted()?;
+            self.reclaim_deleted_or_log("expiring messages");
         }
         Ok(removed)
     }
@@ -550,7 +550,7 @@ impl Store {
         )?;
         tx.commit()?;
         if !removed.is_empty() {
-            self.reclaim_deleted()?;
+            self.reclaim_deleted_or_log("clearing chat messages");
         }
         Ok(removed)
     }

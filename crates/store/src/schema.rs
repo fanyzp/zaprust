@@ -245,6 +245,38 @@ impl Store {
     /// and to the one-time purge, never to single-row deletes;
     /// those rely on `secure_delete` zeroing plus the WAL
     /// truncation in [`Store::delete_message`].
+    /// Reclaims after a committed mass deletion whose caller
+    /// must report the removed keys either way: a reclaim
+    /// failure is logged, never propagated over the keys, or
+    /// the caller could not delete the removed rows' saved
+    /// downloads and cached playback files. The freed pages
+    /// stay for the next successful reclaim.
+    pub(crate) fn reclaim_deleted_or_log(&self, context: &str) {
+        if let Err(err) = self.reclaim_deleted() {
+            eprintln!("reclaim after {context} failed: {err}");
+        }
+    }
+
+    /// One scrub row's payload: `None` for a row whose
+    /// payload no longer decodes. The bulk read already skips
+    /// such a row, so nothing readable can leak from it, and
+    /// one corrupt row must not abort the scrub (and with it
+    /// the archive open that runs it) or lock the user out of
+    /// every other chat. The skip is logged by identity so
+    /// the loss stays visible.
+    fn scrub_row_data(text: Option<&str>, chat_jid: &str, id: &str) -> Option<MessageData> {
+        match text {
+            None => Some(MessageData::default()),
+            Some(text) => match Self::parse_message_data(text, chat_jid, id) {
+                Ok(data) => Some(data),
+                Err(err) => {
+                    eprintln!("view-once caption scrub: skipping undecodable message {id} in chat {chat_jid}: {err}");
+                    None
+                }
+            },
+        }
+    }
+
     pub(crate) fn reclaim_deleted(&self) -> Result<(), StoreError> {
         self.checkpoint_truncate()?;
         self.conn.execute_batch("VACUUM;")?;

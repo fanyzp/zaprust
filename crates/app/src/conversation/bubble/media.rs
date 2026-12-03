@@ -230,6 +230,74 @@ pub(super) fn doc_card_h(has_thumb: bool) -> f32 {
     above + DOC_ROW_H + DOC_CARD_PAD_Y
 }
 
+/// Derived label strings the measure and paint passes both
+/// need, computed once per bubble instead of once per pass:
+/// every value below is a pure function of the message kind's
+/// fields (and the media flags), so both passes read the same
+/// bytes they used to rebuild separately. The meta text width
+/// rides along: the tail's meta row used to measure it again.
+pub(super) struct DerivedLabels {
+    pub(super) meta_text_w: f32,
+    pub(super) doc_sub: Option<String>,
+    pub(super) audio_sub: Option<String>,
+    pub(super) order_summary: Option<String>,
+    pub(super) location_coords: Option<String>,
+    pub(super) event_when: Option<String>,
+    pub(super) poll_vote_texts: Vec<String>,
+}
+
+pub(super) fn derived_labels(
+    ui: &mut egui::Ui,
+    msg: &Message,
+    media: &MediaCtx,
+    meta_text: &str,
+    small_font: FontId,
+) -> DerivedLabels {
+    let doc_sub = match &msg.kind {
+        MessageKind::Document { size_bytes, page_count, .. } => {
+            Some(doc_sub_line(*size_bytes, *page_count, media.view_once, media.view_once_opened))
+        }
+        _ => None,
+    };
+    let audio_sub = match &msg.kind {
+        MessageKind::Audio { secs, size_bytes, .. } => Some(audio_sub_line(*secs, *size_bytes)),
+        _ => None,
+    };
+    let order_summary = match &msg.kind {
+        MessageKind::Order { item_count, total_amount_1000, currency, status, .. } => {
+            Some(order_summary_line(*item_count, *total_amount_1000, currency, status))
+        }
+        _ => None,
+    };
+    let location_coords = match &msg.kind {
+        MessageKind::Location { latitude, longitude, .. } => {
+            Some(format!("{latitude:.5}, {longitude:.5}"))
+        }
+        _ => None,
+    };
+    let event_when = match &msg.kind {
+        MessageKind::Event { start_time, end_time, .. } => {
+            Some(crate::live::fmt_event_when(*start_time, *end_time))
+        }
+        _ => None,
+    };
+    let poll_vote_texts: Vec<String> = match &msg.kind {
+        MessageKind::Poll { options, .. } => {
+            options.iter().map(|(_, votes)| format!("{votes}")).collect()
+        }
+        _ => Vec::new(),
+    };
+    DerivedLabels {
+        meta_text_w: measure_text(ui, meta_text, small_font),
+        doc_sub,
+        audio_sub,
+        order_summary,
+        location_coords,
+        event_when,
+        poll_vote_texts,
+    }
+}
+
 /// A document card's sub-line: the honest size, the page count
 /// when the sender's client stated one, and the view-once
 /// state for a sealed document.

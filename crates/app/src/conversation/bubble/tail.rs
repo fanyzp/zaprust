@@ -61,7 +61,7 @@ pub(super) fn paint_tail(
     }
     let g = layout_text(ui, meta_text, small_font.clone(), meta_color, meta_w + 4.0);
     painter.galley(Pos2::new(mx, meta_y), g, meta_color);
-    mx += measure_text(ui, meta_text, small_font.clone()) + 4.0;
+    mx += frame.derived.meta_text_w + 4.0;
     if ticks > 0 {
         paint_ticks(painter, mx, meta_y + 3.0, ticks, tick_color);
     } else if sending {

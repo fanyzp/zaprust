@@ -175,7 +175,7 @@ pub(super) fn measure_kind(
             content_w = content_w.max(264.0_f32.min(inner_max));
             kind_h = VOICE_H;
         }
-        MessageKind::Document { name, size_bytes, page_count } => {
+        MessageKind::Document { name, .. } => {
             // The reference wireframe's document card: an icon disc,
             // the file name over the human size, a download button
             // on received files, the caption below. The document's
@@ -189,7 +189,7 @@ pub(super) fn measure_kind(
             let name_g = layout_text(ui, name, crate::theme::semibold(15.0), text_color, col_w);
             let size_g = layout_text(
                 ui,
-                &doc_sub_line(*size_bytes, *page_count, media.view_once, media.view_once_opened),
+                frame.derived.doc_sub.as_deref().unwrap_or(""),
                 FontId::proportional(12.0),
                 secondary,
                 col_w,
@@ -213,7 +213,7 @@ pub(super) fn measure_kind(
                 + (DOC_ROW_H.max(name_g.size().y + size_g.size().y + 4.0) - DOC_ROW_H)
                 + if caption_below.is_empty() { 0.0 } else { body_galley.size().y + 4.0 };
         }
-        MessageKind::Audio { secs, name, size_bytes } => {
+        MessageKind::Audio { name, .. } => {
             // An audio file's card: the document card's grammar
             // with a speaker disc, the format name over duration
             // and size. It is a file, not a voice note: no
@@ -221,8 +221,13 @@ pub(super) fn measure_kind(
             let col_w =
                 (inner_max - 2.0 * DOC_CARD_PAD_X - DOC_DISC - DOC_GAP - doc_dl_w(mine)).max(80.0);
             let name_g = layout_text(ui, name, crate::theme::semibold(15.0), text_color, col_w);
-            let sub = audio_sub_line(*secs, *size_bytes);
-            let size_g = layout_text(ui, &sub, FontId::proportional(12.0), secondary, col_w);
+            let size_g = layout_text(
+                ui,
+                frame.derived.audio_sub.as_deref().unwrap_or(""),
+                FontId::proportional(12.0),
+                secondary,
+                col_w,
+            );
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
             let row_w = DOC_DISC + DOC_GAP + name_g.size().x.max(size_g.size().x) + doc_dl_w(mine);
             content_w = content_w.max(
@@ -241,8 +246,12 @@ pub(super) fn measure_kind(
             );
             let mut w = body_galley.size().x;
             let mut rows_h = 0.0;
-            for (label, votes) in options {
-                let votes_w = measure_text(ui, &format!("{votes}"), FontId::proportional(12.0));
+            for (opt_idx, (label, _votes)) in options.iter().enumerate() {
+                let votes_w = measure_text(
+                    ui,
+                    frame.derived.poll_vote_texts.get(opt_idx).map_or("", String::as_str),
+                    FontId::proportional(12.0),
+                );
                 let ow =
                     measure_text(ui, label, FontId::proportional(INNER_BODY_SIZE)) + votes_w + 44.0;
                 w = w.max(ow);
@@ -270,8 +279,6 @@ pub(super) fn measure_kind(
         MessageKind::Event {
             name,
             description,
-            start_time,
-            end_time,
             location,
             join_link,
             scheduled_call,
@@ -293,14 +300,14 @@ pub(super) fn measure_kind(
             // card never goes narrower than that.
             content_w =
                 content_w.max(body_galley.size().x).max(if *canceled { 0.0 } else { 280.0 });
-            let when = crate::live::fmt_event_when(*start_time, *end_time);
+            let when = frame.derived.event_when.as_deref().unwrap_or("");
             // The metadata rows lay out at the final inner
             // width in the paint pass; grow the card to their
             // single-line widths (plus the icon indent and
             // slack, the location card's trick) so the measure
             // pass's wrap is the paint pass's wrap.
             let row_font = FontId::proportional(INNER_BODY_SIZE);
-            content_w = content_w.max(measure_text(ui, &when, row_font.clone()) + 26.0);
+            content_w = content_w.max(measure_text(ui, when, row_font.clone()) + 26.0);
             if !location.is_empty() {
                 content_w = content_w.max(measure_text(ui, location, row_font.clone()) + 26.0);
             }
@@ -312,7 +319,7 @@ pub(super) fn measure_kind(
                 };
                 content_w = content_w.max(measure_text(ui, &label, row_font) + 26.0);
             }
-            let when_h = event_row_h(ui, &when, inner_max - 20.0, text_color);
+            let when_h = event_row_h(ui, when, inner_max - 20.0, text_color);
             let location_h = if location.is_empty() {
                 0.0
             } else {
@@ -335,7 +342,7 @@ pub(super) fn measure_kind(
                 show_guests,
             );
         }
-        MessageKind::Location { name, latitude, longitude } => {
+        MessageKind::Location { name, .. } => {
             let title = if name.is_empty() { "Location" } else { name.as_str() };
             // The paint pass lays the title at inner width
             // less the 34 px pin-disc offset, so the measure
@@ -347,8 +354,8 @@ pub(super) fn measure_kind(
             // carried one, at a fixed banner height.
             body_galley =
                 layout_text(ui, title, body_font.clone(), text_color, (inner_max - 34.0).max(40.0));
-            let coords = format!("{latitude:.5}, {longitude:.5}");
-            let cw = measure_text(ui, &coords, FontId::proportional(12.0));
+            let coords = frame.derived.location_coords.as_deref().unwrap_or("");
+            let cw = measure_text(ui, coords, FontId::proportional(12.0));
             content_w = content_w.max((body_galley.size().x + 44.0).max(cw + 44.0));
             kind_h = body_galley.size().y
                 + 22.0
@@ -367,14 +374,14 @@ pub(super) fn measure_kind(
             content_w = content_w.max((body_galley.size().x + 52.0).max(pw + 52.0));
             kind_h = body_galley.size().y + 22.0;
         }
-        MessageKind::Order { item_count, total_amount_1000, currency, status, .. } => {
+        MessageKind::Order { .. } => {
             // The order card: a receipt disc, the title, and
             // the summary line (items, total, status). The
             // width follows the summary's measure so a long
             // total never wraps.
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
-            let summary = order_summary_line(*item_count, *total_amount_1000, currency, status);
-            let sw = measure_text(ui, &summary, FontId::proportional(12.0));
+            let summary = frame.derived.order_summary.as_deref().unwrap_or("");
+            let sw = measure_text(ui, summary, FontId::proportional(12.0));
             content_w = content_w.max((sw + 52.0).max(190.0));
             kind_h = 42.0;
         }

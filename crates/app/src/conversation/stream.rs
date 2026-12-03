@@ -4,6 +4,18 @@
 
 use super::*;
 
+/// Whether a sender-controlled external target may go to the
+/// system opener: only the web schemes and `tel:` (the template
+/// call button's own construction). A target with no scheme, or
+/// any other scheme, is refused here rather than handed to
+/// whatever local handler claims it.
+fn external_target_allowed(target: &str) -> bool {
+    let Some((scheme, _)) = target.split_once(':') else {
+        return false;
+    };
+    matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "tel")
+}
+
 impl App {
     /// Draws the message stream into the panel under the
     /// header and dispatches the bubble actions it produced.
@@ -1320,15 +1332,25 @@ impl App {
                 BubbleAction::OpenJoinLink(url) => {
                     // The event's join link opens in the system
                     // browser, on the user's own click only (the
-                    // same route the location card takes).
-                    let _ = open::that(url);
+                    // same route the location card takes). The
+                    // link is sender-controlled, so only web and
+                    // call schemes may reach the system opener:
+                    // anything else could invoke an arbitrary
+                    // local scheme handler.
+                    if external_target_allowed(&url) {
+                        let _ = open::that(url);
+                    }
                 }
                 BubbleAction::OpenExternal(target) => {
                     // A template button's link or call target
                     // goes to the system handler, on the user's
                     // own click only (the same route the join
-                    // link takes).
-                    let _ = open::that(target);
+                    // link takes), under the same scheme
+                    // allowlist: the button payload is
+                    // sender-controlled.
+                    if external_target_allowed(&target) {
+                        let _ = open::that(target);
+                    }
                 }
                 BubbleAction::CopyText(text) => {
                     // A template button's code copies to the

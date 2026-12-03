@@ -1,6 +1,6 @@
 name: Nightly
 
-# Rolling nightly prerelease from the nightly branch (beta):
+# Rolling nightly prerelease from the beta branch:
 # built on demand only (manual workflow_dispatch, no schedule),
 # published to the fixed "nightly" release whose assets are
 # replaced each run.
@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: nightly
+          ref: beta
 
       - name: System dependencies (Linux)
         if: runner.os == 'Linux'
@@ -88,7 +88,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: nightly
+          ref: beta
 
       - name: Download artifacts
         uses: actions/download-artifact@v4
@@ -113,7 +113,7 @@ jobs:
           tag_name: nightly
           name: "Nightly, ${{ steps.ver.outputs.version }}"
           body: |
-            Rolling nightly build of Whatsheaven from `nightly` (beta).
+            Rolling nightly build of Whatsheaven from the beta branch.
             Version: ${{ steps.ver.outputs.version }}
             Unstable by definition; for the current stable build see the versioned releases.
           prerelease: true

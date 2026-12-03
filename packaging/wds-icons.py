@@ -372,8 +372,8 @@ def main():
     if not resting:
         sys.exit(f"no WDS glyphs built: no slot SVGs found in {SVG_DIR}")
 
-    build_font(OUT_PATH, "WhatsHaven WDS", resting)
-    build_font(OUT_PATH_FILLED, "WhatsHaven WDS Filled", filled)
+    build_font(OUT_PATH, "WhatsHeaven WDS", resting)
+    build_font(OUT_PATH_FILLED, "WhatsHeaven WDS Filled", filled)
     verify(OUT_PATH, [cp for s, _, _, cp in SLOTS if s in resting])
     verify(OUT_PATH_FILLED, [cp for s, _, _, cp in SLOTS if s in filled])
 

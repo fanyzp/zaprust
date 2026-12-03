@@ -442,13 +442,24 @@ impl App {
             }
             return;
         }
+        // Chords match against the modifiers carried by the
+        // key event itself, not the frame's aggregate modifier
+        // snapshot: a modifier released inside the same frame
+        // batch changes the snapshot before this runs, which
+        // both misfires chords that were never pressed and
+        // misses chords that were.
         let fired = ctx.input(|i| {
-            SHORTCUTS.iter().find_map(|s| {
-                (i.modifiers.command == s.command
-                    && i.modifiers.alt == s.alt
-                    && i.modifiers.shift == s.shift
-                    && i.key_pressed(s.key))
-                .then_some(s.action)
+            i.events.iter().find_map(|event| {
+                let egui::Event::Key { key, pressed: true, modifiers, .. } = event else {
+                    return None;
+                };
+                SHORTCUTS.iter().find_map(|s| {
+                    (modifiers.command == s.command
+                        && modifiers.alt == s.alt
+                        && modifiers.shift == s.shift
+                        && *key == s.key)
+                        .then_some(s.action)
+                })
             })
         });
         let Some(action) = fired else { return };

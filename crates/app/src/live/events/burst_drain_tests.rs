@@ -6892,11 +6892,8 @@ pub(super) fn history_fetch_state_moves_with_the_outcome_events() {
     );
 }
 
-/// v1.6.8: a resolved number opens the person's chat
-/// (design standard section 23): a new person enters
-/// through the upsert path and is selected; a person the
-/// roster already holds, under either address form, is
-/// selected as-is and never duplicated or renamed.
+/// v1.6.8: a resolved number opens the person's chat (design standard section 23): a new person enters
+/// through the upsert path and is selected; a person the roster already holds, under either address form, is selected as-is and never duplicated or renamed.
 #[test]
 pub(super) fn contact_resolved_opens_one_chat_per_person() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
@@ -6922,6 +6919,8 @@ pub(super) fn contact_resolved_opens_one_chat_per_person() {
         from_history: false,
     };
     app.panels.new_chat.open = true;
+    // The lookup the resolution answers: the real flow always has the typed number in flight (set by start_new_chat_lookup) before a resolution can arrive, and the handler correlates the two.
+    app.panels.new_chat.checking = Some("10000000007".to_owned());
     tx.send(BackendEvent::ContactResolved {
         chat: dm_chat("10000000007@s.whatsapp.net", "Emma Wilson"),
         alt_jid: None,
@@ -6936,6 +6935,7 @@ pub(super) fn contact_resolved_opens_one_chat_per_person() {
     // address form: the existing chat is selected, no
     // second chat appears, its known title stands.
     app.panels.new_chat.open = true;
+    app.panels.new_chat.checking = Some("10000000001".to_owned());
     tx.send(BackendEvent::ContactResolved {
         chat: dm_chat("10000000001@s.whatsapp.net", "+10000000001"),
         alt_jid: Some(CHAT_JID.to_owned()),

@@ -938,6 +938,30 @@ fn batch_repoint_swapping_two_numbers_keeps_both_names_on_the_right_people() {
     assert_eq!(book.name_for("628111100001@s.whatsapp.net").as_deref(), Some("Bima Prasetyo"));
 }
 
+/// The same swap as above, but the payload also carries
+/// its own saved-name assertions for both numbers (a
+/// history payload combines an address-book snapshot with
+/// its mappings): the names still follow their persons on
+/// every form, the incoming assertions included.
+#[test]
+fn batch_repoint_swap_with_saved_assertions_keeps_names_on_the_right_people() {
+    let mut book = super::IdentityBook::default();
+    book.note_saved("628111100001@s.whatsapp.net", "Bima Prasetyo");
+    book.note_saved("628222200002@s.whatsapp.net", "Andi Wijaya");
+    book.note_mapping("572400000001@lid", "628111100001@s.whatsapp.net");
+    book.note_mapping("572400000002@lid", "628222200002@s.whatsapp.net");
+    let mut payload = super::IdentityBook::default();
+    payload.note_saved("628111100001@s.whatsapp.net", "Bima Prasetyo");
+    payload.note_saved("628222200002@s.whatsapp.net", "Andi Wijaya");
+    payload.note_mapping("572400000001@lid", "628222200002@s.whatsapp.net");
+    payload.note_mapping("572400000002@lid", "628111100001@s.whatsapp.net");
+    book.absorb(payload);
+    assert_eq!(book.name_for("572400000001@lid").as_deref(), Some("Bima Prasetyo"));
+    assert_eq!(book.name_for("628222200002@s.whatsapp.net").as_deref(), Some("Bima Prasetyo"));
+    assert_eq!(book.name_for("572400000002@lid").as_deref(), Some("Andi Wijaya"));
+    assert_eq!(book.name_for("628111100001@s.whatsapp.net").as_deref(), Some("Andi Wijaya"));
+}
+
 /// A removal naming a contact the
 /// book never saved changes nothing, so nothing is
 /// re-reported: the revision discipline matches the growth

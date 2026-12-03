@@ -71,7 +71,20 @@ pub(super) fn try_apply(
                 // rings, so focus alone is the suppression.
                 let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
                 if crate::notify::should_notify(settings, &req, focused) {
-                    let (summary, body) = if settings.preview {
+                    // A locked chat rings without identifying
+                    // itself, exactly like its message
+                    // notifications (see notify::compose): the
+                    // popup must not leak the chat's title.
+                    let (summary, body) = if req.locked {
+                        (
+                            "WhatsHeaven".to_owned(),
+                            if video {
+                                "Incoming video call".to_owned()
+                            } else {
+                                "Incoming voice call".to_owned()
+                            },
+                        )
+                    } else if settings.preview {
                         (
                             title,
                             if video {

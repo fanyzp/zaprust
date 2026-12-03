@@ -736,9 +736,12 @@ impl Camera {
         };
 
         // Negotiate YUYV at the asked size; if the exact size is
-        // refused, accept the reader's own first choice instead
-        // (the V4L2 path likewise accepts the driver's adjusted
-        // size, but never a substituted format).
+        // refused, retry with the subtype alone (the V4L2 path
+        // likewise accepts the driver's adjusted size, but never
+        // a substituted format). If both requests fail the device
+        // is rejected: proceeding would negotiate on whatever
+        // default type the reader already had, which is not
+        // necessarily YUYV.
         // SAFETY: media type objects are plain COM objects; the
         // subtype is always set to YUY2 by this code, so a success
         // means YUYV output by construction, whatever the camera
@@ -760,8 +763,16 @@ impl Camera {
             let exact =
                 make_type(true).and_then(|mtype| reader.SetCurrentMediaType(stream, None, &mtype));
             if exact.is_err() {
-                let _ = make_type(false)
+                let fallback = make_type(false)
                     .and_then(|mtype| reader.SetCurrentMediaType(stream, None, &mtype));
+                if fallback.is_err() {
+                    // Failure exit of open_device (this block runs
+                    // inside its unsafe scope): shut the source
+                    // down and reject the device, as the other
+                    // negotiation failures below do.
+                    let _ = source.Shutdown();
+                    return Err(());
+                }
             }
             reader.GetCurrentMediaType(stream).and_then(|mtype| mtype.GetUINT64(&MF_MT_FRAME_SIZE))
         };

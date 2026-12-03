@@ -37,7 +37,6 @@ file crates/app/src/rich_ui/menus.rs 2926
 file crates/app/src/rich_ui/mod.rs 1617
 file crates/app/src/rich_ui/pickers.rs 1446
 file crates/app/src/settings/mod.rs 1754
-file crates/app/src/shell/viewer.rs 1001
 file crates/app/src/state/mod.rs 4967
 file crates/app/src/video.rs 2483
 file crates/backend/src/contract/commands.rs 1613

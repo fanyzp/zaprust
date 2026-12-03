@@ -30,6 +30,7 @@
 //! The viewer is a full-screen overlay in the media viewer's
 //! family, opened from a feed row or from My Status.
 
+use crate::state::upsert_status;
 use crate::state::{App, Notice, PhotoFetchState, StagedStatusMedia, StatusEntry, StatusViewer};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_4};
 use eframe::egui::{self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
@@ -1010,13 +1011,11 @@ impl App {
     /// for a completed action. The matching `StatusReceived`
     /// echo, when it lands, replaces this entry by ID.
     pub(crate) fn apply_status_posted(&mut self, text: String, message_id: String) {
-        // The audience this post used is recorded under its
-        // ID before anything else can post: the revoke for
-        // this post is addressed to this list.
-        self.panels.updates.post_audiences.insert(
-            message_id.clone(),
-            self.panels.updates.last_audience.clone(),
-        );
+        // The post's own audience, recorded for its revoke.
+        self.panels
+            .updates
+            .post_audiences
+            .insert(message_id.clone(), self.panels.updates.last_audience.clone());
         let status = backend::LiveStatus {
             id: message_id,
             author_jid: String::new(),
@@ -1052,10 +1051,10 @@ impl App {
     /// with references), and the composer settles like a text
     /// post's.
     pub(crate) fn apply_status_media_posted(&mut self, status: backend::LiveStatus) {
-        self.panels.updates.post_audiences.insert(
-            status.id.clone(),
-            self.panels.updates.last_audience.clone(),
-        );
+        self.panels
+            .updates
+            .post_audiences
+            .insert(status.id.clone(), self.panels.updates.last_audience.clone());
         let local_bytes = self.panels.updates.pending_media.take().map(|staged| staged.data);
         upsert_status(&mut self.panels.updates.mine, StatusEntry { status, local_bytes });
         self.panels.updates.posting = false;
@@ -1415,9 +1414,7 @@ impl App {
             return;
         }
         // The revoke fans out to the audience this post
-        // itself used; only a post with no recorded audience
-        // (posted from another device, or before this session)
-        // falls back to the most recent post's list.
+        // itself used, not the most recent post's list.
         let recipients = match self.panels.updates.post_audiences.get(message_id) {
             Some(audience) if !audience.is_empty() => audience.clone(),
             _ if !self.panels.updates.last_audience.is_empty() => {
@@ -1616,21 +1613,6 @@ impl App {
         }
         self.ensure_status_video_fetch(entry);
     }
-}
-
-/// Inserts or replaces a status in one list, by protocol ID:
-/// a re-delivered status replaces the held one, keeping the
-/// local bytes of an own post when the replacement has none.
-fn upsert_status(list: &mut Vec<StatusEntry>, entry: StatusEntry) {
-    if let Some(existing) = list.iter_mut().find(|e| e.status.id == entry.status.id) {
-        let local = existing.local_bytes.take();
-        *existing = entry;
-        if existing.local_bytes.is_none() {
-            existing.local_bytes = local;
-        }
-        return;
-    }
-    list.push(entry);
 }
 
 /// Counts a per-actor reaction map into the (emoji, count)

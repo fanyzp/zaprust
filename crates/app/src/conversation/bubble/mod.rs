@@ -17,6 +17,8 @@ use eframe::egui::{
 };
 
 mod click;
+
+pub(crate) use click::open_external_target;
 mod head;
 mod measure;
 mod media;
@@ -53,12 +55,9 @@ use voice::{
 
 #[cfg(test)]
 use media::{album_grid, human_size, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W};
+pub(crate) use media::{message_album, MediaCtx};
 #[cfg(test)]
 use text::{is_placeholder_time, META_GLYPH_SIZE};
-#[cfg(test)]
-use voice::CHEVRON_LANE;
-
-pub(crate) use media::{message_album, MediaCtx};
 pub(crate) use text::{paint_clock, paint_ticks, tick_count, tick_span};
 pub(crate) use voice::{next_voice_speed, prev_voice_speed, VoiceSnap};
 
@@ -979,10 +978,9 @@ mod tests {
         album_grid, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, doc_card_h,
         doc_dl_rect, human_size, is_placeholder_time, list_row_h_for, meta_display_text,
         meta_glyph_reserve, poll_option_row_h, preview_site, reaction_strip_layout, tail_points,
-        tick_span, view_once_special_size, voice_dl_rect, voice_pill_rect, voice_wave_rect,
-        ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE, CHEVRON_FADE_H,
-        CHEVRON_FADE_W, CHEVRON_LANE, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H,
-        MAX_BUBBLE_W, META_GLYPH_SIZE, TAIL_HALF_DIAGONAL, VOICE_DL, VOICE_PILL_W,
+        tick_span, view_once_special_size, voice_dl_rect, voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H,
+        ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE, CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X,
+        DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, MAX_BUBBLE_W, META_GLYPH_SIZE, TAIL_HALF_DIAGONAL,
     };
     use eframe::egui::{Pos2, Rect, Vec2};
 
@@ -1228,31 +1226,6 @@ mod tests {
         // corner arc.
         assert!(bubble.right() - chev.right() >= 6.0);
         assert!(chev.top() - bubble.top() >= 4.0);
-    }
-
-    #[test]
-    fn voice_waveform_reserves_the_download_and_speed_slots() {
-        let plain = voice_wave_rect(0.0, 0.0, 264.0, false, false);
-        assert_eq!(plain.right(), 264.0);
-        let with_dl = voice_wave_rect(0.0, 0.0, 264.0, false, true);
-        assert_eq!(with_dl.right(), 264.0 - VOICE_DL - 8.0 - CHEVRON_LANE);
-        let with_pill = voice_wave_rect(0.0, 0.0, 264.0, true, false);
-        assert_eq!(with_pill.right(), 264.0 - VOICE_PILL_W - 8.0 - CHEVRON_LANE);
-    }
-
-    #[test]
-    fn voice_waveform_never_inverts_on_a_narrow_bubble() {
-        // Inner width below the play disc plus the download
-        // reserve: the strip collapses to empty at its left
-        // edge instead of inverting (the paint pass clamps the
-        // playhead into this rect, and an inverted clamp
-        // panics).
-        let wave = voice_wave_rect(10.0, 0.0, 40.0, false, true);
-        assert_eq!(wave.left(), 62.0);
-        assert_eq!(wave.right(), wave.left());
-        assert_eq!(wave.width(), 0.0);
-        // The clamp the paint pass performs is panic-free on it.
-        let _ = 20.0_f32.clamp(wave.left(), wave.right());
     }
 
     #[test]

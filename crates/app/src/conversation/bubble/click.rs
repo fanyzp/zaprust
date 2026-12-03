@@ -366,3 +366,19 @@ pub(super) fn click_action(
         _ => None,
     }
 }
+
+/// Opens a sender-controlled external target (an event's
+/// join link, a template button's link or call target) in
+/// the system opener, on the user's own click only, when
+/// its scheme is allowed: only the web schemes and `tel:`
+/// (the template call button's own construction). A target
+/// with no scheme, or any other scheme, is refused here
+/// rather than handed to whatever local handler claims it.
+pub(crate) fn open_external_target(target: &str) {
+    let Some((scheme, _)) = target.split_once(':') else {
+        return;
+    };
+    if matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "tel") {
+        let _ = open::that(target);
+    }
+}

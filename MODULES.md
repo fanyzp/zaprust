@@ -253,3 +253,35 @@ entry only shrinks from there.
   (bundled-icon decoding in `widgets/brand.rs`). Both are pure
   support libraries; ui-kit still knows nothing about App,
   state, or the backend.
+- Phase 1 CodeRabbit fix wave allowlist note (the same
+  dependency-direction change): `UIKIT_ALLOWED_DEPS` gained
+  `skrifa`, so `emoji_font.rs` can parse a candidate system
+  emoji font with the parser egui's own rasterizer uses and
+  skip a corrupt file instead of registering it unchecked.
+  skrifa is a pure font-parsing library already in the tree
+  as egui's dependency; ui-kit still knows nothing about App,
+  state, or the backend.
+- Phase 1 CodeRabbit fix wave successor swaps (the same
+  pattern as step 4's media_hub split; no ceiling was
+  raised): the status panel state (`UpdatesState` and its
+  entry/viewer types, plus the decode-negative cache that
+  sat beside it) moved from `state/mod.rs` to
+  `state/panels.rs`, and `upsert_status` moved from
+  `panels/status.rs` to join it; `live/session.rs` shed
+  `live/session/archive_load.rs` (the archive snapshot
+  read and the apply-slice arithmetic) and
+  `live/session/teardown.rs` (the status mirror clear);
+  `live/events/messages.rs` shed
+  `live/events/messages/reaction_write.rs` (reaction
+  store-write coalescing); `live/events/mod.rs` shed
+  `live/events/chat_merge.rs` (the upsert mute merge) and
+  `live/events/intake.rs` (the capped channel intake and
+  the logged chat-row flush); two proof tests moved out
+  of the legacy test files into
+  `live/events/reaction_batch_tests.rs` and
+  `live/events/own_profile_proof_tests.rs`, and the voice
+  waveform tests moved from `conversation/bubble/mod.rs`
+  to `conversation/bubble/voice.rs`, the geometry's home.
+  The `shell/viewer.rs` manifest file entry was removed:
+  the file is back under the default ceiling, so the
+  legacy entry went stale.

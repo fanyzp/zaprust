@@ -4,6 +4,7 @@ use super::*;
 use crate::state::App;
 
 mod landing;
+mod reaction_write;
 
 /// Applies one event of this family to the app. Returns the
 /// event back when it belongs to another family; the sets are
@@ -408,68 +409,7 @@ pub(super) fn try_apply(
                     .map(count_reactions)
                     .unwrap_or_default();
                 let mine = app.conversation.my_reactions.get(&mid).cloned();
-                if app.session.event_batch.active {
-                    let mut queued = false;
-                    for write in &mut app.session.event_batch.store_writes {
-                        if write.chat_jid == chat_jid && write.id == pid {
-                            write.reactions = counts.clone();
-                            write.my_reaction = mine.clone();
-                            queued = true;
-                        }
-                    }
-                    if queued {
-                        // The queued row now carries the newest
-                        // summary; an older deferred reaction
-                        // write for the same message must not
-                        // survive to land after it at the flush
-                        // and overwrite it with its stale copy.
-                        app.session.event_batch.deferred_writes.retain(|w| {
-                            !matches!(
-                                w,
-                                DeferredStoreWrite::SetMessageReactions {
-                                    chat_jid: c,
-                                    message_id: m,
-                                    ..
-                                } if *c == chat_jid && *m == pid
-                            )
-                        });
-                    } else {
-                        // No queued row: the deferred write IS
-                        // the pending summary, so a second
-                        // change in the same batch updates it in
-                        // place instead of queueing a second,
-                        // older write behind it.
-                        let mut deferred = false;
-                        for write in &mut app.session.event_batch.deferred_writes {
-                            if let DeferredStoreWrite::SetMessageReactions {
-                                chat_jid: c,
-                                message_id: m,
-                                reactions,
-                                my_reaction,
-                            } = write
-                            {
-                                if *c == chat_jid && *m == pid {
-                                    *reactions = counts.clone();
-                                    *my_reaction = mine.clone();
-                                    deferred = true;
-                                }
-                            }
-                        }
-                        if !deferred {
-                            app.session.event_batch.deferred_writes.push(
-                                DeferredStoreWrite::SetMessageReactions {
-                                    chat_jid: chat_jid.clone(),
-                                    message_id: pid.clone(),
-                                    reactions: counts,
-                                    my_reaction: mine,
-                                },
-                            );
-                        }
-                    }
-                } else if let Some(store) = app.session.live.as_ref().and_then(|s| s.store.as_ref())
-                {
-                    let _ = store.set_message_reactions(&chat_jid, &pid, &counts, mine.as_deref());
-                }
+                reaction_write::record_reaction_write(app, &chat_jid, &pid, counts, mine);
                 if app.chatlist.selected_chat == chat_id {
                     app.sync_conversation();
                 }
@@ -1123,12 +1063,8 @@ pub(super) fn try_apply(
                 // max(previous, 1), and anything above that in
                 // the current count arrived while the mark was
                 // pending and is not the mark's to roll back.
-                let current = app
-                    .chatlist
-                    .chats
-                    .iter()
-                    .find(|c| c.id == chat_id)
-                    .map_or(0, |c| c.unread);
+                let current =
+                    app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(0, |c| c.unread);
                 let introduced = previous.max(1) - previous;
                 let target = current.saturating_sub(introduced);
                 if target == 0 {

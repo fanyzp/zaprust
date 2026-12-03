@@ -38,8 +38,7 @@ fn lookup_matches(phone: &str, chat: &backend::LiveChat, alt_jid: Option<&str>) 
     };
     std::iter::once(chat.jid.as_str()).chain(alt_jid).any(|jid| {
         let user = jid.split(['@', ':']).next().unwrap_or("");
-        !user.is_empty()
-            && user.chars().filter(char::is_ascii_digit).collect::<String>() == want
+        !user.is_empty() && user.chars().filter(char::is_ascii_digit).collect::<String>() == want
     })
 }
 

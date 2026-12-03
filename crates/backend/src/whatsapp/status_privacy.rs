@@ -91,10 +91,8 @@ pub(super) async fn try_handle_status_privacy(
                             // doubly-failing network leaves the
                             // app holding the rejected (possibly
                             // empty) list with nothing emitted.
-                            let retained = super::privacy::status_audience_map(
-                                &ctx.client,
-                                &ctx.identities,
-                            );
+                            let retained =
+                                super::privacy::status_audience_map(&ctx.client, &ctx.identities);
                             if retained.is_empty() {
                                 emit_privacy_state_with_status(
                                     &ctx.client,

@@ -119,3 +119,33 @@ pub(super) fn voice_dl_rect(x: f32, y: f32, inner_w: f32) -> Rect {
         Vec2::splat(VOICE_DL),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn voice_waveform_reserves_the_download_and_speed_slots() {
+        let plain = voice_wave_rect(0.0, 0.0, 264.0, false, false);
+        assert_eq!(plain.right(), 264.0);
+        let with_dl = voice_wave_rect(0.0, 0.0, 264.0, false, true);
+        assert_eq!(with_dl.right(), 264.0 - VOICE_DL - 8.0 - CHEVRON_LANE);
+        let with_pill = voice_wave_rect(0.0, 0.0, 264.0, true, false);
+        assert_eq!(with_pill.right(), 264.0 - VOICE_PILL_W - 8.0 - CHEVRON_LANE);
+    }
+
+    #[test]
+    fn voice_waveform_never_inverts_on_a_narrow_bubble() {
+        // Inner width below the play disc plus the download
+        // reserve: the strip collapses to empty at its left
+        // edge instead of inverting (the paint pass clamps the
+        // playhead into this rect, and an inverted clamp
+        // panics).
+        let wave = voice_wave_rect(10.0, 0.0, 40.0, false, true);
+        assert_eq!(wave.left(), 62.0);
+        assert_eq!(wave.right(), wave.left());
+        assert_eq!(wave.width(), 0.0);
+        // The clamp the paint pass performs is panic-free on it.
+        let _ = 20.0_f32.clamp(wave.left(), wave.right());
+    }
+}

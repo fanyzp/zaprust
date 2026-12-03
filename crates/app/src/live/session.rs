@@ -1242,19 +1242,7 @@ impl crate::state::App {
             self.session.app_lock_enabled = false;
             self.persist_settings();
         }
-        // The status feed is a live data mirror like the
-        // chats: what the ended account received, posted,
-        // viewed and muted is not the next account's to
-        // see, and the viewer walking it goes with it.
-        // Statuses are receive-driven, so a fresh link's
-        // feed is whatever its own sync redelivers.
-        self.panels.updates.feed.clear();
-        self.panels.updates.mine.clear();
-        self.panels.updates.viewed.clear();
-        self.panels.updates.status_muted.clear();
-        self.panels.updates.reaction_actors.clear();
-        self.panels.updates.status_viewers.clear();
-        self.panels.updates.viewer = None;
+        teardown::clear_status_mirror(self);
         // The fetched About texts and the reported
         // privacy values are the ended account's mirrors
         // too: the next session asks and adopts its own
@@ -2773,16 +2761,10 @@ const ARCHIVE_LOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 /// same reasoning as the event drain's MAX_EVENTS_PER_FRAME).
 const ARCHIVE_SLICE_MESSAGE_CAP: usize = 512;
 
-/// How many of a chat's remaining archived messages one apply
-/// slice may seed: the rest of the chat, bounded by the
-/// per-slice cap minus what this slice has already seeded, so
-/// a slice that crosses chat boundaries still seeds at most
-/// [`ARCHIVE_SLICE_MESSAGE_CAP`] messages in total. Pure, so
-/// the boundary arithmetic is unit-testable without a session
-/// (see `archive_slice_tests`).
-fn archive_slice_len(remaining_in_chat: usize, seeded_this_slice: usize) -> usize {
-    remaining_in_chat.min(ARCHIVE_SLICE_MESSAGE_CAP.saturating_sub(seeded_this_slice))
-}
+mod archive_load;
+mod teardown;
+
+pub(super) use archive_load::{archive_slice_len, load_archive_snapshot};
 
 /// One archive snapshot's staged apply, in flight on the
 /// session: stage 0 (see [`App::begin_archive_apply`])
@@ -2834,54 +2816,6 @@ pub(crate) struct PendingArchiveApply {
     /// one map insert instead of a rebuild pass over its
     /// whole vec.
     current_index: HashMap<u64, usize>,
-}
-
-/// Reads the whole archive into an [`ArchiveLoad`] snapshot:
-/// the worker half of the deferred startup load. It
-/// performs exactly the reads the synchronous
-/// load performed, in the same order, collecting failures in
-/// the same words; turning the rows into mirror state is the
-/// staged apply's job ([`App::begin_archive_apply`] and
-/// [`App::advance_archive_apply`]), on the UI thread, once
-/// the snapshot lands. `pub(super)` so the archive-load
-/// replay harness drives the real snapshot build, not a copy.
-pub(super) fn load_archive_snapshot(store: store::Store) -> ArchiveLoad {
-    let mut problems: Vec<String> = Vec::new();
-    let avatars = match store.avatars() {
-        Ok(rows) => rows,
-        Err(e) => {
-            problems.push(format!("saved profile pictures ({e})"));
-            Vec::new()
-        }
-    };
-    let chats = match store.chats() {
-        Ok(chats) => chats,
-        Err(e) => {
-            problems.push(format!("the saved chat list ({e})"));
-            Vec::new()
-        }
-    };
-    let mut messages = Vec::with_capacity(chats.len());
-    for chat in &chats {
-        match store.messages_reporting(&chat.jid) {
-            Ok((msgs, skipped)) => {
-                if !skipped.is_empty() {
-                    problems.push(format!("{} unreadable message(s) in one chat", skipped.len()));
-                }
-                messages.push(msgs);
-            }
-            Err(e) => {
-                problems.push(format!("one chat's history ({e})"));
-                messages.push(Vec::new());
-            }
-        }
-    }
-    // The Calls panel's live history rides the same snapshot:
-    // it was read from the same archive at the same point as
-    // the chats, and its read has always failed silently, so
-    // an error here yields an empty list, not a problem entry.
-    let call_records = store.call_history().unwrap_or_default();
-    ArchiveLoad { store, avatars, chats, messages, call_records, problems }
 }
 
 #[cfg(test)]

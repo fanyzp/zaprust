@@ -103,13 +103,9 @@ impl App {
             .unwrap_or_default();
         // The conversation's media items in stream order: the
         // viewer's navigation set. No view-once item but the
-        // current one is part of it: an already-opened one has
-        // collapsed to its receipt, and an unopened one's
-        // thumbnail must not be shown here (the bubble withholds
-        // it until the item is opened from the stream, and the
-        // filmstrip below paints whatever this set carries).
-        // The item currently open always is part of it, because
-        // its single view is spent only when this viewing ends.
+        // current one is part of it: an opened one has collapsed
+        // to its receipt, and an unopened one's thumbnail must
+        // not be shown here (the bubble withholds it too).
         let media_ids: Vec<u64> = self
             .conversation
             .conversation

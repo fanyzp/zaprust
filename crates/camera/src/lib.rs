@@ -802,8 +802,12 @@ impl Camera {
             return Err(());
         }
 
-        let stored = shared.reader.lock().map(|mut slot| *slot = Some(ReaderSlot(reader.clone())));
-        if stored.is_err() {
+        let stored = shared
+            .reader
+            .lock()
+            .map(|mut slot| *slot = Some(ReaderSlot(reader.clone())))
+            .is_ok();
+        if !stored {
             // SAFETY: as above.
             unsafe {
                 let _ = source.Shutdown();

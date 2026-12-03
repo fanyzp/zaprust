@@ -911,7 +911,10 @@ impl Camera {
         let shared = self.win.shared.clone();
         let frame = {
             let mut slot = shared.slot.lock().unwrap_or_else(|p| p.into_inner());
-            let deadline = std::time::Instant::now() + timeout;
+            // Cap the wait so an extreme timeout cannot overflow
+            // the Instant addition; the loop re-checks the slot
+            // before the deadline, so a queued frame still wins.
+            let deadline = std::time::Instant::now() + timeout.min(Duration::from_secs(86_400));
             loop {
                 if slot.failed {
                     return FrameOutcome::Failed;

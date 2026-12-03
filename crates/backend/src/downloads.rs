@@ -11,9 +11,15 @@
 /// renames both sides of the contract.
 pub fn downloaded_media_stem(chat_jid: &str, message_id: &str) -> String {
     let user = chat_jid.split('@').next().unwrap_or(chat_jid);
+    // The id segment never contains a dash: that is what
+    // makes the chat sweep below exact. A dash anywhere
+    // after the `{user}-` prefix can then only be part of a
+    // longer chat's user part, never of this chat's message
+    // id, so the two sides of the boundary stay separable
+    // for every id the download path can produce.
     let safe: String = message_id
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
         .collect();
     format!("{user}-{safe}")
 }
@@ -283,6 +289,31 @@ mod tests {
         let removed = remove_downloads_for_chat(&root, "12025550123-998877@g.us");
         assert_eq!(removed, 1, "the group's own sweep takes its file");
         assert!(!dir.join("12025550123-998877-GRP1.jpg").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A message id containing dashes still lands in its
+    /// chat's sweep: the naming rule folds the id's dashes
+    /// to underscores, so the file the download path writes
+    /// for such an id carries no dash in its id segment and
+    /// the sweep can tell it apart from a longer chat's
+    /// files.
+    #[test]
+    fn download_removal_for_a_chat_takes_a_dash_containing_message_id() {
+        let root = temp_root("dl-dash-id");
+        let dir = root.join("downloads");
+        std::fs::create_dir_all(&dir).unwrap();
+        let stem = downloaded_media_stem("status@broadcast", "fake-status-mike-1");
+        assert_eq!(stem, "status-fake_status_mike_1");
+        std::fs::write(dir.join(format!("{stem}.jpg")), b"media").unwrap();
+        std::fs::write(dir.join("status-fake-OTHER1.jpg"), b"media").unwrap();
+        let removed = remove_downloads_for_chat(&root, "status@broadcast");
+        assert_eq!(removed, 1, "the dash-id message's file goes");
+        assert!(!dir.join(format!("{stem}.jpg")).exists());
+        assert!(
+            dir.join("status-fake-OTHER1.jpg").exists(),
+            "a longer chat's file is not swept by the shorter prefix"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

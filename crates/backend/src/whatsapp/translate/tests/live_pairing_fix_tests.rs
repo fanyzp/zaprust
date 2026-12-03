@@ -282,6 +282,37 @@ fn history_view_once_photo_is_sealed() {
     assert!(once.photo_thumbnail.is_none(), "a view-once photo carries no thumbnail");
 }
 
+/// A view-once photo's caption is sealed with its reference
+/// and thumbnail: the Media kind must not carry the caption
+/// into the archive or any glanceable surface.
+#[test]
+fn history_view_once_photo_caption_is_sealed() {
+    let mut image = wa::message::ImageMessage::default();
+    image.direct_path = Some("/v/t62.7119-24/abc".to_owned());
+    image.media_key = Some(vec![7u8; 32]);
+    image.file_sha256 = Some(vec![8u8; 32]);
+    image.file_enc_sha256 = Some(vec![9u8; 32]);
+    image.caption = Some("a caption that must not survive".to_owned());
+    let mut inner = wa::Message::default();
+    inner.image_message = MessageField::some(image);
+    let mut wrapper = wa::message::FutureProofMessage::default();
+    wrapper.message = MessageField::some(inner);
+    let mut sealed = wa::Message::default();
+    sealed.view_once_message = MessageField::some(wrapper);
+    let events =
+        history_events("12345@s.whatsapp.net", vec![history_info("once", false, 200, sealed)]);
+    let msgs = upserts(&events);
+    let once = msgs.iter().find(|m| m.id == "once").expect("view-once upsert");
+    assert!(once.view_once);
+    match &once.kind {
+        crate::LiveMessageKind::Media { caption, .. } => {
+            assert!(caption.is_empty(), "the view-once caption is cleared, got {caption:?}");
+        }
+        other => panic!("expected a media kind, got {other:?}"),
+    }
+    assert_eq!(once.body, "Photo", "the body stays the kind label, never the caption");
+}
+
 /// The forwarding chain count rides the wire context into
 /// the translated message, beside the forwarded flag.
 #[test]

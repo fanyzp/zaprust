@@ -466,9 +466,8 @@ pub(super) fn history_message(
     Some(msg)
 }
 
-/// Removes every content carrier from a view-once message:
-/// the re-download references and the embedded thumbnails of
-/// its photo, video, voice, sticker and document payloads. A
+/// Removes every content carrier from a view-once message: the re-download
+/// references, the embedded thumbnails and the media caption of its photo, video, voice, sticker and document payloads. A
 /// linked device is not meant to receive view-once content
 /// (the reference libraries surface only an unavailable
 /// placeholder for it), so the translation keeps the message's
@@ -491,6 +490,8 @@ fn seal_view_once_content(msg: &mut LiveMessage) {
     msg.video_thumbnail = None;
     msg.sticker_thumbnail = None;
     msg.document_thumbnail = None;
+    let crate::LiveMessageKind::Media { caption, .. } = &mut msg.kind else { return };
+    caption.clear();
 }
 
 /// The upsert a poll creation is answered with: the

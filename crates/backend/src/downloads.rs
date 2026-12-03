@@ -160,6 +160,37 @@ fn remove_downloads_matching(dir: &std::path::Path, prefix: &str, one: bool) -> 
     removed
 }
 
+/// One-time migration of the pre-rename data directory: an
+/// install from before the rename holds its settings,
+/// drafts, downloads and databases under the old product
+/// name's directory, and resolving only the new path would
+/// orphan all of it. When the new directory does not exist
+/// yet and the old one does, the old directory is renamed
+/// into place; when the rename cannot run, nothing is moved
+/// and the next call retries, so the migration can never
+/// destroy either side.
+pub(crate) fn migrate_legacy_data_dir(dir: &std::path::Path) {
+    let Some(legacy) =
+        directories::ProjectDirs::from("", "", "WhatsHaven").map(|d| d.data_dir().to_path_buf())
+    else {
+        return;
+    };
+    migrate_legacy_data_dir_from(dir, &legacy);
+}
+
+/// The rename rule behind [`migrate_legacy_data_dir`], split
+/// out so it is testable without the platform's real
+/// directories.
+fn migrate_legacy_data_dir_from(dir: &std::path::Path, legacy: &std::path::Path) {
+    if dir.exists() || legacy == dir || !legacy.exists() {
+        return;
+    }
+    if let Some(parent) = dir.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::rename(legacy, dir);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +201,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// The pre-rename data directory migrates into the new
+    /// path on first resolution, contents intact; an existing
+    /// new directory is never overwritten by the old one.
+    #[test]
+    fn legacy_data_dir_migrates_once_and_never_overwrites() {
+        let root = temp_root("legacy-data-dir");
+        let legacy = root.join("whatshaven");
+        let dir = root.join("whatsheaven");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("settings.json"), b"{}").unwrap();
+        migrate_legacy_data_dir_from(&dir, &legacy);
+        assert!(!legacy.exists(), "the old directory moved");
+        assert_eq!(std::fs::read(dir.join("settings.json")).unwrap(), b"{}");
+        // A second legacy directory appearing later (a stale
+        // backup) must not overwrite the migrated one.
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("settings.json"), b"stale").unwrap();
+        migrate_legacy_data_dir_from(&dir, &legacy);
+        assert_eq!(std::fs::read(dir.join("settings.json")).unwrap(), b"{}");
+        assert!(legacy.exists(), "the stale directory is left alone");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A dash-containing group user part that extends another

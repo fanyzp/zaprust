@@ -121,14 +121,13 @@ pub fn stored_session_exists(config: &BackendConfig) -> bool {
     std::fs::metadata(config.session_db_path()).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
-/// The platform data directory for WhatsHeaven, via the `directories`
-/// crate (XDG on Linux, AppData on Windows, Application Support on
-/// macOS). Falls back to a `.whatsheaven` folder under the current
-/// directory if the platform reports no data dir.
+/// The platform data directory for WhatsHeaven, via the `directories` crate
+/// (XDG on Linux, AppData on Windows, Application Support on macOS). Falls back to a `.whatsheaven` folder under the current directory if the platform reports no data dir.
 #[must_use]
 pub fn data_dir() -> PathBuf {
     let dir = directories::ProjectDirs::from("", "", "Whatsheaven")
         .map_or_else(|| PathBuf::from(".whatsheaven"), |d| d.data_dir().to_path_buf());
+    downloads::migrate_legacy_data_dir(&dir);
     dir
 }
 

@@ -474,8 +474,7 @@ impl windows::Win32::Media::MediaFoundation::IMFSourceReaderCallback_Impl for Fr
             MF_SOURCE_READERF_ERROR, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
         };
         // A mid-stream media type change is a failure, not a
-        // renegotiation: dimensions are negotiated once at open,
-        // so new-size samples would be read at the old size.
+        // renegotiation: dimensions are negotiated once at open.
         let failed = status.is_err()
             || stream_flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0
             || stream_flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0
@@ -861,9 +860,8 @@ impl Camera {
 
     /// Waits up to the startup budget for the first frame (or a
     /// failure) after the first ReadSample; it stays in the
-    /// slot. The budget is per device and deliberately short:
-    /// the capture caller allows the whole device search about
-    /// three seconds, so a dead device must not eat it all.
+    /// slot. Per-device and short on purpose: the capture
+    /// caller allows the whole search about three seconds.
     fn wait_first_frame(shared: &Shared) -> Result<(), ()> {
         let deadline = std::time::Instant::now() + Duration::from_millis(750);
         let mut slot = shared.slot.lock().map_err(|_| ())?;
@@ -878,8 +876,7 @@ impl Camera {
             if remaining.is_zero() {
                 return Err(());
             }
-            // A timeout wakeup re-enters the loop, where the
-            // spent deadline ends it above.
+            // A timeout wakeup re-enters the loop; the spent deadline ends it.
             let (guard, _) = shared.ready.wait_timeout(slot, remaining).map_err(|_| ())?;
             slot = guard;
         }

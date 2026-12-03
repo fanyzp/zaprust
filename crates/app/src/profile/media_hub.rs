@@ -1146,9 +1146,26 @@ impl App {
                         }
                     }
                     GallerySection::Links => {
-                        let source: Vec<Message> = items.iter().map(|i| i.msg.clone()).collect();
+                        let source: Vec<(u64, Message)> =
+                            items.iter().map(|i| (i.chat_id, i.msg.clone())).collect();
                         let mut sec_actions = crate::profile::gallery::GalleryActions::default();
-                        crate::profile::gallery::links_section(ui, t, &source, &mut sec_actions);
+                        crate::profile::gallery::links_section_keyed(
+                            ui,
+                            t,
+                            &source,
+                            &mut sec_actions,
+                            selecting,
+                        );
+                        // In selection mode a link click is a
+                        // selection toggle, like the Media and
+                        // Docs branches, never a browser open.
+                        if selecting {
+                            if let Some(key) = sec_actions.locate_item {
+                                if hub_item_by_key(items, key).is_some() {
+                                    *toggle_item = Some(key);
+                                }
+                            }
+                        }
                     }
                 }
             },

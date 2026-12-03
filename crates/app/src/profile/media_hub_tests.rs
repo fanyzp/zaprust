@@ -223,6 +223,19 @@ fn hub_download_in_flight_is_scoped_to_the_chat_and_message() {
 }
 
 #[test]
+fn hub_link_click_reports_the_pair_only_when_selecting() {
+    use crate::profile::gallery::link_click_item;
+    // Selecting: the click names the item's own chat, so the
+    // hub toggles it instead of opening the browser.
+    assert_eq!(link_click_item(true, Some(7), 42), Some((7, 42)));
+    // Not selecting: nothing is reported and the row opens
+    // the URL, as the per-chat gallery always has.
+    assert_eq!(link_click_item(false, Some(7), 42), None);
+    // A per-chat row has no chat to name.
+    assert_eq!(link_click_item(true, None, 42), None);
+}
+
+#[test]
 fn hub_star_selection_applies_the_majority_rule() {
     let mut app = demo_app();
     // Star state read back through the hub's own resolver,

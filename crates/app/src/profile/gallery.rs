@@ -442,10 +442,74 @@ pub(crate) fn links_section(
     ui: &mut egui::Ui,
     t: Tokens,
     source: &[Message],
-    _actions: &mut GalleryActions,
+    actions: &mut GalleryActions,
 ) {
-    let links = core::model::gallery_links(source);
-    if links.is_empty() {
+    let rows: Vec<(Option<u64>, &Message, String)> = core::model::gallery_links(source)
+        .into_iter()
+        .map(|link| (None, link.message, link.url))
+        .collect();
+    links_rows(ui, t, &rows, actions, false);
+}
+
+/// The Links section over cross-chat hub items, each named
+/// with the chat that owns it, in the style of
+/// `docs_section_keyed`: a click reports the (chat, message)
+/// pair in `locate_item`, so the hub acts on the item's own
+/// chat even when another chat carries a message with the
+/// same id (ids are only unique within a chat). While the
+/// hub is selecting, the caller routes that pair to its
+/// selection toggle instead of opening the URL.
+pub(crate) fn links_section_keyed(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    items: &[(u64, Message)],
+    actions: &mut GalleryActions,
+    selecting: bool,
+) {
+    let rows: Vec<(Option<u64>, &Message, String)> = items
+        .iter()
+        .filter_map(|(chat_id, m)| {
+            core::model::gallery_links(std::slice::from_ref(m))
+                .into_iter()
+                .next()
+                .map(|link| (Some(*chat_id), link.message, link.url))
+        })
+        .collect();
+    links_rows(ui, t, &rows, actions, selecting);
+}
+
+/// What a link row click reports: in selection mode, the
+/// item's (chat, message) pair, for the caller to toggle;
+/// otherwise nothing, and the row opens the URL itself. A
+/// per-chat row carries no chat, so it can never report a
+/// pair.
+pub(crate) fn link_click_item(
+    selecting: bool,
+    chat_id: Option<u64>,
+    msg_id: u64,
+) -> Option<(u64, u64)> {
+    if selecting {
+        chat_id.map(|chat_id| (chat_id, msg_id))
+    } else {
+        None
+    }
+}
+
+/// The Links rows themselves: `rows` are the section's
+/// links in source order, each optionally named with its
+/// owning chat; the rows paint newest first. A click opens
+/// the URL through the system opener, except in the keyed
+/// hub's selection mode, where it reports the item's
+/// (chat, message) pair in `locate_item` for the caller to
+/// toggle, exactly like the hub's Media and Docs branches.
+fn links_rows(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    rows: &[(Option<u64>, &Message, String)],
+    actions: &mut GalleryActions,
+    selecting: bool,
+) {
+    if rows.is_empty() {
         native_empty_state(
             ui,
             t,
@@ -454,8 +518,9 @@ pub(crate) fn links_section(
         );
         return;
     }
-    for link in links.iter().rev() {
-        let msg = link.message;
+    for (chat_id, msg, url) in rows.iter().rev() {
+        let chat_id = *chat_id;
+        let url = url.as_str();
         let (rect, resp) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
         let hov = crate::anim::hover_factor(ui, ("gallery_link_row", msg.id), resp.hovered());
@@ -484,7 +549,7 @@ pub(crate) fn links_section(
             .as_ref()
             .map(|p| p.title.trim())
             .filter(|title| !title.is_empty())
-            .map_or_else(|| link_host(&link.url), str::to_owned);
+            .map_or_else(|| link_host(url), str::to_owned);
         let left = rect.left() + 10.0;
         let budget = (rect.width() - 20.0).max(0.0);
         let title = crate::widgets::ellipsize(ui, &title, crate::theme::medium(15.0), budget);
@@ -495,17 +560,20 @@ pub(crate) fn links_section(
             crate::theme::medium(15.0),
             rgb(t.text_primary),
         );
-        let url =
-            crate::widgets::ellipsize(ui, &link.url, egui::FontId::proportional(12.0), budget);
+        let url_text = crate::widgets::ellipsize(ui, url, egui::FontId::proportional(12.0), budget);
         painter.text(
             Pos2::new(left, rect.top() + 35.0),
             egui::Align2::LEFT_CENTER,
-            url,
+            url_text,
             egui::FontId::proportional(12.0),
             rgb(t.accent),
         );
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            let _ = open::that(&link.url);
+            if let Some(key) = link_click_item(selecting, chat_id, msg.id) {
+                actions.locate_item = Some(key);
+            } else if !selecting {
+                let _ = open::that(url);
+            }
         }
         ui.add_space(SP_HALF);
     }

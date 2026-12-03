@@ -190,9 +190,9 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "status audience except share with story",
     },
     // The row (and its search hit) exists only where a tray
-    // backend exists (Linux ksni, Windows tray-icon), so the
-    // toggle can never look functional while doing nothing.
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    // backend exists (Linux ksni, Windows and macOS tray-icon),
+    // so the toggle can never look functional while doing nothing.
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     SettingEntry {
         id: "notifications.tray",
         tab: "Notifications",

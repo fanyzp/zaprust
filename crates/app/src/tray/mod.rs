@@ -9,9 +9,10 @@
 //! drives them; the backends own only the icon, the menu,
 //! and the tray text surface of their platform: Linux is
 //! ksni, a pure-Rust StatusNotifierItem over D-Bus (see
-//! linux.rs for what genuinely hosted means there), and
-//! Windows is tray-icon over Shell_NotifyIcon (windows.rs).
-//! Platforms with neither backend compile the no-op frame
+//! linux.rs for what genuinely hosted means there),
+//! Windows is tray-icon over Shell_NotifyIcon (windows.rs),
+//! and macOS is tray-icon over NSStatusItem (macos.rs).
+//! Platforms with no backend compile the no-op frame
 //! step at the bottom of this file, so the app builds and
 //! runs with no tray icon there.
 //!
@@ -32,6 +33,8 @@
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(target_os = "windows")]
 mod windows;
 
@@ -45,12 +48,12 @@ use crate::state::App;
 
 /// An action the user picked in the tray: the menu's Open
 /// or Quit, or a click on the tray icon itself, which is
-/// Open. Only the Windows backend constructs these (its
-/// event handlers queue them for the frame step); the
-/// Linux backend's service thread acts on its actions
-/// directly, so on Linux the variants are constructed
-/// nowhere.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+/// Open. Only the tray-icon backends (Windows, macOS)
+/// construct these (their event handlers queue them for
+/// the frame step); the Linux backend's service thread
+/// acts on its actions directly, so on Linux the variants
+/// are constructed nowhere.
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TrayAction {
     Open,
@@ -59,9 +62,10 @@ pub(crate) enum TrayAction {
 
 /// The tray text for a given unread count: the app name
 /// alone, or the app name with the count in parentheses.
-/// Linux shows this as the ksni title, Windows as the
-/// tray tooltip; the text itself is one formatter so the
-/// platforms cannot drift apart.
+/// Linux shows this as the ksni title, Windows and macOS
+/// as the tray tooltip (macOS also shows the bare count
+/// as its status item title); the full text itself is
+/// one formatter so the platforms cannot drift apart.
 pub(crate) fn tray_title(unread: u32) -> String {
     if unread > 0 {
         format!("WhatsHeaven ({unread})")
@@ -146,24 +150,26 @@ impl TraySession {
 pub(crate) trait TrayBackend {
     /// Whether this backend can lose the hosting it hides
     /// into while the app runs (Linux: the watcher or its
-    /// host can go away; Windows: the icon, once created,
-    /// is the shell's to keep, and Explorer restarts are
-    /// absorbed by the backend itself). Only a backend
-    /// that can lose hosting gets the frame step's
-    /// should_unhide rescue net.
+    /// host can go away; Windows and macOS: the item, once
+    /// created, is the shell's to keep while the app owns
+    /// it, and Explorer restarts are absorbed by the
+    /// Windows backend itself). Only a backend that can
+    /// lose hosting gets the frame step's should_unhide
+    /// rescue net.
     fn loses_hosting(&self) -> bool;
 
     /// The tray is really displayed: a close may hide
     /// into it. Linux: the watcher accepted the
     /// registration AND a host is registered with the
-    /// watcher. Windows: the TrayIcon was created and has
-    /// not been dropped.
+    /// watcher. Windows and macOS: the TrayIcon was
+    /// created and has not been dropped.
     fn hosted(&self) -> bool;
 
     /// Pushes the current unread count to the tray text
     /// surface (the ksni title on Linux, the tooltip on
-    /// Windows), via tray_title. The frame step calls
-    /// this only when the count changed.
+    /// Windows, the title and tooltip on macOS), via
+    /// tray_title. The frame step calls this only when
+    /// the count changed.
     fn set_unread(&mut self, unread: u32);
 
     /// Drains the actions the user picked since the last
@@ -212,6 +218,16 @@ fn new_backend(
     unread: u32,
 ) -> Option<Box<dyn TrayBackend>> {
     windows::WindowsTray::new(ctx, unread).map(|backend| Box::new(backend) as Box<dyn TrayBackend>)
+}
+
+#[cfg(target_os = "macos")]
+fn new_backend(
+    ctx: &egui::Context,
+    _quit: Arc<AtomicBool>,
+    _session: &TraySession,
+    unread: u32,
+) -> Option<Box<dyn TrayBackend>> {
+    macos::MacTray::new(ctx, unread).map(|backend| Box::new(backend) as Box<dyn TrayBackend>)
 }
 
 /// The close decision, as a testable unit: a window close
@@ -318,8 +334,42 @@ pub(crate) fn decide_close(
     CloseOutcome::RealClose
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 impl App {
+    /// Drains the tray actions the user picked (Open,
+    /// Quit) and applies them. Called from the frame step
+    /// every frame, and from App::logic (see shell): while
+    /// the window is hidden, eframe runs no egui pass at
+    /// all, so ui never runs and actions queued by the
+    /// tray-icon backends' handlers would sit in the
+    /// channel forever; logic is the one entry point
+    /// eframe still calls while hidden (on the handlers'
+    /// repaint request), so the drain lives here where
+    /// both paths reach it. The Linux backend's service
+    /// thread acts on its actions directly, so on Linux
+    /// this drains an always-empty channel.
+    pub(crate) fn drain_tray_actions(&mut self, ctx: &egui::Context) {
+        let Some(runtime) = &mut self.services.tray else {
+            return;
+        };
+        for action in runtime.backend.poll_actions() {
+            match action {
+                TrayAction::Open => {
+                    runtime.session.record_show();
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    ctx.request_repaint();
+                }
+                TrayAction::Quit => {
+                    // The shared flag tells the close path
+                    // not to intercept this close into a hide.
+                    self.services.quit_requested.store(true, Ordering::Relaxed);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+    }
+
     /// The shell's per-frame tray step: starts or stops
     /// the backend to match the setting, acts on the tray
     /// actions the user picked, keeps the tray text's
@@ -349,6 +399,7 @@ impl App {
             }
             return;
         }
+        self.drain_tray_actions(ctx);
         // The runtime borrow scopes everything that reads
         // the backend or the session; a close decision made
         // inside it is applied after it ends, because
@@ -357,22 +408,6 @@ impl App {
             let Some(runtime) = &mut self.services.tray else {
                 return;
             };
-            for action in runtime.backend.poll_actions() {
-                match action {
-                    TrayAction::Open => {
-                        runtime.session.record_show();
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                        ctx.request_repaint();
-                    }
-                    TrayAction::Quit => {
-                        // The shared flag tells the close path
-                        // not to intercept this close into a hide.
-                        self.services.quit_requested.store(true, Ordering::Relaxed);
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                }
-            }
             let unread = total_unread(&self.chatlist.chats);
             if unread != self.services.tray_last_unread {
                 self.services.tray_last_unread = unread;
@@ -453,7 +488,7 @@ impl App {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 impl App {
     /// The shell's per-frame tray step on platforms with
     /// no tray backend: nothing to start, update, or
@@ -461,6 +496,11 @@ impl App {
     /// closes behave normally. A native tray for these
     /// platforms is a later round.
     pub(crate) fn tray_frame(&mut self, _ctx: &egui::Context) {}
+
+    /// The tray action drain on platforms with no tray
+    /// backend: no backend queues actions, so there is
+    /// never anything to apply.
+    pub(crate) fn drain_tray_actions(&mut self, _ctx: &egui::Context) {}
 }
 
 #[cfg(test)]
@@ -629,7 +669,7 @@ mod tests {
 
     /// The tray text: the bare name at zero, the count in
     /// parentheses above zero. One formatter feeds the
-    /// Linux title and the Windows tooltip.
+    /// Linux title and the Windows and macOS tooltips.
     #[test]
     fn tray_title_carries_the_unread_count() {
         assert_eq!(tray_title(0), "WhatsHeaven");

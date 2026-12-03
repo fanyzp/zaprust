@@ -63,12 +63,12 @@ impl App {
             self.settings.notify_preview = v;
         });
         // The row is rendered only where a tray backend
-        // exists (Linux ksni, Windows tray-icon), so the
-        // toggle can never look functional while doing
-        // nothing.
-        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        // exists (Linux ksni, Windows and macOS tray-icon),
+        // so the toggle can never look functional while
+        // doing nothing.
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         ui.add_space(SP_4);
-        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         settings_card(ui, t, |ui| {
             let mut v = self.services.tray_residence;
             switch_row_hl(

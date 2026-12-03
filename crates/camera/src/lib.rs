@@ -632,9 +632,8 @@ impl Camera {
         // SAFETY: MFEnumDeviceSources fills an array of
         // IMFActivate pointers and a count; the array is freed
         // with CoTaskMemFree after the devices are taken out of
-        // it, and each element is moved out exactly once, so the
-        // vector owns the caller's one reference per device
-        // (cloning would strand that original reference).
+        // it, each element moved out exactly once, so the vector
+        // owns the caller's one reference per device.
         let devices: Vec<IMFActivate> = unsafe {
             let mut attrs: Option<IMFAttributes> = None;
             if MFCreateAttributes(&mut attrs, 1).is_err() {
@@ -860,8 +859,8 @@ impl Camera {
     }
 
     /// Waits up to the startup budget for the first frame (or a
-    /// failure) after the first ReadSample. The delivered frame
-    /// stays in the slot, so next_frame hands it out as usual.
+    /// failure) after the first ReadSample; the frame stays in
+    /// the slot for next_frame to hand out.
     fn wait_first_frame(shared: &Shared) -> Result<(), ()> {
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         let mut slot = shared.slot.lock().map_err(|_| ())?;
@@ -961,8 +960,7 @@ impl Drop for Camera {
         }
         self.win.shared.ready.notify_all();
         // Break the reader -> callback -> Shared -> reader cycle
-        // before the COM teardown below: the clone in the shared
-        // slot would otherwise outlive MFShutdown.
+        // before the COM teardown below (see Shared).
         if let Ok(mut slot) = self.win.shared.reader.lock() {
             *slot = None;
         }

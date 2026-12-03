@@ -518,23 +518,42 @@ impl windows::Win32::Media::MediaFoundation::IMFSourceReaderCallback_Impl for Fr
         // Ask for the next sample unless teardown has begun.
         let closed = self.shared.slot.lock().map(|slot| slot.closed).unwrap_or(true);
         if !closed {
-            let reader_guard = self.shared.reader.lock();
-            if let Ok(guard) = &reader_guard {
-                if let Some(reader) = guard.as_ref() {
-                    // SAFETY: one outstanding ReadSample at a time is
-                    // the async reader's contract; this callback is the
-                    // only place that re-issues it.
-                    unsafe {
-                        let _ = reader.0.ReadSample(
-                            MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
-                            0,
-                            None,
-                            None,
-                            None,
-                            None,
-                        );
-                    }
+            let sync_failed = {
+                let reader_guard = self.shared.reader.lock();
+                match &reader_guard {
+                    Ok(guard) => match guard.as_ref() {
+                        Some(reader) => {
+                            // SAFETY: one outstanding ReadSample at a time is
+                            // the async reader's contract; this callback is the
+                            // only place that re-issues it.
+                            unsafe {
+                                reader
+                                    .0
+                                    .ReadSample(
+                                        MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
+                                        0,
+                                        None,
+                                        None,
+                                        None,
+                                        None,
+                                    )
+                                    .is_err()
+                            }
+                        }
+                        None => false,
+                    },
+                    Err(_) => false,
                 }
+            };
+            if sync_failed {
+                // A synchronous failure means no further callback
+                // will arrive, so record it like the async error
+                // path above; without this, next_frame waits out
+                // its timeouts forever on a dead capture.
+                if let Ok(mut slot) = self.shared.slot.lock() {
+                    slot.failed = true;
+                }
+                self.shared.ready.notify_all();
             }
         }
         Ok(())

@@ -237,10 +237,54 @@ pub(super) async fn try_handle_privacy(
     Ok(())
 }
 
+/// The LID address a JID string names, as a string: the
+/// identity key a privacy exception list is diffed by. A
+/// phone-form JID resolves through the library's LID-to-phone
+/// cache; a LID-form JID is its own key. `None` when the JID
+/// cannot be addressed in LID form at all.
+async fn lid_key_for(client: &Client, jid_str: &str) -> Option<String> {
+    let jid = jid_str.parse::<Jid>().ok()?;
+    if jid_str.ends_with("@lid") {
+        return Some(jid.to_string());
+    }
+    if jid_str.ends_with("@s.whatsapp.net") {
+        let entry = client.get_lid_pn_entry(&jid).await.ok().flatten()?;
+        return Some(format!("{}@lid", entry.lid));
+    }
+    None
+}
+
+/// Which of the desired entries are adds and which of the
+/// known entries are removes, compared by identity key, not
+/// by the raw JID string: the same contact can stand in the
+/// known list under their phone form and in the desired list
+/// under their LID form (the app learns the mapping between
+/// edits), and a string diff would send an Add and a Remove
+/// for the very same LID-addressed entry, the Remove winning
+/// and silently dropping the contact from the list. Returns
+/// (adds, removes) as indices into the input lists.
+fn delta_indices(known_keys: &[String], desired_keys: &[String]) -> (Vec<usize>, Vec<usize>) {
+    let adds = desired_keys
+        .iter()
+        .enumerate()
+        .filter(|(_, key)| !known_keys.contains(key))
+        .map(|(i, _)| i)
+        .collect();
+    let removes = known_keys
+        .iter()
+        .enumerate()
+        .filter(|(_, key)| !desired_keys.contains(key))
+        .map(|(i, _)| i)
+        .collect();
+    (adds, removes)
+}
+
 /// The disallowed-list delta between the session's known
 /// list and the desired one: an Add entry per new name and
 /// a Remove per departed one, each addressed the way the
-/// library's update requires. A name with no known LID
+/// library's update requires. The comparison is by resolved
+/// LID identity (see [`delta_indices`]), never by raw string.
+/// A name with no known LID
 /// address fails the whole delta with that name: sending a
 /// partial update would name the wrong identity.
 async fn disallowed_delta(
@@ -249,17 +293,37 @@ async fn disallowed_delta(
     desired: &[String],
 ) -> Result<Vec<whatsapp_rust::privacy_settings::DisallowedListUserEntry>, String> {
     use whatsapp_rust::privacy_settings::DisallowedListAction;
-    let mut users = Vec::new();
-    for jid in desired.iter().filter(|j| !known.contains(j)) {
-        match disallowed_entry(client, jid, DisallowedListAction::Add).await {
-            Some(entry) => users.push(entry),
+    let mut known_keys = Vec::with_capacity(known.len());
+    for jid in known {
+        match lid_key_for(client, jid).await {
+            Some(key) => known_keys.push(key),
             None => return Err(jid.clone()),
         }
     }
-    for jid in known.iter().filter(|j| !desired.contains(j)) {
-        match disallowed_entry(client, jid, DisallowedListAction::Remove).await {
-            Some(entry) => users.push(entry),
+    let mut desired_keys = Vec::with_capacity(desired.len());
+    for jid in desired {
+        match lid_key_for(client, jid).await {
+            Some(key) => desired_keys.push(key),
             None => return Err(jid.clone()),
+        }
+    }
+    let (adds, removes) = delta_indices(&known_keys, &desired_keys);
+    let mut users = Vec::new();
+    let mut added_keys: Vec<&String> = Vec::new();
+    for i in adds {
+        if added_keys.contains(&&desired_keys[i]) {
+            continue;
+        }
+        added_keys.push(&desired_keys[i]);
+        match disallowed_entry(client, &desired[i], DisallowedListAction::Add).await {
+            Some(entry) => users.push(entry),
+            None => return Err(desired[i].clone()),
+        }
+    }
+    for i in removes {
+        match disallowed_entry(client, &known[i], DisallowedListAction::Remove).await {
+            Some(entry) => users.push(entry),
+            None => return Err(known[i].clone()),
         }
     }
     Ok(users)
@@ -373,6 +437,32 @@ mod tests {
                 value: PrivacyValue::Contacts,
             }],
         }
+    }
+
+    /// The exception diff is by resolved LID identity, not
+    /// raw string: one contact standing in the known list
+    /// under their phone form and in the desired list under
+    /// their LID form (both resolving to the same LID key)
+    /// produces neither an Add nor a Remove. A raw-string
+    /// diff produced both, addressed to the same LID entry,
+    /// and the Remove won.
+    #[test]
+    fn exception_delta_by_lid_key_sends_no_add_remove_pair_for_one_contact() {
+        // known=[PN form], desired=[LID form], one contact:
+        // both sides resolve to the one LID key.
+        let known_keys = vec!["572400000001@lid".to_owned()];
+        let desired_keys = vec!["572400000001@lid".to_owned()];
+        let (adds, removes) = delta_indices(&known_keys, &desired_keys);
+        assert!(adds.is_empty(), "no Add for a contact already listed: {adds:?}");
+        assert!(removes.is_empty(), "no Remove for a contact still desired: {removes:?}");
+        // A genuinely new contact adds, a departed one removes.
+        let desired_keys = vec!["572400000001@lid".to_owned(), "572400000002@lid".to_owned()];
+        let (adds, removes) = delta_indices(&known_keys, &desired_keys);
+        assert_eq!(adds, vec![1]);
+        assert!(removes.is_empty());
+        let (adds, removes) = delta_indices(&desired_keys, &known_keys);
+        assert!(adds.is_empty());
+        assert_eq!(removes, vec![1]);
     }
 
     /// The read-back map carries the confirmed exception

@@ -149,7 +149,7 @@ fn a_corrupt_row_does_not_roll_back_the_rest_of_a_batch() {
 #[test]
 fn scrub_hides_a_preview_derived_from_a_corrupt_newest_row() {
     let store = Store::open_in_memory().unwrap();
-    let mut older = scripted_messages()[0].clone();
+    let older = scripted_messages()[0].clone();
     let mut chat = titled_chat(&older.chat_jid, "Chat");
     chat.preview = "a leaked view-once caption".to_owned();
     store.upsert_chat(&chat).unwrap();

@@ -515,7 +515,7 @@ fn observe_session_errors(
     use objc2_foundation::{NSNotification, NSNotificationCenter};
 
     let shared = shared.clone();
-    let block = block2::RcBlock::new(move |_notification: *mut NSNotification| {
+    let block = block2::RcBlock::new(move |_notification: std::ptr::NonNull<NSNotification>| {
         shared.fail();
     });
     // SAFETY: the notification name is AVFoundation's

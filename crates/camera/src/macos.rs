@@ -68,13 +68,18 @@ impl Shared {
     }
 
     /// Records the negotiated dimensions the delegate
-    /// must see on every delivered frame. Called once by
-    /// open_first, before the session starts running, so
-    /// no delivered frame can precede the record.
+    /// must see on every delivered frame, and drops any
+    /// frame stored before the record (the startup window
+    /// between startRunning and this call): such a frame
+    /// was never checked against the negotiated shape, so
+    /// it must not be handed out under it.
     fn set_expected(&self, width: u32, height: u32) {
         use std::sync::atomic::Ordering;
         self.expected_width.store(width, Ordering::Relaxed);
         self.expected_height.store(height, Ordering::Relaxed);
+        let mut slot = self.slot.lock().unwrap_or_else(|poison| poison.into_inner());
+        slot.bytes.clear();
+        slot.sequence = 0;
     }
 
     /// The negotiated dimensions, or (0, 0) before
@@ -366,10 +371,22 @@ impl crate::Camera {
             );
         }
 
+        // A capture session that dies (device unplugged,
+        // media services reset) posts a runtime error
+        // notification and then delivers nothing ever
+        // again. Observe it and record the failure, so
+        // next_frame answers Failed instead of timing out
+        // forever on a dead session. Registered before the
+        // session starts running, so a runtime error
+        // during startup is not missed either; every early
+        // return below removes it again.
+        let error_observer = observe_session_errors(&session, &shared);
+
         let (negotiated_w, negotiated_h) = unsafe {
             session.beginConfiguration();
             if !session.canAddInput(&input) || !session.canAddOutput(&output) {
                 session.commitConfiguration();
+                remove_error_observer(&error_observer);
                 return Err(WOULD_NOT_OPEN.to_owned());
             }
             session.addInput(&input);
@@ -379,30 +396,33 @@ impl crate::Camera {
             // dimensions land near the request the way the
             // V4L2 driver's S_FMT negotiation does.
             select_closest_format(&device, width, height);
-            let dimensions = active_format_dimensions(&device);
-            // The delegate validates every delivered frame
-            // against these dimensions; record them before
-            // the session starts running (below), so no
-            // frame can be delivered before the record.
-            shared.set_expected(dimensions.0, dimensions.1);
             session.commitConfiguration();
             session.startRunning();
             if !session.isRunning() {
+                remove_error_observer(&error_observer);
                 return Err(WOULD_NOT_OPEN.to_owned());
             }
-            dimensions
+            // Read the negotiated shape only now, from the
+            // running session: macOS may adjust the active
+            // format during commit or startup, and the
+            // shape the Camera reports (and the delegate
+            // validates against) must be the final one,
+            // not the pre-commit selection.
+            active_format_dimensions(&device)
         };
         if negotiated_w == 0 || negotiated_h == 0 {
+            unsafe {
+                session.stopRunning();
+            }
+            remove_error_observer(&error_observer);
             return Err(WOULD_NOT_OPEN.to_owned());
         }
-
-        // A capture session that dies mid-stream (device
-        // unplugged, media services reset) posts a runtime
-        // error notification and then delivers nothing
-        // ever again. Observe it and record the failure,
-        // so next_frame answers Failed instead of timing
-        // out forever on a dead session.
-        let error_observer = observe_session_errors(&session, &shared);
+        // The delegate validates every delivered frame
+        // against these dimensions. Recording also clears
+        // the slot, so a frame delivered in the startup
+        // window before this record cannot be handed out
+        // under a shape it was never checked against.
+        shared.set_expected(negotiated_w, negotiated_h);
 
         Ok(Self {
             width: negotiated_w,
@@ -486,11 +506,30 @@ impl Drop for Backend {
             if self.session.isRunning() {
                 self.session.stopRunning();
             }
-            if let Some(observer) = &self.error_observer {
-                objc2_foundation::NSNotificationCenter::defaultCenter()
-                    .removeObserver(observer.as_ref());
-            }
+            remove_error_observer(&self.error_observer);
             self.output.setSampleBufferDelegate_queue(None, None);
+        }
+    }
+}
+
+/// Removes a session error observer registration, if
+/// one exists. Used by open_first's early returns and
+/// by the backend's Drop: a block observer stays
+/// registered until it is removed, and a registration
+/// that outlives its backend would keep firing into a
+/// slot nobody reads.
+fn remove_error_observer(
+    observer: &Option<
+        objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>,
+    >,
+) {
+    if let Some(observer) = observer {
+        // SAFETY: the token is a live registration this
+        // module created; removing it is the documented
+        // counterpart of the registration call.
+        unsafe {
+            objc2_foundation::NSNotificationCenter::defaultCenter()
+                .removeObserver(observer.as_ref());
         }
     }
 }

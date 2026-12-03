@@ -17,6 +17,7 @@
 "calls.see_all" = "See all"
 "calls.new_call" = "New call"
 "calls.picker_empty" = "No contacts match this search."
+"calls.dial_call" = "Call"
 "call.incoming_video" = "Incoming video call"
 "call.incoming_voice" = "Incoming voice call"
 "call.ringing" = "Ringing…"

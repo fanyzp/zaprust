@@ -597,3 +597,90 @@ fn see_all_pill_opens_the_full_favorites_list() {
         "the pill click switches the panel to the full favorites list"
     );
 }
+
+/// The dial sheet's Call action runs the entered number
+/// through the existing contact lookup: exactly one
+/// LookupContact leaves, carrying the number as typed, and
+/// the sheet tracks it as its in-flight check.
+#[test]
+fn dial_sheet_call_dispatches_the_number_lookup() {
+    let ctx = eframe::egui::Context::default();
+    let (mut app, cmd_rx) = fake_call_app(&ctx);
+    app.calls.dial.open = true;
+    app.calls.dial.number = "+62 812-3456-7890".to_owned();
+    app.start_call_dial_lookup();
+    assert_eq!(
+        app.calls.dial.checking.as_deref(),
+        Some("+62 812-3456-7890"),
+        "the sheet tracks the lookup it started"
+    );
+    let sent: Vec<backend::BackendCommand> = cmd_rx.try_iter().collect();
+    assert_eq!(sent.len(), 1, "exactly one command leaves");
+    match &sent[0] {
+        backend::BackendCommand::LookupContact { phone } => {
+            assert_eq!(phone, "+62 812-3456-7890");
+        }
+        other => panic!("expected the LookupContact, got {other:?}"),
+    }
+}
+
+/// A number too short to be one never reaches the lookup:
+/// no command leaves and no check is tracked.
+#[test]
+fn dial_sheet_call_ignores_a_short_number() {
+    let ctx = eframe::egui::Context::default();
+    let (mut app, cmd_rx) = fake_call_app(&ctx);
+    app.calls.dial.open = true;
+    app.calls.dial.number = "123".to_owned();
+    app.start_call_dial_lookup();
+    assert!(app.calls.dial.checking.is_none(), "no check is tracked");
+    assert!(cmd_rx.try_iter().next().is_none(), "no command leaves");
+}
+
+/// The dial sheet's resolved lookup closes the sheet and
+/// starts a voice call against the resolved chat, through
+/// the same start path a picker choice takes.
+#[test]
+fn dial_resolution_starts_a_voice_call_to_the_resolved_chat() {
+    let ctx = eframe::egui::Context::default();
+    let (mut app, cmd_rx) = fake_call_app(&ctx);
+    app.calls.dial.open = true;
+    app.calls.dial.number = "6281234567890".to_owned();
+    app.calls.dial.checking = Some("6281234567890".to_owned());
+    let chat = backend::LiveChat {
+        jid: "6281234567890@s.whatsapp.net".to_owned(),
+        title: "Dialed Contact".to_owned(),
+        kind: backend::LiveChatKind::Dm,
+        preview: String::new(),
+        preview_sender: None,
+        timestamp: 0,
+        unread: 0,
+        unread_reported: false,
+        archived: false,
+        locked: false,
+        pinned: false,
+        ephemeral_secs: 0,
+        muted: false,
+        mute_until: 0,
+        parent_jid: None,
+        is_parent: false,
+        from_history: false,
+    };
+    app.apply_call_dial_resolved(chat, None);
+    assert!(!app.calls.dial.open, "the sheet closes on resolution");
+    assert!(app.calls.dial.checking.is_none(), "the check is released");
+    assert_eq!(
+        app.chatlist.selected_chat,
+        crate::live::jid_id("6281234567890@s.whatsapp.net"),
+        "the resolved chat opens"
+    );
+    let sent: Vec<backend::BackendCommand> = cmd_rx.try_iter().collect();
+    assert!(
+        sent.iter().any(|cmd| matches!(
+            cmd,
+            backend::BackendCommand::StartCall { chat_jid, video }
+                if chat_jid == "6281234567890@s.whatsapp.net" && !video
+        )),
+        "a voice StartCall leaves for the resolved JID, got {sent:?}"
+    );
+}

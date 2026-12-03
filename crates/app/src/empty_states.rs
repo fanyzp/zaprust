@@ -49,6 +49,9 @@ enum EmptyAction {
     InviteFriends,
     /// Open the Calls panel's contact picker to start a call.
     StartCall,
+    /// Open the Calls dial sheet: enter a number, check it
+    /// against WhatsApp, and call the resolved contact.
+    CallNumber,
     /// Open the call-link creation dialog.
     NewCallLink,
     /// Open the status text composer.
@@ -381,7 +384,7 @@ fn calls_tiles(ui: &mut egui::Ui, t: Tokens, cx: f32, y: f32) -> Option<EmptyAct
         cx - 60.0,
         y + 120.0 + 116.0,
     ) {
-        action = Some(EmptyAction::StartCall);
+        action = Some(EmptyAction::CallNumber);
     }
     action
 }
@@ -640,6 +643,13 @@ impl App {
             Some(EmptyAction::StartCall) => {
                 self.calls.picker_search.clear();
                 self.calls.picker_open = true;
+            }
+            Some(EmptyAction::CallNumber) => {
+                self.calls.dial.number.clear();
+                self.calls.dial.checking = None;
+                self.calls.dial.not_found = None;
+                self.calls.dial.error = None;
+                self.calls.dial.open = true;
             }
             Some(EmptyAction::NewCallLink) => {
                 self.calls.link_create_open = true;

@@ -1038,19 +1038,7 @@ impl crate::state::App {
         self.panels.new_chat.checking = None;
         self.panels.new_chat.not_found = None;
         self.panels.new_chat.error = None;
-        let known = |jid: &str| {
-            let id = jid_id(jid);
-            self.session.live.as_ref().is_some_and(|s| s.jids.contains_key(&id)).then_some(id)
-        };
-        let existing = known(&chat.jid).or_else(|| alt_jid.as_deref().and_then(known));
-        let target = match existing {
-            Some(id) => id,
-            None => {
-                let id = jid_id(&chat.jid);
-                self.apply_chat_upsert(&chat);
-                id
-            }
-        };
+        let target = self.resolve_contact_chat(&chat, alt_jid.as_deref());
         self.close_new_chat();
         self.select_chat_now(target);
     }

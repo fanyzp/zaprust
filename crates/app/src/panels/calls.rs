@@ -845,6 +845,7 @@ impl App {
         }
         let ctx = root.ctx().clone();
         self.draw_call_picker(&ctx, panel.response.rect);
+        self.draw_call_dial(&ctx, panel.response.rect);
     }
 
     /// The Calls panel's full favorites list, the Favorites
@@ -965,11 +966,9 @@ impl App {
                 // Header: the big title, and at the right edge
                 // the New call primary button and a search icon
                 // (the reference pattern). The search field
-                // unfolds under the header while open; the
-                // panel's other modes keep their always-open
-                // pill. The New call button is the picker's only
-                // portrait trigger: it took the shortcut
-                // circles row's place when that row went away.
+                // unfolds under the header while open; the panel's
+                // other modes keep their always-open pill. The New
+                // call button is the picker's only portrait trigger.
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(crate::i18n::t("nav.calls"))
@@ -1065,6 +1064,217 @@ impl App {
         }
         let ctx = root.ctx().clone();
         self.draw_call_picker(&ctx, panel.response.rect);
+        self.draw_call_dial(&ctx, panel.response.rect);
+    }
+
+    /// Resolves a looked-up person to the roster chat that
+    /// stands for them: the chat the roster already holds
+    /// under either of the person's address forms when there
+    /// is one (its known title stands; the lookup never
+    /// renames a chat the session already knows), otherwise
+    /// the resolved chat entered through the normal upsert
+    /// path. Returns the chat's id. Shared by the new-chat
+    /// dialog's resolution and the dial sheet's.
+    pub(crate) fn resolve_contact_chat(
+        &mut self,
+        chat: &backend::LiveChat,
+        alt_jid: Option<&str>,
+    ) -> u64 {
+        let known = |jid: &str| {
+            let id = crate::live::jid_id(jid);
+            self.session.live.as_ref().is_some_and(|s| s.jids.contains_key(&id)).then_some(id)
+        };
+        let existing = known(&chat.jid).or_else(|| alt_jid.and_then(known));
+        match existing {
+            Some(id) => id,
+            None => {
+                let id = crate::live::jid_id(&chat.jid);
+                self.apply_chat_upsert(chat);
+                id
+            }
+        }
+    }
+
+    /// The dial sheet's lookup answered that the number is
+    /// not on WhatsApp: the sheet shows the answer inline.
+    pub(crate) fn apply_call_dial_not_found(&mut self, phone: String) {
+        self.calls.dial.checking = None;
+        self.calls.dial.not_found = Some(phone);
+        self.calls.dial.error = None;
+    }
+
+    /// The dial sheet's lookup failed: the sheet shows the
+    /// reason inline, never as a not-on-WhatsApp answer.
+    pub(crate) fn apply_call_dial_failed(&mut self, message: String) {
+        self.calls.dial.checking = None;
+        self.calls.dial.error = Some(message);
+    }
+
+    /// Starts the dial sheet's lookup for the number as
+    /// typed: the same LookupContact check the new-chat
+    /// dialpad runs (design standard section 23). The sheet
+    /// tracks the in-flight input so a late outcome for a
+    /// replaced input is ignored by the event handlers.
+    pub(crate) fn start_call_dial_lookup(&mut self) {
+        let phone = self.calls.dial.number.trim().to_owned();
+        if !crate::live::dialpad_can_submit(&phone) || self.calls.dial.checking.is_some() {
+            return;
+        }
+        self.calls.dial.not_found = None;
+        self.calls.dial.error = None;
+        if self
+            .send_backend_outcome(backend::BackendCommand::LookupContact { phone: phone.clone() })
+        {
+            self.calls.dial.checking = Some(phone);
+        }
+    }
+
+    /// The dial sheet's lookup resolved to a person: the
+    /// sheet closes and a voice call starts against the
+    /// resolved chat through the picker's shared start path
+    /// (which opens the chat first, like a picker choice).
+    pub(crate) fn apply_call_dial_resolved(
+        &mut self,
+        chat: backend::LiveChat,
+        alt_jid: Option<String>,
+    ) {
+        self.calls.dial.checking = None;
+        self.calls.dial.not_found = None;
+        self.calls.dial.error = None;
+        let target = self.resolve_contact_chat(&chat, alt_jid.as_deref());
+        self.calls.dial.open = false;
+        self.call_chat_kind(target, false);
+    }
+
+    /// Closes the dial sheet and abandons its lookup claim:
+    /// the outcome events key off the tracked input, which
+    /// this clears, so a late answer changes nothing.
+    fn close_call_dial(&mut self) {
+        self.calls.dial.open = false;
+        self.calls.dial.checking = None;
+        self.calls.dial.not_found = None;
+        self.calls.dial.error = None;
+    }
+
+    /// The call-a-number sheet: the dial tile's own surface,
+    /// a sheet anchored to the Calls panel's top edge like
+    /// the picker beside it (a left-panel surface, never a
+    /// full screen). Its body is `call_dial_body`.
+    fn draw_call_dial(&mut self, ctx: &egui::Context, panel_rect: egui::Rect) {
+        let t = self.shell.tokens;
+        let Some(p) =
+            crate::anim::popup_phase(ctx, "call_dial", self.calls.dial.open, self.settings.motion)
+        else {
+            return;
+        };
+        let exiting = !self.calls.dial.open;
+        let mut close = false;
+        let mut start = false;
+        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            close = true;
+        }
+        // Enter confirms, on its own: the sheet has no other
+        // Enter consumer, the same rule the new-chat dialpad's
+        // input follows.
+        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+            start = true;
+        }
+        let sheet_pos = Pos2::new(panel_rect.left() + 10.0, panel_rect.top() + 10.0);
+        let sheet_w = (panel_rect.width() - 20.0).clamp(260.0, 340.0);
+        egui::Area::new(egui::Id::unique("call_dial"))
+            .fixed_pos(sheet_pos)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                if p < 0.999 {
+                    ui.set_opacity(p);
+                }
+                let frame = crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL)
+                    .fill(rgb(core::theme::elevated_step(t.bg_panel)))
+                    .inner_margin(Margin::symmetric(12, 10));
+                let _inner = frame.show(ui, |ui| {
+                    ui.set_width(sheet_w - 24.0);
+                    ui.add_enabled_ui(!exiting, |ui| {
+                        self.call_dial_body(ui, t, sheet_w, &mut start, &mut close);
+                    });
+                });
+            });
+        crate::anim::popup_transform(ctx, egui::Id::unique("call_dial"), sheet_pos, p);
+        if start {
+            self.start_call_dial_lookup();
+        }
+        if close {
+            self.close_call_dial();
+        }
+    }
+
+    /// The dial sheet's body: the title, the number field,
+    /// the lookup's inline state (checking, not on WhatsApp,
+    /// or the failure's reason), and the Call and Cancel
+    /// actions, reported through `start` and `close`.
+    fn call_dial_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        sheet_w: f32,
+        start: &mut bool,
+        close: &mut bool,
+    ) {
+        ui.label(RichText::new(crate::i18n::t("empty.calls_dial")).size(12.0).strong());
+        ui.add_space(SP_1_5);
+        crate::widgets::text_field(
+            ui,
+            t,
+            &mut self.calls.dial.number,
+            &crate::i18n::t("chats.phone_number"),
+            sheet_w - 48.0,
+        );
+        if self.calls.dial.checking.is_some() {
+            ui.add_space(SP_1_5);
+            crate::widgets::loading_row(
+                ui,
+                &crate::i18n::t("chats.checking_number"),
+                14.0,
+                t.text_secondary,
+            );
+        }
+        if let Some(phone) = &self.calls.dial.not_found {
+            ui.add_space(SP_1_5);
+            ui.label(
+                RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
+                    .size(12.0)
+                    .color(rgb(t.text_secondary)),
+            );
+        }
+        if let Some(error) = &self.calls.dial.error {
+            ui.add_space(SP_1_5);
+            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+        }
+        ui.add_space(SP_2);
+        ui.horizontal(|ui| {
+            let can_call = crate::live::dialpad_can_submit(&self.calls.dial.number)
+                && self.calls.dial.checking.is_none();
+            if crate::widgets::button_enabled(
+                ui,
+                t,
+                &crate::i18n::t("calls.dial_call"),
+                crate::widgets::Btn::Primary,
+                can_call,
+            )
+            .clicked()
+            {
+                *start = true;
+            }
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("common.cancel"),
+                crate::widgets::Btn::Secondary,
+            )
+            .clicked()
+            {
+                *close = true;
+            }
+        });
     }
 
     /// The new call contact picker: a sheet anchored to the

@@ -24,7 +24,7 @@ mod calls;
 mod media;
 mod settings;
 mod shell;
-pub(crate) use calls::CallState;
+pub(crate) use calls::{CallDialState, CallState};
 pub(crate) use media::MediaState;
 pub(crate) use settings::SettingsState;
 pub(crate) use shell::ShellState;
@@ -2290,8 +2290,7 @@ impl App {
             // a few starred messages (so the Starred screen is not
             // empty). Chat 4 keeps unread 2 and chat 12 unread 1, so
             // the archived unread badge counts 2; chat 11 has none.
-            // Channels stay unarchived so that screen stays
-            // populated.
+            // Channels stay unarchived so that screen stays populated.
             for chat in &mut chats {
                 if matches!(chat.id, 4 | 11 | 12) {
                     chat.archived = true;
@@ -2700,6 +2699,7 @@ impl App {
                 outgoing_video: false,
                 outgoing_link: false,
                 picker_search: String::new(),
+                dial: CallDialState::default(),
                 active: None,
                 pending_incoming: None,
                 link_create_open: false,

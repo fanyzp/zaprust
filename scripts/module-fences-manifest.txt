@@ -461,6 +461,7 @@ bigfn crates/app/src/live/events/chat_state_routing_tests.rs a_crash_releases_ev
 bigfn crates/app/src/panels/starred.rs build_starred_memo 105
 
 statefield CallState active
+statefield CallState dial
 statefield CallState entries
 statefield CallState invite_open
 statefield CallState link_busy

@@ -1661,7 +1661,7 @@ impl crate::state::App {
         }
     }
 
-    pub(super) fn apply_chat_upsert(&mut self, live: &LiveChat) {
+    pub(crate) fn apply_chat_upsert(&mut self, live: &LiveChat) {
         if self.panels.groups.create_pending && live.kind == LiveChatKind::Group {
             // The answering upsert for the in-flight CreateGroup
             // (P2-31): the group exists now, so the Busy banner

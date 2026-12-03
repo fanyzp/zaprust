@@ -45,6 +45,10 @@ pub(crate) struct CallState {
     pub(crate) outgoing_link: bool,
     /// The new call picker's own search text.
     pub(crate) picker_search: String,
+    /// The call-a-number dial sheet's state (the Calls
+    /// empty state's dial tile's own surface, not the
+    /// contact picker).
+    pub(crate) dial: CallDialState,
     /// The one live call's UI state, if any (see call_ui.rs).
     pub(crate) active: Option<crate::call_ui::CallUi>,
     /// An incoming call that rang while another call held the
@@ -73,4 +77,28 @@ pub(crate) struct CallState {
     /// Decoded call video: the stage and preview textures and
     /// the decoder behind them (see call_ui.rs).
     pub(crate) media: crate::call_ui::CallMediaState,
+}
+
+/// The call-a-number dial sheet's state: whether it stands,
+/// the number as typed, and the WhatsApp lookup it runs.
+/// The lookup's three outcomes stay distinct in the state
+/// itself, exactly like the new-chat dialog's (section 23):
+/// a check in flight, a definitive not-on-WhatsApp answer,
+/// and a failed lookup (an error, never reported as not
+/// found).
+#[derive(Default)]
+pub(crate) struct CallDialState {
+    /// The dial sheet is open.
+    pub(crate) open: bool,
+    /// The number as typed (any formatting; the backend
+    /// boundary normalizes it).
+    pub(crate) number: String,
+    /// The number whose lookup is in flight, as typed. The
+    /// outcome events carry the number back, and only an
+    /// outcome for this exact input moves the sheet.
+    pub(crate) checking: Option<String>,
+    /// The number the server answered is not on WhatsApp.
+    pub(crate) not_found: Option<String>,
+    /// The lookup failed, in user words, shown on the sheet.
+    pub(crate) error: Option<String>,
 }

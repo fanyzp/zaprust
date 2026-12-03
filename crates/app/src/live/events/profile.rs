@@ -3,6 +3,46 @@
 use super::*;
 use crate::state::App;
 
+/// Routes a number lookup's resolution to the surface
+/// that owns the check: the new-chat dialog (its answer
+/// opens the conversation) or the Calls dial sheet (its
+/// answer starts the call). Only a surface still standing
+/// acts on the answer: a lookup the user cancelled while
+/// it was in flight does not yank them anywhere.
+fn apply_lookup_resolved(app: &mut App, chat: backend::LiveChat, alt_jid: Option<String>) {
+    if app.panels.new_chat.open {
+        app.apply_contact_resolved(chat, alt_jid);
+    } else if app.calls.dial.checking.is_some() {
+        app.apply_call_dial_resolved(chat, alt_jid);
+    }
+}
+
+/// Routes a not-on-WhatsApp answer to the surface whose
+/// outstanding check it answers (section 23): a stale
+/// outcome for an input the user has since replaced is
+/// ignored by both surfaces.
+fn apply_lookup_not_found(app: &mut App, phone: String) {
+    if app.panels.new_chat.checking.as_deref() == Some(phone.as_str()) {
+        app.panels.new_chat.checking = None;
+        app.panels.new_chat.not_found = Some(phone);
+        app.panels.new_chat.error = None;
+    } else if app.calls.dial.checking.as_deref() == Some(phone.as_str()) {
+        app.apply_call_dial_not_found(phone);
+    }
+}
+
+/// Routes a failed lookup to the surface whose outstanding
+/// check it answers, under the same staleness rule as the
+/// not-found answer.
+fn apply_lookup_failed(app: &mut App, phone: String, message: String) {
+    if app.panels.new_chat.checking.as_deref() == Some(phone.as_str()) {
+        app.panels.new_chat.checking = None;
+        app.panels.new_chat.error = Some(message);
+    } else if app.calls.dial.checking.as_deref() == Some(phone.as_str()) {
+        app.apply_call_dial_failed(message);
+    }
+}
+
 /// Applies one event of this family to the app. Returns the
 /// event back when it belongs to another family; the sets are
 /// disjoint and together cover every `BackendEvent` variant
@@ -367,28 +407,13 @@ pub(super) fn try_apply(
             app.drop_avatar(&jid);
         }
         BackendEvent::ContactResolved { chat, alt_jid } => {
-            // Only a dialog still open acts on the answer:
-            // a lookup the user cancelled while it was in
-            // flight does not yank them into a conversation.
-            if app.panels.new_chat.open {
-                app.apply_contact_resolved(chat, alt_jid);
-            }
+            apply_lookup_resolved(app, chat, alt_jid);
         }
         BackendEvent::ContactNotFound { phone } => {
-            // Only the dialog's own outstanding check moves
-            // (section 23): a stale outcome for an input the
-            // user has since replaced is ignored.
-            if app.panels.new_chat.checking.as_deref() == Some(phone.as_str()) {
-                app.panels.new_chat.checking = None;
-                app.panels.new_chat.not_found = Some(phone);
-                app.panels.new_chat.error = None;
-            }
+            apply_lookup_not_found(app, phone);
         }
         BackendEvent::ContactLookupFailed { phone, message } => {
-            if app.panels.new_chat.checking.as_deref() == Some(phone.as_str()) {
-                app.panels.new_chat.checking = None;
-                app.panels.new_chat.error = Some(message);
-            }
+            apply_lookup_failed(app, phone, message);
         }
         BackendEvent::ContactSaved { phone, request_id } => {
             // Only the form's own outstanding save moves:

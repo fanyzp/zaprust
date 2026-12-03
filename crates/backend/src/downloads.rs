@@ -182,13 +182,29 @@ pub(crate) fn migrate_legacy_data_dir(dir: &std::path::Path) {
 /// out so it is testable without the platform's real
 /// directories.
 fn migrate_legacy_data_dir_from(dir: &std::path::Path, legacy: &std::path::Path) {
-    if dir.exists() || legacy == dir || !legacy.exists() {
+    if legacy == dir || !legacy.exists() {
         return;
+    }
+    if dir.exists() {
+        // A destination that already holds anything is a
+        // real install and is never overwritten. An empty
+        // destination is not: startup creates the directory
+        // for its own writes, and counting that as migrated
+        // would strand the legacy directory forever after a
+        // single failed rename. Clear the empty shell and
+        // fall through to the rename.
+        let empty = dir.is_dir()
+            && std::fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_none());
+        if !empty || std::fs::remove_dir(dir).is_err() {
+            return;
+        }
     }
     if let Some(parent) = dir.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let _ = std::fs::rename(legacy, dir);
+    if let Err(e) = std::fs::rename(legacy, dir) {
+        eprintln!("legacy data directory migration failed, will retry on next resolve: {e}");
+    }
 }
 
 #[cfg(test)]
@@ -223,6 +239,24 @@ mod tests {
         migrate_legacy_data_dir_from(&dir, &legacy);
         assert_eq!(std::fs::read(dir.join("settings.json")).unwrap(), b"{}");
         assert!(legacy.exists(), "the stale directory is left alone");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An empty destination directory (the shell startup
+    /// creates for its own writes after a failed first
+    /// rename) does not count as migrated: the legacy
+    /// directory still moves into place on the next call.
+    #[test]
+    fn legacy_data_dir_migrates_past_an_empty_destination() {
+        let root = temp_root("legacy-data-dir-empty-dest");
+        let legacy = root.join("whatshaven");
+        let dir = root.join("whatsheaven");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("settings.json"), b"{}").unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        migrate_legacy_data_dir_from(&dir, &legacy);
+        assert!(!legacy.exists(), "the old directory moved past the empty shell");
+        assert_eq!(std::fs::read(dir.join("settings.json")).unwrap(), b"{}");
         let _ = std::fs::remove_dir_all(&root);
     }
 

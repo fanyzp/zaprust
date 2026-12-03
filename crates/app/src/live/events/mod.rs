@@ -687,7 +687,12 @@ impl crate::state::App {
                                     }
                                 }
                                 if let Some(store) = &session.store {
-                                    let _ = store.upsert_chats(&rows);
+                                    if let Err(e) = store.upsert_chats(&rows) {
+                                        tracing::warn!(
+                                            "chat row flush failed for {} rows: {e}",
+                                            rows.len()
+                                        );
+                                    }
                                 }
                             }
                         }

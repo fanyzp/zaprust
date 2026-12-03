@@ -39,6 +39,18 @@ sed -e "s/@VERSION@/$version/g" -e "s/@BUILD@/$version/g" \
 bash packaging/macos/make-icns.sh packaging/icon.png \
   "$app/Contents/Resources/AppIcon.icns"
 
+# The bundled spell-check dictionaries carry license terms that
+# must ship with the binary (see crates/app/assets/dicts/
+# NOTICE.md). The raw binary and the Linux and Windows packages
+# carry the texts beside the binary; inside the bundle they
+# belong in Contents/Resources, so a drag-installed app from
+# the DMG carries them too.
+mkdir -p "$app/Contents/Resources/dict-licenses"
+for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
+  install -m 0644 "crates/app/assets/dicts/$f" \
+    "$app/Contents/Resources/dict-licenses/$f"
+done
+
 # Fail loudly if the plist is malformed; a broken Info.plist
 # makes macOS refuse the bundle at first launch, which is exactly
 # the class of error this script exists to catch early.

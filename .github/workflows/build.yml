@@ -386,10 +386,16 @@ jobs:
             -A -t cert -f pkcs12 -k "$keychain"
           security set-key-partition-list -S apple-tool:,apple: \
             -k "$keychain_password" "$keychain"
+          # Creating a keychain does not add it to the user
+          # search list, and codesign looks identities up in
+          # that list, so select the temporary keychain
+          # explicitly or the signing identity is not found.
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
           # Hardened runtime and a secure timestamp are required
           # for notarization. --deep signs nested code in place;
           # today the bundle holds a single binary.
           codesign --force --deep --options runtime --timestamp \
+            --entitlements packaging/macos/entitlements.plist \
             --sign "$APPLE_SIGNING_IDENTITY" "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           # Notarize the app via a zip submission, wait for the
@@ -455,6 +461,11 @@ jobs:
             -A -t cert -f pkcs12 -k "$keychain"
           security set-key-partition-list -S apple-tool:,apple: \
             -k "$keychain_password" "$keychain"
+          # Creating a keychain does not add it to the user
+          # search list, and codesign looks identities up in
+          # that list, so select the temporary keychain
+          # explicitly or the signing identity is not found.
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
           codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg"
           xcrun notarytool submit "$dmg" \
             --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \

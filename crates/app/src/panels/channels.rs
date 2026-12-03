@@ -86,21 +86,20 @@ impl App {
             }
         }
         let live = self.session.live_mode;
-        self.list_panel(root)
+        let panel = self
+            .list_panel(root)
             .frame(
                 egui::Frame::new()
                     .fill(rgb(t.bg_panel))
                     .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
             .show(root, |ui| {
-                // Header: the shared panel treatment, the
-                // destination's title at semibold 22 and the
-                // outline plus circle that opens the create
-                // form, with the find-by-link action beside it,
-                // the reference panel's construction. The
-                // actions render in every mode: the forms they
-                // open are local state, and only a submission
-                // needs the live backend. Navigation between
+                // Header: the shared panel treatment, the destination's title
+                // at semibold 22 and the outline plus circle that opens the
+                // create form, with the find-by-link action beside it, the
+                // reference panel's construction. The actions render in every
+                // mode: the forms they open are local state, and only a
+                // submission needs the live backend. Navigation between
                 // destinations is the rail's job, so no back
                 // chevron rides here.
                 ui.horizontal(|ui| {
@@ -303,6 +302,7 @@ impl App {
                     None => {}
                 }
             });
+        crate::widgets::soft_right_edge(root, panel.response.rect, t);
     }
 
     /// The find-by-invite form: one field for the link or

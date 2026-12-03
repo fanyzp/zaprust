@@ -94,21 +94,20 @@ impl App {
             }
             map
         };
-        self.list_panel(root)
+        let panel = self
+            .list_panel(root)
             .frame(
                 egui::Frame::new()
                     .fill(rgb(t.bg_panel))
                     .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
             .show(root, |ui| {
-                // Header: the shared panel treatment, the
-                // destination title at semibold 22, the outline
-                // plus circle for a new label and the panel
-                // kebab carrying that same door, the pattern
-                // the other list panels use. The back chevron
-                // stays: Labels is a sub-page off the chat list
-                // (in portrait a full-screen page with no
-                // bottom bar), so its return door is real.
+                // Header: the shared panel treatment, the destination title
+                // at semibold 22, the outline plus circle for a new label and
+                // the panel kebab carrying that same door, the pattern the
+                // other list panels use. The back chevron stays: Labels is a
+                // sub-page off the chat list (in portrait a full-screen page
+                // with no bottom bar), so its return door is real.
                 ui.horizontal(|ui| {
                     if crate::widgets::icon_button(
                         ui,
@@ -165,113 +164,114 @@ impl App {
                 ui.add_space(SP_2_5);
                 if labels.is_empty() && self.panels.business.label_editor.is_none() {
                     crate::widgets::empty_state(ui, t, &crate::i18n::t("labels.empty"));
-                    return;
                 }
-                crate::widgets::show_scroll_area(
-                    ui,
-                    "labels_list",
-                    egui::ScrollArea::vertical().auto_shrink([false, false]),
-                    |ui| {
-                        // The editor leads the scroll content, not
-                        // the panel flow above the area: laid out
-                        // above the area, its controls below the
-                        // name field took clicks one row higher
-                        // than their paint (measured at 26 px), while rows
-                        // inside the area hit exactly. Inside the area the
-                        // editor shares the rows' layout pass.
-                        if self.panels.business.label_editor.is_some() {
-                            self.draw_label_editor(ui, t);
-                            ui.add_space(SP_3);
-                        }
-                        for label in &labels {
-                            let (rect, resp) = ui.allocate_exact_size(
-                                Vec2::new(ui.available_width(), 52.0),
-                                Sense::click(),
-                            );
-                            // The shared opaque step wash (this
-                            // row's color-dot geometry is its own;
-                            // its state wash is not).
-                            crate::widgets::paint_list_row_wash(
-                                ui,
-                                t,
-                                rect,
-                                &resp,
-                                ("label_row", label.id.as_str()),
-                                false,
-                            );
-                            let color = crate::live::label_color(label.color);
-                            ui.painter().circle_filled(
-                                Pos2::new(rect.left() + 14.0, rect.center().y),
-                                7.0,
-                                rgb(color),
-                            );
-                            ui.painter().text(
-                                Pos2::new(rect.left() + 32.0, rect.center().y - 9.0),
-                                egui::Align2::LEFT_CENTER,
-                                &label.name,
-                                crate::theme::medium(15.0),
-                                rgb(t.text_primary),
-                            );
-                            let count = counts.get(&label.id).copied().unwrap_or(0);
-                            let count_text = if count == 1 {
-                                "1 chat".to_owned()
-                            } else {
-                                format!("{count} chats")
-                            };
-                            ui.painter().text(
-                                Pos2::new(rect.left() + 32.0, rect.center().y + 10.0),
-                                egui::Align2::LEFT_CENTER,
-                                count_text,
-                                FontId::proportional(12.0),
-                                rgb(t.text_faint),
-                            );
-                            // The row's kebab glyph: the menu
-                            // itself hangs on the row (the chat
-                            // list's pattern), carrying Edit and
-                            // Delete behind it (progressive
-                            // disclosure), Delete in danger color.
-                            crate::icons::draw(
-                                ui.painter(),
-                                crate::icons::Icon::MoreVert,
-                                Pos2::new(rect.right() - 20.0, rect.center().y),
-                                crate::icons::SIZE_ROW,
-                                rgb(t.text_secondary),
-                                rgb(t.bg_panel),
-                            );
-                            let id_for_menu = label.id.clone();
-                            resp.context_menu(|ui| {
-                                ui.set_min_width(150.0);
-                                if crate::widgets::menu_item_icon(
-                                    ui,
-                                    t,
-                                    Some(crate::icons::Icon::Edit),
-                                    &crate::i18n::t("labels.edit"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    edit = Some(id_for_menu.clone());
-                                    ui.close();
-                                }
-                                if crate::widgets::menu_item_danger(
-                                    ui,
-                                    t,
-                                    crate::icons::Icon::Delete,
-                                    &crate::i18n::t("common.delete"),
-                                )
-                                .clicked()
-                                {
-                                    delete = Some(id_for_menu.clone());
-                                    ui.close();
-                                }
-                            });
-                            if resp.clicked() {
-                                filter_by = Some(label.id.clone());
+                if !labels.is_empty() || self.panels.business.label_editor.is_some() {
+                    crate::widgets::show_scroll_area(
+                        ui,
+                        "labels_list",
+                        egui::ScrollArea::vertical().auto_shrink([false, false]),
+                        |ui| {
+                            // The editor leads the scroll content, not the panel flow
+                            // above the area: laid out above the area, its controls
+                            // below the name field took clicks one row higher than
+                            // their paint (measured at 26 px), while rows inside the
+                            // area hit exactly. Inside the area the editor shares
+                            // the rows' layout pass.
+                            if self.panels.business.label_editor.is_some() {
+                                self.draw_label_editor(ui, t);
+                                ui.add_space(SP_3);
                             }
-                        }
-                    },
-                );
+                            for label in &labels {
+                                let (rect, resp) = ui.allocate_exact_size(
+                                    Vec2::new(ui.available_width(), 52.0),
+                                    Sense::click(),
+                                );
+                                // The shared opaque step wash (this
+                                // row's color-dot geometry is its own;
+                                // its state wash is not).
+                                crate::widgets::paint_list_row_wash(
+                                    ui,
+                                    t,
+                                    rect,
+                                    &resp,
+                                    ("label_row", label.id.as_str()),
+                                    false,
+                                );
+                                let color = crate::live::label_color(label.color);
+                                ui.painter().circle_filled(
+                                    Pos2::new(rect.left() + 14.0, rect.center().y),
+                                    7.0,
+                                    rgb(color),
+                                );
+                                ui.painter().text(
+                                    Pos2::new(rect.left() + 32.0, rect.center().y - 9.0),
+                                    egui::Align2::LEFT_CENTER,
+                                    &label.name,
+                                    crate::theme::medium(15.0),
+                                    rgb(t.text_primary),
+                                );
+                                let count = counts.get(&label.id).copied().unwrap_or(0);
+                                let count_text = if count == 1 {
+                                    "1 chat".to_owned()
+                                } else {
+                                    format!("{count} chats")
+                                };
+                                ui.painter().text(
+                                    Pos2::new(rect.left() + 32.0, rect.center().y + 10.0),
+                                    egui::Align2::LEFT_CENTER,
+                                    count_text,
+                                    FontId::proportional(12.0),
+                                    rgb(t.text_faint),
+                                );
+                                // The row's kebab glyph: the menu
+                                // itself hangs on the row (the chat
+                                // list's pattern), carrying Edit and
+                                // Delete behind it (progressive
+                                // disclosure), Delete in danger color.
+                                crate::icons::draw(
+                                    ui.painter(),
+                                    crate::icons::Icon::MoreVert,
+                                    Pos2::new(rect.right() - 20.0, rect.center().y),
+                                    crate::icons::SIZE_ROW,
+                                    rgb(t.text_secondary),
+                                    rgb(t.bg_panel),
+                                );
+                                let id_for_menu = label.id.clone();
+                                resp.context_menu(|ui| {
+                                    ui.set_min_width(150.0);
+                                    if crate::widgets::menu_item_icon(
+                                        ui,
+                                        t,
+                                        Some(crate::icons::Icon::Edit),
+                                        &crate::i18n::t("labels.edit"),
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        edit = Some(id_for_menu.clone());
+                                        ui.close();
+                                    }
+                                    if crate::widgets::menu_item_danger(
+                                        ui,
+                                        t,
+                                        crate::icons::Icon::Delete,
+                                        &crate::i18n::t("common.delete"),
+                                    )
+                                    .clicked()
+                                    {
+                                        delete = Some(id_for_menu.clone());
+                                        ui.close();
+                                    }
+                                });
+                                if resp.clicked() {
+                                    filter_by = Some(label.id.clone());
+                                }
+                            }
+                        },
+                    );
+                }
             });
+        crate::widgets::soft_right_edge(root, panel.response.rect, t);
         if back {
             self.shell.screen = Screen::Chats;
         }

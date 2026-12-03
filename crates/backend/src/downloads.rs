@@ -50,12 +50,46 @@ pub fn remove_download_for_message(
 /// for when the whole chat is deleted. The
 /// chat prefix is the JID's user part plus the separator dash,
 /// so a different chat whose user part merely starts with the
-/// same digits is not matched. Best-effort: returns how many
-/// files were removed.
+/// same digits is not matched. The match also stops at the
+/// full stem boundary: a file belongs to this chat only when
+/// the part after the prefix, up to the extension dot, is one
+/// message id with no further dash in it. A dash-containing
+/// user part (an old-format group JID) belonging to a longer
+/// chat name therefore cannot be swept by a shorter chat whose
+/// user part is its prefix: that chat's files carry the rest
+/// of its user part, dash included, after this chat's prefix.
+/// Best-effort: returns how many files were removed.
 pub fn remove_downloads_for_chat(data_dir: &std::path::Path, chat_jid: &str) -> usize {
     let user = chat_jid.split('@').next().unwrap_or(chat_jid);
-    remove_downloads_matching(&data_dir.join("downloads"), &format!("{user}-"), false)
-        + remove_downloads_matching(&data_dir.join("video-cache"), &format!("{user}-"), false)
+    remove_chat_downloads_in(&data_dir.join("downloads"), user)
+        + remove_chat_downloads_in(&data_dir.join("video-cache"), user)
+}
+
+/// The chat-scoped sweep behind [`remove_downloads_for_chat`]:
+/// files named `{user}-{message id}.{extension}` whose
+/// message-id segment contains no dash.
+fn remove_chat_downloads_in(dir: &std::path::Path, user: &str) -> usize {
+    let prefix = format!("{user}-");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(rest) = name.strip_prefix(&prefix) else {
+            continue;
+        };
+        let id_segment = rest.split('.').next().unwrap_or(rest);
+        if id_segment.is_empty() || id_segment.contains('-') {
+            continue;
+        }
+        if entry.file_type().is_ok_and(|t| t.is_file())
+            && std::fs::remove_file(entry.path()).is_ok()
+        {
+            removed += 1;
+        }
+    }
+    removed
 }
 
 /// The video cache's total size cap: watched videos are
@@ -124,4 +158,43 @@ fn remove_downloads_matching(dir: &std::path::Path, prefix: &str, one: bool) -> 
         }
     }
     removed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_root(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("whatsheaven-downloads-test-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A dash-containing group user part that extends another
+    /// chat's user part: deleting the shorter chat must not
+    /// sweep the group's files, and deleting the group takes
+    /// exactly its own.
+    #[test]
+    fn download_removal_for_a_chat_respects_dash_containing_user_parts() {
+        let root = temp_root("dl-dash-group");
+        let dir = root.join("downloads");
+        std::fs::create_dir_all(&dir).unwrap();
+        // Chat 12025550123's own file, and a group whose user
+        // part is 12025550123-998877 with a file of its own.
+        std::fs::write(dir.join("12025550123-OWN1.jpg"), b"media").unwrap();
+        std::fs::write(dir.join("12025550123-998877-GRP1.jpg"), b"media").unwrap();
+        let removed = remove_downloads_for_chat(&root, "12025550123@s.whatsapp.net");
+        assert_eq!(removed, 1, "only the chat's own file goes");
+        assert!(!dir.join("12025550123-OWN1.jpg").exists());
+        assert!(
+            dir.join("12025550123-998877-GRP1.jpg").exists(),
+            "the dash-group's file survives the shorter chat's sweep"
+        );
+        let removed = remove_downloads_for_chat(&root, "12025550123-998877@g.us");
+        assert_eq!(removed, 1, "the group's own sweep takes its file");
+        assert!(!dir.join("12025550123-998877-GRP1.jpg").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

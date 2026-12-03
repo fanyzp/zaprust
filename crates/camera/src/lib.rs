@@ -403,12 +403,11 @@ impl Camera {
 struct Shared {
     slot: std::sync::Mutex<Slot>,
     ready: std::sync::Condvar,
-    /// Set once by open_first; the callback re-issues ReadSample on
-    /// it after every delivered sample. A mutex rather than a
-    /// OnceLock so a failed open can clear the slot again: reader
-    /// -> callback -> Shared -> reader would otherwise be a
-    /// self-sustaining cycle with no external owner once
-    /// open_device returns its error.
+    /// Set once by open_first; the callback re-issues ReadSample
+    /// on it after every delivered sample. A mutex rather than a
+    /// OnceLock so a failed open can clear the slot again:
+    /// reader -> callback -> Shared -> reader would otherwise be
+    /// a self-sustaining cycle with no external owner.
     reader: std::sync::Mutex<Option<ReaderSlot>>,
 }
 
@@ -475,11 +474,10 @@ impl windows::Win32::Media::MediaFoundation::IMFSourceReaderCallback_Impl for Fr
             MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
             MF_SOURCE_READERF_ERROR, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
         };
-        // A mid-stream media type change is a failure here, not a
+        // A mid-stream media type change is a failure, not a
         // renegotiation: the camera reports the dimensions
         // negotiated at open for its whole life, so samples of a
-        // new size would be interpreted at the old dimensions.
-        // Failing lets the caller drop and reopen the camera.
+        // new size would be read at the old dimensions.
         let failed = status.is_err()
             || stream_flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0
             || stream_flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0
@@ -524,33 +522,29 @@ impl windows::Win32::Media::MediaFoundation::IMFSourceReaderCallback_Impl for Fr
         // Ask for the next sample unless teardown has begun.
         let closed = self.shared.slot.lock().map(|slot| slot.closed).unwrap_or(true);
         if !closed {
-            let sync_failed = {
-                let reader_guard = self.shared.reader.lock();
-                match &reader_guard {
-                    Ok(guard) => match guard.as_ref() {
-                        Some(reader) => {
-                            // SAFETY: one outstanding ReadSample at a time is
-                            // the async reader's contract; this callback is the
-                            // only place that re-issues it.
-                            unsafe {
-                                reader
-                                    .0
-                                    .ReadSample(
-                                        MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
-                                        0,
-                                        None,
-                                        None,
-                                        None,
-                                        None,
-                                    )
-                                    .is_err()
-                            }
-                        }
-                        None => false,
-                    },
-                    Err(_) => false,
-                }
-            };
+            // SAFETY: one outstanding ReadSample at a time is the
+            // async reader's contract; this callback is the only
+            // place that re-issues it.
+            let sync_failed = self
+                .shared
+                .reader
+                .lock()
+                .map(|guard| {
+                    guard.as_ref().is_some_and(|reader| unsafe {
+                        reader
+                            .0
+                            .ReadSample(
+                                MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
+                                0,
+                                None,
+                                None,
+                                None,
+                                None,
+                            )
+                            .is_err()
+                    })
+                })
+                .unwrap_or(false);
             if sync_failed {
                 // A synchronous failure means no further callback
                 // will arrive, so record it like the async error
@@ -586,11 +580,9 @@ const WOULD_NOT_OPEN: &str = "The camera would not open, or its format is not su
 /// Undoes the MFStartup (and, when flagged, the CoInitializeEx)
 /// that open_first performed. Only for exits after MFStartup
 /// succeeded; the MFStartup failure exit uninitializes COM on
-/// its own because there is no MF to shut down.
-///
-/// SAFETY: the caller is an exit of open_first or of the device
-/// loop it hands off to; nothing MF is alive at those points
-/// except the startup itself.
+/// its own because there is no MF to shut down. SAFETY: the
+/// caller is an exit of open_first or of the device loop it
+/// hands off to; nothing MF is alive there except the startup.
 #[cfg(target_os = "windows")]
 fn mf_teardown(com_initialized: bool) {
     use windows::Win32::Media::MediaFoundation::MFShutdown;
@@ -688,11 +680,10 @@ impl Camera {
 
     /// The device half of open_first, split out so the tests can
     /// inject the enumeration result: an empty list must answer
-    /// the no-camera sentence on any host, camera-equipped or
-    /// not, and every open failure must answer the would-not-open
-    /// sentence. COM and MF are already started by the caller;
-    /// every exit here tears them down again except a successful
-    /// open, whose teardown is the camera's Drop.
+    /// the no-camera sentence on any host, and every open failure
+    /// the would-not-open sentence. COM and MF are already
+    /// started by the caller; every exit here tears them down
+    /// again except a successful open (teardown is its Drop).
     fn open_from_devices(
         devices: Vec<windows::Win32::Media::MediaFoundation::IMFActivate>,
         width: u32,
@@ -791,10 +782,8 @@ impl Camera {
                 let fallback = make_type(false)
                     .and_then(|mtype| reader.SetCurrentMediaType(stream, None, &mtype));
                 if fallback.is_err() {
-                    // Failure exit of open_device (this block runs
-                    // inside its unsafe scope): shut the source
-                    // down and reject the device, as the other
-                    // negotiation failures below do.
+                    // Failure exit of open_device (this block is
+                    // inside its unsafe scope): reject the device.
                     let _ = source.Shutdown();
                     return Err(());
                 }
@@ -820,15 +809,14 @@ impl Camera {
             return Err(());
         }
 
-        match shared.reader.lock() {
-            Ok(mut slot) => *slot = Some(ReaderSlot(reader.clone())),
-            Err(_) => {
-                // SAFETY: as above.
-                unsafe {
-                    let _ = source.Shutdown();
-                }
-                return Err(());
+        let stored =
+            shared.reader.lock().map(|mut slot| *slot = Some(ReaderSlot(reader.clone())));
+        if stored.is_err() {
+            // SAFETY: as above.
+            unsafe {
+                let _ = source.Shutdown();
             }
+            return Err(());
         }
         // Kick off the first read; the callback re-issues it from
         // here on.
@@ -840,10 +828,9 @@ impl Camera {
                 .ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, 0, None, None, None, None)
                 .is_err()
             {
-                // Clear the reader slot before returning: with the
-                // reader still in Shared, reader -> callback ->
-                // Shared -> reader is a cycle that keeps itself
-                // alive after this error drops every other owner.
+                // Clear the reader slot before returning: with
+                // it set, reader -> callback -> Shared -> reader
+                // is a cycle that outlives every other owner.
                 if let Ok(mut slot) = shared.reader.lock() {
                     *slot = None;
                 }
@@ -1009,11 +996,9 @@ mod windows_tests {
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
         // Start COM and MF exactly as open_first does, so the
         // teardown inside open_from_devices pairs with a real
-        // startup on this thread.
-        // SAFETY: plain COM/MF process initialization on the
-        // calling (test) thread; open_from_devices undoes it.
+        // startup. SAFETY: plain COM/MF initialization on this
+        // (test) thread; open_from_devices undoes it.
         let com_initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-        // SAFETY: as above.
         let mf_started = unsafe { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) }.is_ok();
         assert!(mf_started, "MFStartup must succeed for the teardown to pair");
         match Camera::open_from_devices(Vec::new(), 640, 480, com_initialized) {

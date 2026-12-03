@@ -546,6 +546,30 @@ impl windows::Win32::Media::MediaFoundation::IMFSourceReaderCallback_Impl for Fr
     }
 }
 
+#[cfg(target_os = "windows")]
+const NO_CAMERA: &str = "No camera found on this machine.";
+#[cfg(target_os = "windows")]
+const WOULD_NOT_OPEN: &str = "The camera would not open, or its format is not supported.";
+
+/// Undoes the MFStartup (and, when flagged, the CoInitializeEx)
+/// that open_first performed. Only for exits after MFStartup
+/// succeeded; the MFStartup failure exit uninitializes COM on
+/// its own because there is no MF to shut down.
+///
+/// SAFETY: the caller is an exit of open_first or of the device
+/// loop it hands off to; nothing MF is alive at those points
+/// except the startup itself.
+#[cfg(target_os = "windows")]
+fn mf_teardown(com_initialized: bool) {
+    use windows::Win32::Media::MediaFoundation::MFShutdown;
+    unsafe {
+        let _ = MFShutdown();
+        if com_initialized {
+            windows::Win32::System::Com::CoUninitialize();
+        }
+    }
+}
+
 /// The Media Foundation implementation (Windows). Same public
 /// API and same error sentences as the Video4Linux2 path.
 #[cfg(target_os = "windows")]
@@ -566,9 +590,6 @@ impl Camera {
         use windows::Win32::Media::MediaFoundation::*;
         use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_MULTITHREADED};
 
-        const NO_CAMERA: &str = "No camera found on this machine.";
-        const WOULD_NOT_OPEN: &str = "The camera would not open, or its format is not supported.";
-
         // COM and Media Foundation live on this thread, which in
         // the caller is the dedicated capture thread that owns the
         // camera for its whole life. MTA: the async reader delivers
@@ -588,17 +609,6 @@ impl Camera {
             }
             return Err(WOULD_NOT_OPEN.to_owned());
         }
-        let teardown = |com_initialized: bool| {
-            // SAFETY: failure exit of open_first; nothing MF is
-            // alive yet except the startup itself.
-            unsafe {
-                let _ = MFShutdown();
-                if com_initialized {
-                    windows::Win32::System::Com::CoUninitialize();
-                }
-            }
-        };
-
         // Enumerate capture devices.
         // SAFETY: MFEnumDeviceSources fills an array of
         // IMFActivate pointers and a count; the array is freed
@@ -607,11 +617,11 @@ impl Camera {
         let devices: Vec<IMFActivate> = unsafe {
             let mut attrs: Option<IMFAttributes> = None;
             if MFCreateAttributes(&mut attrs, 1).is_err() {
-                teardown(com_initialized);
+                mf_teardown(com_initialized);
                 return Err(WOULD_NOT_OPEN.to_owned());
             }
             let Some(attrs) = attrs else {
-                teardown(com_initialized);
+                mf_teardown(com_initialized);
                 return Err(WOULD_NOT_OPEN.to_owned());
             };
             if attrs
@@ -621,13 +631,13 @@ impl Camera {
                 )
                 .is_err()
             {
-                teardown(com_initialized);
+                mf_teardown(com_initialized);
                 return Err(WOULD_NOT_OPEN.to_owned());
             }
             let mut raw: *mut Option<IMFActivate> = std::ptr::null_mut();
             let mut count = 0u32;
             if MFEnumDeviceSources(&attrs, &mut raw, &mut count).is_err() {
-                teardown(com_initialized);
+                mf_teardown(com_initialized);
                 return Err(WOULD_NOT_OPEN.to_owned());
             }
             let mut found = Vec::new();
@@ -641,8 +651,24 @@ impl Camera {
             }
             found
         };
+        Self::open_from_devices(devices, width, height, com_initialized)
+    }
+
+    /// The device half of open_first, split out so the tests can
+    /// inject the enumeration result: an empty list must answer
+    /// the no-camera sentence on any host, camera-equipped or
+    /// not, and every open failure must answer the would-not-open
+    /// sentence. COM and MF are already started by the caller;
+    /// every exit here tears them down again except a successful
+    /// open, whose teardown is the camera's Drop.
+    fn open_from_devices(
+        devices: Vec<windows::Win32::Media::MediaFoundation::IMFActivate>,
+        width: u32,
+        height: u32,
+        com_initialized: bool,
+    ) -> Result<Self, String> {
         if devices.is_empty() {
-            teardown(com_initialized);
+            mf_teardown(com_initialized);
             return Err(NO_CAMERA.to_owned());
         }
 
@@ -652,7 +678,7 @@ impl Camera {
                 Err(()) => continue,
             }
         }
-        teardown(com_initialized);
+        mf_teardown(com_initialized);
         Err(WOULD_NOT_OPEN.to_owned())
     }
 
@@ -918,15 +944,27 @@ mod tests {
 mod windows_tests {
     use super::*;
 
-    /// The Windows CI runners have no camera attached, so
-    /// enumeration finds nothing: `open_first` must answer with
-    /// the no-camera sentence, never panic and never block.
-    /// This is the one runtime behavior of the Media Foundation
-    /// backend the CI job genuinely exercises.
+    /// An empty enumeration must answer with the no-camera
+    /// sentence, never panic and never block. The device list is
+    /// injected, so the test says the same thing on a host with
+    /// a camera attached as on one without; the earlier form
+    /// called the real open_first and failed on any
+    /// camera-equipped CI host.
     #[test]
-    fn open_first_without_a_camera_reports_no_camera() {
-        match Camera::open_first(640, 480) {
-            Ok(_) => panic!("a machine with no camera must not open one"),
+    fn open_with_an_empty_device_list_reports_no_camera() {
+        use windows::Win32::Media::MediaFoundation::{MFStartup, MFSTARTUP_NOSOCKET, MF_VERSION};
+        use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+        // Start COM and MF exactly as open_first does, so the
+        // teardown inside open_from_devices pairs with a real
+        // startup on this thread.
+        // SAFETY: plain COM/MF process initialization on the
+        // calling (test) thread; open_from_devices undoes it.
+        let com_initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        // SAFETY: as above.
+        let mf_started = unsafe { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) }.is_ok();
+        assert!(mf_started, "MFStartup must succeed for the teardown to pair");
+        match Camera::open_from_devices(Vec::new(), 640, 480, com_initialized) {
+            Ok(_) => panic!("an empty device list must not open a camera"),
             Err(error) => assert_eq!(error, "No camera found on this machine."),
         }
     }

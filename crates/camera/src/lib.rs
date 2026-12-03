@@ -641,8 +641,10 @@ impl Camera {
         // Enumerate capture devices.
         // SAFETY: MFEnumDeviceSources fills an array of
         // IMFActivate pointers and a count; the array is freed
-        // with CoTaskMemFree after the devices are cloned out of
-        // it, and each element is read exactly once.
+        // with CoTaskMemFree after the devices are taken out of
+        // it, and each element is moved out exactly once, so the
+        // vector owns the caller's one reference per device
+        // (cloning would strand that original reference).
         let devices: Vec<IMFActivate> = unsafe {
             let mut attrs: Option<IMFAttributes> = None;
             if MFCreateAttributes(&mut attrs, 1).is_err() {
@@ -671,8 +673,8 @@ impl Camera {
             }
             let mut found = Vec::new();
             if !raw.is_null() {
-                for item in std::slice::from_raw_parts(raw, count as usize) {
-                    if let Some(device) = item.clone() {
+                for item in std::slice::from_raw_parts_mut(raw, count as usize) {
+                    if let Some(device) = item.take() {
                         found.push(device);
                     }
                 }

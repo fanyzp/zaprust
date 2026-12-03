@@ -95,6 +95,22 @@ impl crate::state::App {
                 }
             }
         }
+        // The confirmed exception lists ride this map in
+        // `{category}_exceptions` keys (the status audience's
+        // extra keys are the standing pattern for state that
+        // is not a category value): adopt each one into the
+        // exception mirror, so a rejected edit's read-back
+        // restores the list the server kept instead of
+        // leaving the mirror showing the rejected selection.
+        // A category with no key keeps its mirror: the
+        // backend names only lists it has confirmed.
+        for (key, list) in &map {
+            if let Some(category) = key.strip_suffix("_exceptions") {
+                let adopted: Vec<String> =
+                    list.split(',').filter(|j| !j.is_empty()).map(str::to_owned).collect();
+                self.session.privacy_exception_lists.insert(category.to_owned(), adopted);
+            }
+        }
         self.session.privacy_state = map;
     }
 
@@ -103,8 +119,10 @@ impl crate::state::App {
     /// the category, and in live mode it goes to the account
     /// through the backend, which sets the category to
     /// `contact_blacklist` with exactly this list. The backend
-    /// answers with a fresh PrivacyState, so a rejected edit
-    /// reconciles the row's value with the server's. This is
+    /// answers with a fresh PrivacyState carrying the
+    /// confirmed exception lists, so a rejected edit
+    /// reconciles the row's value and this mirror alike with
+    /// the server's. This is
     /// called only when the user actually toggles a contact in
     /// the editor: opening the editor records nothing and
     /// sends nothing, so the category keeps its current value

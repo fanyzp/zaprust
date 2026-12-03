@@ -1912,3 +1912,31 @@ fn demo_video_fetch_serves_the_fixture_and_download_saves_it() {
     assert!(matches!(next(&ch), BackendEvent::Error { .. }));
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
+
+/// The fake's SetPrivacyExceptions answer carries the
+/// confirmed list under the category's
+/// `{category}_exceptions` key, the same contract the real
+/// backend's read-back follows, so demo and test runs
+/// reconcile the app's exception mirror the same way.
+#[test]
+fn fake_privacy_exceptions_state_carries_the_confirmed_list() {
+    let ch = start(FakeBackend::demo());
+    linked(&ch);
+    ch.commands
+        .send(BackendCommand::SetPrivacyExceptions {
+            category: "profile".to_owned(),
+            jids: vec!["628111222333@s.whatsapp.net".to_owned()],
+        })
+        .unwrap();
+    match next(&ch) {
+        BackendEvent::PrivacyState(map) => {
+            assert_eq!(map.get("profile").map(String::as_str), Some("contact_blacklist"));
+            assert_eq!(
+                map.get("profile_exceptions").map(String::as_str),
+                Some("628111222333@s.whatsapp.net")
+            );
+        }
+        other => panic!("expected PrivacyState, got {other:?}"),
+    }
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}

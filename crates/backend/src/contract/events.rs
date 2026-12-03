@@ -27,16 +27,14 @@ pub enum EventRsvp {
 /// the contract: the real session's confirmations wait on the
 /// server (and the `*Changed` events below are the adoption
 /// channel for changes made elsewhere), while the fake
-/// simulates that echo at zero latency. A test that needs a
-/// specific failure uses the fake's failure injection; the
+/// simulates that echo at zero latency. A test that needs a specific failure uses the fake's failure injection; the
 /// connection-lifecycle events (pairing expiry, bans, transport
 /// loss, crashes) are produced only by a real transport or the
 /// process supervisor and are not simulated by any backend.
 #[derive(Debug, Clone, PartialEq)]
 // The PrivacyState payload (a settings map) makes this enum
 // large, but events are infrequent and channel-passed by value
-// deliberately, boxing the hot variants (messages) would tax
-// every message for a rare settings event.
+// deliberately: boxing the hot variants would tax every message.
 #[allow(clippy::large_enum_variant)]
 pub enum BackendEvent {
     /// A QR payload to render (replaces the previous one, payloads
@@ -1028,12 +1026,14 @@ pub enum BackendEvent {
     },
     /// Current privacy settings as fetched from the account
     /// (category → value spellings; see [`BackendCommand::SetPrivacy`]).
+    /// The map also carries the confirmed privacy exception
+    /// lists in `{category}_exceptions` keys (comma-joined JIDs),
+    /// so a rejected edit's read-back restores the server's list.
     PrivacyState(std::collections::BTreeMap<String, String>),
     /// The signed-in account's own profile, read back from the
-    /// server (see [`OwnProfile`]). Emitted at connect, in answer
-    /// to [`BackendCommand::FetchOwnProfile`], and as the
-    /// reconciling re-read after every
-    /// [`BackendCommand::UpdateOwnProfile`], successful or not.
+    /// server (see [`OwnProfile`]). Emitted at connect, in answer to
+    /// [`BackendCommand::FetchOwnProfile`], and as the reconciling
+    /// re-read after every [`BackendCommand::UpdateOwnProfile`].
     OwnProfile(OwnProfile),
     /// An [`BackendCommand::UpdateOwnProfile`] change was refused
     /// or failed on the server; the message is in user words. A

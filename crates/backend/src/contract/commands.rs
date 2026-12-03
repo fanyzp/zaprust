@@ -759,8 +759,7 @@ pub enum BackendCommand {
         /// True to keep, false to stop keeping.
         keep: bool,
     },
-    /// Set a WhatsApp privacy option (live mode; the values are the
-    /// protocol spellings: `all`, `contacts`, `none`,
+    /// Set a WhatsApp privacy option (live mode; the values are the protocol spellings: `all`, `contacts`, `none`,
     /// `contact_blacklist`, `match_last_seen`, `known`). The
     /// backend validates the value against the category and
     /// refuses pairs the category does not accept, and refuses
@@ -782,11 +781,12 @@ pub enum BackendCommand {
     /// [`BackendEvent::Error`]. Answered like
     /// [`BackendCommand::SetPrivacy`]: a fresh
     /// [`BackendEvent::PrivacyState`] on success, an error and
-    /// the re-asserted state on failure. The list is the full
-    /// desired list, not a delta: the backend diffs it against
-    /// the list it last set this session and sends the adds and
-    /// removes, addressed the way the library's disallowed-list
-    /// update requires (LID form, with the phone form alongside).
+    /// the re-asserted state on failure, carrying the confirmed
+    /// exception lists (see [`BackendEvent::PrivacyState`]).
+    /// The list is the full desired list, not a delta: the
+    /// backend diffs it against the list it last set this session
+    /// and sends the adds and removes, addressed the way the
+    /// library's update requires (LID form, PN alongside).
     SetPrivacyExceptions {
         /// The privacy category.
         category: String,

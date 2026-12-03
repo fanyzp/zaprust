@@ -1,5 +1,6 @@
 use super::*;
 use crate::state::{App, Args};
+use std::path::PathBuf;
 
 const CHAT_JID: &str = "6281234567890@s.whatsapp.net";
 const BASE_TS: i64 = 1_700_000_000;
@@ -5285,9 +5286,8 @@ pub(super) fn a_flag_report_for_an_unmirrored_kept_message_keeps_it_through_reup
 
 /// Seeds a saved download and a cached playback file for
 /// one message in the real data dir, under the stem the
-/// removal helpers match, and returns their paths. Any
-/// leftover from an earlier run is removed first.
-fn seed_media_files(chat_jid: &str, message_id: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+/// removal helpers match. Leftover from an earlier run goes first.
+pub(super) fn seed_media_files(chat_jid: &str, message_id: &str) -> (PathBuf, PathBuf) {
     let data_dir = backend::data_dir();
     backend::remove_download_for_message(&data_dir, chat_jid, message_id);
     let stem = backend::downloaded_media_stem(chat_jid, message_id);

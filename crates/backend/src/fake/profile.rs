@@ -64,9 +64,9 @@ pub(super) fn try_handle_profile(
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("privacy_exceptions:{category}:{}", jids.len()));
             }
-            // Mirrors the real backend: the category
-            // becomes contact_blacklist with this list,
-            // and the fresh state is re-emitted.
+            // Mirrors the real backend: contact_blacklist, the
+            // confirmed list under `{category}_exceptions`, re-emitted.
+            ctx.privacy_state.insert(format!("{category}_exceptions"), jids.join(","));
             ctx.privacy_state.insert(category, "contact_blacklist".to_owned());
             ctx.events.emit(BackendEvent::PrivacyState(ctx.privacy_state.clone()));
         }

@@ -73,6 +73,51 @@ pub(super) async fn emit_privacy_state_with_status(
     }
 }
 
+/// The PrivacyState map for one privacy answer, with the
+/// confirmed exception lists riding in it: one extra key per
+/// category the session has a confirmed list for, spelled
+/// `{category}_exceptions` and carrying that list
+/// comma-joined (empty when the confirmed list is empty).
+/// The privacy fetch itself carries only category values, so
+/// without these keys a rejected exception edit's read-back
+/// cannot reconcile the app's exception mirror, and the
+/// mirror keeps showing the rejected selection. Categories
+/// with no confirmed list stay absent, which the app reads
+/// as "unknown", never as an empty list.
+pub(super) fn privacy_map_with_exceptions(
+    resp: &whatsapp_rust::privacy_settings::PrivacySettingsResponse,
+    exception_state: &std::collections::HashMap<String, (String, Vec<String>)>,
+) -> std::collections::BTreeMap<String, String> {
+    let mut map = privacy_map(resp);
+    for (category, (_, list)) in exception_state {
+        map.insert(format!("{category}_exceptions"), list.join(","));
+    }
+    map
+}
+
+/// Emits the reconciling PrivacyState read-back after a
+/// SetPrivacyExceptions outcome: the fetched category map
+/// plus the confirmed exception lists (see
+/// [`privacy_map_with_exceptions`]). `confirmed` names the
+/// edited category's list as the server holds it after the
+/// outcome (the newly set list on success, the previously
+/// known list on failure), so the category's key is present
+/// even when this session had never set a list for it: the
+/// app's mirror adopted the desired list optimistically, and
+/// only a present key can restore it.
+async fn emit_exceptions_readback(
+    client: &Client,
+    events: &EventSink,
+    exception_state: &std::collections::HashMap<String, (String, Vec<String>)>,
+    confirmed: (&str, &[String]),
+) {
+    if let Ok(resp) = client.fetch_privacy_settings().await {
+        let mut map = privacy_map_with_exceptions(&resp, exception_state);
+        map.insert(format!("{}_exceptions", confirmed.0), confirmed.1.join(","));
+        events.emit(BackendEvent::PrivacyState(map));
+    }
+}
+
 /// One disallowed-list entry for a privacy exception update,
 /// addressed the way the library's update requires: the
 /// contact's LID form as the entry's JID, with the phone form
@@ -185,96 +230,171 @@ pub(super) async fn try_handle_privacy(
             }
         }
         BackendCommand::SetPrivacyExceptions { category, jids } => {
-            use whatsapp_rust::privacy_settings::{
-                DisallowedListAction, DisallowedListUpdate, PrivacyCategory,
-            };
-            let parsed = match category.as_str() {
-                "last" => Some(PrivacyCategory::Last),
-                "profile" => Some(PrivacyCategory::Profile),
-                "status" => Some(PrivacyCategory::Status),
-                "groupadd" => Some(PrivacyCategory::GroupAdd),
-                _ => None,
-            };
-            match parsed {
-                None => ctx.events.emit(BackendEvent::Error {
-                    message: format!(
-                        "Privacy change failed: {category} does not take an exception list."
-                    ),
-                }),
-                Some(parsed_category) => {
-                    // The update is a delta against the
-                    // list this session last set: adds for
-                    // the new names, removes for the ones
-                    // that left, under the dhash the last
-                    // set returned.
-                    let (dhash, known) =
-                        ctx.privacy_exception_state.get(&category).cloned().unwrap_or_default();
-                    let mut desired: Vec<String> = Vec::new();
-                    for jid in &jids {
-                        if !desired.contains(jid) {
-                            desired.push(jid.clone());
+            handle_set_privacy_exceptions(ctx, category, jids).await;
+        }
+        _ => return Err(cmd),
+    }
+    Ok(())
+}
+
+/// The disallowed-list delta between the session's known
+/// list and the desired one: an Add entry per new name and
+/// a Remove per departed one, each addressed the way the
+/// library's update requires. A name with no known LID
+/// address fails the whole delta with that name: sending a
+/// partial update would name the wrong identity.
+async fn disallowed_delta(
+    client: &Client,
+    known: &[String],
+    desired: &[String],
+) -> Result<Vec<whatsapp_rust::privacy_settings::DisallowedListUserEntry>, String> {
+    use whatsapp_rust::privacy_settings::DisallowedListAction;
+    let mut users = Vec::new();
+    for jid in desired.iter().filter(|j| !known.contains(j)) {
+        match disallowed_entry(client, jid, DisallowedListAction::Add).await {
+            Some(entry) => users.push(entry),
+            None => return Err(jid.clone()),
+        }
+    }
+    for jid in known.iter().filter(|j| !desired.contains(j)) {
+        match disallowed_entry(client, jid, DisallowedListAction::Remove).await {
+            Some(entry) => users.push(entry),
+            None => return Err(jid.clone()),
+        }
+    }
+    Ok(users)
+}
+
+/// Handles [`BackendCommand::SetPrivacyExceptions`]: sends
+/// the list delta, then answers with the reconciling read-back.
+async fn handle_set_privacy_exceptions(
+    ctx: &mut super::session::SessionCtx<'_>,
+    category: String,
+    jids: Vec<String>,
+) {
+    use whatsapp_rust::privacy_settings::{DisallowedListUpdate, PrivacyCategory};
+    let parsed = match category.as_str() {
+        "last" => Some(PrivacyCategory::Last),
+        "profile" => Some(PrivacyCategory::Profile),
+        "status" => Some(PrivacyCategory::Status),
+        "groupadd" => Some(PrivacyCategory::GroupAdd),
+        _ => None,
+    };
+    match parsed {
+        None => {
+            ctx.events.emit(BackendEvent::Error {
+                message: format!(
+                    "Privacy change failed: {category} does not take an exception list."
+                ),
+            });
+            // The read-back restores the app's mirror
+            // for this category too (confirmed list empty).
+            emit_exceptions_readback(
+                &ctx.client,
+                &ctx.events,
+                ctx.privacy_exception_state,
+                (&category, &[]),
+            )
+            .await;
+        }
+        Some(parsed_category) => {
+            // The delta is against the last set list, under its dhash.
+            let (dhash, known) =
+                ctx.privacy_exception_state.get(&category).cloned().unwrap_or_default();
+            let mut desired: Vec<String> = Vec::new();
+            for jid in &jids {
+                if !desired.contains(jid) {
+                    desired.push(jid.clone());
+                }
+            }
+            let delta = disallowed_delta(&ctx.client, &known, &desired).await;
+            match delta {
+                Err(jid) => {
+                    ctx.events.emit(BackendEvent::Error {
+                        message: format!(
+                            "Privacy change failed: no LID address is known for {jid} yet."
+                        ),
+                    });
+                    emit_exceptions_readback(
+                        &ctx.client,
+                        &ctx.events,
+                        ctx.privacy_exception_state,
+                        (&category, &known),
+                    )
+                    .await;
+                }
+                Ok(users) => {
+                    let update = DisallowedListUpdate { dhash, users };
+                    match ctx.client.set_privacy_disallowed_list(parsed_category, update).await {
+                        Ok(resp) => {
+                            ctx.privacy_exception_state.insert(
+                                category.clone(),
+                                (resp.dhash.unwrap_or_default(), desired.clone()),
+                            );
+                            emit_exceptions_readback(
+                                &ctx.client,
+                                &ctx.events,
+                                ctx.privacy_exception_state,
+                                (&category, &desired),
+                            )
+                            .await;
                         }
-                    }
-                    let mut users = Vec::new();
-                    let mut unaddressable: Option<String> = None;
-                    for jid in desired.iter().filter(|j| !known.contains(j)) {
-                        match disallowed_entry(&ctx.client, jid, DisallowedListAction::Add).await {
-                            Some(entry) => users.push(entry),
-                            None => unaddressable = Some(jid.clone()),
-                        }
-                    }
-                    if unaddressable.is_none() {
-                        for jid in known.iter().filter(|j| !desired.contains(j)) {
-                            match disallowed_entry(&ctx.client, jid, DisallowedListAction::Remove)
-                                .await
-                            {
-                                Some(entry) => users.push(entry),
-                                None => unaddressable = Some(jid.clone()),
-                            }
-                        }
-                    }
-                    match unaddressable {
-                        Some(jid) => ctx.events.emit(BackendEvent::Error {
-                            message: format!(
-                                "Privacy change failed: no LID address is known for {jid} yet."
-                            ),
-                        }),
-                        None => {
-                            let update = DisallowedListUpdate { dhash, users };
-                            match ctx
-                                .client
-                                .set_privacy_disallowed_list(parsed_category, update)
-                                .await
-                            {
-                                Ok(resp) => {
-                                    ctx.privacy_exception_state.insert(
-                                        category.clone(),
-                                        (resp.dhash.unwrap_or_default(), desired),
-                                    );
-                                    if let Ok(resp) = ctx.client.fetch_privacy_settings().await {
-                                        ctx.events
-                                            .emit(BackendEvent::PrivacyState(privacy_map(&resp)));
-                                    }
-                                }
-                                Err(e) => {
-                                    ctx.events.emit(BackendEvent::Error {
-                                        message: format!(
-                                            "Privacy change failed: {}",
-                                            error_words(&e)
-                                        ),
-                                    });
-                                    if let Ok(resp) = ctx.client.fetch_privacy_settings().await {
-                                        ctx.events
-                                            .emit(BackendEvent::PrivacyState(privacy_map(&resp)));
-                                    }
-                                }
-                            }
+                        Err(e) => {
+                            ctx.events.emit(BackendEvent::Error {
+                                message: format!("Privacy change failed: {}", error_words(&e)),
+                            });
+                            // The read-back carries the
+                            // previously known list, so the
+                            // app's mirror drops the rejection.
+                            emit_exceptions_readback(
+                                &ctx.client,
+                                &ctx.events,
+                                ctx.privacy_exception_state,
+                                (&category, &known),
+                            )
+                            .await;
                         }
                     }
                 }
             }
         }
-        _ => return Err(cmd),
     }
-    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn response() -> whatsapp_rust::privacy_settings::PrivacySettingsResponse {
+        use whatsapp_rust::privacy_settings::{PrivacyCategory, PrivacySetting, PrivacyValue};
+        whatsapp_rust::privacy_settings::PrivacySettingsResponse {
+            settings: vec![PrivacySetting {
+                category: PrivacyCategory::Profile,
+                value: PrivacyValue::Contacts,
+            }],
+        }
+    }
+
+    /// The read-back map carries the confirmed exception
+    /// lists in `{category}_exceptions` keys alongside the
+    /// category values, so the app can reconcile its mirror
+    /// after a rejected edit; a category the session never
+    /// set a list for stays absent (unknown, not empty).
+    #[test]
+    fn readback_map_carries_the_confirmed_exception_lists() {
+        let mut state = std::collections::HashMap::new();
+        state.insert(
+            "profile".to_owned(),
+            ("dhash".to_owned(), vec!["628111222333@s.whatsapp.net".to_owned()]),
+        );
+        state.insert("status".to_owned(), ("dhash".to_owned(), Vec::new()));
+        let map = privacy_map_with_exceptions(&response(), &state);
+        assert_eq!(map.get("profile").map(String::as_str), Some("contacts"));
+        assert_eq!(
+            map.get("profile_exceptions").map(String::as_str),
+            Some("628111222333@s.whatsapp.net")
+        );
+        assert_eq!(map.get("status_exceptions").map(String::as_str), Some(""));
+        assert!(!map.contains_key("last_exceptions"));
+    }
 }

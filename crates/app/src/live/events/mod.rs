@@ -4,19 +4,18 @@
 
 use super::*;
 
-/// One archived message row for the reported-messages list
-/// protocol id, sender address, sender display
-/// name, own-message flag, and body.
+/// One archived message row for the reported-messages list:
+/// protocol id, sender address, sender display name, own flag, body.
 type ReportedArchiveRow = (String, Option<String>, Option<String>, bool, String);
 
 /// Splits one receipt's protocol IDs into the chunk this frame
 /// applies and the remainder: a single receipt can name
 /// thousands of messages, and applying them all inside one event
 /// call ignored the frame budget entirely. The caller re-queues
-/// the remainder at the front of the event queue as a
-/// continuation of the same receipt, so the drain's budget check
-/// runs between chunks and no newer event overtakes the rest of
-/// the receipt. Both parts keep the original order.
+/// the remainder at the front of the event queue as a continuation
+/// of the same receipt, so the drain's budget check runs between
+/// chunks and no newer event overtakes the rest of the receipt.
+/// Both parts keep the original order.
 fn split_receipt_ids(message_ids: Vec<String>, cap: usize) -> (Vec<String>, Vec<String>) {
     if message_ids.len() > cap {
         let mut ids = message_ids;
@@ -28,8 +27,7 @@ fn split_receipt_ids(message_ids: Vec<String>, cap: usize) -> (Vec<String>, Vec<
 }
 
 /// Groups one report's form map into persons: canonical
-/// key -> the entry's forms (the canonical JID itself and
-/// each alternate form the report paired with it), sorted.
+/// key -> the entry's forms (the canonical JID itself and each alternate form the report paired with it), sorted.
 /// The flat map already carries the grouping (every form of
 /// an entry maps to the entry's canonical key); this
 /// recovers it, because the comparisons the report pair
@@ -199,6 +197,8 @@ mod sync;
 mod burst_drain_tests;
 #[cfg(test)]
 mod chat_state_routing_tests;
+#[cfg(test)]
+mod media_landing_tests;
 
 impl crate::state::App {
     /// Records the call on screen at a session boundary (the

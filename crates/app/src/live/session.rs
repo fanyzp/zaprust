@@ -1193,6 +1193,12 @@ impl crate::state::App {
         // The ended session takes the pair-code shown latch
         // with it.
         self.session.pair_code_shown = false;
+        // A staged send belongs to the account that staged
+        // it: the staged files, their pending reads and the
+        // send itself all die with this session, so a file
+        // staged under one account can never be submitted
+        // under the next one that signs in.
+        self.conversation.staged_send = None;
         self.release_in_flight_state();
         // A load still in flight belonged to the ended session:
         // dropping its receiver discards the late snapshot (and

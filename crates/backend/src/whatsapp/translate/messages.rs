@@ -255,12 +255,10 @@ pub(super) fn translate_history_conversation(
     // For a direct chat, a payload name in the server-masked
     // phone shape is not a name at all: it is the placeholder
     // the server gives an unsaved contact, and settling on it
-    // would freeze the mask as the title (the heal pass only
-    // replaces unresolved titles). It is filtered out here so
-    // resolution falls through to the book, then the number.
-    let payload_name = |n: &String| {
-        !n.trim().is_empty() && !(kind == LiveChatKind::Dm && is_masked_phone_title(n))
-    };
+    // would freeze the mask as the title (the heal pass only replaces unresolved titles).
+    // It is filtered out here so resolution falls through to the book, then the number.
+    let payload_name =
+        |n: &String| !n.trim().is_empty() && !(kind == LiveChatKind::Dm && is_phone_label(n));
     let named_title = conv
         .name
         .clone()
@@ -270,7 +268,7 @@ pub(super) fn translate_history_conversation(
         .or_else(|| match kind {
             LiveChatKind::Dm => last
                 .and_then(|m| m.sender.clone())
-                .filter(|name| !is_raw_identifier(name) && !is_masked_phone_title(name)),
+                .filter(|name| !is_raw_identifier(name) && !is_phone_label(name)),
             _ => None,
         });
     let title_unresolved = named_title.is_none();

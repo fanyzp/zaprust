@@ -607,6 +607,53 @@ fn history_number_titled_dm_stays_unresolved() {
     assert!(!unresolved.contains(&("62899999@s.whatsapp.net".to_owned(), LiveChatKind::Dm)));
 }
 
+/// A direct chat whose last sender resolved only to the
+/// formatted phone number (the book's number fallback, not
+/// a name): the displayed title is that number, but the
+/// chat is still reported unresolved so the heal pass can
+/// bring a saved name learned later. Before the fix the
+/// sender fallback accepted the formatted number as a
+/// name-grade title and the chat was never healed.
+#[test]
+fn history_dm_titled_by_a_formatted_number_sender_stays_unresolved() {
+    let mut text = wa::Message::default();
+    text.conversation = Some("hello".to_owned());
+    let mut key = wa::MessageKey::default();
+    key.id = Some("d1".to_owned());
+    key.from_me = Some(false);
+    key.remote_jid = Some("6281234567849@s.whatsapp.net".to_owned());
+    let mut info = wa::WebMessageInfo::default();
+    info.key = MessageField::some(key);
+    info.message = MessageField::some(text);
+    info.message_timestamp = Some(100);
+    let mut conv = wa::Conversation::default();
+    conv.id = "6281234567849@s.whatsapp.net".to_owned();
+    conv.messages = vec![{
+        let mut e = wa::HistorySyncMsg::default();
+        e.message = MessageField::some(info);
+        e
+    }];
+    let mut sync = wa::HistorySync::default();
+    sync.conversations = vec![conv];
+    let (tx, rx) = std::sync::mpsc::sync_channel(16);
+    let sink = EventSink { tx, wake: std::sync::Arc::new(|| {}) };
+    let (unresolved, _marks) =
+        translate_history_sync(&sync, &sink, &mut super::IdentityBook::default());
+    let events: Vec<BackendEvent> = rx.try_iter().collect();
+    let title = events.iter().find_map(|e| match e {
+        BackendEvent::ChatUpsert(c) => Some(c.title.clone()),
+        _ => None,
+    });
+    assert_eq!(title.as_deref(), Some("+6281234567849"));
+    assert!(
+        unresolved.contains(&("6281234567849@s.whatsapp.net".to_owned(), LiveChatKind::Dm)),
+        "a formatted-number title is a label, not a resolution"
+    );
+    assert!(super::is_formatted_phone_title("+6281234567849"));
+    assert!(!super::is_formatted_phone_title("Named Friend"));
+    assert!(!super::is_formatted_phone_title("+62 8123 4567 849"));
+}
+
 /// The server-masked phone form the owner saw as a chat
 /// title: `+62`, every middle digit replaced by one mask
 /// glyph, the last two digits visible. In both mask-glyph

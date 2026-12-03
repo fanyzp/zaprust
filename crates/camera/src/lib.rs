@@ -506,14 +506,27 @@ impl windows::Win32::Media::MediaFoundation::IMFSourceReaderCallback_Impl for Fr
                     Ok(data)
                 })
             };
-            if let Ok(data) = bytes {
-                if !data.is_empty() {
-                    if let Ok(mut slot) = self.shared.slot.lock() {
-                        if !slot.closed {
-                            slot.latest = Some(data);
+            match bytes {
+                Ok(data) => {
+                    if !data.is_empty() {
+                        if let Ok(mut slot) = self.shared.slot.lock() {
+                            if !slot.closed {
+                                slot.latest = Some(data);
+                            }
                         }
+                        self.shared.ready.notify_all();
+                    }
+                }
+                Err(_) => {
+                    // A delivered sample whose bytes cannot be
+                    // extracted is a dead capture, not a gap:
+                    // record it like the async error path above
+                    // and stop asking for more samples.
+                    if let Ok(mut slot) = self.shared.slot.lock() {
+                        slot.failed = true;
                     }
                     self.shared.ready.notify_all();
+                    return Ok(());
                 }
             }
         }

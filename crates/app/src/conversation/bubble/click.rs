@@ -101,6 +101,7 @@ pub(super) fn click_action(
             Some(BubbleAction::OpenViewOnce(msg.id))
         }
         MessageKind::Image { view_once: false, .. } => Some(BubbleAction::OpenPhoto(msg.id)),
+        MessageKind::Video { view_once: false, .. } => Some(BubbleAction::OpenPhoto(msg.id)),
         MessageKind::Order { .. } => Some(BubbleAction::OpenOrder(msg.id)),
         MessageKind::Poll { ref options, .. } => {
             // Rows start below the question galley;

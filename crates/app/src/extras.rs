@@ -177,7 +177,7 @@ impl App {
         // not exist yet, in which case the defaults ARE the seed):
         // either way the editor must never overwrite the state
         // with defaults after this point.
-        self.my_profile.seeded = true;
+        self.panels.my_profile.seeded = true;
         // The settings load parks every composer draft by chat
         // id, the open chat's included; the composer holds the
         // open one directly, so move it over before any chat
@@ -194,26 +194,32 @@ impl App {
     /// longer writes (a stored "seed" or "features" entry from
     /// before) are ignored, never an error.
     pub(crate) fn apply_settings_document(&mut self, v: &serde_json::Value) {
-        self.read_receipts = v["read_receipts"].as_bool().unwrap_or(true);
-        self.enter_sends = v["enter_sends"].as_bool().unwrap_or(true);
-        self.keep_archived = v["keep_archived"].as_bool().unwrap_or(true);
-        self.default_ephemeral_secs = v["default_ephemeral_secs"].as_u64().unwrap_or(0) as u32;
-        self.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
-        self.link_previews = v["link_previews"].as_bool().unwrap_or(true);
+        self.settings.read_receipts = v["read_receipts"].as_bool().unwrap_or(true);
+        self.settings.enter_sends = v["enter_sends"].as_bool().unwrap_or(true);
+        self.settings.spell_check = v["spell_check"].as_bool().unwrap_or(true);
+        if let Some(words) = v["spell_personal"].as_array() {
+            self.settings.spell_personal =
+                words.iter().filter_map(|w| w.as_str().map(ToOwned::to_owned)).collect();
+            self.settings.spell_personal_text = self.settings.spell_personal.join(", ");
+        }
+        self.settings.replace_emoticons = v["replace_emoticons"].as_bool().unwrap_or(true);
+        self.settings.animated_autoplay = v["animated_autoplay"].as_bool().unwrap_or(true);
+        self.chatlist.keep_archived = v["keep_archived"].as_bool().unwrap_or(true);
+        self.settings.default_ephemeral_secs =
+            v["default_ephemeral_secs"].as_u64().unwrap_or(0) as u32;
+        self.settings.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
+        self.settings.link_previews = v["link_previews"].as_bool().unwrap_or(true);
         if let Some(z) = v["zoom_percent"].as_u64() {
             // The same clamp the Appearance control
             // applies, so a hand-edited file cannot push
             // the render scale outside the offered range.
-            self.zoom_percent = (z as u32).clamp(80, 120);
+            self.settings.zoom_percent = (z as u32).clamp(80, 120);
         }
-        // The dragged list-panel split position: clamped to
-        // the panel's bounds, the same range the splitter
-        // drag applies, so a hand-edited file cannot park the
-        // split outside them. An absent key is the automatic
-        // width budget.
-        self.list_panel_pref = v["list_panel_width"]
-            .as_f64()
-            .map(|w| (w as f32).clamp(crate::state::LIST_PANEL_MIN, crate::state::LIST_PANEL_MAX));
+        // A stored "list_panel_width" key (written while the
+        // list split could be dragged) is a retired key now:
+        // the panel width is fixed at the measured native
+        // width, so it is never read, and the next save drops
+        // it.
         // The theme choice: ThemeId's own deserialization
         // maps retired palette names and anything unrecognized
         // onto Dark instead of failing, so any string the file
@@ -223,33 +229,22 @@ impl App {
             .get("theme")
             .and_then(|raw| serde_json::from_value::<core::theme::ThemeId>(raw.clone()).ok())
         {
-            self.theme_choice = theme;
+            self.shell.theme_choice = theme;
         }
-        // The active preset: a shipped preset's id activates it;
-        // an unknown or stale name degrades to no-preset, never a
-        // failed load. A document written before presets existed
-        // may carry a preset's name in the theme field itself
-        // (older versions stored "Nord" there and degraded it to
-        // Dark); that name now activates the real preset.
-        self.theme_preset = match v.get("theme_preset") {
-            Some(raw) => {
-                raw.as_str().and_then(core::theme::ThemePreset::by_id).map(|p| p.id().to_owned())
-            }
-            None => v
-                .get("theme")
-                .and_then(serde_json::Value::as_str)
-                .and_then(core::theme::ThemePreset::by_id)
-                .map(|p| p.id().to_owned()),
-        };
-        self.notify_messages = v["notify_messages"].as_bool().unwrap_or(true);
-        self.notify_groups = v["notify_groups"].as_bool().unwrap_or(true);
-        self.notify_sound = v["notify_sound"].as_bool().unwrap_or(true);
+        // A stored "theme_preset" key (written while presets
+        // existed) is a retired key now: it is never read, and
+        // the next save drops it. A preset name in the theme
+        // field itself already degraded to Dark through the
+        // ThemeId load above.
+        self.settings.notify_messages = v["notify_messages"].as_bool().unwrap_or(true);
+        self.settings.notify_groups = v["notify_groups"].as_bool().unwrap_or(true);
+        self.settings.notify_sound = v["notify_sound"].as_bool().unwrap_or(true);
         // The constructor default is false (message text
         // in OS notifications is the privacy-sensitive
         // behavior), so the loader fallback must agree: a
         // settings file written without this key must not
         // silently turn previews on.
-        self.notify_preview = v["notify_preview"].as_bool().unwrap_or(false);
+        self.settings.notify_preview = v["notify_preview"].as_bool().unwrap_or(false);
         // The lock code's persisted parts: salt and digest
         // only, never the code (see core::lockcode). A
         // malformed pair loads as no code, the state every
@@ -259,14 +254,14 @@ impl App {
         // not lock the owner out of a gate nothing can open
         // (the logout recovery exists for a forgotten code,
         // not for a vanished one).
-        self.lock_code = match (v["lock_salt"].as_str(), v["lock_hash"].as_str()) {
+        self.session.lock_code = match (v["lock_salt"].as_str(), v["lock_hash"].as_str()) {
             (Some(salt), Some(hash)) => core::lockcode::LockCode::from_parts(salt, hash),
             _ => None,
         };
-        self.app_lock_enabled =
-            v["app_lock_enabled"].as_bool().unwrap_or(false) && self.lock_code.is_some();
-        if self.app_lock_enabled {
-            self.app_locked_now = true;
+        self.session.app_lock_enabled =
+            v["app_lock_enabled"].as_bool().unwrap_or(false) && self.session.lock_code.is_some();
+        if self.session.app_lock_enabled {
+            self.session.app_locked_now = true;
         }
         // Tray residence is on by default: the constructor
         // default is true, so the
@@ -281,7 +276,7 @@ impl App {
         // reads as unset. A stamped false is a choice this
         // build's user actually made, and it keeps winning.
         let stamped = v["doc_version"].as_u64().is_some_and(|n| n >= SETTINGS_DOC_VERSION);
-        self.tray_residence = match v["tray_residence"].as_bool() {
+        self.services.tray_residence = match v["tray_residence"].as_bool() {
             Some(stored) if stamped => stored,
             _ => true,
         };
@@ -297,18 +292,19 @@ impl App {
         // until that migration runs. Chat ids are stored,
         // not JIDs: the panel reasons in ids.
         if let Some(blocked) = v["blocked_chats"].as_array() {
-            self.blocked_chats = blocked.iter().filter_map(serde_json::Value::as_u64).collect();
+            self.session.blocked_chats =
+                blocked.iter().filter_map(serde_json::Value::as_u64).collect();
         }
         if let Some(m) = v["motion"].as_str() {
-            self.motion = crate::motion::MotionSetting::from_str_or_full(m);
+            self.settings.motion = crate::motion::MotionSetting::from_str_or_full(m);
         }
         // No "language" here: the app ships English only, so a
         // stored language key from older builds is ignored by
         // the loader and scrubbed on the next save.
         if let Some(u) = v["update_last_check"].as_u64() {
-            self.update.last_check = u;
+            self.services.update.last_check = u;
         }
-        self.update.auto_check = v["update_auto_check"].as_bool().unwrap_or(true);
+        self.services.update.auto_check = v["update_auto_check"].as_bool().unwrap_or(true);
         // "My profile" identity: seed the editor state
         // once from the persisted keys. In live mode these
         // are only a cache of the last account read-back
@@ -319,14 +315,14 @@ impl App {
         // keys leave the defaults (empty name/about, no
         // photo).
         if let Some(n) = v["my_name"].as_str() {
-            self.my_profile.name = n.to_owned();
+            self.panels.my_profile.name = n.to_owned();
         }
         if let Some(a) = v["my_about"].as_str() {
-            self.my_profile.about = a.to_owned();
+            self.panels.my_profile.about = a.to_owned();
         }
         if let Some(p) = v["my_photo_path"].as_str() {
             if !p.is_empty() {
-                self.my_profile.photo_path = Some(p.to_owned());
+                self.panels.my_profile.photo_path = Some(p.to_owned());
             }
         }
         // Composer drafts, parked per chat id: the document
@@ -341,7 +337,7 @@ impl App {
             for (id, text) in drafts {
                 if let (Ok(id), Some(text)) = (id.parse::<u64>(), text.as_str()) {
                     if !text.trim().is_empty() {
-                        self.composer.chat_drafts.insert(id, text.to_owned());
+                        self.conversation.composer.chat_drafts.insert(id, text.to_owned());
                     }
                 }
             }
@@ -358,9 +354,11 @@ impl App {
     /// --demo-draft QA hook) wins; the parked copy then stays
     /// parked and resurfaces on the next switch back.
     pub(crate) fn restore_open_draft(&mut self) {
-        if self.composer.draft.is_empty() {
-            if let Some(draft) = self.composer.chat_drafts.remove(&self.selected_chat) {
-                self.composer.draft = draft;
+        if self.conversation.composer.draft.is_empty() {
+            if let Some(draft) =
+                self.conversation.composer.chat_drafts.remove(&self.chatlist.selected_chat)
+            {
+                self.conversation.composer.draft = draft;
             }
         }
     }
@@ -373,15 +371,15 @@ impl App {
     /// rule in switch_composer_chat applied on the way out.
     fn drafts_document(&self) -> serde_json::Value {
         let mut map = serde_json::Map::new();
-        for (id, draft) in &self.composer.chat_drafts {
+        for (id, draft) in &self.conversation.composer.chat_drafts {
             if !draft.trim().is_empty() {
                 map.insert(id.to_string(), serde_json::Value::String(draft.clone()));
             }
         }
-        if !self.composer.draft.trim().is_empty() {
+        if !self.conversation.composer.draft.trim().is_empty() {
             map.insert(
-                self.selected_chat.to_string(),
-                serde_json::Value::String(self.composer.draft.clone()),
+                self.chatlist.selected_chat.to_string(),
+                serde_json::Value::String(self.conversation.composer.draft.clone()),
             );
         }
         serde_json::Value::Object(map)
@@ -408,15 +406,18 @@ impl App {
             // rather than chosen (see the tray rule in
             // `apply_settings_document`).
             "doc_version": SETTINGS_DOC_VERSION,
-            "read_receipts": self.read_receipts,
-            "enter_sends": self.enter_sends,
-            "keep_archived": self.keep_archived,
-            "default_ephemeral_secs": self.default_ephemeral_secs,
-            "chat_doodle": self.chat_doodle,
-            "link_previews": self.link_previews,
-            "zoom_percent": self.zoom_percent,
-            "theme": self.theme_choice,
-            "theme_preset": self.theme_preset,
+            "read_receipts": self.settings.read_receipts,
+            "enter_sends": self.settings.enter_sends,
+            "spell_check": self.settings.spell_check,
+            "spell_personal": self.settings.spell_personal,
+            "replace_emoticons": self.settings.replace_emoticons,
+            "animated_autoplay": self.settings.animated_autoplay,
+            "keep_archived": self.chatlist.keep_archived,
+            "default_ephemeral_secs": self.settings.default_ephemeral_secs,
+            "chat_doodle": self.settings.chat_doodle,
+            "link_previews": self.settings.link_previews,
+            "zoom_percent": self.settings.zoom_percent,
+            "theme": self.shell.theme_choice,
             "drafts": self.drafts_document(),
             // No "seed" here: the built-in
             // schemes are fixed palettes from the canonical
@@ -424,38 +425,38 @@ impl App {
             // Omitting the key also scrubs the stored copy
             // older builds wrote, on the next save; the loader
             // tolerates a stored key by ignoring it.
-            "notify_messages": self.notify_messages,
-            "notify_groups": self.notify_groups,
-            "notify_sound": self.notify_sound,
-            "notify_preview": self.notify_preview,
+            "notify_messages": self.settings.notify_messages,
+            "notify_groups": self.settings.notify_groups,
+            "notify_sound": self.settings.notify_sound,
+            "notify_preview": self.settings.notify_preview,
             // The lock code's verifier parts (salt + digest;
             // the code itself is never written anywhere), the
             // app-lock switch, and the tray switch. The lock
             // keys are omitted entirely when no code is set, so
             // removing the code removes its trace.
-            "lock_salt": self.lock_code.as_ref().map(|c| c.salt()),
-            "lock_hash": self.lock_code.as_ref().map(|c| c.digest()),
-            "app_lock_enabled": self.app_lock_enabled,
-            "tray_residence": self.tray_residence,
+            "lock_salt": self.session.lock_code.as_ref().map(|c| c.salt()),
+            "lock_hash": self.session.lock_code.as_ref().map(|c| c.digest()),
+            "app_lock_enabled": self.session.app_lock_enabled,
+            "tray_residence": self.services.tray_residence,
             // No "blocked_chats" here: the set persists in the
             // encrypted archive store, not in this plaintext file.
             // Omitting the field also scrubs
             // the legacy copy older builds wrote, on the next
             // save.
-            "motion": self.motion.as_str(),
-            // The dragged list-panel split position: null
-            // while the user has never dragged, which the
-            // loader reads as the automatic width budget.
-            "list_panel_width": self.list_panel_pref,
-            "update_last_check": self.update.last_check,
-            "update_auto_check": self.update.auto_check,
+            "motion": self.settings.motion.as_str(),
+            // No "list_panel_width" here: the panel width is
+            // fixed, so there is no split position to write;
+            // a stored key from older builds is ignored by
+            // the loader and scrubbed on this save.
+            "update_last_check": self.services.update.last_check,
+            "update_auto_check": self.services.update.auto_check,
             // No "features" here: the features
             // are built in with no switches, so there are no
             // flags to write; a stored key from older builds is
             // ignored by the loader and scrubbed on this save.
-            "my_name": self.my_profile.name,
-            "my_about": self.my_profile.about,
-            "my_photo_path": self.my_profile.photo_path,
+            "my_name": self.panels.my_profile.name,
+            "my_about": self.panels.my_profile.about,
+            "my_photo_path": self.panels.my_profile.photo_path,
         })
     }
 
@@ -467,41 +468,41 @@ impl App {
         // session. Hand it over once per session and once per
         // change; while no session runs the marker stays unset,
         // so the next session is told on its first frame.
-        if self.live.is_some() {
-            if self.link_previews_synced != Some(self.link_previews) {
+        if self.session.live.is_some() {
+            if self.settings.link_previews_synced != Some(self.settings.link_previews) {
                 // The synced mark stands only when the handover
                 // actually left, so a later frame
                 // retries a failed dispatch.
                 if self.send_backend_outcome(backend::BackendCommand::SetLinkPreviews {
-                    enabled: self.link_previews,
+                    enabled: self.settings.link_previews,
                 }) {
-                    self.link_previews_synced = Some(self.link_previews);
+                    self.settings.link_previews_synced = Some(self.settings.link_previews);
                 }
             }
-        } else if self.link_previews_synced.is_some() {
-            self.link_previews_synced = None;
+        } else if self.settings.link_previews_synced.is_some() {
+            self.settings.link_previews_synced = None;
         }
         // Chat export: the worker wrote the file (or failed);
         // the outcome is reported via the notice banner.
-        if let Some(rx) = &self.export_rx {
+        if let Some(rx) = &self.session.export_rx {
             match rx.try_recv() {
                 Ok(Ok(path)) => {
-                    self.notice =
+                    self.shell.notice =
                         Some(Notice::info(format!("Chat exported to {}", path.display())));
-                    self.export_rx = None;
+                    self.session.export_rx = None;
                 }
                 Ok(Err(e)) => {
-                    self.notice = Some(Notice::error(format!("Export failed: {e}")));
-                    self.export_rx = None;
+                    self.shell.notice = Some(Notice::error(format!("Export failed: {e}")));
+                    self.session.export_rx = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     // The worker died without reporting: the
                     // export did not happen, and leaving the
                     // Busy notice standing would claim otherwise
                     // forever.
-                    self.notice =
+                    self.shell.notice =
                         Some(Notice::error("Export failed: the export worker stopped.".to_owned()));
-                    self.export_rx = None;
+                    self.session.export_rx = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
@@ -510,26 +511,26 @@ impl App {
         // collection one step per frame (issue, watchdog,
         // finish), and report the writer's result the same way
         // the Markdown export reports its own.
-        if self.zip_gather.is_some() {
+        if self.session.zip_gather.is_some() {
             self.zip_gather_advance(ctx.input(|i| i.time));
         }
-        if let Some(rx) = &self.zip_export_rx {
+        if let Some(rx) = &self.session.zip_export_rx {
             match rx.try_recv() {
                 Ok(Ok(path)) => {
-                    self.notice = Some(Notice::info(format!(
+                    self.shell.notice = Some(Notice::info(format!(
                         "Chat exported with media to {}",
                         path.display()
                     )));
-                    self.zip_export_rx = None;
+                    self.session.zip_export_rx = None;
                 }
                 Ok(Err(e)) => {
-                    self.notice = Some(Notice::error(format!("Export failed: {e}")));
-                    self.zip_export_rx = None;
+                    self.shell.notice = Some(Notice::error(format!("Export failed: {e}")));
+                    self.session.zip_export_rx = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.notice =
+                    self.shell.notice =
                         Some(Notice::error("Export failed: the export worker stopped.".to_owned()));
-                    self.zip_export_rx = None;
+                    self.session.zip_export_rx = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
@@ -540,9 +541,9 @@ impl App {
         // thread; here the finished pixels are only uploaded,
         // and failures go into the negative cache so the picker
         // does not queue them again.
-        if self.picker.sticker_rx.is_some() {
+        if self.conversation.picker.sticker_rx.is_some() {
             let mut drained: Vec<StickerPreviewMsg> = Vec::new();
-            if let Some(rx) = &self.picker.sticker_rx {
+            if let Some(rx) = &self.conversation.picker.sticker_rx {
                 loop {
                     match rx.try_recv() {
                         Ok(msg) => drained.push(msg),
@@ -552,7 +553,7 @@ impl App {
                 }
             }
             for msg in drained {
-                self.picker.sticker_pending.remove(&msg.path);
+                self.conversation.picker.sticker_pending.remove(&msg.path);
                 match msg.pixels {
                     Some((rgba, size)) => {
                         let name = msg
@@ -566,10 +567,10 @@ impl App {
                             color,
                             egui::TextureOptions::LINEAR,
                         );
-                        self.picker.sticker_textures.insert(msg.path.clone(), handle);
-                        self.picker.sticker_failures.forget(&msg.path);
+                        self.conversation.picker.sticker_textures.insert(msg.path.clone(), handle);
+                        self.conversation.picker.sticker_failures.forget(&msg.path);
                     }
-                    None => self.picker.sticker_failures.record(&msg.path, msg.stamp),
+                    None => self.conversation.picker.sticker_failures.record(&msg.path, msg.stamp),
                 }
             }
         }
@@ -586,20 +587,20 @@ impl App {
         if paths.is_empty() {
             return;
         }
-        if self.picker.sticker_tx.is_none() {
+        if self.conversation.picker.sticker_tx.is_none() {
             let (tx, rx) = std::sync::mpsc::channel::<StickerPreviewMsg>();
-            self.picker.sticker_tx = Some(tx);
-            self.picker.sticker_rx = Some(rx);
+            self.conversation.picker.sticker_tx = Some(tx);
+            self.conversation.picker.sticker_rx = Some(rx);
         }
-        let Some(tx) = self.picker.sticker_tx.clone() else {
+        let Some(tx) = self.conversation.picker.sticker_tx.clone() else {
             return;
         };
         for path in &paths {
-            self.picker.sticker_pending.insert(path.clone());
+            self.conversation.picker.sticker_pending.insert(path.clone());
         }
         let queued = paths.clone();
         let spawned = std::thread::Builder::new()
-            .name("whatshaven-sticker-previews".to_owned())
+            .name("whatsheaven-sticker-previews".to_owned())
             .spawn(move || {
                 for path in paths {
                     let stamp = StickerFileStamp::of(&path);
@@ -613,7 +614,7 @@ impl App {
             // later draw can queue it again instead of waiting on
             // results that will never arrive.
             for path in &queued {
-                self.picker.sticker_pending.remove(path);
+                self.conversation.picker.sticker_pending.remove(path);
             }
         }
     }
@@ -623,8 +624,8 @@ impl App {
     /// per-message timer. Cheap when nothing is due.
     pub(crate) fn tick_expiry(&mut self) {
         let now = self.guarded_now();
-        if now != self.last_expiry_scan {
-            self.last_expiry_scan = now;
+        if now != self.conversation.last_expiry_scan {
+            self.conversation.last_expiry_scan = now;
             self.expire_disappearing_messages(now);
             self.lift_expired_mutes(now);
         }
@@ -647,16 +648,16 @@ impl App {
     pub(crate) fn guarded_now(&mut self) -> u64 {
         let wall = now_unix();
         let instant = std::time::Instant::now();
-        match self.expiry_anchor {
+        match self.conversation.expiry_anchor {
             None => {
-                self.expiry_anchor = Some((wall, instant));
+                self.conversation.expiry_anchor = Some((wall, instant));
                 wall
             }
             Some((anchor_wall, anchor_instant)) => {
                 let elapsed = anchor_instant.elapsed().as_secs();
                 let guarded = guarded_expiry_now(anchor_wall, elapsed, wall);
                 if elapsed >= 3_600 {
-                    self.expiry_anchor = Some((guarded, instant));
+                    self.conversation.expiry_anchor = Some((guarded, instant));
                 }
                 guarded
             }
@@ -670,13 +671,14 @@ impl App {
     /// archive row follows, and nothing is sent anywhere.
     pub(crate) fn lift_expired_mutes(&mut self, now: u64) {
         let due: Vec<u64> = self
+            .chatlist
             .chats
             .iter()
             .filter(|c| c.muted && c.mute_until != 0 && c.mute_until <= now)
             .map(|c| c.id)
             .collect();
         for chat_id in due {
-            if let Some(c) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            if let Some(c) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 c.muted = false;
                 c.mute_until = 0;
             }
@@ -691,7 +693,7 @@ impl App {
     /// chats keep the dataset's fixed "19:36" stamp and no
     /// expiry.
     pub(crate) fn demo_send_stamp(&self) -> (String, u64) {
-        let timer = self.ephemeral_secs_of(self.selected_chat);
+        let timer = self.ephemeral_secs_of(self.chatlist.selected_chat);
         if timer > 0 {
             let now = now_unix();
             (crate::live::fmt_time(now as i64), now + u64::from(timer))
@@ -703,10 +705,11 @@ impl App {
     /// The disappearing-messages timer of one chat (`0` when the
     /// chat is unknown or its timer is off).
     pub(crate) fn ephemeral_secs_of(&self, chat_id: u64) -> u32 {
-        self.chats
+        self.chatlist
+            .chats
             .iter()
             .find(|c| c.id == chat_id)
-            .or_else(|| self.detached_chat.as_ref().filter(|c| c.id == chat_id))
+            .or_else(|| self.conversation.detached_chat.as_ref().filter(|c| c.id == chat_id))
             .map_or(0, |c| c.ephemeral_secs)
     }
 
@@ -718,8 +721,9 @@ impl App {
     /// every system row it is session-local, the archive cannot
     /// represent system messages.
     pub(crate) fn push_system_notice(&mut self, chat_id: u64, text: &str) {
-        self.sent_counter += 1;
-        let mut system_msg = Message::mine(9_400_000 + self.sent_counter, text.to_owned(), "");
+        self.conversation.sent_counter += 1;
+        let mut system_msg =
+            Message::mine(9_400_000 + self.conversation.sent_counter, text.to_owned(), "");
         system_msg.kind = MessageKind::System;
         system_msg.delivery = None;
         // A notice belongs to the day it appears on; without a
@@ -727,19 +731,21 @@ impl App {
         // separator.
         system_msg.time = crate::live::fmt_time(now_unix() as i64);
         system_msg.day = crate::live::fmt_day_canonical(now_unix() as i64);
-        if self.live_mode {
+        if self.session.live_mode {
             self.push_local_message(chat_id, now_unix() as i64, system_msg);
-            if self.selected_chat == chat_id {
+            if self.chatlist.selected_chat == chat_id {
                 self.sync_conversation();
             }
         } else {
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 chat.messages.push(system_msg.clone());
-            } else if let Some(chat) = self.detached_chat.as_mut().filter(|c| c.id == chat_id) {
+            } else if let Some(chat) =
+                self.conversation.detached_chat.as_mut().filter(|c| c.id == chat_id)
+            {
                 chat.messages.push(system_msg.clone());
             }
-            if self.selected_chat == chat_id {
-                self.conversation.push(system_msg);
+            if self.chatlist.selected_chat == chat_id {
+                self.conversation.conversation.push(system_msg);
             }
         }
     }
@@ -764,31 +770,35 @@ impl App {
     /// between the two nets, no archived row outlives its
     /// timer by more than the cadence.
     pub(crate) fn expire_disappearing_messages(&mut self, now: u64) {
-        if self.live_mode {
+        if self.session.live_mode {
             // Collect first (chat, app message id, protocol id):
             // the removals below borrow the session mutably.
             let mut work: Vec<(u64, u64, Option<String>)> = Vec::new();
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 for (chat_id, mid) in session.take_due_ephemeral(now) {
                     let expired = session.messages.get(&chat_id).is_some_and(|msgs| {
                         msgs.iter().any(|(_, m)| m.id == mid && m.is_expired(now))
                     });
                     if expired {
-                        work.push((chat_id, mid, self.protocol_ids.get(&mid).cloned()));
+                        work.push((chat_id, mid, self.session.protocol_ids.get(&mid).cloned()));
                     }
                 }
             }
-            if self.last_expiry_reconcile == 0
-                || now >= self.last_expiry_reconcile.saturating_add(60)
+            if self.conversation.last_expiry_reconcile == 0
+                || now >= self.conversation.last_expiry_reconcile.saturating_add(60)
             {
-                self.last_expiry_reconcile = now;
-                if let Some(session) = &self.live {
+                self.conversation.last_expiry_reconcile = now;
+                if let Some(session) = &self.session.live {
                     for (chat_id, msgs) in &session.messages {
                         for (_, m) in msgs {
                             if m.is_expired(now)
                                 && !work.iter().any(|(c, id, _)| c == chat_id && *id == m.id)
                             {
-                                work.push((*chat_id, m.id, self.protocol_ids.get(&m.id).cloned()));
+                                work.push((
+                                    *chat_id,
+                                    m.id,
+                                    self.session.protocol_ids.get(&m.id).cloned(),
+                                ));
                             }
                         }
                     }
@@ -803,7 +813,7 @@ impl App {
                 // other archive deletion, so the archive-fed
                 // panels rebuild without the expired rows.
                 let mut archive_preview_chats: Vec<u64> = Vec::new();
-                if let Some(session) = &mut self.live {
+                if let Some(session) = &mut self.session.live {
                     if let Some(store) = &session.store {
                         if let Ok(removed) = store.delete_expired_messages(now) {
                             if !removed.is_empty() {
@@ -858,17 +868,17 @@ impl App {
             // trim's flag snapshot is the drained row's
             // keep state, the same source its queued write
             // resolves flags from.
-            if !self.event_batch.store_writes.is_empty() {
+            if !self.session.event_batch.store_writes.is_empty() {
                 let mut gone: std::collections::HashSet<(String, String)> = work
                     .iter()
                     .filter_map(|(chat_id, _, pid)| {
                         let pid = pid.clone()?;
-                        let jid = self.live.as_ref()?.jids.get(chat_id)?.clone();
+                        let jid = self.session.live.as_ref()?.jids.get(chat_id)?.clone();
                         Some((jid, pid))
                     })
                     .collect();
-                if let Some(session) = &mut self.live {
-                    for row in &self.event_batch.store_writes {
+                if let Some(session) = &mut self.session.live {
+                    for row in &self.session.event_batch.store_writes {
                         if row.expires_at <= 0 || row.expires_at as u64 > now {
                             continue;
                         }
@@ -881,6 +891,7 @@ impl App {
                         // is too expensive.
                         let mirrored = session.message_position(chat_id, mid).is_some();
                         let kept = self
+                            .session
                             .event_batch
                             .trimmed_flags
                             .get(&mid)
@@ -894,7 +905,8 @@ impl App {
                         }
                     }
                 }
-                self.event_batch
+                self.session
+                    .event_batch
                     .store_writes
                     .retain(|row| !gone.contains(&(row.chat_jid.clone(), row.id.clone())));
             }
@@ -902,14 +914,14 @@ impl App {
                 return;
             }
             let mut touched_selected = false;
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 let mut shifted: Vec<u64> = Vec::new();
                 for (chat_id, msgs) in &mut session.messages {
                     let before = msgs.len();
                     msgs.retain(|(_, m)| !m.is_expired(now));
                     if msgs.len() != before {
                         shifted.push(*chat_id);
-                        if *chat_id == self.selected_chat {
+                        if *chat_id == self.chatlist.selected_chat {
                             touched_selected = true;
                         }
                     }
@@ -953,7 +965,7 @@ impl App {
             let data_dir = backend::data_dir();
             for (chat_id, mid, pid) in &work {
                 self.forget_live_message(*chat_id, *mid, pid.as_deref());
-                if let (Some(pid), Some(session)) = (pid, &self.live) {
+                if let (Some(pid), Some(session)) = (pid, &self.session.live) {
                     if let Some(jid) = session.jids.get(chat_id) {
                         backend::remove_download_for_message(&data_dir, jid, pid);
                     }
@@ -981,7 +993,7 @@ impl App {
             }
         } else {
             let mut touched_selected = false;
-            for chat in &mut self.chats {
+            for chat in &mut self.chatlist.chats {
                 let expired = core::model::expired_message_ids(&chat.messages, now);
                 if expired.is_empty() {
                     continue;
@@ -998,21 +1010,21 @@ impl App {
                         chat.time = String::new();
                     }
                 }
-                if chat.id == self.selected_chat {
+                if chat.id == self.chatlist.selected_chat {
                     touched_selected = true;
                 }
             }
-            if let Some(chat) = &mut self.detached_chat {
+            if let Some(chat) = &mut self.conversation.detached_chat {
                 let expired = core::model::expired_message_ids(&chat.messages, now);
                 if !expired.is_empty() {
                     chat.messages.retain(|m| !expired.contains(&m.id));
-                    if chat.id == self.selected_chat {
+                    if chat.id == self.chatlist.selected_chat {
                         touched_selected = true;
                     }
                 }
             }
             if touched_selected {
-                self.conversation.retain(|m| !m.is_expired(now));
+                self.conversation.conversation.retain(|m| !m.is_expired(now));
             }
         }
     }
@@ -1209,10 +1221,6 @@ impl<K: PartialEq> TextureCache<K> {
         self.entries.retain(|(k, _, _)| k.borrow() != key);
         self.entries.len() != before
     }
-
-    pub(crate) fn clear(&mut self) {
-        self.entries.clear();
-    }
 }
 
 #[cfg(test)]
@@ -1289,7 +1297,7 @@ mod tests {
     }
 
     #[test]
-    fn texture_cache_reinsert_replaces_and_clear_empties() {
+    fn texture_cache_reinsert_replaces() {
         let ctx = egui::Context::default();
         let mut cache = TextureCache::new(2);
         cache.insert("key".to_owned(), test_texture(&ctx, "a"));
@@ -1298,9 +1306,6 @@ mod tests {
         cache.insert("key".to_owned(), second);
         assert_eq!(cache.get("key").map(|h| h.id()), Some(second_id));
         assert!(cache.contains_key("key"));
-        cache.clear();
-        assert!(cache.get("key").is_none());
-        assert!(!cache.contains_key("key"));
     }
 
     #[test]
@@ -1327,7 +1332,7 @@ mod tests {
     /// A fresh temp path for one failure-cache test (parallel
     /// tests use distinct names).
     fn sticker_test_path(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join("whatshaven-sticker-failure-test");
+        let dir = std::env::temp_dir().join("whatsheaven-sticker-failure-test");
         std::fs::create_dir_all(&dir).expect("temp dir");
         let path = dir.join(name);
         let _ = std::fs::remove_file(&path);

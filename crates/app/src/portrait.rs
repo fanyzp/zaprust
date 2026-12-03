@@ -102,10 +102,10 @@ impl App {
     /// Starred, Archived and Settings, which are full-screen
     /// pages, not tabs.
     pub(crate) fn bottom_nav_visible(&self) -> bool {
-        self.single_pane
+        self.shell.single_pane
             && !self.content_visible()
             && matches!(
-                self.screen,
+                self.shell.screen,
                 Screen::Chats
                     | Screen::Channels
                     | Screen::Groups
@@ -130,9 +130,9 @@ impl App {
     /// Whether the new-chat FAB floats over the chat list:
     /// portrait mode on a chats-family tab, no content open.
     pub(crate) fn portrait_fab_visible(&self) -> bool {
-        self.portrait
+        self.shell.portrait
             && !self.content_visible()
-            && matches!(self.screen, Screen::Chats | Screen::Channels | Screen::Groups)
+            && matches!(self.shell.screen, Screen::Chats | Screen::Channels | Screen::Groups)
     }
 
     /// Whether the new-call FAB floats over the Calls tab:
@@ -140,19 +140,19 @@ impl App {
     /// reference phone log carries its own call FAB, distinct
     /// from the chat list's compose FAB.
     pub(crate) fn portrait_calls_fab_visible(&self) -> bool {
-        self.portrait && !self.content_visible() && self.screen == Screen::Calls
+        self.shell.portrait && !self.content_visible() && self.shell.screen == Screen::Calls
     }
 
     /// Bottom-bar navigation: the rail button's state changes,
     /// minus the rail. Lands on the tab's list (an open
     /// conversation closes back to it) with the tab's filter.
     fn portrait_tab_go(&mut self, screen: Screen) {
-        self.screen = screen;
-        self.conversation_open = false;
-        self.filter = screen.filter();
-        self.open_community = None;
-        self.community_home_from_overview = false;
-        self.community_origin = None;
+        self.shell.screen = screen;
+        self.shell.conversation_open = false;
+        self.chatlist.filter = screen.filter();
+        self.panels.open_community = None;
+        self.panels.community_home_from_overview = false;
+        self.panels.community_origin = None;
     }
 
     /// The bottom navigation bar: four tabs in the phone order
@@ -162,15 +162,15 @@ impl App {
     /// pill itself is the only surface and the screens render
     /// full-height underneath it. The pill is a content-hugging
     /// capsule (width capped and centered, full-round ends)
-    /// filled a full ladder rung above the ground, carried by
+    /// filled with the rail's surface token, carried by
     /// its soft shadow and the specular top edge alone. No
     /// hairline ring: the design standard gives floating
     /// surfaces their edge from value and shadow, not from an
     /// outline.
     pub(crate) fn draw_bottom_nav(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let motion = self.motion;
-        let unread = total_unread(&self.chats);
+        let motion = self.settings.motion;
+        let unread = total_unread(&self.chatlist.chats);
         let mut go: Option<Screen> = None;
         let bar = nav_bar_rect(root.ctx().content_rect());
         egui::Area::new(egui::Id::unique("bottom_nav"))
@@ -184,7 +184,7 @@ impl App {
                 painter.add(crate::theme::glass_shadow(t).as_shape(alloc, radius));
                 painter.rect_filled(alloc, radius, crate::theme::glass_bar_fill(t));
                 let chats_selected =
-                    matches!(self.screen, Screen::Chats | Screen::Channels | Screen::Groups);
+                    matches!(self.shell.screen, Screen::Chats | Screen::Channels | Screen::Groups);
                 let tabs = [
                     (
                         Screen::Chats,
@@ -203,7 +203,7 @@ impl App {
                             key: "nav.updates",
                             icon: crate::icons::Icon::Status,
                             label: crate::i18n::t("nav.updates"),
-                            selected: self.screen == Screen::Updates,
+                            selected: self.shell.screen == Screen::Updates,
                             badge: 0,
                             dot: self.updates_has_unviewed(),
                         },
@@ -212,9 +212,9 @@ impl App {
                         Screen::Communities,
                         BottomTab {
                             key: "nav.communities",
-                            icon: crate::icons::Icon::Group,
+                            icon: crate::icons::Icon::Communities,
                             label: crate::i18n::t("nav.communities"),
-                            selected: self.screen == Screen::Communities,
+                            selected: self.shell.screen == Screen::Communities,
                             badge: 0,
                             dot: false,
                         },
@@ -225,7 +225,7 @@ impl App {
                             key: "nav.calls",
                             icon: crate::icons::Icon::Phone,
                             label: crate::i18n::t("nav.calls"),
-                            selected: self.screen == Screen::Calls,
+                            selected: self.shell.screen == Screen::Calls,
                             badge: 0,
                             dot: false,
                         },
@@ -248,7 +248,7 @@ impl App {
     /// header's compose action opens, never a second flow.
     pub(crate) fn draw_new_chat_fab(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let motion = self.motion;
+        let motion = self.settings.motion;
         let size = FAB_SIZE;
         let rect = fab_rect(root.ctx().content_rect(), size);
         let mut clicked = false;
@@ -280,7 +280,7 @@ impl App {
                     .on_hover_text(crate::i18n::t("chats.new_chat"));
             });
         if clicked {
-            self.new_chat.open = true;
+            self.panels.new_chat.open = true;
         }
     }
 
@@ -291,7 +291,7 @@ impl App {
     /// the Calls header's new call button opens in the other modes.
     pub(crate) fn draw_calls_fab(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let motion = self.motion;
+        let motion = self.settings.motion;
         let size = FAB_SIZE;
         let rect = fab_rect(root.ctx().content_rect(), size);
         let mut clicked = false;
@@ -376,7 +376,8 @@ struct BottomTab<'a> {
 
 /// One bottom navigation tab, painted inside its slot of the
 /// floating bar: the icon on a filled pill while selected
-/// (the reference bar's dark accent lozenge), the label under
+/// (the rail's selected treatment: the top ladder rung with
+/// the glyph in the primary tone), the label under
 /// it (semibold while selected), an unread count pill at the
 /// icon's top right in the chat row badge's language, or the
 /// unviewed dot where the tab's state is a marker, not a
@@ -408,14 +409,26 @@ fn bottom_tab(
     );
     let icon_center = Pos2::new(slot.center().x, slot.top() + 21.0);
     let pill = egui::Rect::from_center_size(icon_center, Vec2::new(56.0, 30.0));
+    // The background actually behind the glyph, handed to the
+    // icon painter so knocked-out details (the chats bubble's
+    // lines) open onto the surface the user sees: the selected
+    // pill's fill when selected, the bar's own fill at rest,
+    // the hover or pressed wash while those run.
+    let mut glyph_bg = crate::theme::glass_bar_fill(t);
     if selected {
-        // The selected pill: the accent pulled most of the way
-        // toward the panel, the reference bar's filled dark
-        // lozenge, with the bright accent glyph on it.
+        // The selected pill: the rail's selected language, a
+        // filled pill on the ladder's top rung (the bg_search
+        // token stepped a touch toward the ink, the rail
+        // button's exact fill), with the glyph in the primary
+        // text tone. The accent survives only in the tab's
+        // badge and dot markers, the rail's semantics. The
+        // glyph background follows the same fill so knocked-out
+        // details open onto the pill the user sees.
+        glyph_bg = rgb(core::theme::mix(t.bg_search, t.text_primary, 0.03));
         ui.painter().rect_filled(
             pill,
             CornerRadius::same((pill.height() / 2.0).round() as u8),
-            rgb(core::theme::mix(t.accent, t.bg_panel, 0.70)),
+            glyph_bg,
         );
     } else {
         // Unselected hover and pressed washes run through the
@@ -430,6 +443,7 @@ fn bottom_tab(
         if press > 0.001 {
             let pressed = core::theme::pressed_step(t.bg_panel_alt);
             let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
+            glyph_bg = rgb(fill);
             ui.painter().rect_filled(
                 pill,
                 CornerRadius::same((pill.height() / 2.0).round() as u8),
@@ -437,6 +451,7 @@ fn bottom_tab(
             );
         } else if hov > 0.001 {
             let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+            glyph_bg = rgb(fill);
             ui.painter().rect_filled(
                 pill,
                 CornerRadius::same((pill.height() / 2.0).round() as u8),
@@ -444,15 +459,28 @@ fn bottom_tab(
             );
         }
     }
-    let color = if selected { rgb(t.accent) } else { rgb(t.text_secondary) };
-    crate::icons::draw(
-        ui.painter(),
-        icon,
-        icon_center,
-        crate::icons::SIZE_TAB * pop,
-        color,
-        rgb(t.bg_panel),
-    );
+    let color = if selected { rgb(t.text_primary) } else { rgb(t.text_secondary) };
+    // The rail's two-style language: outline at rest, filled
+    // while hovered or selected.
+    if selected || response.hovered() {
+        crate::icons::draw_filled(
+            ui.painter(),
+            icon,
+            icon_center,
+            crate::icons::SIZE_TAB * pop,
+            color,
+            glyph_bg,
+        );
+    } else {
+        crate::icons::draw(
+            ui.painter(),
+            icon,
+            icon_center,
+            crate::icons::SIZE_TAB * pop,
+            color,
+            glyph_bg,
+        );
+    }
     if badge_count > 0 {
         // The count badge at the icon's top right, painted by
         // the shared badge component.

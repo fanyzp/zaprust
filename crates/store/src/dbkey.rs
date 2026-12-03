@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 
 use crate::StoreError;
 
-const KEYRING_SERVICE: &str = "whatshaven";
+const KEYRING_SERVICE: &str = "whatsheaven";
 const KEYRING_ACCOUNT: &str = "database-key";
 const KEY_FILE_NAME: &str = "db.key";
 
@@ -343,7 +343,7 @@ mod tests {
 
     fn scratch_dir(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir()
-            .join(format!("whatshaven-dbkey-test-{tag}-{}", std::process::id()));
+            .join(format!("whatsheaven-dbkey-test-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

@@ -12,25 +12,26 @@ impl App {
         use crate::update::UpdatePhase;
         let ctx = ui.ctx().clone();
         let (_, install_kind) = crate::update::install_location();
-        let busy = matches!(self.update.phase, UpdatePhase::Checking | UpdatePhase::Downloading);
+        let busy =
+            matches!(self.services.update.phase, UpdatePhase::Checking | UpdatePhase::Downloading);
         let mut check_now = false;
         let mut update_now = false;
         let mut restart_now = false;
         group_label(ui, t, "Updates");
         settings_card(ui, t, |ui| {
-            let status: String = match &self.update.phase {
+            let status: String = match &self.services.update.phase {
                 // The status row states the phase, nothing
                 // more.
                 UpdatePhase::Idle => "Not checked yet.".to_owned(),
                 UpdatePhase::Checking => "Checking for updates...".to_owned(),
                 UpdatePhase::UpToDate => "You are on the latest version.".to_owned(),
-                UpdatePhase::Available => match &self.update.release {
+                UpdatePhase::Available => match &self.services.update.release {
                     Some(r) => format!("Version {} is available.", r.version),
                     None => "A new version is available.".to_owned(),
                 },
                 UpdatePhase::Downloading => "Downloading the update...".to_owned(),
                 UpdatePhase::Ready => {
-                    "The update is installed. Restart WhatsHaven to finish.".to_owned()
+                    "The update is installed. Restart WhatsHeaven to finish.".to_owned()
                 }
                 UpdatePhase::Failed(e) => e.user_message(),
             };
@@ -38,12 +39,14 @@ impl App {
             // row, so a check or download in flight reads as
             // waiting like every other wait in the app instead of
             // as static status text.
-            let waiting =
-                matches!(self.update.phase, UpdatePhase::Checking | UpdatePhase::Downloading);
+            let waiting = matches!(
+                self.services.update.phase,
+                UpdatePhase::Checking | UpdatePhase::Downloading
+            );
             // A failure speaks in the danger token like every
             // other failure in the app, not in the secondary voice
             // of an ordinary status.
-            let failed = matches!(self.update.phase, UpdatePhase::Failed(_));
+            let failed = matches!(self.services.update.phase, UpdatePhase::Failed(_));
             if waiting {
                 // The loading row is spinner plus text at
                 // natural width: with the downloading text it
@@ -57,8 +60,8 @@ impl App {
                 if super::single_control_row_stacks(ui.available_width(), title_w, control_w) {
                     super::row_hl_stacked(
                         ui,
-                        &mut self.settings_highlight,
-                        self.motion,
+                        &mut self.settings.settings_highlight,
+                        self.settings.motion,
                         "about.status",
                         t,
                         "Status",
@@ -68,8 +71,8 @@ impl App {
                 } else {
                     row_hl(
                         ui,
-                        &mut self.settings_highlight,
-                        self.motion,
+                        &mut self.settings.settings_highlight,
+                        self.settings.motion,
                         "about.status",
                         t,
                         "Status",
@@ -80,8 +83,8 @@ impl App {
             } else {
                 row_hl_wrapped_text(
                     ui,
-                    &mut self.settings_highlight,
-                    self.motion,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
                     "about.status",
                     t,
                     "Status",
@@ -125,8 +128,8 @@ impl App {
             if super::single_control_row_stacks(ui.available_width(), title_w, button_w) {
                 super::row_hl_stacked(
                     ui,
-                    &mut self.settings_highlight,
-                    self.motion,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
                     "about.check_updates",
                     t,
                     "Version check",
@@ -136,8 +139,8 @@ impl App {
             } else {
                 row_hl(
                     ui,
-                    &mut self.settings_highlight,
-                    self.motion,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
                     "about.check_updates",
                     t,
                     "Version check",
@@ -146,22 +149,22 @@ impl App {
                 );
             }
             divider(ui, t);
-            let mut auto = self.update.auto_check;
+            let mut auto = self.services.update.auto_check;
             switch_row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "about.auto_check",
                 t,
                 "Automatic checks",
                 "",
                 &mut auto,
             );
-            if auto != self.update.auto_check {
-                self.update.auto_check = auto;
+            if auto != self.services.update.auto_check {
+                self.services.update.auto_check = auto;
                 self.persist_settings();
             }
-            if self.update.phase == UpdatePhase::Available {
+            if self.services.update.phase == UpdatePhase::Available {
                 divider(ui, t);
                 if install_kind == core::update::InstallKind::SystemPackage {
                     // The link is vertically centred on the
@@ -181,7 +184,7 @@ impl App {
                             ui,
                             t,
                             "Installed by your system",
-                            "This copy came from a system package, so WhatsHaven \
+                            "This copy came from a system package, so WhatsHeaven \
                              cannot replace it by itself. Get the new version \
                              from the release page instead.",
                             control,
@@ -191,7 +194,7 @@ impl App {
                             ui,
                             t,
                             "Installed by your system",
-                            "This copy came from a system package, so WhatsHaven \
+                            "This copy came from a system package, so WhatsHeaven \
                              cannot replace it by itself. Get the new version \
                              from the release page instead.",
                             control,
@@ -207,7 +210,7 @@ impl App {
                     });
                 }
             }
-            if self.update.phase == UpdatePhase::Ready {
+            if self.services.update.phase == UpdatePhase::Ready {
                 divider(ui, t);
                 row_with(ui, t, "Finish", "", |ui| {
                     if crate::widgets::button(ui, t, "Restart now", crate::widgets::Btn::Primary)
@@ -241,8 +244,8 @@ impl App {
             // enough to reach the title at the minimum
             // window, so there the control stacks under the
             // label instead.
-            let mode_label = if self.live_mode {
-                if self.live.as_ref().is_some_and(|s| s.fake) {
+            let mode_label = if self.session.live_mode {
+                if self.session.live.as_ref().is_some_and(|s| s.fake) {
                     "Live mode (test mode)"
                 } else {
                     "Live mode"
@@ -250,7 +253,7 @@ impl App {
             } else {
                 "Demo mode"
             };
-            let title_w = text_w(ui, "WhatsHaven", 15.0);
+            let title_w = text_w(ui, "WhatsHeaven", 15.0);
             let control_w =
                 crate::icons::SIZE_ROW + ui.spacing().item_spacing.x + text_w(ui, mode_label, 15.0);
             let control = |ui: &mut egui::Ui| {
@@ -260,15 +263,15 @@ impl App {
                 ui.label(RichText::new(mode_label).color(rgb(t.text_secondary)));
             };
             if super::single_control_row_stacks(ui.available_width(), title_w, control_w) {
-                row_with_stacked(ui, t, "WhatsHaven", "", control);
+                row_with_stacked(ui, t, "WhatsHeaven", "", control);
             } else {
-                row_with_text_control(ui, t, "WhatsHaven", "", control);
+                row_with_text_control(ui, t, "WhatsHeaven", "", control);
             }
             divider(ui, t);
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "about.version",
                 t,
                 "Version",
@@ -280,8 +283,8 @@ impl App {
             divider(ui, t);
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "about.license",
                 t,
                 "License",
@@ -303,8 +306,8 @@ impl App {
             if super::single_control_row_stacks(ui.available_width(), title_w, link_w) {
                 super::row_hl_stacked(
                     ui,
-                    &mut self.settings_highlight,
-                    self.motion,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
                     "about.repository",
                     t,
                     "Repository",
@@ -314,8 +317,8 @@ impl App {
             } else {
                 row_hl(
                     ui,
-                    &mut self.settings_highlight,
-                    self.motion,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
                     "about.repository",
                     t,
                     "Repository",
@@ -338,8 +341,8 @@ impl App {
             // to action.
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "about.created_by",
                 t,
                 "Created by",
@@ -351,8 +354,8 @@ impl App {
             divider(ui, t);
             row_hl(
                 ui,
-                &mut self.settings_highlight,
-                self.motion,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
                 "about.report_bug",
                 t,
                 "Report a bug",
@@ -369,7 +372,7 @@ impl App {
         ui.add_space(SP_4);
         group_label(ui, t, "Built with");
         settings_card(ui, t, |ui| {
-            // The main libraries WhatsHaven stands on, named
+            // The main libraries WhatsHeaven stands on, named
             // plainly: the protocol library does the WhatsApp
             // wire work, everything on screen is the app's own.
             let built_with: [(&str, &str); 7] = [
@@ -396,7 +399,7 @@ impl App {
                 ui,
                 t,
                 "Unofficial client",
-                "WhatsHaven is an unofficial client. It is not affiliated with, \
+                "WhatsHeaven is an unofficial client. It is not affiliated with, \
                  endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. \
                  \"WhatsApp\" is a trademark of its respective owner.",
                 |_| {},

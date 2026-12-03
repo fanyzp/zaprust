@@ -26,10 +26,10 @@ keep an offline backup and treat it like a password.
 Generate a replacement key pair (only when rotating):
 
 ```sh
-openssl genpkey -algorithm ED25519 -out whatshaven-release-ed25519.pem
-openssl pkey -in whatshaven-release-ed25519.pem -pubout -out whatshaven-release-ed25519.pub.pem
+openssl genpkey -algorithm ED25519 -out whatsheaven-release-ed25519.pem
+openssl pkey -in whatsheaven-release-ed25519.pem -pubout -out whatsheaven-release-ed25519.pub.pem
 # Raw 32-byte public key for RELEASE_SIGNING_PUBKEY:
-openssl pkey -in whatshaven-release-ed25519.pem -pubout -outform DER | tail -c 32
+openssl pkey -in whatsheaven-release-ed25519.pem -pubout -outform DER | tail -c 32
 ```
 
 ## Signing a release
@@ -37,7 +37,7 @@ openssl pkey -in whatshaven-release-ed25519.pem -pubout -outform DER | tail -c 3
 After the release binaries and `SHA256SUMS` are final:
 
 ```sh
-openssl pkeyutl -sign -inkey whatshaven-release-ed25519.pem -rawin \
+openssl pkeyutl -sign -inkey whatsheaven-release-ed25519.pem -rawin \
   -in SHA256SUMS -out SHA256SUMS.sig.bin
 base64 -w0 SHA256SUMS.sig.bin > SHA256SUMS.sig
 ```

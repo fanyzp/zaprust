@@ -903,7 +903,7 @@ pub struct Chat {
     /// The chat is Meta's AI assistant contact (in live data this
     /// is recognized by the exact chat title "Meta AI", the
     /// library surfaces no dedicated AI-contact flag; see
-    /// docs/ARCHITECTURE.md). Distinct from WhatsHaven's own
+    /// docs/ARCHITECTURE.md). Distinct from WhatsHeaven's own
     /// user-provider "AI Assistant" chat.
     pub meta_ai: bool,
     /// Community this group belongs to, if any (group profile
@@ -942,6 +942,36 @@ impl Chat {
             self.preview_delivery = if m.is_mine() { m.delivery } else { None };
             self.preview_media = PreviewMedia::of(&m.kind);
         }
+    }
+}
+
+/// The demo dataset's own account: the signed-in identity the
+/// demo world presents as "you". Demo mode has no backend
+/// read-back, so without a seed of its own the account surfaces
+/// that key off the own identity (the new-chat panel's self
+/// entry above all) had nobody to show, where the native client
+/// always shows the self row. The handle doubles as the name,
+/// the same presentation the demo account menu and the About
+/// screen already use for this account.
+pub struct DemoAccount {
+    /// The account's display name.
+    pub name: &'static str,
+    /// The account's @username.
+    pub username: &'static str,
+    /// The account's own phone-number JID.
+    pub jid: &'static str,
+    /// The account's own LID.
+    pub lid: &'static str,
+}
+
+/// The one demo account (see [`DemoAccount`]).
+#[must_use]
+pub fn demo_account() -> DemoAccount {
+    DemoAccount {
+        name: "t3z4",
+        username: "t3z4",
+        jid: "10000000000@s.whatsapp.net",
+        lid: "10000000000@lid",
     }
 }
 

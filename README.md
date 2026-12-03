@@ -1,13 +1,13 @@
 <p align="center">
-  <img src="docs/assets/icon-white.png#gh-dark-mode-only" width="120" alt="WhatsHaven">
-  <img src="docs/assets/icon.png#gh-light-mode-only" width="120" alt="WhatsHaven">
+  <img src="docs/assets/icon-white.png#gh-dark-mode-only" width="120" alt="WhatsHeaven">
+  <img src="docs/assets/icon.png#gh-light-mode-only" width="120" alt="WhatsHeaven">
 </p>
 
-<h1 align="center">WhatsHaven</h1>
+<h1 align="center">WhatsHeaven</h1>
 
 <p align="center">A modern WhatsApp client, crafted in Rust.</p>
 
-![Chats](docs/assets/whatshaven-chats.png)
+![Chats](docs/assets/whatsheaven-chats.png)
 
 ## Features
 
@@ -16,7 +16,7 @@
 - Voice and video calls, group calls, call links, and in-call reactions
 - Polls, reactions, replies, forwards
 - Quick replies
-- Dark and light themes in WhatsHaven's own dusk palette, plus generated themes from a single seed color
+- Dark and light themes in WhatsHeaven's own dusk palette, plus generated themes from a single seed color
 - Desktop notifications
 - Chat lock and app lock, a blocked contacts page, system tray residence, and keyboard shortcuts
 - Arabic and Hebrew text with proper shaping and reading order
@@ -27,29 +27,29 @@
 
 One line, using the install script. It downloads the latest
 release, verifies its checksum and signature, and installs,
-updates, or repairs WhatsHaven in place:
+updates, or repairs WhatsHeaven in place:
 
 ```sh
-curl -fsSL https://github.com/t3z4/whatshaven/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/t3z4/whatsheaven/releases/latest/download/install.sh | sh
 ```
 
-Or download `whatshaven-linux-x86_64.rpm` from
-[Releases](https://github.com/t3z4/whatshaven/releases) and
+Or download `whatsheaven-linux-x86_64.rpm` from
+[Releases](https://github.com/t3z4/whatsheaven/releases) and
 install it yourself:
 
 ```sh
-sudo dnf install ./whatshaven-linux-x86_64.rpm
+sudo dnf install ./whatsheaven-linux-x86_64.rpm
 ```
 
 ### Windows
 
-Download `WhatsHaven-Setup.exe` from
-[Releases](https://github.com/t3z4/whatshaven/releases) and
+Download `WhatsHeaven-Setup.exe` from
+[Releases](https://github.com/t3z4/whatsheaven/releases) and
 run it. It installs per user, no administrator rights
 needed, and adds a Start menu shortcut. Run it again to
 update or repair.
 
-Run WhatsHaven, then link your phone with the QR code or a pairing code, the same way as WhatsApp Web.
+Run WhatsHeaven, then link your phone with the QR code or a pairing code, the same way as WhatsApp Web.
 
 ## Built with
 
@@ -63,4 +63,4 @@ Run WhatsHaven, then link your phone with the QR code or a pairing code, the sam
 
 ## Disclaimer
 
-WhatsHaven is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. "WhatsApp" is a trademark of its respective owner.
+WhatsHeaven is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. "WhatsApp" is a trademark of its respective owner.

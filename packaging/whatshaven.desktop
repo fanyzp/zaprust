@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=WhatsHaven
-Comment=A fast, native WhatsApp client
-Exec=whatshaven
-Icon=whatshaven
-Terminal=false
-Categories=Network;InstantMessaging;Chat;
-StartupWMClass=whatshaven

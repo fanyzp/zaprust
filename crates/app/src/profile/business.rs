@@ -8,7 +8,7 @@
 //! methods, so fetches leave as commands the dock sends when
 //! the draw is done.
 
-use super::dock::{dock_card_section, dock_prose, dock_row, dock_separator};
+use super::dock::{dock_prose, dock_row, dock_separator};
 use crate::icons::Icon;
 use crate::state::{BusinessState, ProductImageState};
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
@@ -69,9 +69,133 @@ fn day_hours_text(day: &backend::LiveBusinessDayHours) -> String {
     }
 }
 
-/// The business section of a contact profile: description,
-/// contact lines, categories, address, hours, and the row
-/// that opens the catalog. Drawn only when the fetch
+/// The fetched business profile for `jid`, when the fetch
+/// answered with one: the one existence test every business
+/// surface in the dock shares.
+pub(super) fn business_profile(business: &BusinessState, jid: &str) -> Option<LiveBusinessProfile> {
+    business.profiles.get(jid).cloned().flatten()
+}
+
+/// Whether the business is open at `now_unix`, and the
+/// one-line hours summary the native status row carries.
+/// Computed from the profile's real hours in the profile's
+/// own timezone (the device zone when the profile names
+/// none or an unknown one). `None` when the profile states
+/// no hours at all, in which case no status row is painted.
+pub(super) fn open_status(profile: &LiveBusinessProfile, now_unix: i64) -> Option<(bool, String)> {
+    if profile.hours.is_empty() {
+        return None;
+    }
+    if profile.hours.iter().all(|d| d.mode == "open_24h") && profile.hours.len() >= 7 {
+        return Some((true, crate::i18n::t("business.open_24h_short")));
+    }
+    let zone = profile.hours_timezone.as_deref().and_then(tzdb::tz_by_name).or_else(tzdb::local_tz);
+    let offset = zone
+        .and_then(|z| z.find_local_time_type(now_unix).ok())
+        .map_or(0, |local| i64::from(local.ut_offset()));
+    let local = now_unix + offset;
+    let day_index = local.div_euclid(86_400);
+    let minute = (local.rem_euclid(86_400) / 60) as u32;
+    // Day 0 of the unix epoch was a Thursday.
+    const DAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+    let today = DAYS[((day_index.rem_euclid(7) + 4) % 7) as usize];
+    let todays: Vec<&backend::LiveBusinessDayHours> =
+        profile.hours.iter().filter(|d| d.day == today).collect();
+    if todays.is_empty() {
+        return Some((false, crate::i18n::t("business.closed")));
+    }
+    let mut open = false;
+    for day in &todays {
+        match day.mode.as_str() {
+            "open_24h" => open = true,
+            "specific_hours" => {
+                if let (Some(o), Some(c)) = (day.open_minutes, day.close_minutes) {
+                    let inside =
+                        if c > o { minute >= o && minute < c } else { minute >= o || minute < c };
+                    open = open || inside;
+                }
+            }
+            _ => {}
+        }
+    }
+    let summary = day_hours_text(todays[0]);
+    Some((open, summary))
+}
+
+/// The native identity lines under a business contact's
+/// name: the category line, then the open line in the
+/// accent colour when the business is open now, then the
+/// Share circle button the native identity area carries.
+/// Returns true on the frame the button is clicked, so
+/// the panel can post its notice.
+pub(super) fn business_identity_lines(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    profile: &LiveBusinessProfile,
+    share_text: &str,
+) -> bool {
+    if !profile.categories.is_empty() {
+        let names: Vec<&str> = profile.categories.iter().map(|c| c.name.as_str()).collect();
+        ui.vertical_centered(|ui| {
+            ui.label(RichText::new(names.join(" • ")).size(12.0).color(rgb(t.text_secondary)));
+        });
+    }
+    if let Some((open, summary)) = open_status(profile, crate::state::now_unix() as i64) {
+        if open {
+            ui.vertical_centered(|ui| {
+                ui.label(RichText::new(summary).size(12.0).color(rgb(t.accent)));
+            });
+        }
+    }
+    share_circle_button(ui, t, share_text)
+}
+
+/// The native Share control of the business identity area:
+/// a filled circle carrying the share glyph with its label
+/// under it, centred under the identity lines. The action
+/// is the app's existing share, unchanged: the contact's
+/// profile text lands on the clipboard through the same
+/// copy path the old section row used. Returns true on the
+/// click frame.
+fn share_circle_button(ui: &mut egui::Ui, t: Tokens, share_text: &str) -> bool {
+    let mut clicked = false;
+    ui.add_space(SP_2);
+    ui.vertical_centered(|ui| {
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(64.0, 72.0), egui::Sense::click());
+        let center = egui::pos2(rect.center().x, rect.top() + 24.0);
+        let base = t.bg_panel_alt;
+        let hov = crate::anim::hover_factor(ui, ("business_share_circle",), resp.hovered());
+        let fill = if hov > 0.001 {
+            core::theme::mix(base, core::theme::hover_step(base), hov)
+        } else {
+            base
+        };
+        ui.painter().circle_filled(center, 24.0, rgb(fill));
+        crate::icons::draw(ui.painter(), Icon::Share, center, 20.0, rgb(t.text_primary), rgb(fill));
+        ui.painter().text(
+            egui::pos2(rect.center().x, rect.top() + 56.0),
+            egui::Align2::CENTER_CENTER,
+            crate::i18n::t("business.share_profile"),
+            egui::FontId::proportional(12.0),
+            rgb(t.text_secondary),
+        );
+        if resp.clicked() {
+            ui.ctx().copy_text(share_text.to_owned());
+            clicked = true;
+        }
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    });
+    clicked
+}
+
+/// The business section of a contact profile, in its native
+/// upper-panel form: the "This is a business account." line,
+/// the open/closed status row computed from the real hours
+/// (an expander: its chevron reveals the week's hours list
+/// under the row), then description, contact lines, address,
+/// and the row that opens the catalog. The Share control
+/// lives in the identity area above (see
+/// [`business_identity_lines`]). Drawn only when the fetch
 /// answered with a profile; a contact with no business
 /// profile gets no section at all.
 pub(super) fn business_section(
@@ -81,14 +205,66 @@ pub(super) fn business_section(
     jid: &str,
     commands: &mut Vec<BackendCommand>,
 ) {
-    let Some(entry) = business.profiles.get(jid) else {
+    let Some(profile) = business_profile(business, jid) else {
         return;
     };
-    let Some(profile) = entry.clone() else {
-        return;
-    };
-    let profile: LiveBusinessProfile = profile;
-    dock_card_section(ui, t, &crate::i18n::t("business.title"), None, |ui| {
+    {
+        // The native business marker line: the info glyph on
+        // the dock's icon axis, the line on its label line.
+        let width = ui.available_width();
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 42.0), egui::Sense::hover());
+        crate::icons::draw(
+            ui.painter(),
+            Icon::Info,
+            egui::pos2(rect.left() + super::dock::DOCK_ICON_X, rect.center().y),
+            20.0,
+            rgb(t.accent),
+            rgb(t.bg_panel),
+        );
+        ui.painter().text(
+            egui::pos2(rect.left() + super::dock::DOCK_LABEL_X, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            crate::i18n::t("business.this_is_business"),
+            crate::theme::medium(15.0),
+            rgb(t.text_primary),
+        );
+        ui.add_space(SP_1);
+        if let Some((open, summary)) = open_status(&profile, crate::state::now_unix() as i64) {
+            let (label, color) = if open {
+                (crate::i18n::t("business.open_now"), t.accent)
+            } else {
+                (crate::i18n::t("business.closed_now"), t.text_primary)
+            };
+            let expanded = hours_expanded(ui.ctx(), jid);
+            let resp = super::dock::dock_info_row(
+                ui,
+                t,
+                Some((Icon::Schedule, t.text_secondary)),
+                &label,
+                Some(&summary),
+                None,
+                color,
+            );
+            // The native status row is an expander: the
+            // chevron at its right edge points down while
+            // the week's hours are hidden and up while they
+            // show under the row.
+            crate::icons::draw(
+                ui.painter(),
+                hours_chevron(expanded),
+                egui::pos2(resp.rect.right() - 14.0, resp.rect.center().y),
+                crate::icons::SIZE_ROW,
+                rgb(t.text_faint),
+                rgb(t.bg_panel),
+            );
+            if resp.clicked() {
+                toggle_hours_expanded(ui.ctx(), jid);
+            }
+            if expanded {
+                hours_list(ui, t, &profile);
+            }
+        }
+        dock_separator(ui, t);
         if !profile.description.is_empty() {
             dock_prose(ui, |ui| {
                 ui.label(RichText::new(&profile.description).size(15.0).color(rgb(t.text_primary)));
@@ -107,26 +283,6 @@ pub(super) fn business_section(
         }
         if let Some(address) = &profile.address {
             info_line(ui, t, address);
-        }
-        if !profile.hours.is_empty() {
-            ui.add_space(SP_2);
-            for day in &profile.hours {
-                ui.horizontal(|ui| {
-                    ui.add_space(super::dock::DOCK_LABEL_X);
-                    ui.label(
-                        RichText::new(crate::i18n::t(day_key(&day.day)))
-                            .size(12.0)
-                            .color(rgb(t.text_secondary)),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(day_hours_text(day))
-                                .size(12.0)
-                                .color(rgb(t.text_primary)),
-                        );
-                    });
-                });
-            }
         }
         ui.add_space(SP_2);
         dock_separator(ui, t);
@@ -173,7 +329,62 @@ pub(super) fn business_section(
                     .push(BackendCommand::FetchCatalog { chat_jid: jid.to_owned(), after: None });
             }
         }
-    });
+    }
+}
+
+/// The week's hours list the status row expands to: one
+/// row per stated day, the day name on the label line and
+/// its hours right-aligned. Only painted while the status
+/// row is expanded (see [`hours_expanded`]).
+fn hours_list(ui: &mut egui::Ui, t: Tokens, profile: &LiveBusinessProfile) {
+    ui.add_space(SP_2);
+    for day in &profile.hours {
+        ui.horizontal(|ui| {
+            ui.add_space(super::dock::DOCK_LABEL_X);
+            ui.label(
+                RichText::new(crate::i18n::t(day_key(&day.day)))
+                    .size(12.0)
+                    .color(rgb(t.text_secondary)),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(RichText::new(day_hours_text(day)).size(12.0).color(rgb(t.text_primary)));
+            });
+        });
+    }
+}
+
+/// The data key for one business's hours expansion. The
+/// expansion is view state, not app state: it lives in the
+/// frame data under the business's own id, the way the
+/// composer keeps its per-frame marks there.
+fn hours_expanded_id(jid: &str) -> egui::Id {
+    egui::Id::unique(("business_hours_expanded", jid))
+}
+
+/// Whether the hours list under `jid`'s status row is
+/// expanded. Collapsed is the default, chosen from the
+/// native form: the status row itself already carries
+/// today's state ("Open now" plus today's hours), so the
+/// week's list is revealed on demand, not stacked open.
+fn hours_expanded(ctx: &egui::Context, jid: &str) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(hours_expanded_id(jid))).unwrap_or(false)
+}
+
+/// Flips `jid`'s hours expansion: the status row's click.
+fn toggle_hours_expanded(ctx: &egui::Context, jid: &str) {
+    let next = !hours_expanded(ctx, jid);
+    ctx.data_mut(|d| d.insert_temp(hours_expanded_id(jid), next));
+}
+
+/// The status row's chevron for an expansion state: down
+/// while the hours are hidden, up while they show, the
+/// expand_more / expand_less pair of the native rows.
+fn hours_chevron(expanded: bool) -> Icon {
+    if expanded {
+        Icon::ChevronUp
+    } else {
+        Icon::ChevronDown
+    }
 }
 
 /// A secondary info line inside the business section.
@@ -288,7 +499,7 @@ pub(crate) fn catalog_body(
     if dock_row(
         ui,
         t,
-        Some((Icon::ChevronLeft, t.text_secondary)),
+        Some((Icon::ArrowBack, t.text_secondary)),
         &crate::i18n::t("business.catalog_title"),
         t.text_primary,
         false,
@@ -389,5 +600,112 @@ pub(crate) fn catalog_body(
                 after: Some(after),
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod open_status_tests {
+    use super::open_status;
+    use backend::{LiveBusinessCategory, LiveBusinessDayHours, LiveBusinessProfile};
+
+    fn profile(hours: Vec<LiveBusinessDayHours>) -> LiveBusinessProfile {
+        LiveBusinessProfile {
+            description: String::new(),
+            email: None,
+            websites: Vec::new(),
+            categories: Vec::<LiveBusinessCategory>::new(),
+            address: None,
+            hours_timezone: Some("UTC".to_owned()),
+            hours,
+        }
+    }
+
+    fn day(day: &str, mode: &str, open: Option<u32>, close: Option<u32>) -> LiveBusinessDayHours {
+        LiveBusinessDayHours {
+            day: day.to_owned(),
+            mode: mode.to_owned(),
+            open_minutes: open,
+            close_minutes: close,
+        }
+    }
+
+    // 2026-12-01 is a Tuesday; 10:00 UTC that day.
+    const TUE_10_UTC: i64 = 1_796_119_200;
+
+    #[test]
+    fn open_inside_specific_hours() {
+        let p = profile(vec![day("tue", "specific_hours", Some(9 * 60), Some(17 * 60))]);
+        let (open, _) = open_status(&p, TUE_10_UTC).expect("hours stated");
+        assert!(open, "10:00 is inside 09:00-17:00");
+    }
+
+    #[test]
+    fn closed_outside_specific_hours() {
+        let p = profile(vec![day("tue", "specific_hours", Some(9 * 60), Some(17 * 60))]);
+        let (open, _) = open_status(&p, TUE_10_UTC + 8 * 3600).expect("hours stated");
+        assert!(!open, "18:00 is outside 09:00-17:00");
+    }
+
+    #[test]
+    fn open_24h_all_week_reads_open() {
+        let p = profile(
+            ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+                .iter()
+                .map(|d| day(d, "open_24h", None, None))
+                .collect(),
+        );
+        let (open, summary) = open_status(&p, TUE_10_UTC).expect("hours stated");
+        assert!(open);
+        assert_eq!(summary, "Open 24 hours");
+    }
+
+    #[test]
+    fn no_hours_no_status() {
+        assert!(open_status(&profile(Vec::new()), TUE_10_UTC).is_none());
+    }
+
+    #[test]
+    fn a_day_with_no_stated_hours_is_closed() {
+        let p = profile(vec![day("mon", "specific_hours", Some(9 * 60), Some(17 * 60))]);
+        let (open, _) = open_status(&p, TUE_10_UTC).expect("hours stated");
+        assert!(!open, "Tuesday has no stated hours");
+    }
+}
+
+#[cfg(test)]
+mod hours_expansion_tests {
+    use super::{hours_chevron, hours_expanded, toggle_hours_expanded};
+    use crate::icons::Icon;
+
+    const JID: &str = "6281200000001@s.whatsapp.net";
+    const OTHER: &str = "6281200000002@s.whatsapp.net";
+
+    #[test]
+    fn hours_start_collapsed() {
+        let ctx = eframe::egui::Context::default();
+        assert!(!hours_expanded(&ctx, JID), "no click yet: the status row starts collapsed");
+    }
+
+    #[test]
+    fn toggling_the_status_row_expands_then_collapses() {
+        let ctx = eframe::egui::Context::default();
+        toggle_hours_expanded(&ctx, JID);
+        assert!(hours_expanded(&ctx, JID), "one click reveals the week's hours");
+        toggle_hours_expanded(&ctx, JID);
+        assert!(!hours_expanded(&ctx, JID), "a second click hides them again");
+    }
+
+    #[test]
+    fn expansion_is_per_business() {
+        let ctx = eframe::egui::Context::default();
+        toggle_hours_expanded(&ctx, JID);
+        assert!(hours_expanded(&ctx, JID));
+        assert!(!hours_expanded(&ctx, OTHER), "another business keeps its own state");
+    }
+
+    #[test]
+    fn the_chevron_points_down_collapsed_and_up_expanded() {
+        assert_eq!(hours_chevron(false), Icon::ChevronDown, "collapsed: expand_more");
+        assert_eq!(hours_chevron(true), Icon::ChevronUp, "expanded: expand_less");
     }
 }

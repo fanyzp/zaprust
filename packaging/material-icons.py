@@ -2,10 +2,12 @@
 """Build the Material icon font bundled with the app.
 
 Downloads Google's Material Symbols Rounded variable font from the
-google/material-design-icons GitHub repo, pins one static instance
-(FILL 0, GRAD 0, opsz 24, wght 500, the friendly outline look at a
-medium weight), then subsets it to just the codepoints the app uses
-and writes the result to crates/app/assets/fonts/material-symbols.ttf.
+google/material-design-icons GitHub repo, pins two static instances
+that differ only on the FILL axis (0 and 1; GRAD 0, opsz 24, wght 500,
+the friendly outline look at a medium weight), subsets both to just
+the codepoints the app uses and writes the results to
+crates/ui-kit/assets/fonts/material-symbols.ttf (resting glyphs) and
+material-symbols-filled.ttf (hovered and selected glyphs).
 
 Every codepoint is resolved at run time from the font's own
 .codepoints file shipped in the same repo, never from a hand written
@@ -17,18 +19,32 @@ script falls back to the classic MaterialIcons-Regular.ttf and its
 icons have no "database" glyph, so that variant uses "storage"
 there; the printed map shows exactly what was used.
 
+Verification at the end reopens both output fonts and checks
+them against the renderer's own map in
+crates/ui-kit/src/icons.rs, not just against the table the
+route resolved from. The classic table predates Material
+Symbols, so the classic route fails that check and the build
+stops instead of shipping a font whose glyphs the app cannot
+draw.
+
 Usage: python3 packaging/material-icons.py
 Requires: fonttools (pip install fonttools) and network access.
 """
 
 import io
+import re
 import sys
 import tempfile
 import urllib.request
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-OUT_PATH = REPO_ROOT / "crates" / "app" / "assets" / "fonts" / "material-symbols.ttf"
+OUT_PATH = REPO_ROOT / "crates" / "ui-kit" / "assets" / "fonts" / "material-symbols.ttf"
+OUT_PATH_FILLED = (
+    REPO_ROOT / "crates" / "ui-kit" / "assets" / "fonts" / "material-symbols-filled.ttf"
+)
+
+ICONS_RS = REPO_ROOT / "crates" / "ui-kit" / "src" / "icons.rs"
 
 RAW = "https://raw.githubusercontent.com/google/material-design-icons/master"
 ROUNDED_BASE = RAW + "/variablefont/MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D"
@@ -43,7 +59,8 @@ WANTED = [
     ("Megaphone", ["campaign"]),
     ("Users", ["group"]),
     ("Blocks", ["extension", "widgets"]),
-    ("Sliders", ["tune"]),
+    ("Settings", ["settings"]),
+    ("Attach", ["attach_file"]),
     ("Search", ["search"]),
     ("Plus", ["add"]),
     ("Minus", ["remove"]),
@@ -58,6 +75,9 @@ WANTED = [
     ("Contrast", ["contrast"]),
     ("Bell", ["notifications"]),
     ("Shield", ["shield"]),
+    ("Key", ["key"]),
+    ("AccountCircle", ["account_circle"]),
+    ("Help", ["help"]),
     ("Database", ["database", "storage"]),
     ("Info", ["info"]),
     ("Check", ["check"]),
@@ -87,6 +107,11 @@ WANTED = [
     ("MoreVert", ["more_vert"]),
     ("Menu", ["menu"]),
     ("Image", ["image"]),
+    ("PhotoCamera", ["photo_camera"]),
+    ("GridView", ["grid_view"]),
+    ("Dialpad", ["dialpad"]),
+    ("VideoCall", ["video_call"]),
+    ("Mail", ["mail"]),
     ("Document", ["description", "insert_drive_file"]),
     ("LocationOn", ["location_on"]),
     ("Stop", ["stop"]),
@@ -115,14 +140,23 @@ WANTED = [
     ("ScreenShare", ["screen_share"]),
     ("GroupAdd", ["group_add"]),
     ("Eye", ["visibility"]),
+    ("PersonAdd", ["person_add"]),
+    ("Heart", ["favorite_border"]),
+    ("Share", ["share"]),
+    ("Cancel", ["cancel"]),
+    ("RemoveCircleOutline", ["remove_circle_outline"]),
+    ("Timer", ["timer"]),
+    ("ArrowBack", ["arrow_back"]),
 ]
 
-# Variable font axes pinned for the Rounded route.
-AXES = {"FILL": 0, "GRAD": 0, "opsz": 24, "wght": 500}
+# Variable font axes pinned for the Rounded route; the two
+# instances differ only on the FILL axis.
+def axes(fill):
+    return {"FILL": fill, "GRAD": 0, "opsz": 24, "wght": 500}
 
 
 def fetch(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "whatshaven-icon-build"})
+    req = urllib.request.Request(url, headers={"User-Agent": "whatsheaven-icon-build"})
     with urllib.request.urlopen(req, timeout=300) as resp:
         return resp.read()
 
@@ -172,23 +206,27 @@ def subset_font(font, codepoints):
 
 
 def build_rounded(workdir):
-    """Preferred route: Material Symbols Rounded, one pinned instance."""
+    """Preferred route: Material Symbols Rounded, two pinned instances."""
     from fontTools import ttLib
     from fontTools.varLib import instancer
 
     table = parse_codepoints(fetch(ROUNDED_BASE + ".codepoints").decode("utf-8"))
     resolved = resolve(table)
     raw = fetch(ROUNDED_BASE + ".ttf")
-    font = ttLib.TTFont(io.BytesIO(raw))
-    instancer.instantiateVariableFont(font, AXES, inplace=True)
-    subset_font(font, [cp for _, cp in resolved.values()])
-    tmp = workdir / "rounded.ttf"
-    font.save(tmp)
-    return tmp, resolved, "Material Symbols Rounded (variable, pinned FILL=0 GRAD=0 opsz=24 wght=500)"
+    tmps = []
+    for fill in (0, 1):
+        font = ttLib.TTFont(io.BytesIO(raw))
+        instancer.instantiateVariableFont(font, axes(fill), inplace=True)
+        subset_font(font, [cp for _, cp in resolved.values()])
+        tmp = workdir / f"rounded-{fill}.ttf"
+        font.save(tmp)
+        tmps.append(tmp)
+    return tmps, resolved, "Material Symbols Rounded (variable, pinned FILL=0/1 GRAD=0 opsz=24 wght=500)"
 
 
 def build_classic(workdir):
-    """Fallback route: classic MaterialIcons-Regular.ttf."""
+    """Fallback route: classic MaterialIcons-Regular.ttf (no FILL axis,
+    so both state fonts carry the same classic glyphs)."""
     from fontTools import ttLib
 
     table = parse_codepoints(fetch(CLASSIC_BASE + ".codepoints").decode("utf-8"))
@@ -198,11 +236,44 @@ def build_classic(workdir):
     subset_font(font, [cp for _, cp in resolved.values()])
     tmp = workdir / "classic.ttf"
     font.save(tmp)
-    return tmp, resolved, "Material Icons classic (MaterialIcons-Regular.ttf)"
+    return [tmp, tmp], resolved, "Material Icons classic (MaterialIcons-Regular.ttf)"
+
+
+def parse_app_codepoints():
+    """Parse the renderer's own variant -> codepoint map.
+
+    The source of truth for what the app draws is the `glyph`
+    function in crates/ui-kit/src/icons.rs; parse its match
+    arms (`Icon::Variant => '\\u{hex}'`) so verification
+    compares the font against the app, not against whichever
+    table the font happened to be built from.
+    """
+    text = ICONS_RS.read_text()
+    fn = re.search(r"pub fn glyph\(icon: Icon\) -> char \{(.*?)\n\}", text, re.S)
+    if fn is None:
+        raise RuntimeError(f"could not find the glyph function in {ICONS_RS}")
+    table = {}
+    for variant, hexcp in re.findall(
+        r"Icon::(\w+) => '\\u\{([0-9a-fA-F]+)\}'", fn.group(1)
+    ):
+        table[variant] = int(hexcp, 16)
+    if not table:
+        raise RuntimeError(f"no glyph entries parsed from {ICONS_RS}")
+    return table
 
 
 def verify(path, resolved):
-    """Reopen the written font and check every codepoint survived."""
+    """Reopen the written font and check every codepoint survived.
+
+    Two maps are checked: the `resolved` map this route built
+    from, and the renderer's own map parsed from
+    crates/ui-kit/src/icons.rs. The second check is the one
+    that matters to the app: a font can contain every
+    codepoint its own source table promised and still lack
+    the ones the app actually draws. That is the classic
+    fallback route, whose table predates Material Symbols;
+    it fails here on purpose instead of passing silently.
+    """
     from fontTools import ttLib
 
     font = ttLib.TTFont(path)
@@ -214,6 +285,16 @@ def verify(path, resolved):
     ]
     if missing:
         raise RuntimeError(f"codepoints missing from output font: {missing}")
+    missing = [
+        f"{variant} U+{cp:04X}"
+        for variant, cp in parse_app_codepoints().items()
+        if cp not in cmap
+    ]
+    if missing:
+        raise RuntimeError(
+            "codepoints from crates/ui-kit/src/icons.rs missing "
+            f"from output font: {missing}"
+        )
 
 
 def main():
@@ -229,14 +310,17 @@ def main():
         except Exception as exc:
             print(f"Rounded route failed ({exc}); falling back to classic icons")
             built, resolved, source = build_classic(workdir)
-        data = built.read_bytes()
+        datas = [path.read_bytes() for path in built]
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PATH.write_bytes(data)
+    OUT_PATH.write_bytes(datas[0])
+    OUT_PATH_FILLED.write_bytes(datas[1])
     verify(OUT_PATH, resolved)
+    verify(OUT_PATH_FILLED, resolved)
 
     print(f"source font: {source}")
-    print(f"output: {OUT_PATH} ({len(data)} bytes)")
+    print(f"output: {OUT_PATH} ({len(datas[0])} bytes)")
+    print(f"output: {OUT_PATH_FILLED} ({len(datas[1])} bytes)")
     print("variant -> material name -> codepoint:")
     for variant, _ in WANTED:
         name, cp = resolved[variant]

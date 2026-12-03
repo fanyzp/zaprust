@@ -109,11 +109,13 @@ impl App {
         response: core::model::EventRsvp,
         guests: Option<i32>,
     ) {
-        let chat_id = self.selected_chat;
+        let chat_id = self.chatlist.selected_chat;
         let previous =
-            self.conversation.iter().find(|m| m.id == msg_id).and_then(|m| match &m.kind {
-                MessageKind::Event { my_rsvp, .. } => Some(*my_rsvp),
-                _ => None,
+            self.conversation.conversation.iter().find(|m| m.id == msg_id).and_then(|m| {
+                match &m.kind {
+                    MessageKind::Event { my_rsvp, .. } => Some(*my_rsvp),
+                    _ => None,
+                }
             });
         let Some(previous) = previous else {
             return;
@@ -142,10 +144,10 @@ impl App {
                 *my_rsvp = Some(response);
             }
         };
-        if self.live_mode {
+        if self.session.live_mode {
             if let (Some(jid), Some(proto)) = (
-                self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
-                self.protocol_ids.get(&msg_id).cloned(),
+                self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
+                self.session.protocol_ids.get(&msg_id).cloned(),
             ) {
                 let backend_response = crate::live::rsvp_to_backend(response);
                 // The dispatch goes first: a command that
@@ -159,10 +161,13 @@ impl App {
                 }) {
                     return;
                 }
-                if let Some(msg) = self.conversation.iter_mut().find(|m| m.id == msg_id) {
+                if let Some(msg) =
+                    self.conversation.conversation.iter_mut().find(|m| m.id == msg_id)
+                {
                     apply_mine(&mut msg.kind, response);
                 }
-                self.pending_event_rsvps
+                self.conversation
+                    .pending_event_rsvps
                     .entry(msg_id)
                     .or_insert_with(|| previous.map(crate::live::rsvp_to_backend));
                 // Durable at once in the mirror and the archive;
@@ -172,13 +177,13 @@ impl App {
                 return;
             }
         }
-        if let Some(msg) = self.conversation.iter_mut().find(|m| m.id == msg_id) {
+        if let Some(msg) = self.conversation.conversation.iter_mut().find(|m| m.id == msg_id) {
             apply_mine(&mut msg.kind, response);
         }
-        if !self.live_mode {
+        if !self.session.live_mode {
             // Demo: mirror into the stored chat so the answer
             // survives a chat switch, like a poll vote.
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 if let Some(msg) = chat.messages.iter_mut().find(|m| m.id == msg_id) {
                     apply_mine(&mut msg.kind, response);
                 }
@@ -188,7 +193,7 @@ impl App {
 
     /// Sends the event built in the composer builder.
     pub(crate) fn send_event_draft(&mut self) {
-        let Some(draft) = self.composer.event_draft.take() else {
+        let Some(draft) = self.conversation.composer.event_draft.take() else {
             return;
         };
         let fields = match validate_event_draft(&draft) {
@@ -196,13 +201,15 @@ impl App {
             Err(key) => {
                 let mut draft = draft;
                 draft.error = Some(crate::i18n::t(key));
-                self.composer.event_draft = Some(draft);
+                self.conversation.composer.event_draft = Some(draft);
                 return;
             }
         };
-        if self.live_mode {
-            let chat_id = self.selected_chat;
-            if let Some(jid) = self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()) {
+        if self.session.live_mode {
+            let chat_id = self.chatlist.selected_chat;
+            if let Some(jid) =
+                self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned())
+            {
                 let sent = self.send_backend_outcome(BackendCommand::CreateEvent {
                     chat_jid: jid,
                     name: fields.name,
@@ -221,25 +228,25 @@ impl App {
                     // the creation would vanish with the draft.
                     // The outcome path already set the error
                     // notice; give the draft back instead.
-                    self.composer.event_draft = Some(draft);
+                    self.conversation.composer.event_draft = Some(draft);
                     return;
                 }
                 // Busy while the create is in flight;
                 // the event's own upsert (or the failure event)
                 // replaces it.
-                self.notice = Some(Notice::busy(crate::i18n::t("notice.creating_event")));
+                self.shell.notice = Some(Notice::busy(crate::i18n::t("notice.creating_event")));
             }
             return;
         }
         // Demo: a local event message, fully answerable.
-        self.sent_counter += 1;
+        self.conversation.sent_counter += 1;
         let msg = Message {
             kind: event_kind(&fields, None),
-            ..Message::mine(900 + self.sent_counter, fields.name.clone(), "19:36")
+            ..Message::mine(900 + self.conversation.sent_counter, fields.name.clone(), "19:36")
         };
-        self.conversation.push(msg.clone());
-        let chat_id = self.selected_chat;
-        if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+        self.conversation.conversation.push(msg.clone());
+        let chat_id = self.chatlist.selected_chat;
+        if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
             chat.messages.push(msg);
         }
     }
@@ -247,8 +254,8 @@ impl App {
     /// Opens the edit form for one of my events, pre-filled
     /// from the event itself.
     pub(crate) fn open_event_edit(&mut self, msg_id: u64) {
-        let chat_id = self.selected_chat;
-        let Some(msg) = self.conversation.iter().find(|m| m.id == msg_id) else {
+        let chat_id = self.chatlist.selected_chat;
+        let Some(msg) = self.conversation.conversation.iter().find(|m| m.id == msg_id) else {
             return;
         };
         let MessageKind::Event {
@@ -276,7 +283,7 @@ impl App {
         } else {
             String::new()
         };
-        self.event_edit_draft = Some((
+        self.conversation.event_edit_draft = Some((
             chat_id,
             msg_id,
             EventDraft {
@@ -299,7 +306,7 @@ impl App {
     /// EditEvent command (the protocol replaces the whole
     /// event payload, encrypted under its creation secret).
     pub(crate) fn submit_event_edit(&mut self) {
-        let Some((chat_id, msg_id, draft)) = self.event_edit_draft.take() else {
+        let Some((chat_id, msg_id, draft)) = self.conversation.event_edit_draft.take() else {
             return;
         };
         let mut fields = match validate_event_draft(&draft) {
@@ -307,7 +314,7 @@ impl App {
             Err(key) => {
                 let mut draft = draft;
                 draft.error = Some(crate::i18n::t(key));
-                self.event_edit_draft = Some((chat_id, msg_id, draft));
+                self.conversation.event_edit_draft = Some((chat_id, msg_id, draft));
                 return;
             }
         };
@@ -320,7 +327,7 @@ impl App {
         // end's own date too: after a date move the clock
         // alone matching proves nothing, and the restored
         // end would land before the new start.
-        if let Some(msg) = self.conversation.iter().find(|m| m.id == msg_id) {
+        if let Some(msg) = self.conversation.conversation.iter().find(|m| m.id == msg_id) {
             if let MessageKind::Event { start_time, end_time, .. } = &msg.kind {
                 let (date, start) = crate::live::fmt_event_form_fields(*start_time);
                 if draft.date.trim() == date && draft.start_time.trim() == start {
@@ -347,7 +354,7 @@ impl App {
             if end <= fields.start_time {
                 let mut draft = draft;
                 draft.error = Some(crate::i18n::t("event.error_end"));
-                self.event_edit_draft = Some((chat_id, msg_id, draft));
+                self.conversation.event_edit_draft = Some((chat_id, msg_id, draft));
                 return;
             }
         }
@@ -358,7 +365,7 @@ impl App {
     /// action): the same whole-payload edit with `canceled`
     /// set, optimistic with exact rollback like any edit.
     pub(crate) fn cancel_event(&mut self, chat_id: u64, msg_id: u64) {
-        let Some(msg) = self.conversation.iter().find(|m| m.id == msg_id) else {
+        let Some(msg) = self.conversation.conversation.iter().find(|m| m.id == msg_id) else {
             return;
         };
         let MessageKind::Event {
@@ -399,7 +406,7 @@ impl App {
         canceled: bool,
     ) {
         let previous_kind =
-            self.conversation.iter().find(|m| m.id == msg_id).map(|m| m.kind.clone());
+            self.conversation.conversation.iter().find(|m| m.id == msg_id).map(|m| m.kind.clone());
         let Some(previous_kind) = previous_kind else {
             return;
         };
@@ -407,13 +414,13 @@ impl App {
         if let MessageKind::Event { canceled: c, .. } = &mut new_kind {
             *c = canceled;
         }
-        if !self.live_mode {
+        if !self.session.live_mode {
             // Demo: the conversation copy and the stored chat
             // copy move together, like a poll vote.
-            if let Some(msg) = self.conversation.iter_mut().find(|m| m.id == msg_id) {
+            if let Some(msg) = self.conversation.conversation.iter_mut().find(|m| m.id == msg_id) {
                 msg.kind = new_kind.clone();
             }
-            if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+            if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
                 if let Some(msg) = chat.messages.iter_mut().find(|m| m.id == msg_id) {
                     msg.kind = new_kind;
                 }
@@ -421,8 +428,8 @@ impl App {
             return;
         }
         let (Some(jid), Some(proto)) = (
-            self.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
-            self.protocol_ids.get(&msg_id).cloned(),
+            self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned()),
+            self.session.protocol_ids.get(&msg_id).cloned(),
         ) else {
             return;
         };
@@ -449,7 +456,7 @@ impl App {
         // submit order: a second edit submitted before the
         // first settles must keep the rollback the first
         // edit's confirmation would otherwise consume.
-        self.pending_event_edits.entry(msg_id).or_default().push_back(previous_kind);
+        self.conversation.pending_event_edits.entry(msg_id).or_default().push_back(previous_kind);
         self.apply_event_edit(&jid, &proto, chat_id, msg_id, new_kind);
     }
 
@@ -462,31 +469,32 @@ impl App {
     }
 
     fn draw_event_form_popup(&mut self, ctx: &egui::Context, edit: bool) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let (phase_key, snap_key, area_key) = if edit {
             ("event_edit", "event_edit_snap", "event_edit_area")
         } else {
             ("event_builder", "event_snap", "event_builder_area")
         };
         let open = if edit {
-            self.event_edit_draft.is_some()
+            self.conversation.event_edit_draft.is_some()
         } else {
-            self.composer.event_draft.is_some()
+            self.conversation.composer.event_draft.is_some()
         };
         // Snapshot the draft while the form is open: the exit
         // animation keeps drawing it for a few frames after the
         // draft itself has been sent or discarded.
         if open {
             let snap = if edit {
-                self.event_edit_draft.as_ref().map(|(_, _, d)| d.clone())
+                self.conversation.event_edit_draft.as_ref().map(|(_, _, d)| d.clone())
             } else {
-                self.composer.event_draft.clone()
+                self.conversation.composer.event_draft.clone()
             };
             if let Some(snap) = snap {
                 ctx.data_mut(|d| d.insert_temp(egui::Id::unique(snap_key), snap));
             }
         }
-        let Some(menu_p) = crate::anim::popup_phase(ctx, phase_key, open, self.motion) else {
+        let Some(menu_p) = crate::anim::popup_phase(ctx, phase_key, open, self.settings.motion)
+        else {
             return;
         };
         let exiting = !open;
@@ -505,7 +513,7 @@ impl App {
                 if menu_p < 0.999 {
                     ui.set_opacity(menu_p);
                 }
-                show_popup(self.popup_frame(), self.tokens, ui, |ui| {
+                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                     ui.set_width(300.0);
                     ui.label(
                         RichText::new(crate::i18n::t(if edit {
@@ -519,9 +527,9 @@ impl App {
                     let draft = if exiting {
                         exit_draft.as_mut()
                     } else if edit {
-                        self.event_edit_draft.as_mut().map(|(_, _, d)| d)
+                        self.conversation.event_edit_draft.as_mut().map(|(_, _, d)| d)
                     } else {
-                        self.composer.event_draft.as_mut()
+                        self.conversation.composer.event_draft.as_mut()
                     };
                     if let Some(draft) = draft {
                         event_form_fields(ui, t, draft);
@@ -567,9 +575,9 @@ impl App {
             }
         } else if cancel {
             if edit {
-                self.event_edit_draft = None;
+                self.conversation.event_edit_draft = None;
             } else {
-                self.composer.event_draft = None;
+                self.conversation.composer.event_draft = None;
             }
         }
     }

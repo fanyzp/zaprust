@@ -1,4 +1,4 @@
-//! WhatsHaven core, pure logic for the WhatsHaven desktop client.
+//! WhatsHeaven core, pure logic for the WhatsHeaven desktop client.
 //!
 //! This crate intentionally knows nothing about windows or drawing.
 //! It owns:

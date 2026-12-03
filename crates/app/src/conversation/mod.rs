@@ -4,6 +4,7 @@
 
 pub(crate) mod anchor;
 mod composer;
+mod dock_overlay;
 pub(crate) mod selection;
 mod stream;
 
@@ -127,12 +128,15 @@ impl App {
     pub(crate) fn draw_header_menu(&mut self, ctx: &egui::Context) {
         // Visibility runs through the popup phase machine: the
         // menu keeps drawing while its exit runs, then stops.
-        let Some(menu_p) =
-            crate::anim::popup_phase(ctx, "header_menu", self.header_menu_open, self.motion)
-        else {
+        let Some(menu_p) = crate::anim::popup_phase(
+            ctx,
+            "header_menu",
+            self.chatlist.header_menu_open,
+            self.settings.motion,
+        ) else {
             return;
         };
-        let exiting = !self.header_menu_open;
+        let exiting = !self.chatlist.header_menu_open;
         let t = self.tokens();
         let chat = self.selected().clone();
         // A channel's header menu swaps the chat-only rows
@@ -185,64 +189,56 @@ impl App {
                             action = Some(key);
                         }
                     };
-                    // The same row in the danger colour, for
-                    // the destructive entries (section 24).
-                    // It reports the click instead of writing
-                    // `action` itself: two closures may not
-                    // hold the same mutable capture.
-                    let row_danger =
-                        |ui: &mut egui::Ui, icon: crate::icons::Icon, label: &str| -> bool {
-                            crate::widgets::menu_item_danger(ui, t, icon, label).clicked()
-                                && !exiting
-                        };
+                    // Every row in this menu is the neutral
+                    // row, Clear and Delete included: the
+                    // native menu paints all of its rows in
+                    // the primary text colour, so the danger
+                    // treatment stays in the info panels,
+                    // where native carries it.
+                    // Native order for this menu: Contact
+                    // info, Search, Disappearing messages,
+                    // Add to favorites, Export chat, Close
+                    // chat, a separator, the call rows, a
+                    // separator, Clear chat and Delete chat.
+                    // Mute is not a row here: native keeps it
+                    // in the info panels, and this client's
+                    // info dock carries the working mute row.
+                    // Rows with no real action in this client
+                    // are omitted instead of shown dead:
+                    // Select messages (this client has no
+                    // message multi-select mode for it to
+                    // enter), Chat theme (deferred by owner
+                    // decision) and Add to list (there is no
+                    // Lists feature). Pin, Lock, Labels and
+                    // Mark as unread live in the chat-list row
+                    // menu, not here.
+                    let separator = |ui: &mut egui::Ui| {
+                        ui.add_space(SP_HALF);
+                        let (r, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), 1.0),
+                            Sense::hover(),
+                        );
+                        ui.painter().hline(
+                            r.x_range(),
+                            r.center().y,
+                            Stroke::new(1.0_f32, rgb(t.border)),
+                        );
+                        ui.add_space(SP_HALF);
+                    };
                     row(
                         ui,
-                        crate::icons::Icon::Person,
-                        &crate::i18n::t("conversation.view_profile"),
+                        crate::icons::Icon::Info,
+                        &crate::i18n::t("conversation.contact_info"),
                         "profile",
                     );
-                    ui.add_space(SP_1);
-                    row(
-                        ui,
-                        crate::icons::Icon::Download,
-                        &crate::i18n::t("export.as_markdown"),
-                        "export",
-                    );
-                    row(
-                        ui,
-                        crate::icons::Icon::Download,
-                        &crate::i18n::t("export.as_zip"),
-                        "exportzip",
-                    );
-                    let pin_label = if chat.pinned {
-                        crate::i18n::t("conversation.unpin")
-                    } else {
-                        crate::i18n::t("conversation.pin")
-                    };
-                    row(ui, crate::icons::Icon::Pin, &pin_label, "pinchat");
                     if !is_channel {
-                        // Chat lock (row 103): the chat
-                        // moves into the locked folder, or
-                        // back out of it. Channels have no
-                        // lock on the platform, so the row
-                        // is not offered there.
-                        let lock_label = if chat.locked {
-                            crate::i18n::t("conversation.unlock_chat")
-                        } else {
-                            crate::i18n::t("conversation.lock_chat")
-                        };
-                        row(ui, crate::icons::Icon::Lock, &lock_label, "lockchat");
-                        // Labels for this chat: the
-                        // checklist popup the row opens
-                        // (parity P10, row 131).
                         row(
                             ui,
-                            crate::icons::Icon::Label,
-                            &crate::i18n::t("labels.menu"),
-                            "labels",
+                            crate::icons::Icon::Search,
+                            &crate::i18n::t("conversation.search_chat"),
+                            "search",
                         );
                     }
-                    ui.add_space(SP_1);
                     if is_channel {
                         let muted = channel_meta.as_ref().is_some_and(|m| m.muted);
                         if muted {
@@ -261,67 +257,64 @@ impl App {
                             );
                         }
                     } else if chat.muted {
+                        // A muted chat keeps its Unmute row
+                        // here (the state inverse); the mute
+                        // durations themselves are not menu
+                        // rows, they live in the info dock.
                         row(
                             ui,
                             crate::icons::Icon::Bell,
                             &crate::i18n::t("conversation.unmute_notifications"),
                             "mute",
                         );
-                        if chat.mute_until != 0 {
-                            // The timed mute's end, shown
-                            // where the state is managed
-                            // (section 24): a label row, not
-                            // an action.
-                            ui.add_space(SP_HALF);
-                            ui.label(
-                                egui::RichText::new(crate::i18n::tf(
-                                    "conversation.muted_until",
-                                    "time",
-                                    &crate::live::fmt_time(
-                                        i64::try_from(chat.mute_until).unwrap_or(0),
-                                    ),
-                                ))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
+                    }
+                    if !is_channel {
+                        row(
+                            ui,
+                            crate::icons::Icon::Timer,
+                            &crate::i18n::t("profile.disappearing"),
+                            "disappearing",
+                        );
+                        let fav_label = if chat.favorite {
+                            crate::i18n::t("conversation.remove_from_favorites")
+                        } else {
+                            crate::i18n::t("conversation.add_to_favorites")
+                        };
+                        row(ui, crate::icons::Icon::Heart, &fav_label, "favorite");
+                        row(
+                            ui,
+                            crate::icons::Icon::Download,
+                            &crate::i18n::t("common.export_chat"),
+                            "export",
+                        );
+                        row(
+                            ui,
+                            crate::icons::Icon::Cancel,
+                            &crate::i18n::t("conversation.close_chat"),
+                            "closechat",
+                        );
+                        separator(ui);
+                        row(
+                            ui,
+                            crate::icons::Icon::Link,
+                            &crate::i18n::t("conversation.send_call_link"),
+                            "calllink",
+                        );
+                        if chat.kind == core::model::ChatKind::Group {
+                            row(
+                                ui,
+                                crate::icons::Icon::GroupAdd,
+                                &crate::i18n::t("conversation.new_group_call"),
+                                "groupcall",
                             );
                         }
-                    } else {
-                        // The duration is chosen at mute time
-                        // (section 24): 8 hours, 1 week, or
-                        // always, the choices WhatsApp offers.
-                        row(
-                            ui,
-                            crate::icons::Icon::BellOff,
-                            &crate::i18n::t("conversation.mute_8_hours"),
-                            "mute8h",
-                        );
-                        row(
-                            ui,
-                            crate::icons::Icon::BellOff,
-                            &crate::i18n::t("conversation.mute_1_week"),
-                            "mute1w",
-                        );
-                        row(
-                            ui,
-                            crate::icons::Icon::BellOff,
-                            &crate::i18n::t("conversation.mute_always"),
-                            "mute",
-                        );
+                        separator(ui);
                     }
-                    if chat.unread == 0 {
-                        ui.add_space(SP_1);
-                        row(
-                            ui,
-                            crate::icons::Icon::Chat,
-                            &crate::i18n::t("conversation.mark_unread"),
-                            "unread",
-                        );
-                    }
-                    ui.add_space(SP_1);
-                    // Destructive rows carry the danger
-                    // colour on icon and label alike (design
-                    // standard section 24); the neutral row
-                    // closure above must not render them.
+                    // The destructive rows are neutral here
+                    // too (see the row note above): Clear
+                    // carries the circled-minus glyph, Delete
+                    // the trash glyph, and a channel's
+                    // unfollow reads like every other row.
                     if is_channel {
                         // A channel's destructive action
                         // is leaving it: unfollow, behind
@@ -335,28 +328,27 @@ impl App {
                                 backend::LiveChannelRole::Follower
                                     | backend::LiveChannelRole::Admin
                             )
-                        ) && row_danger(
-                            ui,
-                            crate::icons::Icon::Delete,
-                            &crate::i18n::t("channels.unfollow"),
                         ) {
-                            action = Some("unfollow");
+                            row(
+                                ui,
+                                crate::icons::Icon::Delete,
+                                &crate::i18n::t("channels.unfollow"),
+                                "unfollow",
+                            );
                         }
                     } else {
-                        if row_danger(
+                        row(
                             ui,
-                            crate::icons::Icon::Delete,
+                            crate::icons::Icon::RemoveCircleOutline,
                             &crate::i18n::t("chat.clear_title"),
-                        ) {
-                            action = Some("clear");
-                        }
-                        if row_danger(
+                            "clear",
+                        );
+                        row(
                             ui,
                             crate::icons::Icon::Delete,
                             &crate::i18n::t("chat.delete_title"),
-                        ) {
-                            action = Some("delete");
-                        }
+                            "delete",
+                        );
                     }
                 });
             });
@@ -371,7 +363,7 @@ impl App {
                 if is_channel {
                     self.open_channel_info(chat.id);
                 } else {
-                    self.profile_open = true;
+                    self.panels.profile_open = true;
                 }
                 close = true;
             }
@@ -386,73 +378,74 @@ impl App {
                 close = true;
             }
             Some("unfollow") => {
-                self.ui_confirm = Some(crate::state::UiConfirm::UnfollowChannel {
+                self.shell.ui_confirm = Some(crate::state::UiConfirm::UnfollowChannel {
                     chat_id: chat.id,
                     name: chat.title.clone(),
                 });
                 close = true;
             }
             Some("export") => {
-                self.export_current_chat();
-                close = true;
-            }
-            Some("exportzip") => {
+                // The native Export chat produces one
+                // archive: the ZIP export (transcript plus
+                // media) is that action; the Markdown-only
+                // export stays in the profile dock.
                 self.export_current_chat_zip();
                 close = true;
             }
+            Some("search") => {
+                self.conversation.chat_search.open = true;
+                self.conversation.chat_search.focus_armed = true;
+                close = true;
+            }
+            Some("disappearing") => {
+                self.panels.profile_open = true;
+                self.shell.disappearing_open = true;
+                close = true;
+            }
+            Some("favorite") => {
+                self.apply_favorite(chat.id, !chat.favorite);
+                close = true;
+            }
+            Some("closechat") => {
+                self.shell.conversation_open = false;
+                close = true;
+            }
+            Some("calllink") => {
+                // The call-link create dialog, the same
+                // surface the Calls panel's link row opens;
+                // it is drawn globally by the shell.
+                self.calls.link_create_open = true;
+                self.calls.link_created = None;
+                close = true;
+            }
+            Some("groupcall") => {
+                self.start_group_call_kind(false);
+                close = true;
+            }
             Some("mute") => {
-                if chat.muted {
-                    // Unmute: through apply_chat_action, like
-                    // pin: the flip applies locally at once and,
-                    // in live mode, the backend command follows,
-                    // so the account's mute state changes too
-                    // instead of only this window's. The detached
-                    // announcement chat is covered by the same
-                    // call's detached fallback (local-only, as
-                    // before).
-                    self.apply_chat_action(chat.id, chat.archived, chat.pinned, false);
-                } else {
-                    // "Mute always" is one of the duration
-                    // choices (section 24) and goes through the
-                    // same path as the timed ones.
-                    self.apply_mute_for(chat.id, crate::live::MuteChoice::Always);
-                }
-                close = true;
-            }
-            Some("pinchat") => {
-                self.apply_chat_action(chat.id, chat.archived, !chat.pinned, chat.muted);
-                close = true;
-            }
-            Some("labels") => {
-                self.business.label_picker =
-                    Some(crate::state::LabelPickerTarget::Chat(self.selected_chat));
-            }
-            Some("lockchat") => {
-                self.request_lock_chat(chat.id, !chat.locked);
-                close = true;
-            }
-            Some("mute8h") => {
-                self.apply_mute_for(chat.id, crate::live::MuteChoice::Hours8);
-                close = true;
-            }
-            Some("mute1w") => {
-                self.apply_mute_for(chat.id, crate::live::MuteChoice::Week);
-                close = true;
-            }
-            Some("unread") => {
-                self.mark_chat_unread(chat.id);
+                // Unmute (the only mute row this menu still
+                // carries, for an already-muted chat): through
+                // apply_chat_action, like pin: the flip applies
+                // locally at once and, in live mode, the backend
+                // command follows, so the account's mute state
+                // changes too instead of only this window's. The
+                // detached announcement chat is covered by the
+                // same call's detached fallback (local-only, as
+                // before). Muting itself lives in the info
+                // dock's mute row.
+                self.apply_chat_action(chat.id, chat.archived, chat.pinned, false);
                 close = true;
             }
             Some("clear") => {
-                self.clear_keep_starred = true;
-                self.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
+                self.shell.clear_keep_starred = true;
+                self.shell.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
                     chat_id: chat.id,
                     name: chat.title.clone(),
                 });
                 close = true;
             }
             Some("delete") => {
-                self.ui_confirm = Some(crate::state::UiConfirm::DeleteChat {
+                self.shell.ui_confirm = Some(crate::state::UiConfirm::DeleteChat {
                     chat_id: chat.id,
                     name: chat.title.clone(),
                 });
@@ -461,7 +454,7 @@ impl App {
             _ => {}
         }
         if close {
-            self.header_menu_open = false;
+            self.chatlist.header_menu_open = false;
         }
     }
 
@@ -469,27 +462,28 @@ impl App {
     /// previous (`dir` -1) match, wrapping at both ends, and
     /// lands the stream on it (section 25).
     pub(crate) fn chat_search_step(&mut self, dir: i32) {
-        let count = self.chat_search.matches.len();
+        let count = self.conversation.chat_search.matches.len();
         if count == 0 {
             return;
         }
         let idx = self
+            .conversation
             .chat_search
             .current
-            .and_then(|c| self.chat_search.matches.iter().position(|m| *m == c))
+            .and_then(|c| self.conversation.chat_search.matches.iter().position(|m| *m == c))
             .unwrap_or(0);
         let next = (idx as i32 + dir).rem_euclid(count as i32) as usize;
-        self.chat_search.current = Some(self.chat_search.matches[next]);
-        self.scroll_to_message = self.chat_search.current;
+        self.conversation.chat_search.current = Some(self.conversation.chat_search.matches[next]);
+        self.conversation.scroll_to_message = self.conversation.chat_search.current;
     }
 
     /// Closes the in-chat search session whole: strip, date
     /// popup, current-match wash.
     pub(crate) fn close_chat_search(&mut self) {
-        self.chat_search.open = false;
-        self.chat_search.current = None;
-        self.chat_search.date_open = false;
-        self.chat_search.date_error = false;
+        self.conversation.chat_search.open = false;
+        self.conversation.chat_search.current = None;
+        self.conversation.chat_search.date_open = false;
+        self.conversation.chat_search.date_error = false;
     }
 
     /// The in-chat search strip (section 25): query field,
@@ -502,14 +496,14 @@ impl App {
     pub(crate) fn draw_chat_search_strip(&mut self, ui: &mut egui::Ui, t: Tokens) {
         // A search belongs to one chat: a different open chat
         // starts a fresh session.
-        if self.chat_search.chat_id != self.selected_chat {
-            self.chat_search.chat_id = self.selected_chat;
-            self.chat_search.query.clear();
-            self.chat_search.current = None;
-            self.chat_search.matches.clear();
-            self.chat_search.cache_key = (String::new(), 0, 0, 0, 0);
-            self.chat_search.date_open = false;
-            self.chat_search.date_error = false;
+        if self.conversation.chat_search.chat_id != self.chatlist.selected_chat {
+            self.conversation.chat_search.chat_id = self.chatlist.selected_chat;
+            self.conversation.chat_search.query.clear();
+            self.conversation.chat_search.current = None;
+            self.conversation.chat_search.matches.clear();
+            self.conversation.chat_search.cache_key = (String::new(), 0, 0, 0, 0);
+            self.conversation.chat_search.date_open = false;
+            self.conversation.chat_search.date_error = false;
         }
         // In-chat search and jump-to-date answer over the
         // chat's whole history: page the archive in before the
@@ -517,36 +511,46 @@ impl App {
         // they would silently cover only the retained window.
         // After the first page-in the latch makes
         // this a no-op check.
-        if self.live_mode {
-            self.page_chat_fully(self.selected_chat);
+        if self.session.live_mode {
+            self.page_chat_fully(self.chatlist.selected_chat);
         }
         // Recompute the matches when the query or the
         // conversation moved since the last computation.
         let key = (
-            self.chat_search.query.clone(),
-            self.conversation.len(),
-            self.conversation.first().map_or(0, |m| m.id),
-            self.conversation.last().map_or(0, |m| m.id),
-            chat_search_fold(&self.conversation),
+            self.conversation.chat_search.query.clone(),
+            self.conversation.conversation.len(),
+            self.conversation.conversation.first().map_or(0, |m| m.id),
+            self.conversation.conversation.last().map_or(0, |m| m.id),
+            chat_search_fold(&self.conversation.conversation),
         );
-        if key != self.chat_search.cache_key {
-            let query_changed = key.0 != self.chat_search.cache_key.0;
-            self.chat_search.cache_key = key;
-            self.chat_search.matches = self
+        if key != self.conversation.chat_search.cache_key {
+            let query_changed = key.0 != self.conversation.chat_search.cache_key.0;
+            self.conversation.chat_search.cache_key = key;
+            self.conversation.chat_search.matches = self
+                .conversation
                 .conversation
                 .iter()
-                .filter(|m| core::filter::message_text_matches(m, &self.chat_search.query))
+                .filter(|m| {
+                    core::filter::message_text_matches(m, &self.conversation.chat_search.query)
+                })
                 .map(|m| m.id)
                 .collect();
-            if self.chat_search.query.trim().is_empty() {
-                self.chat_search.current = None;
-            } else if query_changed || self.chat_search.current.is_none() {
-                self.chat_search.current = self.chat_search.matches.last().copied();
+            if self.conversation.chat_search.query.trim().is_empty() {
+                self.conversation.chat_search.current = None;
+            } else if query_changed || self.conversation.chat_search.current.is_none() {
+                self.conversation.chat_search.current =
+                    self.conversation.chat_search.matches.last().copied();
                 if query_changed {
-                    self.scroll_to_message = self.chat_search.current;
+                    self.conversation.scroll_to_message = self.conversation.chat_search.current;
                 }
-            } else if !self.chat_search.matches.contains(&self.chat_search.current.unwrap_or(0)) {
-                self.chat_search.current = self.chat_search.matches.last().copied();
+            } else if !self
+                .conversation
+                .chat_search
+                .matches
+                .contains(&self.conversation.chat_search.current.unwrap_or(0))
+            {
+                self.conversation.chat_search.current =
+                    self.conversation.chat_search.matches.last().copied();
             }
         }
         let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
@@ -561,13 +565,13 @@ impl App {
                     let resp = crate::widgets::text_field(
                         ui,
                         t,
-                        &mut self.chat_search.query,
+                        &mut self.conversation.chat_search.query,
                         &crate::i18n::t("search.in_chat_hint"),
                         200.0,
                     );
-                    if self.chat_search.focus_armed {
+                    if self.conversation.chat_search.focus_armed {
                         resp.request_focus();
-                        self.chat_search.focus_armed = false;
+                        self.conversation.chat_search.focus_armed = false;
                     }
                     if resp.has_focus() {
                         let (enter, shift) =
@@ -577,15 +581,16 @@ impl App {
                         }
                     }
                     ui.add_space(SP_2);
-                    if !self.chat_search.query.trim().is_empty() {
-                        if self.chat_search.matches.is_empty() {
+                    if !self.conversation.chat_search.query.trim().is_empty() {
+                        if self.conversation.chat_search.matches.is_empty() {
                             ui.label(
                                 RichText::new(crate::i18n::t("search.no_results"))
                                     .size(12.0)
                                     .color(rgb(t.text_secondary)),
                             );
-                        } else if let Some(current) = self.chat_search.current {
+                        } else if let Some(current) = self.conversation.chat_search.current {
                             let pos = self
+                                .conversation
                                 .chat_search
                                 .matches
                                 .iter()
@@ -595,7 +600,7 @@ impl App {
                                 crate::i18n::tf("search.position", "current", &pos.to_string())
                                     .replace(
                                         "{total}",
-                                        &self.chat_search.matches.len().to_string(),
+                                        &self.conversation.chat_search.matches.len().to_string(),
                                     );
                             ui.label(RichText::new(label).size(12.0).color(rgb(t.text_secondary)));
                         }
@@ -661,15 +666,15 @@ impl App {
             self.chat_search_step(step);
         }
         if toggle_date {
-            self.chat_search.date_open = !self.chat_search.date_open;
-            self.chat_search.date_error = false;
+            self.conversation.chat_search.date_open = !self.conversation.chat_search.date_open;
+            self.conversation.chat_search.date_error = false;
         }
-        if self.chat_search.date_open {
+        if self.conversation.chat_search.date_open {
             self.draw_chat_search_date_popup(ui, t, frame.response.rect);
         }
         if escape {
-            if self.chat_search.date_open {
-                self.chat_search.date_open = false;
+            if self.conversation.chat_search.date_open {
+                self.conversation.chat_search.date_open = false;
             } else {
                 close = true;
             }
@@ -707,7 +712,7 @@ impl App {
                         let resp = crate::widgets::text_field(
                             ui,
                             t,
-                            &mut self.chat_search.date_text,
+                            &mut self.conversation.chat_search.date_text,
                             "YYYY-MM-DD",
                             130.0,
                         );
@@ -725,7 +730,7 @@ impl App {
                             go = true;
                         }
                     });
-                    if self.chat_search.date_error {
+                    if self.conversation.chat_search.date_error {
                         ui.add_space(SP_1_5);
                         ui.label(
                             RichText::new(crate::i18n::t("search.date_invalid"))
@@ -736,21 +741,24 @@ impl App {
                 });
             });
         if go {
-            match parse_search_date(&self.chat_search.date_text) {
+            match parse_search_date(&self.conversation.chat_search.date_text) {
                 Some((y, m, d)) => {
                     let target = core::filter::civil_day_ordinal(y, m, d);
                     let today = crate::live::local_day(crate::state::now_unix() as i64);
-                    if let Some(idx) =
-                        core::filter::jump_to_date_index(&self.conversation, target, today)
-                    {
-                        self.scroll_to_message = Some(self.conversation[idx].id);
-                        self.chat_search.current = None;
+                    if let Some(idx) = core::filter::jump_to_date_index(
+                        &self.conversation.conversation,
+                        target,
+                        today,
+                    ) {
+                        self.conversation.scroll_to_message =
+                            Some(self.conversation.conversation[idx].id);
+                        self.conversation.chat_search.current = None;
                     }
-                    self.chat_search.date_open = false;
-                    self.chat_search.date_error = false;
+                    self.conversation.chat_search.date_open = false;
+                    self.conversation.chat_search.date_error = false;
                 }
                 None => {
-                    self.chat_search.date_error = true;
+                    self.conversation.chat_search.date_error = true;
                 }
             }
         }
@@ -761,17 +769,11 @@ impl App {
         // the chat list.
         self.apply_verified_badges();
         let t = self.tokens();
-        // Ctrl+F (Command+F on macOS, the house shortcut
-        // modifier) opens the in-chat search strip (section 25).
-        if root.ctx().input(|i| i.modifiers.command && i.key_pressed(egui::Key::F)) {
-            self.chat_search.open = true;
-            self.chat_search.focus_armed = true;
-        }
         // The demo photo texture is built only when this view can
         // actually show it: when the open conversation contains a
         // photo or video message.
         if self.media.photo_texture.is_none()
-            && self.conversation.iter().any(|m| {
+            && self.conversation.conversation.iter().any(|m| {
                 matches!(
                     m.kind,
                     core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
@@ -790,46 +792,39 @@ impl App {
         // cannot desync when the stack changes shape; the
         // measurement is stored where the composer is drawn,
         // further down.
-        let clearance = composer_clearance(self.composer.stack_h);
+        let clearance = composer_clearance(self.conversation.composer.stack_h);
         let mut pending_actions: Vec<BubbleAction> = Vec::new();
         let chat = self.selected().clone();
         // Motion: a short fade covers the switch between chats.
-        if self.anim.chat_fade_pending {
-            self.anim.chat_fade_pending = false;
-            self.anim.chat_fade = Some(self.fresh_anim(crate::motion::dur::SWITCH, root.ctx()));
+        if self.shell.anim.chat_fade_pending {
+            self.shell.anim.chat_fade_pending = false;
+            self.shell.anim.chat_fade =
+                Some(self.fresh_anim(crate::motion::dur::SWITCH, root.ctx()));
         }
-        let switch_p = crate::motion::Anim::drive(&mut self.anim.chat_fade, root.ctx(), now);
+        let switch_p = crate::motion::Anim::drive(&mut self.shell.anim.chat_fade, root.ctx(), now);
         // Read-by-action engagement detected during this draw
         // (scroll to the newest messages, composer use, a sent
         // reply). Flushed after the panel; see live.rs.
         let mut engaged = false;
-        // The chat info dock: a right panel that takes layout
-        // space from the conversation column (Telegram-style)
-        // instead of floating over it as a popup. Its width
+        // The chat info dock: a right panel beside the
+        // conversation column (Telegram-style). Its width
         // glides on the house slide duration; while it closes,
         // the body still renders into the shrinking panel but
         // its intents are discarded. The scalar runs every frame
-        // so the width state exists before the first open. The
-        // width caps at 360 px and at just over half the zone
-        // beside the chat list, so at the minimum window size
-        // the conversation column keeps a usable share instead
-        // of being squeezed to a sliver.
-        let dock_target = if self.profile_open {
-            if self.single_pane {
-                // Single-pane: the dock is the only thing on
-                // screen, so it takes the whole content width
-                // instead of squeezing the conversation beside it.
-                root.available_rect_before_wrap().width()
-            } else {
-                (root.available_rect_before_wrap().width() * 0.55).min(360.0)
-            }
-        } else {
-            0.0
-        };
-        let dock_secs = (self.motion.duration(crate::motion::dur::SLIDE) / 1000.0) as f32;
+        // so the width state exists before the first open. At
+        // narrow widths the dock overlays the conversation
+        // instead of taking layout space (see dock_overlay).
+        let zone_rect = root.available_rect_before_wrap();
+        let (dock_overlay, dock_target) = dock_overlay::dock_layout(
+            zone_rect.width(),
+            self.shell.single_pane,
+            self.panels.profile_open,
+        );
+        self.panels.profile_dock_overlay = dock_overlay;
+        let dock_secs = (self.settings.motion.duration(crate::motion::dur::SLIDE) / 1000.0) as f32;
         let dock_w = crate::anim::scalar(root, "profile_dock_w", dock_target, dock_secs);
-        if dock_w > 0.5 {
-            let dock_exiting = !self.profile_open;
+        let dock_exiting = !self.panels.profile_open;
+        if dock_w > 0.5 && !dock_overlay {
             let panel = egui::Panel::right("profile_dock")
                 .exact_size(dock_w)
                 .resizable(false)
@@ -877,8 +872,8 @@ impl App {
                             // chat was entered through a community
                             // home: that one leads back to the
                             // home, whose own back reaches the list.
-                            if self.single_pane
-                                && self.community_origin.is_none()
+                            if self.shell.single_pane
+                                && self.panels.community_origin.is_none()
                                 && crate::widgets::icon_button(
                                     ui,
                                     t,
@@ -889,14 +884,14 @@ impl App {
                                 )
                                 .clicked()
                             {
-                                self.conversation_open = false;
+                                self.shell.conversation_open = false;
                             }
                             // Entered through a community home:
                             // a way back to it, offered while the
                             // open chat still belongs to that
                             // community (a chat picked from the
                             // list clears the origin instead).
-                            if let Some(origin) = self.community_origin {
+                            if let Some(origin) = self.panels.community_origin {
                                 let belongs =
                                     self.communities().iter().find(|c| c.id == origin).is_some_and(
                                         |c| {
@@ -916,8 +911,8 @@ impl App {
                                     )
                                     .clicked()
                                 {
-                                    self.open_community = Some(origin);
-                                    self.community_origin = None;
+                                    self.panels.open_community = Some(origin);
+                                    self.panels.community_origin = None;
                                 }
                             }
                             let header_photo = self.chat_avatar_photo(ui.ctx(), &chat);
@@ -928,7 +923,7 @@ impl App {
                                 if chat.kind == core::model::ChatKind::Channel {
                                     self.open_channel_info(chat.id);
                                 } else {
-                                    self.profile_open = true;
+                                    self.panels.profile_open = true;
                                 }
                             }
                             ui.vertical(|ui| {
@@ -972,7 +967,7 @@ impl App {
                                         if chat.kind == core::model::ChatKind::Channel {
                                             self.open_channel_info(chat.id);
                                         } else {
-                                            self.profile_open = true;
+                                            self.panels.profile_open = true;
                                         }
                                     }
                                     if chat.verified {
@@ -998,10 +993,11 @@ impl App {
                                     }
                                 });
                                 let typing_now = self
+                                    .session
                                     .live_typing
                                     .get(&chat.id)
                                     .is_some_and(|at| at.elapsed().as_secs() < 6);
-                                if typing_now && self.live.is_some() {
+                                if typing_now && self.session.live.is_some() {
                                     // Animated typing state: the
                                     // label (without its static
                                     // ellipsis) plus three bouncing
@@ -1056,7 +1052,8 @@ impl App {
                                 )
                                 .clicked()
                                 {
-                                    self.header_menu_open = !self.header_menu_open;
+                                    self.chatlist.header_menu_open =
+                                        !self.chatlist.header_menu_open;
                                 }
                                 // Channels cannot be called:
                                 // the call action is not
@@ -1084,8 +1081,8 @@ impl App {
                                 )
                                 .clicked()
                                 {
-                                    self.chat_search.open = true;
-                                    self.chat_search.focus_armed = true;
+                                    self.conversation.chat_search.open = true;
+                                    self.conversation.chat_search.focus_armed = true;
                                 }
                             });
                         });
@@ -1098,7 +1095,7 @@ impl App {
 
                 // The in-chat search strip (section 25), under
                 // the header while a search session is open.
-                if self.chat_search.open {
+                if self.conversation.chat_search.open {
                     self.draw_chat_search_strip(ui, t);
                 }
 
@@ -1108,7 +1105,9 @@ impl App {
                 // (WhatsApp keeps blocked chats in the list and
                 // openable); the strip just stops it presenting
                 // as a normal conversation.
-                if chat.kind == core::model::ChatKind::Dm && self.blocked_chats.contains(&chat.id) {
+                if chat.kind == core::model::ChatKind::Dm
+                    && self.session.blocked_chats.contains(&chat.id)
+                {
                     let mut unblock = false;
                     egui::Frame::new()
                         .fill(rgb(t.bg_panel_alt))
@@ -1185,12 +1184,18 @@ impl App {
         // receipts for the open chat go out now and its badge
         // clears. Nothing here runs on passive arrival in an
         // unfocused window or on selection without presentation.
-        if engaged && self.live_mode && self.note_read_engagement() > 0 {
+        if engaged && self.session.live_mode && self.note_read_engagement() > 0 {
             // The local-read zero persists through the same
             // store write the server read path uses: a memory
             // only zero resurrects from the archive on restart.
-            let chat_id = self.selected_chat;
+            let chat_id = self.chatlist.selected_chat;
             self.apply_chat_read_changed(chat_id, true, 0);
+        }
+        // The overlay dock (see dock_overlay): drawn over
+        // the central panel the conversation just rendered
+        // into, at the zone's right edge.
+        if dock_overlay && dock_w > 0.5 {
+            dock_overlay::paint_overlay_dock(self, root, t, zone_rect, dock_w, dock_exiting);
         }
         self.draw_conversation_popups(root.ctx());
         self.draw_header_menu(root.ctx());
@@ -1211,8 +1216,8 @@ impl App {
     /// fetched), and out of the manifest's message count.
     pub(crate) fn exportable_conversation(&self) -> Vec<core::model::Message> {
         let empty = std::collections::HashSet::new();
-        let view_once_ids = self.live.as_ref().map_or(&empty, |s| &s.view_once_ids);
-        exportable_messages(&self.conversation, view_once_ids)
+        let view_once_ids = self.session.live.as_ref().map_or(&empty, |s| &s.view_once_ids);
+        exportable_messages(&self.conversation.conversation, view_once_ids)
     }
 
     /// Export Chat feature action: renders the open conversation to
@@ -1223,8 +1228,9 @@ impl App {
     /// never-before-used name via a temp file plus rename, so a
     /// crash mid-write cannot leave a truncated export behind.
     pub(crate) fn export_current_chat(&mut self) {
-        if self.export_rx.is_some() {
-            self.notice = Some(Notice::info(crate::i18n::t("export.already_running").to_owned()));
+        if self.session.export_rx.is_some() {
+            self.shell.notice =
+                Some(Notice::info(crate::i18n::t("export.already_running").to_owned()));
             return;
         }
         let chat = self.selected().clone();
@@ -1232,7 +1238,7 @@ impl App {
         // mirror's retained window: page the archive in first.
         // In demo mode there is no archive and the
         // working copy is already the whole chat.
-        if self.live_mode {
+        if self.session.live_mode {
             self.page_chat_fully(chat.id);
         }
         let conversation = self.exportable_conversation();
@@ -1246,19 +1252,20 @@ impl App {
         let base = export_chat::export_filename(&chat);
         let (tx, rx) = std::sync::mpsc::channel();
         let spawned =
-            std::thread::Builder::new().name("whatshaven-export".to_owned()).spawn(move || {
+            std::thread::Builder::new().name("whatsheaven-export".to_owned()).spawn(move || {
                 let result = write_export_file(&dir, &base, &markdown);
                 let _ = tx.send(result);
             });
         match spawned {
             Ok(_) => {
-                self.export_rx = Some(rx);
+                self.session.export_rx = Some(rx);
                 // The write runs on its worker; until its result
                 // lands in the poll, the export reads as in
                 // flight instead of as silence.
-                self.notice = Some(Notice::busy(crate::i18n::t("export.exporting").to_owned()));
+                self.shell.notice =
+                    Some(Notice::busy(crate::i18n::t("export.exporting").to_owned()));
             }
-            Err(e) => self.notice = Some(Notice::error(format!("Export failed: {e}"))),
+            Err(e) => self.shell.notice = Some(Notice::error(format!("Export failed: {e}"))),
         }
     }
 
@@ -1273,15 +1280,18 @@ impl App {
     /// attachments alike, exactly as the Markdown export
     /// excludes it.
     pub(crate) fn export_current_chat_zip(&mut self) {
-        if self.export_rx.is_some() || self.zip_export_rx.is_some() || self.zip_gather.is_some() {
-            self.notice = Some(Notice::info("An export is already in progress.".to_owned()));
+        if self.session.export_rx.is_some()
+            || self.session.zip_export_rx.is_some()
+            || self.session.zip_gather.is_some()
+        {
+            self.shell.notice = Some(Notice::info("An export is already in progress.".to_owned()));
             return;
         }
         let chat = self.selected().clone();
         // Same whole-history rule as the Markdown export:
         // the transcript and the manifest's message
         // count describe the archive, not the retained window.
-        if self.live_mode {
+        if self.session.live_mode {
             self.page_chat_fully(chat.id);
         }
         let conversation = self.exportable_conversation();
@@ -1344,9 +1354,9 @@ impl App {
             waiting: None,
             wait_started: 0.0,
         };
-        self.notice = Some(Notice::busy("Exporting chat with media…".to_owned()));
-        if self.live_mode {
-            self.zip_gather = Some(gather);
+        self.shell.notice = Some(Notice::busy("Exporting chat with media…".to_owned()));
+        if self.session.live_mode {
+            self.session.zip_gather = Some(gather);
         } else {
             // Demo mode has no backend and no media bytes: the
             // export completes at once with an honest manifest.
@@ -1377,7 +1387,7 @@ fn exportable_messages(
 }
 
 /// Picks a fresh export path for `base` (e.g.
-/// "whatshaven-chat-foo.md") inside `dir`: the name gains a
+/// "whatsheaven-chat-foo.md") inside `dir`: the name gains a
 /// Unix-timestamp suffix, and if that file already exists (two
 /// exports of the same chat within one second) a counter is
 /// appended until the name is free. An earlier export is never
@@ -1704,29 +1714,29 @@ mod tests {
     fn export_paths_are_timestamped_and_never_reused() {
         // A second export of the same chat
         // must not overwrite the first.
-        let dir = export_test_dir("whatshaven-export-path-test");
+        let dir = export_test_dir("whatsheaven-export-path-test");
         std::fs::create_dir_all(&dir).unwrap();
-        let first = unique_export_path(&dir, "whatshaven-chat-foo.md", 1_700_000_000);
+        let first = unique_export_path(&dir, "whatsheaven-chat-foo.md", 1_700_000_000);
         assert_eq!(
             first.file_name().unwrap().to_string_lossy(),
-            "whatshaven-chat-foo-1700000000.md"
+            "whatsheaven-chat-foo-1700000000.md"
         );
         // The name is only taken once the file exists; a second
         // export within the same second must move on to a
         // counter suffix instead of reusing it.
         std::fs::write(&first, "one").unwrap();
-        let second = unique_export_path(&dir, "whatshaven-chat-foo.md", 1_700_000_000);
+        let second = unique_export_path(&dir, "whatsheaven-chat-foo.md", 1_700_000_000);
         assert_eq!(
             second.file_name().unwrap().to_string_lossy(),
-            "whatshaven-chat-foo-1700000000-2.md"
+            "whatsheaven-chat-foo-1700000000-2.md"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn write_export_file_lands_the_full_markdown() {
-        let dir = export_test_dir("whatshaven-export-write-test");
-        let path = write_export_file(&dir, "whatshaven-chat-foo.md", "# Chat\nhello").unwrap();
+        let dir = export_test_dir("whatsheaven-export-write-test");
+        let path = write_export_file(&dir, "whatsheaven-chat-foo.md", "# Chat\nhello").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "# Chat\nhello");
         // The temp file was renamed into place, not left behind.
         let leftovers: Vec<_> = std::fs::read_dir(&dir)

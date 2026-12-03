@@ -21,10 +21,19 @@ use session::run_async;
 mod business;
 mod calls;
 mod channels;
+mod community;
+mod contact_ops;
 mod groups;
+mod heal_titles;
+mod history_page;
+mod privacy;
 mod profile;
+mod reupload;
 mod send;
+mod send_queue;
 mod session;
+mod session_helpers;
+mod status_privacy;
 mod translate;
 mod util;
 
@@ -51,7 +60,7 @@ impl Backend for WhatsappBackend {
         let runtime = match tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
-            .thread_name("whatshaven-whatsapp")
+            .thread_name("whatsheaven-whatsapp")
             .build()
         {
             Ok(rt) => rt,

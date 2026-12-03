@@ -1,6 +1,6 @@
 //! In-app version check and one-click self-update.
 //!
-//! The app asks GitHub for the latest WhatsHaven release, compares it
+//! The app asks GitHub for the latest WhatsHeaven release, compares it
 //! with its own version, and, only when the user clicks, downloads
 //! the binary for this platform, verifies it against the release's
 //! published checksums, and swaps it in place of the running binary.
@@ -68,7 +68,7 @@ pub(crate) fn install_location() -> (PathBuf, InstallKind) {
         .map(PathBuf::from)
         .filter(|p| !p.as_os_str().is_empty() && p.is_file() && is_own_appimage(p))
         .or_else(|| std::env::current_exe().ok())
-        .unwrap_or_else(|| PathBuf::from("whatshaven"));
+        .unwrap_or_else(|| PathBuf::from("whatsheaven"));
     let kind = core::update::classify_install_path(&path);
     (path, kind)
 }
@@ -177,7 +177,7 @@ impl From<UpdateError> for UpdateFailure {
             ),
             UpdateError::UntrustedAssetUrl => Self::new(
                 UpdateErrorKind::UntrustedAssetUrl,
-                "That release points at a download address WhatsHaven does not trust, \
+                "That release points at a download address WhatsHeaven does not trust, \
                  so nothing was downloaded.",
             ),
             UpdateError::ChecksumMismatch { .. } => Self::new(
@@ -258,7 +258,7 @@ fn http_agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .https_only(true)
-        .user_agent(concat!("whatshaven/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("whatsheaven/", env!("CARGO_PKG_VERSION")))
         .build()
         .new_agent()
 }
@@ -273,7 +273,7 @@ impl App {
     /// True when the Settings list should show the update dot on
     /// the About row.
     pub(crate) fn update_available(&self) -> bool {
-        matches!(self.update.phase, UpdatePhase::Available | UpdatePhase::Ready)
+        matches!(self.services.update.phase, UpdatePhase::Available | UpdatePhase::Ready)
     }
 
     /// Records a successful version check: the
@@ -282,7 +282,7 @@ impl App {
     /// manual) does not suppress the next auto-check for 24
     /// hours.
     fn note_update_check_completed(&mut self) {
-        self.update.last_check = now_unix();
+        self.services.update.last_check = now_unix();
         self.persist_settings();
     }
 
@@ -291,15 +291,15 @@ impl App {
     /// to idle, nobody needs an error for a check they never asked
     /// for.
     pub(crate) fn start_update_check(&mut self, ctx: &egui::Context, manual: bool) {
-        if self.update.rx.is_some() {
+        if self.services.update.rx.is_some() {
             return;
         }
-        self.update.phase = UpdatePhase::Checking;
-        self.update.manual = manual;
+        self.services.update.phase = UpdatePhase::Checking;
+        self.services.update.manual = manual;
         let (tx, rx) = std::sync::mpsc::channel::<UpdateMsg>();
         let ctx = ctx.clone();
         std::thread::Builder::new()
-            .name("whatshaven-update-check".to_owned())
+            .name("whatsheaven-update-check".to_owned())
             .spawn(move || {
                 let agent = http_agent(Duration::from_secs(30));
                 let result = agent
@@ -316,7 +316,7 @@ impl App {
                 ctx.request_repaint();
             })
             .ok();
-        self.update.rx = Some(rx);
+        self.services.update.rx = Some(rx);
     }
 
     /// Downloads the release binary for this platform, verifies it
@@ -325,56 +325,60 @@ impl App {
     /// install; the thread re-checks the install kind itself so a
     /// system package can never be overwritten by accident.
     pub(crate) fn start_update_download(&mut self, ctx: &egui::Context) {
-        if self.update.rx.is_some() {
+        if self.services.update.rx.is_some() {
             return;
         }
-        let Some(release) = self.update.release.clone() else {
+        let Some(release) = self.services.update.release.clone() else {
             return;
         };
         let Some(asset) = release.asset_for(std::env::consts::OS, std::env::consts::ARCH).cloned()
         else {
-            self.update.phase =
+            self.services.update.phase =
                 UpdatePhase::Failed(UpdateFailure::from(UpdateError::NoAssetForPlatform));
             return;
         };
         let Some(sums_asset) = release.asset(core::update::SHA256SUMS_ASSET).cloned() else {
-            self.update.phase = UpdatePhase::Failed(UpdateFailure::new(
+            self.services.update.phase = UpdatePhase::Failed(UpdateFailure::new(
                 UpdateErrorKind::BadChecksumFile,
                 "That release has no checksum file, so the download cannot be verified.",
             ));
             return;
         };
         let Some(sig_asset) = release.asset(core::update::SHA256SUMS_SIG_ASSET).cloned() else {
-            self.update.phase = UpdatePhase::Failed(UpdateFailure::new(
+            self.services.update.phase = UpdatePhase::Failed(UpdateFailure::new(
                 UpdateErrorKind::SignatureInvalid,
                 "That release is not signed, so the update cannot be trusted.",
             ));
             return;
         };
-        self.update.phase = UpdatePhase::Downloading;
+        self.services.update.phase = UpdatePhase::Downloading;
         let (tx, rx) = std::sync::mpsc::channel::<UpdateMsg>();
         let ctx = ctx.clone();
         std::thread::Builder::new()
-            .name("whatshaven-update-download".to_owned())
+            .name("whatsheaven-update-download".to_owned())
             .spawn(move || {
                 let result = download_verify_swap(&asset, &sums_asset, &sig_asset);
                 let _ = tx.send(UpdateMsg::Downloaded(result));
                 ctx.request_repaint();
             })
             .ok();
-        self.update.rx = Some(rx);
+        self.services.update.rx = Some(rx);
     }
 
     /// Per-frame updater housekeeping: the once-a-day silent check
     /// on startup, and draining worker results.
     pub(crate) fn poll_update(&mut self, ctx: &egui::Context) {
-        if !self.update.startup_done {
-            self.update.startup_done = true;
-            if auto_check_due(self.update.auto_check, self.update.last_check, now_unix()) {
+        if !self.services.update.startup_done {
+            self.services.update.startup_done = true;
+            if auto_check_due(
+                self.services.update.auto_check,
+                self.services.update.last_check,
+                now_unix(),
+            ) {
                 self.start_update_check(ctx, false);
             }
         }
-        let Some(rx) = &self.update.rx else {
+        let Some(rx) = &self.services.update.rx else {
             return;
         };
         let msg = match rx.try_recv() {
@@ -385,23 +389,23 @@ impl App {
                 // failure, panic) must never strand the UI. Any
                 // non-terminal phase becomes a failure the user can
                 // retry, except a silent check, which just resets.
-                self.update.rx = None;
-                match self.update.phase {
+                self.services.update.rx = None;
+                match self.services.update.phase {
                     UpdatePhase::Checking => {
                         // A dead worker is a failed check: no
                         // stamp, so the next auto-check
                         // is not suppressed for a day.
-                        if self.update.manual {
-                            self.update.phase = UpdatePhase::Failed(UpdateFailure::new(
+                        if self.services.update.manual {
+                            self.services.update.phase = UpdatePhase::Failed(UpdateFailure::new(
                                 UpdateErrorKind::WorkerStopped,
                                 "The update check stopped unexpectedly. Please try again.",
                             ));
                         } else {
-                            self.update.phase = UpdatePhase::Idle;
+                            self.services.update.phase = UpdatePhase::Idle;
                         }
                     }
                     UpdatePhase::Downloading => {
-                        self.update.phase = UpdatePhase::Failed(UpdateFailure::new(
+                        self.services.update.phase = UpdatePhase::Failed(UpdateFailure::new(
                             UpdateErrorKind::WorkerStopped,
                             "The update download stopped unexpectedly. Please try again.",
                         ));
@@ -411,7 +415,7 @@ impl App {
                 return;
             }
         };
-        self.update.rx = None;
+        self.services.update.rx = None;
         match msg {
             UpdateMsg::Checked(result) => {
                 // Stamp on success only, so a
@@ -426,28 +430,28 @@ impl App {
                         // the comparison: nothing is
                         // offered on a guess.
                         if current_version().is_some_and(|v| release.version.is_newer_than(&v)) {
-                            self.update.release = Some(release);
-                            self.update.phase = UpdatePhase::Available;
+                            self.services.update.release = Some(release);
+                            self.services.update.phase = UpdatePhase::Available;
                         } else {
-                            self.update.release = None;
-                            self.update.phase = UpdatePhase::UpToDate;
+                            self.services.update.release = None;
+                            self.services.update.phase = UpdatePhase::UpToDate;
                         }
                     }
                     Err(e) => {
-                        if self.update.manual {
-                            self.update.phase = UpdatePhase::Failed(e);
+                        if self.services.update.manual {
+                            self.services.update.phase = UpdatePhase::Failed(e);
                         } else {
-                            self.update.phase = UpdatePhase::Idle;
+                            self.services.update.phase = UpdatePhase::Idle;
                         }
                     }
                 }
             }
             UpdateMsg::Downloaded(Ok(path)) => {
-                self.update.target = Some(path);
-                self.update.phase = UpdatePhase::Ready;
+                self.services.update.target = Some(path);
+                self.services.update.phase = UpdatePhase::Ready;
             }
             UpdateMsg::Downloaded(Err(e)) => {
-                self.update.phase = UpdatePhase::Failed(e);
+                self.services.update.phase = UpdatePhase::Failed(e);
             }
         }
     }
@@ -457,15 +461,15 @@ impl App {
     /// so; the update itself is already in place for the next
     /// manual start.
     pub(crate) fn restart_into_update(&mut self) {
-        let Some(target) = self.update.target.clone() else {
+        let Some(target) = self.services.update.target.clone() else {
             return;
         };
         match std::process::Command::new(&target).spawn() {
             Ok(_) => std::process::exit(0),
             Err(_) => {
-                self.notice = Some(Notice::error(
+                self.shell.notice = Some(Notice::error(
                     "The update is installed, but the new copy could not be started. \
-                     Please reopen WhatsHaven yourself."
+                     Please reopen WhatsHeaven yourself."
                         .to_owned(),
                 ));
             }
@@ -645,7 +649,7 @@ fn download_verify_swap(
     std::fs::create_dir_all(&dir).map_err(|_| {
         UpdateFailure::new(
             UpdateErrorKind::Io,
-            "WhatsHaven could not create its updates folder, so nothing was changed.",
+            "WhatsHeaven could not create its updates folder, so nothing was changed.",
         )
     })?;
     let part_path = dir.join(format!("{}.part", asset.name));
@@ -683,7 +687,7 @@ fn download_verify_swap(
 mod tests {
     #[test]
     fn appimage_identity_needs_the_marker_or_the_running_file() {
-        let dir = std::env::temp_dir().join(format!("whatshaven-p152-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("whatsheaven-p152-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         // A plain ELF without the AppImage marker: not a target.
         let plain = dir.join("other-program");
@@ -692,7 +696,7 @@ mod tests {
         std::fs::write(&plain, &bytes).unwrap();
         assert!(!is_own_appimage(&plain));
         // An ELF with the type-2 marker at offset 8: a target.
-        let image = dir.join("Whatshaven.AppImage");
+        let image = dir.join("Whatsheaven.AppImage");
         let mut bytes = vec![0x7f, b'E', b'L', b'F', 2, 1, 1, 0];
         bytes.extend_from_slice(&[0x41, 0x49, 0x02]);
         bytes.extend_from_slice(&[0u8; 5]);

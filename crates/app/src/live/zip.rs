@@ -123,7 +123,7 @@ impl crate::state::App {
     /// the kind expected. Late or foreign answers change
     /// nothing.
     pub(super) fn zip_settle(&mut self, msg_id: u64, kind: Option<ZipKind>, state: ZipItemState) {
-        let Some(gather) = &mut self.zip_gather else { return };
+        let Some(gather) = &mut self.session.zip_gather else { return };
         if gather.waiting != Some(msg_id) {
             return;
         }
@@ -149,7 +149,7 @@ impl crate::state::App {
         // The watchdog: a fetch that never answers must not
         // stall the export forever. Twenty seconds is far
         // beyond any of these rails' honest latency.
-        if let Some(gather) = &mut self.zip_gather {
+        if let Some(gather) = &mut self.session.zip_gather {
             if gather.waiting.is_some() && now - gather.wait_started > 20.0 {
                 let stuck = gather.waiting.take().unwrap_or(0);
                 if let Some(item) = gather.items.iter_mut().find(|i| i.msg_id == stuck) {
@@ -158,7 +158,7 @@ impl crate::state::App {
             }
         }
         loop {
-            let Some(gather) = &self.zip_gather else { return };
+            let Some(gather) = &self.session.zip_gather else { return };
             if gather.waiting.is_some() {
                 return;
             }
@@ -166,13 +166,13 @@ impl crate::state::App {
             else {
                 // Every item has settled: the collection is
                 // complete and the writer takes over.
-                let gather = self.zip_gather.take().unwrap();
+                let gather = self.session.zip_gather.take().unwrap();
                 self.finish_zip_export(gather);
                 return;
             };
             let (chat_id, msg_id, kind) = (gather.chat_id, item.msg_id, item.kind);
             if self.zip_issue_fetch(chat_id, msg_id, kind) {
-                if let Some(gather) = &mut self.zip_gather {
+                if let Some(gather) = &mut self.session.zip_gather {
                     gather.waiting = Some(msg_id);
                     gather.wait_started = now;
                 }
@@ -181,7 +181,7 @@ impl crate::state::App {
             // The fetch never left (no session, no protocol
             // id, or a dead command channel): the item settles
             // as missing and the loop moves to the next one.
-            if let Some(gather) = &mut self.zip_gather {
+            if let Some(gather) = &mut self.session.zip_gather {
                 if let Some(item) = gather.items.iter_mut().find(|i| i.msg_id == msg_id) {
                     item.state = ZipItemState::Missing("not available in this session".to_owned());
                 }
@@ -195,10 +195,10 @@ impl crate::state::App {
     /// fetchable for the export as it is for the screen).
     /// Returns whether the command was sent.
     pub(super) fn zip_issue_fetch(&mut self, chat_id: u64, msg_id: u64, kind: ZipKind) -> bool {
-        let Some(protocol_id) = self.protocol_ids.get(&msg_id).cloned() else {
+        let Some(protocol_id) = self.session.protocol_ids.get(&msg_id).cloned() else {
             return false;
         };
-        let Some(session) = &self.live else { return false };
+        let Some(session) = &self.session.live else { return false };
         let Some(chat_jid) = session.jids.get(&chat_id).cloned() else {
             return false;
         };
@@ -244,17 +244,19 @@ impl crate::state::App {
         let dir = backend::data_dir().join("exports");
         let base = gather.file_base.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let spawned =
-            std::thread::Builder::new().name("whatshaven-export-zip".to_owned()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("whatsheaven-export-zip".to_owned()).spawn(
+            move || {
                 let result = crate::conversation::write_zip_export(&dir, &base, &gather);
                 let _ = tx.send(result);
-            });
+            },
+        );
         match spawned {
             Ok(_) => {
-                self.zip_export_rx = Some(rx);
+                self.session.zip_export_rx = Some(rx);
             }
             Err(e) => {
-                self.notice = Some(crate::state::Notice::error(format!("Export failed: {e}")));
+                self.shell.notice =
+                    Some(crate::state::Notice::error(format!("Export failed: {e}")));
             }
         }
     }

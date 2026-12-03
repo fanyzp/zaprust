@@ -28,7 +28,7 @@ impl App {
         // the messages sit directly on it. The doodle field,
         // when the Appearance setting is on, paints over the
         // fill and under the messages, fixed while they scroll.
-        if self.chat_doodle {
+        if self.settings.chat_doodle {
             crate::doodle::paint(ui.painter(), full_rect, rgb(t.doodle));
         }
         let col_margin = side_margin(full_rect.width());
@@ -46,12 +46,12 @@ impl App {
         // into this frame's highlight ranges; the registry
         // then restarts empty for this frame's paints. A chat
         // switch clears the selection itself.
-        if self.selection_chat != Some(chat.id) {
-            if self.selection_chat.is_some() {
-                self.text_selection = None;
-                self.selection_drag = false;
+        if self.conversation.selection_chat != Some(chat.id) {
+            if self.conversation.selection_chat.is_some() {
+                self.conversation.text_selection = None;
+                self.conversation.selection_drag = false;
             }
-            self.selection_chat = Some(chat.id);
+            self.conversation.selection_chat = Some(chat.id);
         }
         {
             let ctx = ui.ctx().clone();
@@ -62,8 +62,10 @@ impl App {
                     )
                 })
                 .unwrap_or_default();
-            let highlights =
-                crate::conversation::selection::highlight_map(&previous, self.text_selection);
+            let highlights = crate::conversation::selection::highlight_map(
+                &previous,
+                self.conversation.text_selection,
+            );
             ctx.data_mut(|d| {
                 d.insert_temp(crate::conversation::selection::highlights_id(), highlights);
                 d.insert_temp(
@@ -75,23 +77,23 @@ impl App {
         // Windowing state belongs to one chat: a switch drops
         // the heights and the anchor (they re-measure within
         // the first windowful of the new chat).
-        if self.stream_anchor_chat != chat.id {
-            self.stream_anchor_chat = chat.id;
-            self.stream_heights.clear();
-            self.stream_anchor = None;
-            self.stream_anchor_offset = 0.0;
-            self.stream_last_offset = 0.0;
-            self.stream_last_viewport = 0.0;
-            self.stream_was_bottom = true;
+        if self.conversation.stream_anchor_chat != chat.id {
+            self.conversation.stream_anchor_chat = chat.id;
+            self.conversation.stream_heights.clear();
+            self.conversation.stream_anchor = None;
+            self.conversation.stream_anchor_offset = 0.0;
+            self.conversation.stream_last_offset = 0.0;
+            self.conversation.stream_last_viewport = 0.0;
+            self.conversation.stream_was_bottom = true;
         }
         // QA hook (--scroll-to N): locate the Nth message of
         // the conversation once, through the same one-shot
         // locate the search jump uses.
-        if let Some(n) = self.qa_scroll_to {
-            if self.scroll_to_message.is_none() {
-                if let Some(msg) = self.conversation.get(n.saturating_sub(1)) {
-                    self.scroll_to_message = Some(msg.id);
-                    self.qa_scroll_to = None;
+        if let Some(n) = self.chatlist.qa_scroll_to {
+            if self.conversation.scroll_to_message.is_none() {
+                if let Some(msg) = self.conversation.conversation.get(n.saturating_sub(1)) {
+                    self.conversation.scroll_to_message = Some(msg.id);
+                    self.chatlist.qa_scroll_to = None;
                 }
             }
         }
@@ -103,14 +105,14 @@ impl App {
         // archive does not hold either leaves the conversation
         // extended and the locate a no-op, as a missing target
         // was before paging existed.
-        if self.live_mode {
-            if let Some(target) = self.scroll_to_message {
-                if !self.conversation.iter().any(|m| m.id == target) {
+        if self.session.live_mode {
+            if let Some(target) = self.conversation.scroll_to_message {
+                if !self.conversation.conversation.iter().any(|m| m.id == target) {
                     self.page_chat_fully(chat.id);
                 }
             }
         }
-        let locate_pending = self.scroll_to_message.is_some();
+        let locate_pending = self.conversation.scroll_to_message.is_some();
         // Whether the user's hand is on the stream this frame:
         // the window force and the anchor-fix
         // restore are bookkeeping corrections, and a correction
@@ -144,9 +146,9 @@ impl App {
         let scroll_out = crate::widgets::show_scroll_area(
             &mut child,
             "conversation_stream",
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .stick_to_bottom(!self.qa_scroll_top && self.scroll_to_message.is_none()),
+            egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(
+                !self.chatlist.qa_scroll_top && self.conversation.scroll_to_message.is_none(),
+            ),
             |ui| {
                 // The content's top edge in frame coordinates:
                 // the windowing math below converts between
@@ -161,7 +163,7 @@ impl App {
                 // signal: a fetch with no row would be
                 // a silent wait, a row with no fetch behind it
                 // a fake, and both are violations.
-                if self.live.as_ref().is_some_and(|s| {
+                if self.session.live.as_ref().is_some_and(|s| {
                     s.history.get(&chat.id) == Some(&crate::live::HistoryFetch::Fetching)
                 }) {
                     crate::widgets::loading_row(
@@ -176,13 +178,13 @@ impl App {
                 // the encryption notice (below, the loop
                 // paints it under the first day chip when
                 // there are messages).
-                if self.conversation.is_empty() {
+                if self.conversation.conversation.is_empty() {
                     encryption_notice(ui, t);
                     ui.add_space(SP_2);
                 }
                 let mut actions: Vec<BubbleAction> = Vec::new();
                 crate::anim::begin_message_stream(ui, chat.id);
-                let total = self.conversation.len();
+                let total = self.conversation.conversation.len();
                 // Separators are derived from the message
                 // data, not hardcoded: a day chip wherever
                 // the day label changes, and the unread
@@ -192,14 +194,14 @@ impl App {
                 // read-by-action flush clearing the badge
                 // as the user engages cannot move or
                 // remove it mid-view.
-                let divider = self.unread_divider;
+                let divider = self.conversation.unread_divider;
                 // Whether sender identity keys resolve through
                 // the live sender directory (see `sender_key`).
                 // The key closure itself is defined after the
                 // pre-pass build below, so its borrow of the
                 // sender directory never spans that build's
                 // mutable borrow of the app.
-                let live_now = self.live.is_some();
+                let live_now = self.session.live.is_some();
                 // The pre-pass tables: the sender
                 // photos, the name-key map, the sender colors,
                 // the mention display bodies, the album
@@ -243,9 +245,10 @@ impl App {
                 } = prepass;
                 // The identity key of one message's sender,
                 // resolved per message in the loop below.
-                let key_of = |m: &Message| sender_key(live_now, &self.sender_jids, m);
+                let key_of = |m: &Message| sender_key(live_now, &self.session.sender_jids, m);
                 let divider_before = |i: usize| {
-                    divider.is_some_and(|d| d.first_unread_id == self.conversation[i].id)
+                    divider
+                        .is_some_and(|d| d.first_unread_id == self.conversation.conversation[i].id)
                 };
                 // Sender grouping (WhatsApp's rhythm):
                 // consecutive messages from the same sender
@@ -258,12 +261,15 @@ impl App {
                 let resolved: Vec<f32> = iterations
                     .iter()
                     .map(|(first, len)| {
-                        self.stream_heights
+                        self.conversation
+                            .stream_heights
                             .get(&crate::conversation::anchor::RowKey::Row(
-                                self.conversation[*first].id,
+                                self.conversation.conversation[*first].id,
                             ))
                             .copied()
-                            .unwrap_or_else(|| iter_estimate(&self.conversation, *first, *len))
+                            .unwrap_or_else(|| {
+                                iter_estimate(&self.conversation.conversation, *first, *len)
+                            })
                     })
                     .collect();
                 let table = crate::conversation::anchor::Heights::new(
@@ -280,17 +286,19 @@ impl App {
                 // restores after the paint, when one is due.
                 let mut anchor_fix: Option<(usize, f32)> = None;
                 if windowed {
-                    let viewport = if self.stream_last_viewport > 0.0 {
-                        self.stream_last_viewport
+                    let viewport = if self.conversation.stream_last_viewport > 0.0 {
+                        self.conversation.stream_last_viewport
                     } else {
                         available.y
                     };
                     let prefix_h = ui.cursor().top() - content_top;
-                    let offset_rows = (self.stream_last_offset - prefix_h).max(0.0);
-                    let stick_engaged = !self.qa_scroll_top && self.scroll_to_message.is_none();
+                    let offset_rows = (self.conversation.stream_last_offset - prefix_h).max(0.0);
+                    let stick_engaged = !self.chatlist.qa_scroll_top
+                        && self.conversation.scroll_to_message.is_none();
                     let win_offset = if stick_engaged
                         && !scroll_gesture
-                        && (self.stream_was_bottom || self.stream_last_viewport == 0.0)
+                        && (self.conversation.stream_was_bottom
+                            || self.conversation.stream_last_viewport == 0.0)
                     {
                         table.offset_stuck_to_bottom(viewport)
                     } else {
@@ -301,7 +309,7 @@ impl App {
                     // A locate target outside the window is
                     // painted too (its own neighborhood), so
                     // the rect-driven locate works unchanged.
-                    if let Some(target) = self.scroll_to_message {
+                    if let Some(target) = self.conversation.scroll_to_message {
                         if let Some(&mi) = msg_index_of_id.get(&target) {
                             let ti = iter_of_msg[mi];
                             segments.push((ti.saturating_sub(4), (ti + 5).min(iterations.len())));
@@ -314,18 +322,21 @@ impl App {
                     // the scroll offset stood still. The anchor
                     // iteration is painted this frame and its
                     // exact position restored after the paint.
-                    if let Some((key, intra)) = self.stream_anchor {
-                        if self.stream_anchor_chat == chat.id
-                            && !self.stream_was_bottom
-                            && (self.stream_last_offset - self.stream_anchor_offset).abs() <= 0.5
+                    if let Some((key, intra)) = self.conversation.stream_anchor {
+                        if self.conversation.stream_anchor_chat == chat.id
+                            && !self.conversation.stream_was_bottom
+                            && (self.conversation.stream_last_offset
+                                - self.conversation.stream_anchor_offset)
+                                .abs()
+                                <= 0.5
                         {
                             if let Some(ti) = iterations.iter().position(|(first, _)| {
                                 key == crate::conversation::anchor::RowKey::Row(
-                                    self.conversation[*first].id,
+                                    self.conversation.conversation[*first].id,
                                 )
                             }) {
                                 let expected = table.offset_for_anchor((ti, intra)) + prefix_h;
-                                if (expected - self.stream_last_offset).abs() > 0.5 {
+                                if (expected - self.conversation.stream_last_offset).abs() > 0.5 {
                                     anchor_fix = Some((ti, intra));
                                     segments.push((
                                         ti.saturating_sub(4),
@@ -344,35 +355,39 @@ impl App {
                     // the standing offset for another reason
                     // (its row was deleted: recapture then
                     // takes whatever row the offset sits in).
-                    let user_scrolled =
-                        (self.stream_last_offset - self.stream_anchor_offset).abs() > 0.5;
-                    let stored_consistent = match self.stream_anchor {
+                    let user_scrolled = (self.conversation.stream_last_offset
+                        - self.conversation.stream_anchor_offset)
+                        .abs()
+                        > 0.5;
+                    let stored_consistent = match self.conversation.stream_anchor {
                         Some((key, intra)) => iterations
                             .iter()
                             .position(|(first, _)| {
                                 key == crate::conversation::anchor::RowKey::Row(
-                                    self.conversation[*first].id,
+                                    self.conversation.conversation[*first].id,
                                 )
                             })
                             .is_some_and(|ti| {
                                 (table.offset_for_anchor((ti, intra)) + prefix_h
-                                    - self.stream_last_offset)
+                                    - self.conversation.stream_last_offset)
                                     .abs()
                                     <= 2.0
                             }),
                         None => true,
                     };
                     if anchor_fix.is_none() && (user_scrolled || stored_consistent) {
-                        let offset_rows = (self.stream_last_offset - prefix_h).max(0.0);
+                        let offset_rows =
+                            (self.conversation.stream_last_offset - prefix_h).max(0.0);
                         let (ai, intra) = table.anchor_at(offset_rows.min(table.total()));
                         if ai < iterations.len() {
-                            self.stream_anchor = Some((
+                            self.conversation.stream_anchor = Some((
                                 crate::conversation::anchor::RowKey::Row(
-                                    self.conversation[iterations[ai].0].id,
+                                    self.conversation.conversation[iterations[ai].0].id,
                                 ),
                                 intra,
                             ));
-                            self.stream_anchor_offset = self.stream_last_offset;
+                            self.conversation.stream_anchor_offset =
+                                self.conversation.stream_last_offset;
                         }
                     }
                     segments.sort_unstable();
@@ -433,13 +448,15 @@ impl App {
                         idx += iterations[iter_idx].1;
                         continue;
                     }
-                    let msg = &self.conversation[idx];
-                    let day_break =
-                        idx == 0 || msg.day_label() != self.conversation[idx - 1].day_label();
+                    let msg = &self.conversation.conversation[idx];
+                    let day_break = idx == 0
+                        || msg.day_label() != self.conversation.conversation[idx - 1].day_label();
                     if day_break {
                         day_chip(ui, t, &crate::live::day_label_display(msg.day_label()));
                         ui.add_space(SP_2);
-                    } else if idx > 0 && time_chip_between(&self.conversation[idx - 1], msg) {
+                    } else if idx > 0
+                        && time_chip_between(&self.conversation.conversation[idx - 1], msg)
+                    {
                         // A centered time chip when a real pause
                         // separates the runs, the reference
                         // wireframe's "9:41 PM" separator.
@@ -467,11 +484,11 @@ impl App {
                     // Album: two or more consecutive photos or videos
                     // from the same sender collapse into one grid
                     // card; the run is consumed in a single step.
-                    let run = album_run_len(&self.conversation, idx, &key_of);
+                    let run = album_run_len(&self.conversation.conversation, idx, &key_of);
                     if run >= 2 {
                         // Photos in the run fetch their real bytes
                         // for display, like single photo bubbles.
-                        for item in &self.conversation[idx..idx + run] {
+                        for item in &self.conversation.conversation[idx..idx + run] {
                             if matches!(
                                 item.kind,
                                 core::model::MessageKind::Image { view_once: false, .. }
@@ -480,7 +497,7 @@ impl App {
                                 pending_photo_fetches.push(item.id);
                             }
                         }
-                        let run_items = &self.conversation[idx..idx + run];
+                        let run_items = &self.conversation.conversation[idx..idx + run];
                         // The album card opens a sender run when a
                         // separator precedes it or the previous
                         // message belongs to another sender: the
@@ -489,8 +506,10 @@ impl App {
                         // tail exactly when a bubble would.
                         let album_key = group_key(msg, key_of(msg));
                         let album_group_first = sep_break
-                            || match (&album_key, idx.checked_sub(1).map(|i| &self.conversation[i]))
-                            {
+                            || match (
+                                &album_key,
+                                idx.checked_sub(1).map(|i| &self.conversation.conversation[i]),
+                            ) {
                                 (Some(k), Some(prev)) => {
                                     group_key(prev, key_of(prev)).as_ref() != Some(k)
                                 }
@@ -501,9 +520,9 @@ impl App {
                             chat.id,
                             msg.id,
                             idx + 3 >= total,
-                            self.motion.fades(),
+                            self.settings.motion.fades(),
                         );
-                        let rise = if self.motion.slides() { rise } else { 0.0 };
+                        let rise = if self.settings.motion.slides() { rise } else { 0.0 };
                         iter_rise = rise;
                         if rise > 0.01 {
                             ui.add_space(rise);
@@ -529,7 +548,7 @@ impl App {
                             if matches!(item.kind, core::model::MessageKind::Video { .. }) {
                                 Self::video_thumb_texture(
                                     &mut self.media,
-                                    self.live.as_ref(),
+                                    self.session.live.as_ref(),
                                     ui.ctx(),
                                     item.id,
                                 );
@@ -568,7 +587,7 @@ impl App {
                             .or_else(|| {
                                 run_items
                                     .iter()
-                                    .find(|m| self.bubble_menu == Some(m.id))
+                                    .find(|m| self.conversation.bubble_menu == Some(m.id))
                                     .map(|m| m.id)
                             });
                         if let Some(id) = album_anchor_id {
@@ -590,9 +609,9 @@ impl App {
                         ui.add_space(if reacted { REACTED_SPACE } else { RUN_GAP_SPACE });
                         if windowed {
                             let settled = (ui.cursor().top() - iter_top - iter_rise).max(0.0);
-                            self.stream_heights.insert(
+                            self.conversation.stream_heights.insert(
                                 crate::conversation::anchor::RowKey::Row(
-                                    self.conversation[iterations[iter_idx].0].id,
+                                    self.conversation.conversation[iterations[iter_idx].0].id,
                                 ),
                                 settled,
                             );
@@ -621,9 +640,9 @@ impl App {
                         ui.add_space(RUN_GAP_SPACE);
                         if windowed {
                             let settled = (ui.cursor().top() - iter_top - iter_rise).max(0.0);
-                            self.stream_heights.insert(
+                            self.conversation.stream_heights.insert(
                                 crate::conversation::anchor::RowKey::Row(
-                                    self.conversation[iterations[iter_idx].0].id,
+                                    self.conversation.conversation[iterations[iter_idx].0].id,
                                 ),
                                 settled,
                             );
@@ -644,7 +663,7 @@ impl App {
                             egui::Pos2::new(rect.left(), iter_top),
                             egui::Vec2::new(rect.width(), ui.cursor().top() - iter_top),
                         );
-                        if self.scroll_to_message == Some(msg.id) {
+                        if self.conversation.scroll_to_message == Some(msg.id) {
                             ui.scroll_to_rect_animation(
                                 notice_rect,
                                 Some(egui::Align::Center),
@@ -654,12 +673,12 @@ impl App {
                                 ),
                             );
                         }
-                        if self.highlight_message == Some(msg.id) {
+                        if self.conversation.highlight_message == Some(msg.id) {
                             let now_t = ui.ctx().input(|i| i.time);
-                            if self.highlight_started.is_none() {
-                                self.highlight_started = Some(now_t);
+                            if self.conversation.highlight_started.is_none() {
+                                self.conversation.highlight_started = Some(now_t);
                             }
-                            let start = self.highlight_started.unwrap_or(now_t);
+                            let start = self.conversation.highlight_started.unwrap_or(now_t);
                             let progress = ((now_t - start) / 1.8) as f32;
                             if progress < 1.0 {
                                 let alpha = ((1.0 - progress) * 70.0) as u8;
@@ -677,11 +696,13 @@ impl App {
                                 );
                                 ui.ctx().request_repaint();
                             } else {
-                                self.highlight_message = None;
-                                self.highlight_started = None;
+                                self.conversation.highlight_message = None;
+                                self.conversation.highlight_started = None;
                             }
                         }
-                        if self.chat_search.open && self.chat_search.current == Some(msg.id) {
+                        if self.conversation.chat_search.open
+                            && self.conversation.chat_search.current == Some(msg.id)
+                        {
                             let mut wash = rgb(t.accent);
                             wash = egui::Color32::from_rgba_unmultiplied(
                                 wash.r(),
@@ -706,9 +727,9 @@ impl App {
                         ui.add_space(RUN_GAP_SPACE);
                         if windowed {
                             let settled = (ui.cursor().top() - iter_top - iter_rise).max(0.0);
-                            self.stream_heights.insert(
+                            self.conversation.stream_heights.insert(
                                 crate::conversation::anchor::RowKey::Row(
-                                    self.conversation[iterations[iter_idx].0].id,
+                                    self.conversation.conversation[iterations[iter_idx].0].id,
                                 ),
                                 settled,
                             );
@@ -724,17 +745,20 @@ impl App {
                     }
                     let key = group_key(msg, key_of(msg));
                     let group_first = sep_break
-                        || match (&key, idx.checked_sub(1).map(|i| &self.conversation[i])) {
+                        || match (
+                            &key,
+                            idx.checked_sub(1).map(|i| &self.conversation.conversation[i]),
+                        ) {
                             (Some(k), Some(prev)) => {
                                 group_key(prev, key_of(prev)).as_ref() != Some(k)
                             }
                             _ => true,
                         };
                     let next_sep_break = idx + 1 < total
-                        && (self.conversation[idx + 1].day_label() != msg.day_label()
+                        && (self.conversation.conversation[idx + 1].day_label() != msg.day_label()
                             || divider_before(idx + 1));
                     let group_last = next_sep_break
-                        || match (&key, self.conversation.get(idx + 1)) {
+                        || match (&key, self.conversation.conversation.get(idx + 1)) {
                             (Some(k), Some(next)) => {
                                 group_key(next, key_of(next)).as_ref() != Some(k)
                             }
@@ -774,7 +798,7 @@ impl App {
                         if matches!(msg.kind, core::model::MessageKind::Image { .. }) {
                             Self::photo_thumb_texture(
                                 &mut self.media,
-                                self.live.as_ref(),
+                                self.session.live.as_ref(),
                                 ui.ctx(),
                                 msg.id,
                             )
@@ -789,7 +813,7 @@ impl App {
                         if matches!(msg.kind, core::model::MessageKind::Video { .. }) {
                             Self::video_thumb_texture(
                                 &mut self.media,
-                                self.live.as_ref(),
+                                self.session.live.as_ref(),
                                 ui.ctx(),
                                 msg.id,
                             )
@@ -808,7 +832,8 @@ impl App {
                         pending_poster_fetches.push(msg.id);
                     }
                     let wire_aspect = if video_thumb_pair.is_none() {
-                        self.live
+                        self.session
+                            .live
                             .as_ref()
                             .and_then(|s| s.video_dims.get(&msg.id))
                             .map(|(w, h)| *w as f32 / (*h).max(1) as f32)
@@ -823,6 +848,7 @@ impl App {
                     // view-once state of the kinds whose kind
                     // carries no flag of its own.
                     let (_, sticker_lottie) = self
+                        .session
                         .live
                         .as_ref()
                         .and_then(|s| s.sticker_anim.get(&msg.id).copied())
@@ -832,8 +858,11 @@ impl App {
                         // payload's static frame: decode it into
                         // the texture cache the sticker tile
                         // paints, exactly like fetched bytes.
-                        let frame =
-                            self.live.as_ref().and_then(|s| s.sticker_thumbs.get(&msg.id).cloned());
+                        let frame = self
+                            .session
+                            .live
+                            .as_ref()
+                            .and_then(|s| s.sticker_thumbs.get(&msg.id).cloned());
                         if let Some(frame) = frame {
                             let fingerprint = crate::media::byte_fingerprint(&frame);
                             if !self.media.thumb_decode_failed.contains(&(msg.id, fingerprint)) {
@@ -851,6 +880,7 @@ impl App {
                     let location_thumb_pair =
                         if matches!(msg.kind, core::model::MessageKind::Location { .. }) {
                             let bytes = self
+                                .session
                                 .live
                                 .as_ref()
                                 .and_then(|s| s.location_thumbs.get(&msg.id).cloned());
@@ -866,6 +896,7 @@ impl App {
                     let document_thumb_pair =
                         if matches!(msg.kind, core::model::MessageKind::Document { .. }) {
                             let bytes = self
+                                .session
                                 .live
                                 .as_ref()
                                 .and_then(|s| s.document_thumbs.get(&msg.id).cloned());
@@ -879,8 +910,11 @@ impl App {
                             None
                         };
                     let preview_thumb_pair = if msg.link_preview.is_some() {
-                        let bytes =
-                            self.live.as_ref().and_then(|s| s.preview_thumbs.get(&msg.id).cloned());
+                        let bytes = self
+                            .session
+                            .live
+                            .as_ref()
+                            .and_then(|s| s.preview_thumbs.get(&msg.id).cloned());
                         Self::embedded_thumb_texture(
                             &mut self.media,
                             ui.ctx(),
@@ -925,29 +959,32 @@ impl App {
                         // fake sessions keep the openable row.
                         view_once_unavailable: (msg.is_view_once()
                             || self
+                                .session
                                 .live
                                 .as_ref()
                                 .is_some_and(|s| s.view_once_ids.contains(&msg.id)))
                             && !self.demo_fixtures_allowed(),
                         downloading: self.media.downloads.contains(&msg.id),
                         video_gif: self
+                            .session
                             .live
                             .as_ref()
                             .is_some_and(|s| s.gif_videos.contains(&msg.id)),
                         location_thumb: location_thumb_pair.map(|(id, _)| id),
                         document_thumb: document_thumb_pair.map(|(id, _)| id),
                         preview_thumb: preview_thumb_pair.map(|(id, _)| id),
-                        tags: self.message_tags(self.selected_chat, msg.id),
+                        tags: self.message_tags(self.chatlist.selected_chat, msg.id),
                         view_once: msg.is_view_once()
                             || self
+                                .session
                                 .live
                                 .as_ref()
                                 .is_some_and(|s| s.view_once_ids.contains(&msg.id)),
                         sender_photo: if group_incoming {
                             // Live: the photo map is keyed by
                             // author JID. Demo: by sender name.
-                            let photo_key = if self.live.is_some() {
-                                self.sender_jids.get(&msg.id)
+                            let photo_key = if self.session.live.is_some() {
+                                self.session.sender_jids.get(&msg.id)
                             } else {
                                 msg.sender.as_ref()
                             };
@@ -971,11 +1008,11 @@ impl App {
                         chat.id,
                         msg.id,
                         idx + 3 >= total,
-                        self.motion.fades(),
+                        self.settings.motion.fades(),
                     );
                     // The Motion setting's contract: Reduced
                     // keeps fades but drops slides.
-                    let rise = if self.motion.slides() { rise } else { 0.0 };
+                    let rise = if self.settings.motion.slides() { rise } else { 0.0 };
                     iter_rise = rise;
                     if rise > 0.01 {
                         ui.add_space(rise);
@@ -1008,6 +1045,7 @@ impl App {
                                     .cloned()
                                     .unwrap_or_default(),
                                 event_guests: self
+                                    .conversation
                                     .event_guests
                                     .get(&bubble_msg.id)
                                     .copied()
@@ -1025,7 +1063,7 @@ impl App {
                     // menu reads it from temp data beside its
                     // message snapshot.
                     if matches!(action, Some(BubbleAction::ContextMenu(_)))
-                        || self.bubble_menu == Some(msg.id)
+                        || self.conversation.bubble_menu == Some(msg.id)
                     {
                         menu_target_painted = true;
                         ui.ctx().data_mut(|d| {
@@ -1041,7 +1079,7 @@ impl App {
                     // Starred locate: scroll the target message to
                     // the centre of the stream, with the same
                     // animation the scroll-to-bottom path uses.
-                    if self.scroll_to_message == Some(msg.id) {
+                    if self.conversation.scroll_to_message == Some(msg.id) {
                         ui.scroll_to_rect_animation(
                             bubble_rect,
                             Some(egui::Align::Center),
@@ -1054,12 +1092,12 @@ impl App {
                     // Starred locate highlight: an accent wash over
                     // the bubble that fades out over 1.8 s (long
                     // enough to survive the scroll travel).
-                    if self.highlight_message == Some(msg.id) {
+                    if self.conversation.highlight_message == Some(msg.id) {
                         let now_t = ui.ctx().input(|i| i.time);
-                        if self.highlight_started.is_none() {
-                            self.highlight_started = Some(now_t);
+                        if self.conversation.highlight_started.is_none() {
+                            self.conversation.highlight_started = Some(now_t);
                         }
-                        let start = self.highlight_started.unwrap_or(now_t);
+                        let start = self.conversation.highlight_started.unwrap_or(now_t);
                         let progress = ((now_t - start) / 1.8) as f32;
                         if progress < 1.0 {
                             let alpha = ((1.0 - progress) * 70.0) as u8;
@@ -1077,15 +1115,17 @@ impl App {
                             );
                             ui.ctx().request_repaint();
                         } else {
-                            self.highlight_message = None;
-                            self.highlight_started = None;
+                            self.conversation.highlight_message = None;
+                            self.conversation.highlight_started = None;
                         }
                     }
                     // In-chat search (section 25): the current
                     // match wears a steady accent wash for as
                     // long as the search strip is open, distinct
                     // from the fading locate highlight above.
-                    if self.chat_search.open && self.chat_search.current == Some(msg.id) {
+                    if self.conversation.chat_search.open
+                        && self.conversation.chat_search.current == Some(msg.id)
+                    {
                         let mut wash = rgb(t.accent);
                         wash =
                             egui::Color32::from_rgba_unmultiplied(wash.r(), wash.g(), wash.b(), 55);
@@ -1109,9 +1149,9 @@ impl App {
                     });
                     if windowed {
                         let settled = (ui.cursor().top() - iter_top - iter_rise).max(0.0);
-                        self.stream_heights.insert(
+                        self.conversation.stream_heights.insert(
                             crate::conversation::anchor::RowKey::Row(
-                                self.conversation[iterations[iter_idx].0].id,
+                                self.conversation.conversation[iterations[iter_idx].0].id,
                             ),
                             settled,
                         );
@@ -1136,8 +1176,8 @@ impl App {
                 // left in temp data, harmless: the menu only
                 // reads it while open, keyed by message id, and
                 // the next open overwrites it.
-                if self.bubble_menu.is_some() && !menu_target_painted {
-                    self.bubble_menu = None;
+                if self.conversation.bubble_menu.is_some() && !menu_target_painted {
+                    self.conversation.bubble_menu = None;
                 }
                 // Anchor fix: the anchor iteration painted at
                 // its new position this frame; scroll so its
@@ -1163,8 +1203,8 @@ impl App {
                 // content and let the scroll area animate
                 // to it over about 200 ms (the animation
                 // span clamps the duration).
-                if self.scroll_bottom_requested {
-                    self.scroll_bottom_requested = false;
+                if self.conversation.scroll_bottom_requested {
+                    self.conversation.scroll_bottom_requested = false;
                     ui.scroll_to_cursor_animation(
                         Some(Align::BOTTOM),
                         egui::style::ScrollAnimation::new(
@@ -1179,8 +1219,8 @@ impl App {
         // scroll geometry for the next frame's window and
         // anchor work (the anchor itself is recaptured in the
         // next pre-pass, from this stored offset).
-        self.stream_last_offset = scroll_out.state.clamped_offset().y;
-        self.stream_last_viewport = scroll_out.inner_rect.height();
+        self.conversation.stream_last_offset = scroll_out.state.clamped_offset().y;
+        self.conversation.stream_last_viewport = scroll_out.inner_rect.height();
         // This frame's velocity becomes the next frame's
         // gesture evidence (see the gate at the top of this
         // draw): a gesture's coasting tail has no wheel events
@@ -1195,9 +1235,9 @@ impl App {
             // stamped its start (its message never rendered as a
             // bubble) is cleared with it; a stamped one keeps
             // fading on its own clock.
-            self.scroll_to_message = None;
-            if self.highlight_started.is_none() {
-                self.highlight_message = None;
+            self.conversation.scroll_to_message = None;
+            if self.conversation.highlight_started.is_none() {
+                self.conversation.highlight_message = None;
             }
         }
 
@@ -1212,7 +1252,7 @@ impl App {
         let at_bottom = scroll_out.content_size.y
             - (scroll_out.state.clamped_offset().y + scroll_out.inner_rect.height())
             <= 48.0;
-        self.stream_was_bottom = at_bottom;
+        self.conversation.stream_was_bottom = at_bottom;
         if at_bottom {
             let (wheel, key_nav, hovering, focused) = ui.ctx().input(|i| {
                 (
@@ -1263,7 +1303,7 @@ impl App {
                     self.answer_interactive(id, is_list, choice_id, choice_text);
                 }
                 BubbleAction::Rsvp(id, response) => {
-                    let guests = self.event_guests.get(&id).copied().unwrap_or(0);
+                    let guests = self.conversation.event_guests.get(&id).copied().unwrap_or(0);
                     self.respond_event(id, response, Some(guests));
                 }
                 BubbleAction::EventGuests(id, delta) => {
@@ -1271,8 +1311,10 @@ impl App {
                     // the new count (the wire carries the count
                     // with the response, there is no separate
                     // guest update).
-                    let next = (self.event_guests.get(&id).copied().unwrap_or(0) + delta).max(0);
-                    self.event_guests.insert(id, next);
+                    let next = (self.conversation.event_guests.get(&id).copied().unwrap_or(0)
+                        + delta)
+                        .max(0);
+                    self.conversation.event_guests.insert(id, next);
                     self.respond_event(id, core::model::EventRsvp::Going, Some(next));
                 }
                 BubbleAction::OpenJoinLink(url) => {
@@ -1295,7 +1337,7 @@ impl App {
                     ui.ctx().copy_text(text);
                 }
                 BubbleAction::OpenOrder(id) => {
-                    self.open_order_dialog(self.selected_chat, id);
+                    self.open_order_dialog(self.chatlist.selected_chat, id);
                 }
                 BubbleAction::RetrySticker(id) => {
                     self.retry_sticker_fetch(id);
@@ -1311,7 +1353,7 @@ impl App {
                     let _ = open::that(url);
                 }
                 BubbleAction::ContextMenu(id) => {
-                    self.bubble_menu = Some(id);
+                    self.conversation.bubble_menu = Some(id);
                 }
             }
         }
@@ -1377,62 +1419,65 @@ impl App {
                                             crate::conversation::selection::word_bounds(
                                                 text, hit.1,
                                             );
-                                        self.text_selection = Some(crate::state::TextSelection {
-                                            anchor: (hit.0, start),
-                                            focus: (hit.0, end),
-                                        });
+                                        self.conversation.text_selection =
+                                            Some(crate::state::TextSelection {
+                                                anchor: (hit.0, start),
+                                                focus: (hit.0, end),
+                                            });
                                     }
-                                    self.selection_drag = true;
+                                    self.conversation.selection_drag = true;
                                 }
                                 3 => {
                                     if let Some(text) = crate::conversation::selection::message_text(
                                         &registry, hit.0,
                                     ) {
-                                        self.text_selection = Some(crate::state::TextSelection {
-                                            anchor: (hit.0, 0),
-                                            focus: (hit.0, text.chars().count()),
-                                        });
+                                        self.conversation.text_selection =
+                                            Some(crate::state::TextSelection {
+                                                anchor: (hit.0, 0),
+                                                focus: (hit.0, text.chars().count()),
+                                            });
                                     }
-                                    self.selection_drag = false;
+                                    self.conversation.selection_drag = false;
                                 }
                                 _ => {
-                                    self.text_selection = Some(crate::state::TextSelection {
-                                        anchor: hit,
-                                        focus: hit,
-                                    });
-                                    self.selection_drag = true;
+                                    self.conversation.text_selection =
+                                        Some(crate::state::TextSelection {
+                                            anchor: hit,
+                                            focus: hit,
+                                        });
+                                    self.conversation.selection_drag = true;
                                 }
                             }
                         }
                     }
                 }
             }
-            if self.selection_drag && down {
+            if self.conversation.selection_drag && down {
                 if let Some(pos) = pointer_pos {
                     if let Some(hit) = crate::conversation::selection::hit_test(&registry, pos) {
-                        if let Some(selection) = &mut self.text_selection {
+                        if let Some(selection) = &mut self.conversation.text_selection {
                             selection.focus = hit;
                         }
                     }
                 }
             }
-            if released && self.selection_drag {
-                self.selection_drag = false;
-                if let Some(selection) = self.text_selection {
+            if released && self.conversation.selection_drag {
+                self.conversation.selection_drag = false;
+                if let Some(selection) = self.conversation.text_selection {
                     if selection.anchor == selection.focus {
-                        self.text_selection = None;
+                        self.conversation.text_selection = None;
                     }
                 }
             }
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-                self.text_selection = None;
-                self.selection_drag = false;
+                self.conversation.text_selection = None;
+                self.conversation.selection_drag = false;
             }
-            if self.text_selection.is_some()
+            if self.conversation.text_selection.is_some()
                 && ctx.memory(|m| m.focused().is_none())
                 && ctx.input(|i| i.key_pressed(egui::Key::C) && i.modifiers.ctrl)
             {
-                if let Some(selection) = self.text_selection {
+                if let Some(selection) = self.conversation.text_selection {
                     if let Some(text) =
                         crate::conversation::selection::extract(&registry, selection)
                     {
@@ -1460,23 +1505,23 @@ impl App {
         // stream has scrolled well away from the top, so
         // resting at the top never loops requests, and a chat
         // already fetching (or exhausted) never asks again.
-        if self.live_mode {
+        if self.session.live_mode {
             let offset_y = scroll_out.state.clamped_offset().y;
             if offset_y > 240.0 {
-                if let Some(session) = &mut self.live {
+                if let Some(session) = &mut self.session.live {
                     session.history_armed.insert(chat.id);
                 }
-            } else if offset_y <= 24.0 && !self.conversation.is_empty() {
+            } else if offset_y <= 24.0 && !self.conversation.conversation.is_empty() {
                 if chat.kind == core::model::ChatKind::Channel {
                     // Channels page on server IDs through
                     // their own latch, not the chat anchor
                     // path.
-                    let may_fetch = self.live.as_ref().is_some_and(|s| {
+                    let may_fetch = self.session.live.as_ref().is_some_and(|s| {
                         s.history_armed.contains(&chat.id)
                             && !s.channel_history.contains_key(&chat.id)
                     });
                     if may_fetch {
-                        if let Some(session) = &mut self.live {
+                        if let Some(session) = &mut self.session.live {
                             session.history_armed.remove(&chat.id);
                         }
                         self.request_older_channel_page(chat.id);
@@ -1489,18 +1534,18 @@ impl App {
                     // Only once the mirror reaches the archive's
                     // start does the phone fetch below remain:
                     // it asks for history the archive never had.
-                    let store_first = self.live.as_ref().is_some_and(|s| {
+                    let store_first = self.session.live.as_ref().is_some_and(|s| {
                         s.history_armed.contains(&chat.id) && !s.paged_to_start.contains(&chat.id)
                     });
                     let mut paged = false;
                     if store_first {
-                        if let Some(session) = &mut self.live {
+                        if let Some(session) = &mut self.session.live {
                             session.history_armed.remove(&chat.id);
                         }
                         paged = self.load_older_from_store(chat.id) > 0;
                     }
                     if !paged {
-                        let may_fetch = self.live.as_ref().is_some_and(|s| {
+                        let may_fetch = self.session.live.as_ref().is_some_and(|s| {
                             s.history_armed.contains(&chat.id) && !s.history.contains_key(&chat.id)
                         });
                         if may_fetch {
@@ -1552,7 +1597,11 @@ impl App {
             let size = 46.0;
             let btn_pos = Pos2::new(
                 full_rect.right() - fmargin - size,
-                scroll_bottom_button_top(full_rect.bottom(), self.composer.stack_h, size),
+                scroll_bottom_button_top(
+                    full_rect.bottom(),
+                    self.conversation.composer.stack_h,
+                    size,
+                ),
             );
             let mut btn_clicked = false;
             egui::Area::new(egui::Id::unique("scroll_to_bottom"))
@@ -1609,7 +1658,7 @@ impl App {
                     }
                 });
             if btn_clicked {
-                self.scroll_bottom_requested = true;
+                self.conversation.scroll_bottom_requested = true;
                 *engaged = true;
             }
         }
@@ -1848,15 +1897,20 @@ fn prepass_fold(
 fn stream_prepass_key(app: &App, chat_id: u64, width: f32, t: Tokens) -> StreamPrepassKey {
     StreamPrepassKey {
         chat: chat_id,
-        len: app.conversation.len(),
-        first: app.conversation.first().map_or(0, |m| m.id),
-        last: app.conversation.last().map_or(0, |m| m.id),
+        len: app.conversation.conversation.len(),
+        first: app.conversation.conversation.first().map_or(0, |m| m.id),
+        last: app.conversation.conversation.last().map_or(0, |m| m.id),
         width_bits: width.to_bits(),
         light: t.is_light(),
         accent: t.accent,
-        live: app.live.is_some(),
-        avatar_bytes: app.live.as_ref().map_or(0, |s| s.avatar_bytes.len()),
-        fold: prepass_fold(&app.conversation, &app.sender_jids, app.live.as_ref(), chat_id),
+        live: app.session.live.is_some(),
+        avatar_bytes: app.session.live.as_ref().map_or(0, |s| s.avatar_bytes.len()),
+        fold: prepass_fold(
+            &app.conversation.conversation,
+            &app.session.sender_jids,
+            app.session.live.as_ref(),
+            chat_id,
+        ),
     }
 }
 
@@ -1874,11 +1928,12 @@ impl App {
         // before it exists.
         let sender_photos: std::collections::HashMap<String, egui::TextureId> = {
             let mut map = std::collections::HashMap::new();
-            if self.live.is_some() {
+            if self.session.live.is_some() {
                 let jids: std::collections::HashSet<String> = self
                     .conversation
+                    .conversation
                     .iter()
-                    .filter_map(|m| self.sender_jids.get(&m.id).cloned())
+                    .filter_map(|m| self.session.sender_jids.get(&m.id).cloned())
                     .collect();
                 for jid in jids {
                     self.ensure_avatar(ctx, &jid);
@@ -1887,8 +1942,12 @@ impl App {
                     }
                 }
             } else {
-                let names: std::collections::HashSet<String> =
-                    self.conversation.iter().filter_map(|m| m.sender.clone()).collect();
+                let names: std::collections::HashSet<String> = self
+                    .conversation
+                    .conversation
+                    .iter()
+                    .filter_map(|m| m.sender.clone())
+                    .collect();
                 for name in names {
                     if let Some(tex) = self.demo_avatar(ctx, &name) {
                         map.insert(name, tex);
@@ -1900,12 +1959,14 @@ impl App {
         // Sender identity keys for the tables below, resolved
         // through the free helper: this build holds the app
         // mutably, so no closure over the app can span it.
-        let key_of = |m: &Message| sender_key(self.live.is_some(), &self.sender_jids, m);
+        let key_of =
+            |m: &Message| sender_key(self.session.live.is_some(), &self.session.sender_jids, m);
         // A quoted sender's name resolved into the same key
         // space through this conversation's senders, so a quote
         // chip wears its author's color even though the quote
         // itself carries only a name.
         let key_by_name: std::collections::HashMap<String, String> = self
+            .conversation
             .conversation
             .iter()
             .filter_map(|m| Some((m.sender.clone()?, key_of(m)?)))
@@ -1916,7 +1977,7 @@ impl App {
         // reason as the photos above.
         let color_keys: Vec<String> = {
             let mut keys: Vec<String> = Vec::new();
-            for m in &self.conversation {
+            for m in &self.conversation.conversation {
                 if let Some(key) = key_of(m) {
                     keys.push(key);
                 }
@@ -1939,13 +2000,13 @@ impl App {
         ) = {
             let mut bodies = std::collections::HashMap::new();
             let mut spans = std::collections::HashMap::new();
-            if let Some(session) = &self.live {
+            if let Some(session) = &self.session.live {
                 // The name directory is fed under both JID
                 // forms by the backend's identity book, so a
                 // mention written against either form resolves
                 // here.
                 let names = &session.names;
-                for m in &self.conversation {
+                for m in &self.conversation.conversation {
                     if let Some(mentions) = session.message_mentions.get(&m.id) {
                         let body = substitute_mentions(&m.body, mentions, names);
                         if body != m.body {
@@ -1970,13 +2031,13 @@ impl App {
         // once) are derived up front, with their settled
         // heights (measured in earlier frames, estimated until
         // then).
-        let total = self.conversation.len();
+        let total = self.conversation.conversation.len();
         let mut iterations: Vec<(usize, usize)> = Vec::new();
         let mut iter_of_msg: Vec<usize> = vec![0; total];
         {
             let mut i = 0;
             while i < total {
-                let run = album_run_len(&self.conversation, i, &key_of);
+                let run = album_run_len(&self.conversation.conversation, i, &key_of);
                 let len = if run >= 2 { run } else { 1 };
                 let iter_idx = iterations.len();
                 for slot in &mut iter_of_msg[i..i + len] {
@@ -1987,7 +2048,7 @@ impl App {
             }
         }
         let msg_index_of_id: std::collections::HashMap<u64, usize> =
-            self.conversation.iter().enumerate().map(|(i, m)| (m.id, i)).collect();
+            self.conversation.conversation.iter().enumerate().map(|(i, m)| (m.id, i)).collect();
         StreamPrepass {
             sender_photos,
             key_by_name,

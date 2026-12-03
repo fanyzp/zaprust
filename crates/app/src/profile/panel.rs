@@ -4,14 +4,14 @@
 //! dock gathers (group edits, participant ops, block toggles).
 
 use super::dock::{
-    disappearing_section, dock_card, dock_card_section, dock_member_row, dock_member_row_labeled,
-    dock_prose, dock_row, dock_separator, encryption_row, profile_ai_body, profile_counts_section,
-    profile_header, profile_user_body, DOCK_LABEL_X,
+    dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator, ephemeral_menu,
+    ephemeral_value, info_bottom_rows, on_off, profile_ai_body, profile_counts_section,
+    profile_header, profile_user_body, InfoDanger, DOCK_LABEL_X,
 };
-use super::{profile_kind, MemberAction, ProfileIntents, ProfileKind};
+use super::{profile_kind, ProfileIntents, ProfileKind};
 use crate::icons::Icon;
 use crate::state::{App, Notice, UiConfirm};
-use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_SECTION};
+use crate::theme::{rgb, SP_1, SP_2, SP_3};
 use crate::widgets::{button, text_field, Btn};
 use core::model::ChatKind;
 use eframe::egui::{self, RichText};
@@ -26,10 +26,10 @@ impl App {
         &'a self,
         chat: &'a core::model::Chat,
     ) -> &'a [core::model::Message] {
-        if self.conversation.is_empty() {
+        if self.conversation.conversation.is_empty() {
             &chat.messages
         } else {
-            &self.conversation
+            &self.conversation.conversation
         }
     }
 
@@ -43,8 +43,10 @@ impl App {
     /// gathers is discarded, the same contract the old popup
     /// exit used.
     pub(crate) fn draw_profile_dock(&mut self, ui: &mut egui::Ui, exiting: bool) {
-        let Some(chat) = self.chats.iter().find(|c| c.id == self.selected_chat).cloned() else {
-            self.profile_open = false;
+        let Some(chat) =
+            self.chatlist.chats.iter().find(|c| c.id == self.chatlist.selected_chat).cloned()
+        else {
+            self.panels.profile_open = false;
             return;
         };
         // The dock's counts and gallery index the chat's whole
@@ -52,7 +54,7 @@ impl App {
         // either reads the conversation, or both would
         // silently describe only the retained window.
         // The latch makes the repeat calls here no-ops.
-        if self.live_mode {
+        if self.session.live_mode {
             self.page_chat_fully(chat.id);
         }
         let t = self.tokens();
@@ -63,16 +65,16 @@ impl App {
         // the way the close leg releases the shown chat's.
         // The shown chat's own latch stands, so
         // staying on it does not redispatch.
-        if self.live.is_some() {
+        if self.session.live.is_some() {
             let shown_jid = self.live_jid(chat.id);
-            self.business.profiles_failed.retain(|jid, _| Some(jid) == shown_jid.as_ref());
+            self.panels.business.profiles_failed.retain(|jid, _| Some(jid) == shown_jid.as_ref());
         }
         let ctx = ui.ctx().clone();
         let header_photo = self.chat_avatar_photo(&ctx, &chat);
         // Live group: fetch the real member list once per opening.
         if chat.kind == ChatKind::Group
-            && self.live.is_some()
-            && !self.groups.members_requested.contains(&chat.id)
+            && self.session.live.is_some()
+            && !self.panels.groups.members_requested.contains(&chat.id)
         {
             if let Some(jid) = self.live_jid(chat.id) {
                 // The fetch-once mark stands only when the
@@ -80,7 +82,7 @@ impl App {
                 if self.send_backend_outcome(backend::BackendCommand::FetchGroupMembers {
                     chat_jid: jid,
                 }) {
-                    self.groups.members_requested.insert(chat.id);
+                    self.panels.groups.members_requested.insert(chat.id);
                 }
             }
         }
@@ -93,9 +95,12 @@ impl App {
                 // QA hook (--catalog): stage the catalog open
                 // for this chat and kick its fetches, exactly
                 // as the section's catalog row does on click.
-                if self.business.catalog_qa_open && self.business.catalog_open_for.is_none() {
-                    self.business.catalog_open_for = Some(jid.clone());
-                    let plan = self.business.catalogs.get(&jid).map(|state| state.fetch_plan());
+                if self.panels.business.catalog_qa_open
+                    && self.panels.business.catalog_open_for.is_none()
+                {
+                    self.panels.business.catalog_open_for = Some(jid.clone());
+                    let plan =
+                        self.panels.business.catalogs.get(&jid).map(|state| state.fetch_plan());
                     let (fetch_catalog, fetch_collections) = match plan {
                         None => (true, true),
                         Some((catalog, collections)) => (catalog, collections),
@@ -110,7 +115,7 @@ impl App {
                             after: None,
                         })
                     {
-                        self.business.catalogs.entry(jid.clone()).or_insert_with(|| {
+                        self.panels.business.catalogs.entry(jid.clone()).or_insert_with(|| {
                             crate::state::CatalogState {
                                 products: Vec::new(),
                                 after: None,
@@ -123,32 +128,40 @@ impl App {
                         });
                     }
                     if collections_sent {
-                        if let Some(state) = self.business.catalogs.get_mut(&jid) {
+                        if let Some(state) = self.panels.business.catalogs.get_mut(&jid) {
                             state.collections_loading = true;
                         }
                     }
                 }
             }
         }
-        if self.profile_form_for != Some(chat.id) {
+        if self.panels.profile_form_for != Some(chat.id) {
             // The gallery belongs to the chat it was opened
             // from; switching chats starts back at the profile.
             // The first open of a chat (no previous form) keeps
             // a section seeded for it, which is how the QA
             // flags stage the gallery.
-            if matches!(self.profile_form_for, Some(prev) if prev != chat.id) {
-                self.gallery_section = None;
+            if matches!(self.panels.profile_form_for, Some(prev) if prev != chat.id) {
+                self.panels.gallery_section = None;
+                self.shell.disappearing_open = false;
             }
-            self.profile_form_for = Some(chat.id);
-            self.group_subject_edit = chat.title.clone();
-            self.group_desc_edit = String::new();
-            self.add_participant_input = String::new();
-            self.add_member_open = false;
+            self.panels.profile_form_for = Some(chat.id);
+            self.panels.group_subject_edit = chat.title.clone();
+            self.panels.group_desc_edit = String::new();
+            self.panels.add_participant_input = String::new();
+            self.panels.add_member_open = false;
+            self.panels.groups.member_search.clear();
+            self.panels.groups.member_search_open = false;
+            self.panels.groups.members_expanded = false;
+            self.panels.groups.member_label_open = false;
             // The member-label draft reseeds for the new chat.
-            self.groups.member_label_draft_chat = None;
+            self.panels.groups.member_label_draft_chat = None;
         }
-        let live_members = self.groups.live_members.get(&chat.id).cloned();
+        let live_members = self.panels.groups.live_members.get(&chat.id).cloned();
         let mut close = false;
+        // The docked header's edit pencil was clicked: applied
+        // after the draw like the other header actions.
+        let mut edit_pencil = false;
         let mut toggle_mute = false;
         let mut export = false;
         let mut open_sibling: Option<u64> = None;
@@ -158,17 +171,20 @@ impl App {
         // the intent).
         let mut group_photo_pick = false;
         let mut intents = ProfileIntents::default();
-        // Gallery clicks (section 25), applied after the draw
-        // like the intents.
+        // Gallery clicks (section 25), applied after the draw.
         let mut gallery_actions = super::gallery::GalleryActions::default();
+        // Disappearing-panel clicks, applied the same way.
+        let mut disappearing_actions = super::disappearing::DisappearingActions::default();
         // Backend commands the business surfaces queue during
-        // the draw (the scroll closure cannot reach the
-        // session); sent when the draw is done.
+        // the draw; sent when the draw is done.
         let mut dock_commands: Vec<backend::BackendCommand> = Vec::new();
         // Whether demo fixtures may stand in as content in the
         // gallery's tiles (the one predicate every fixture
         // lookup gates on).
         let demo_allowed = self.demo_fixtures_allowed();
+        // The business Share row was clicked: the notice is
+        // posted after the draw, like every dock outcome.
+        let mut business_share = false;
 
         // Member names for groups: the subtitle lists participants
         // in demo data; in live mode fall back to recent senders.
@@ -182,7 +198,7 @@ impl App {
                     .collect()
             } else {
                 let mut seen: Vec<String> = Vec::new();
-                for m in &self.conversation {
+                for m in &self.conversation.conversation {
                     if let Some(s) = &m.sender {
                         if !seen.contains(s) {
                             seen.push(s.clone());
@@ -209,11 +225,24 @@ impl App {
         let count_source = self.profile_count_source(&chat);
         let counts = core::model::conversation_counts(count_source);
         let (media_count, link_count, doc_count) = (counts.media, counts.links, counts.docs);
+        // Cloned first: resolving textures borrows the
+        // media state mutably, which the borrowed count
+        // source would forbid.
+        let strip_msgs: Vec<core::model::Message> = core::model::gallery_media(count_source)
+            .into_iter()
+            .rev()
+            .filter(|m| !m.is_view_once())
+            .take(4)
+            .cloned()
+            .collect();
+        let strip_tiles =
+            super::members_panel::group_strip_tiles(self, &chat, &strip_msgs, demo_allowed, &ctx);
         let siblings: Vec<(u64, String)> = chat
             .community
             .as_ref()
             .map(|name| {
-                self.chats
+                self.chatlist
+                    .chats
                     .iter()
                     .filter(|c| c.id != chat.id && c.community.as_deref() == Some(name.as_str()))
                     .map(|c| (c.id, c.title.clone()))
@@ -264,10 +293,10 @@ impl App {
         let user_id_line: Option<String> =
             if kind == ProfileKind::User { self.live_jid(chat.id) } else { None };
         let user_about: Option<String> = if kind == ProfileKind::User {
-            if self.live_mode {
+            if self.session.live_mode {
                 user_id_line
                     .as_ref()
-                    .and_then(|jid| self.contact_about.get(jid))
+                    .and_then(|jid| self.session.contact_about.get(jid))
                     .filter(|about| !about.trim().is_empty())
                     .cloned()
             } else {
@@ -285,15 +314,15 @@ impl App {
         } else {
             None
         };
-        if kind == ProfileKind::User && self.live_mode {
+        if kind == ProfileKind::User && self.session.live_mode {
             if let Some(jid) = &user_id_line {
-                if self.contact_about_requested.insert(jid.clone()) {
+                if self.session.contact_about_requested.insert(jid.clone()) {
                     dock_commands
                         .push(backend::BackendCommand::FetchContactAbout { chat_jid: jid.clone() });
                 }
             }
         }
-        let ai_description: String = if self.live_mode {
+        let ai_description: String = if self.session.live_mode {
             crate::i18n::t("profile.meta_ai_desc")
         } else {
             crate::i18n::t("profile.meta_ai_desc_demo")
@@ -307,7 +336,6 @@ impl App {
         .iter()
         .map(|k| crate::i18n::t(k))
         .collect();
-        let blocked = self.blocked_chats.contains(&chat.id);
 
         // Dock header: the info title for this kind of chat and
         // the close button only. Mute is a row in the body
@@ -317,6 +345,19 @@ impl App {
             ProfileKind::Channel => crate::i18n::t("profile.channel_info"),
             ProfileKind::User | ProfileKind::Ai => crate::i18n::t("profile.contact_info"),
         };
+        // A takeover body (the catalog, the disappearing
+        // panel, the gallery) carries its own header: a back
+        // arrow and its own title. While one is active the
+        // info header above it must not stack, so the dock
+        // shows only the takeover's header, like the native
+        // standalone panels.
+        let catalog_takeover = kind == ProfileKind::User
+            && user_id_line
+                .as_deref()
+                .is_some_and(|jid| self.panels.business.catalog_open_for.as_deref() == Some(jid));
+        let takeover = catalog_takeover
+            || self.shell.disappearing_open
+            || self.panels.gallery_section.is_some();
         // The header row is allocated at a fixed height (the
         // buttons' 28 px): a bare `with_layout` would hand the
         // child the panel's whole remaining rect and centre the
@@ -324,46 +365,107 @@ impl App {
         // horizontal row in the dock (name row, member rows, the
         // add forms): all go through `allocate_ui_with_layout`
         // with an explicit height.
-        ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), 28.0),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.label(
-                    RichText::new(info_title)
-                        .font(crate::theme::semibold(15.0))
-                        .color(rgb(t.text_primary)),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if crate::widgets::icon_button(
-                        ui,
-                        t,
-                        Icon::X,
-                        28.0,
-                        &crate::i18n::t("common.close"),
-                        None,
-                    )
-                    .clicked()
+        if !takeover {
+            // Native header anatomy: the close (or, on the verify
+            // panel, back) button sits at the left edge and the
+            // title follows it. The verify panel's header is two
+            // lines: its title and the chat's display name under it.
+            let verify = self.panels.profile_verify;
+            ui.allocate_ui_with_layout(
+                egui::vec2(ui.available_width(), if verify { 40.0 } else { 28.0 }),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    let (btn_icon, btn_tip) = if verify {
+                        (Icon::ArrowBack, crate::i18n::t("common.back"))
+                    } else {
+                        (Icon::X, crate::i18n::t("common.close"))
+                    };
+                    if crate::widgets::icon_button(ui, t, btn_icon, 28.0, &btn_tip, None).clicked()
                         && !exiting
                     {
-                        close = true;
+                        if verify {
+                            self.panels.profile_verify = false;
+                        } else {
+                            close = true;
+                        }
                     }
-                });
-            },
-        );
-        ui.add_space(SP_2);
+                    ui.add_space(SP_2);
+                    if verify {
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new(crate::i18n::t("profile.verify_title"))
+                                    .font(crate::theme::semibold(15.0))
+                                    .color(rgb(t.text_primary)),
+                            );
+                            ui.label(
+                                RichText::new(self.display_chat_title(&chat))
+                                    .size(12.0)
+                                    .color(rgb(t.text_secondary)),
+                            );
+                        });
+                    } else {
+                        ui.label(
+                            RichText::new(info_title)
+                                .font(crate::theme::semibold(15.0))
+                                .color(rgb(t.text_primary)),
+                        );
+                        // The docked (overlay) placement's header
+                        // carries the edit pencil at its far right,
+                        // the native narrow-window anatomy. The
+                        // pencil exists only where the panel has a
+                        // real edit entry: a live group's
+                        // description editor (the same action the
+                        // description row's own pencil performs)
+                        // or the own chat's profile editor. A plain
+                        // contact has no edit surface in this
+                        // client, so it gets no pencil rather than
+                        // a dead one.
+                        let can_edit = (kind == ProfileKind::Group && self.session.live.is_some())
+                            || self.is_own_chat(&chat);
+                        if self.panels.profile_dock_overlay && can_edit {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if crate::widgets::icon_button(
+                                        ui,
+                                        t,
+                                        Icon::Edit,
+                                        28.0,
+                                        &crate::i18n::t("common.edit"),
+                                        None,
+                                    )
+                                    .clicked()
+                                        && !exiting
+                                    {
+                                        edit_pencil = true;
+                                    }
+                                },
+                            );
+                        }
+                    }
+                },
+            );
+            ui.add_space(SP_2);
+        }
         // Escape closes the dock, like the other surfaces,
         // unless the confirmation modal is up: there Escape
         // belongs to the modal (it cancels the action, and the
         // dock stays where it was).
-        if !exiting && self.ui_confirm.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        if !exiting
+            && self.shell.ui_confirm.is_none()
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
         {
             // With the gallery open, Escape steps back to the
             // profile first; only the profile's Escape closes
             // the dock.
-            if self.business.catalog_open_for.is_some() {
-                self.business.catalog_open_for = None;
-            } else if self.gallery_section.is_some() {
-                self.gallery_section = None;
+            if self.panels.business.catalog_open_for.is_some() {
+                self.panels.business.catalog_open_for = None;
+            } else if self.shell.disappearing_open {
+                self.shell.disappearing_open = false;
+            } else if self.panels.gallery_section.is_some() {
+                self.panels.gallery_section = None;
+            } else if self.panels.profile_verify {
+                self.panels.profile_verify = false;
             } else {
                 close = true;
             }
@@ -382,12 +484,12 @@ impl App {
                 // while it is open for this chat, like the gallery.
                 if kind == ProfileKind::User {
                     if let Some(jid) = &user_id_line {
-                        if self.business.catalog_open_for.as_deref() == Some(jid.as_str()) {
+                        if self.panels.business.catalog_open_for.as_deref() == Some(jid.as_str()) {
                             let jid = jid.clone();
                             super::business::catalog_body(
                                 ui,
                                 t,
-                                &mut self.business,
+                                &mut self.panels.business,
                                 &jid,
                                 &mut dock_commands,
                             );
@@ -395,7 +497,29 @@ impl App {
                         }
                     }
                 }
-                if let Some(section) = self.gallery_section {
+                if self.shell.disappearing_open {
+                    // The disappearing-messages panel takes the
+                    // dock body over, like the gallery; its back
+                    // row returns to the profile.
+                    super::disappearing::disappearing_panel_body(
+                        ui,
+                        t,
+                        chat.ephemeral_secs,
+                        &mut disappearing_actions,
+                    );
+                    return;
+                }
+                if self.panels.profile_verify {
+                    // The verify panel takes the dock body over
+                    // from the Encryption row that opened it. No
+                    // safety-number material exists in the
+                    // backend today, so it renders its honest
+                    // empty state (see verify_body).
+                    let title = self.display_chat_title(&chat);
+                    super::dock::verify_body(ui, t, &title, self.is_own_chat(&chat), None);
+                    return;
+                }
+                if let Some(section) = self.panels.gallery_section {
                     // The gallery (section 25) takes the dock body
                     // over from the counts rows that opened it; the
                     // back row inside it returns to the profile.
@@ -404,7 +528,7 @@ impl App {
                         ui,
                         t,
                         &mut self.media,
-                        self.live.as_ref(),
+                        self.session.live.as_ref(),
                         demo_allowed,
                         &source,
                         section,
@@ -425,113 +549,282 @@ impl App {
                     header_photo,
                     self.is_own_chat(&chat),
                 );
-                // Mute as a body row, in the same place for every
-                // variant: the bell icon shows the action, the label
-                // names it, and the click routes through the same
-                // apply_chat_action path as the header menu.
-                ui.add_space(SP_3);
-                let (mute_icon, mute_key) = if chat.muted {
-                    (Icon::Bell, "conversation.unmute_notifications")
-                } else {
-                    (Icon::BellOff, "conversation.mute_notifications")
-                };
-                if dock_row(
-                    ui,
-                    t,
-                    Some((mute_icon, t.text_secondary)),
-                    &crate::i18n::t(mute_key),
-                    t.text_primary,
-                    false,
-                )
-                .clicked()
-                    && !exiting
-                {
-                    toggle_mute = true;
+                // Mute as a body row for the channel and AI
+                // variants only: the native contact panel has no
+                // mute row (its settings rows carry the state),
+                // and the native group panel carries it as its
+                // Notification settings row, composed in the
+                // group arm below. The click routes through the
+                // same apply_chat_action path as the header menu.
+                if matches!(kind, ProfileKind::Channel | ProfileKind::Ai) {
+                    ui.add_space(SP_3);
+                    let (mute_icon, mute_key) = if chat.muted {
+                        (Icon::Bell, "conversation.unmute_notifications")
+                    } else {
+                        (Icon::BellOff, "conversation.mute_notifications")
+                    };
+                    if dock_row(
+                        ui,
+                        t,
+                        Some((mute_icon, t.text_secondary)),
+                        &crate::i18n::t(mute_key),
+                        t.text_primary,
+                        false,
+                    )
+                    .clicked()
+                        && !exiting
+                    {
+                        toggle_mute = true;
+                    }
                 }
                 match kind {
                     ProfileKind::Ai => {
                         profile_ai_body(ui, t, &ai_description, &ai_suggestions, &mut intents);
                     }
                     ProfileKind::User => {
+                        // The business surfaces lead the panel,
+                        // as native orders them: the category
+                        // and open lines under the name, then
+                        // the business section in the upper
+                        // half, before the Media row. A contact
+                        // with no business profile gets none of
+                        // it and no mute toggle row.
+                        let biz_profile = user_id_line.as_deref().and_then(|jid| {
+                            super::business::business_profile(&self.panels.business, jid)
+                        });
+                        if let Some(jid) = &user_id_line {
+                            let jid = jid.clone();
+                            let number = jid.split(['@', ':']).next().unwrap_or(&jid);
+                            let share_text = format!("{header_title}\n+{number}");
+                            if let Some(profile) = &biz_profile {
+                                if super::business::business_identity_lines(
+                                    ui,
+                                    t,
+                                    profile,
+                                    &share_text,
+                                ) {
+                                    business_share = true;
+                                }
+                            }
+                            super::business::business_section(
+                                ui,
+                                t,
+                                &mut self.panels.business,
+                                &jid,
+                                &mut dock_commands,
+                            );
+                        }
                         profile_user_body(
                             ui,
                             t,
                             user_id_line.as_deref(),
                             user_about.as_deref(),
                             (media_count, link_count, doc_count),
-                            blocked,
+                            chat.favorite,
+                            chat.locked,
                             chat.ephemeral_secs,
+                            biz_profile.as_ref().map(|_| chat.muted),
                             &mut intents,
                         );
-                        if let Some(jid) = &user_id_line {
-                            let jid = jid.clone();
-                            super::business::business_section(
-                                ui,
-                                t,
-                                &mut self.business,
-                                &jid,
-                                &mut dock_commands,
-                            );
-                        }
                     }
                     ProfileKind::Group | ProfileKind::Channel => {
-                        // Export is a row on the shared grid
-                        // (groups only); the feature is built in
-                        // and always available.
+                        // The native group info structure, top to
+                        // bottom: description with its edit pencil,
+                        // the single Media row with its thumbnail
+                        // strip, the settings rows, the member
+                        // list, the bottom action group, and only
+                        // then this client's group management
+                        // blocks (Community, Group settings,
+                        // reported messages, join requests), so
+                        // the native sequence leads and the member
+                        // list lands in the first scrolled frame.
+                        // Two native bottom elements are absent
+                        // honestly: "View membership changes" (no
+                        // membership-change data reaches the app)
+                        // and the "Group created by ..." footer
+                        // (no creator or creation date is carried
+                        // by the group data the backend reports:
+                        // GroupMembers carries only the member
+                        // rows, their admin flags and labels).
                         if chat.kind == ChatKind::Group {
                             ui.add_space(SP_3);
-                            let clicked = dock_card(ui, t, |ui| {
-                                dock_row(
-                                    ui,
-                                    t,
-                                    Some((Icon::Download, t.text_secondary)),
-                                    &crate::i18n::t("common.export_chat"),
-                                    t.text_primary,
-                                    false,
-                                )
-                                .clicked()
-                            })
-                            .inner;
-                            if clicked {
-                                export = true;
-                            }
-                        }
-
-                        // Group description (standard layout slot;
-                        // demo groups carry no description, live groups
-                        // edit theirs in the settings section below).
-                        if chat.kind == ChatKind::Group {
-                            let desc = if self.group_desc_edit.is_empty() {
+                            let desc = if self.panels.group_desc_edit.is_empty() {
                                 crate::i18n::t("profile.no_description")
                             } else {
-                                self.group_desc_edit.clone()
+                                self.panels.group_desc_edit.clone()
                             };
-                            dock_card_section(
-                                ui,
-                                t,
-                                &crate::i18n::t("profile.description"),
-                                None,
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(ui.available_width(), 28.0),
+                                egui::Layout::left_to_right(egui::Align::Min),
                                 |ui| {
-                                    dock_prose(ui, |ui| {
-                                        ui.label(
-                                            RichText::new(desc)
-                                                .size(12.0)
-                                                .color(rgb(t.text_secondary)),
+                                    ui.label(
+                                        RichText::new(desc).size(13.0).color(rgb(t.text_primary)),
+                                    );
+                                    if self.session.live.is_some() {
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Min),
+                                            |ui| {
+                                                if crate::widgets::icon_button(
+                                                    ui,
+                                                    t,
+                                                    Icon::Edit,
+                                                    28.0,
+                                                    &crate::i18n::t("profile.description"),
+                                                    None,
+                                                )
+                                                .clicked()
+                                                {
+                                                    self.panels.group_desc_edit_open =
+                                                        !self.panels.group_desc_edit_open;
+                                                }
+                                            },
                                         );
-                                    });
+                                    }
                                 },
                             );
+                            if self.panels.group_desc_edit_open && self.session.live.is_some() {
+                                ui.add_space(SP_1);
+                                let w = ui.available_width();
+                                text_field(ui, t, &mut self.panels.group_desc_edit, "", w);
+                                if button(
+                                    ui,
+                                    t,
+                                    &crate::i18n::t("profile.save_group_info"),
+                                    Btn::Secondary,
+                                )
+                                .clicked()
+                                {
+                                    self.save_group_info(chat.id);
+                                    self.panels.group_desc_edit_open = false;
+                                }
+                            }
+                            ui.add_space(SP_2);
+                            dock_separator(ui, t);
+                            let total = media_count + link_count + doc_count;
+                            if dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Image, t.text_secondary)),
+                                &crate::i18n::t("profile.media"),
+                                None,
+                                Some(&total.to_string()),
+                                t.text_primary,
+                            )
+                            .clicked()
+                            {
+                                intents.gallery = Some(crate::state::GallerySection::Media);
+                            }
+                            super::dock::media_thumb_strip(ui, t, &strip_tiles, &mut intents);
+                            dock_separator(ui, t);
+                            if dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Star, t.text_secondary)),
+                                &crate::i18n::t("profile.starred_messages"),
+                                None,
+                                None,
+                                t.text_primary,
+                            )
+                            .clicked()
+                            {
+                                intents.open_starred = true;
+                            }
+                            // The notifications row is a mute
+                            // toggle, presented the way the
+                            // native business contact panel
+                            // presents it (bell + switch): this
+                            // client has no per-chat
+                            // notification settings surface for
+                            // it to open, so it wears no
+                            // "settings" label.
+                            let bell_icon = if chat.muted { Icon::BellOff } else { Icon::Bell };
+                            if super::dock::dock_toggle_row(
+                                ui,
+                                t,
+                                Some((bell_icon, t.text_secondary)),
+                                &crate::i18n::t("profile.mute_notifications"),
+                                chat.muted,
+                            ) && !exiting
+                            {
+                                toggle_mute = true;
+                            }
+                            if dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Lock, t.text_secondary)),
+                                &crate::i18n::t("profile.encryption"),
+                                Some(&crate::i18n::t("profile.encryption_more")),
+                                None,
+                                t.text_primary,
+                            )
+                            .clicked()
+                            {
+                                intents.open_verify = true;
+                            }
+                            let resp = dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Schedule, t.text_secondary)),
+                                &crate::i18n::t("profile.disappearing"),
+                                Some(&ephemeral_value(chat.ephemeral_secs)),
+                                None,
+                                t.text_primary,
+                            );
+                            ephemeral_menu(t, &resp, chat.ephemeral_secs, &mut intents);
+                            if dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Shield, t.text_secondary)),
+                                &crate::i18n::t("profile.chat_lock"),
+                                Some(&on_off(chat.locked)),
+                                None,
+                                t.text_primary,
+                            )
+                            .clicked()
+                            {
+                                intents.toggle_lock = true;
+                            }
+                            dock_separator(ui, t);
                         }
 
-                        // Disappearing messages (groups only; a
-                        // channel is not an end-to-end chat). Available
-                        // in both modes: demo applies it to the demo
-                        // state, live sends the group timer command.
+                        if chat.kind == ChatKind::Group
+                            && super::members_panel::members_section(
+                                self,
+                                ui,
+                                t,
+                                &chat,
+                                &live_members,
+                                &members,
+                                extra_members,
+                                &ctx,
+                            )
+                        {
+                            close = true;
+                        }
+
+                        // Channels keep the counts section (their
+                        // info surface is out of this program's
+                        // scope); groups close with the native
+                        // bottom action group instead.
                         if chat.kind == ChatKind::Group {
-                            disappearing_section(ui, t, chat.ephemeral_secs, &mut intents);
-                            encryption_row(ui, t);
+                            dock_separator(ui, t);
+                            info_bottom_rows(
+                                ui,
+                                t,
+                                chat.favorite,
+                                InfoDanger::ExitGroup,
+                                &mut intents,
+                            );
+                        } else {
+                            profile_counts_section(
+                                ui,
+                                t,
+                                media_count,
+                                link_count,
+                                doc_count,
+                                &mut intents,
+                            );
                         }
-
                         // Community + sibling groups.
                         if let Some(name) = &chat.community {
                             let name = name.clone();
@@ -577,12 +870,17 @@ impl App {
                         // for the old popup's stage and overflowed
                         // the dock at narrow window sizes.
                         if chat.kind == ChatKind::Group {
-                            if self.live.is_some() {
+                            if self.session.live.is_some() {
                                 // Read before the settings section opens:
                                 // the requests section below it keys off
                                 // the same value.
-                                let approval_on =
-                                    self.groups.approval.get(&chat.id).copied().unwrap_or(false);
+                                let approval_on = self
+                                    .panels
+                                    .groups
+                                    .approval
+                                    .get(&chat.id)
+                                    .copied()
+                                    .unwrap_or(false);
                                 dock_card_section(
                                     ui,
                                     t,
@@ -622,7 +920,7 @@ impl App {
                                                 )
                                                 .clicked()
                                             {
-                                                self.ui_confirm =
+                                                self.shell.ui_confirm =
                                                     Some(UiConfirm::RemoveGroupPhoto {
                                                         chat_id: chat.id,
                                                         name: chat.title.clone(),
@@ -638,7 +936,7 @@ impl App {
                                         text_field(
                                             ui,
                                             t,
-                                            &mut self.group_subject_edit,
+                                            &mut self.panels.group_subject_edit,
                                             "",
                                             ui.available_width(),
                                         );
@@ -652,7 +950,7 @@ impl App {
                                         text_field(
                                             ui,
                                             t,
-                                            &mut self.group_desc_edit,
+                                            &mut self.panels.group_desc_edit,
                                             "",
                                             ui.available_width(),
                                         );
@@ -702,7 +1000,7 @@ impl App {
                                                 text_field(
                                                     ui,
                                                     t,
-                                                    &mut self.add_participant_input,
+                                                    &mut self.panels.add_participant_input,
                                                     "Phone number or address",
                                                     w,
                                                 );
@@ -717,10 +1015,10 @@ impl App {
                                             egui::vec2(ui.available_width(), 28.0),
                                             egui::Layout::right_to_left(egui::Align::Center),
                                             |ui| {
-                                                let mut on = self.groups.share_history;
+                                                let mut on = self.panels.groups.share_history;
                                                 crate::widgets::switch(ui, &mut on, t);
-                                                if on != self.groups.share_history {
-                                                    self.groups.share_history = on;
+                                                if on != self.panels.groups.share_history {
+                                                    self.panels.groups.share_history = on;
                                                 }
                                                 ui.label(
                                                     RichText::new(crate::i18n::t(
@@ -738,7 +1036,7 @@ impl App {
                                             .size(10.0)
                                             .color(rgb(t.text_faint)),
                                         );
-                                        if self.groups.history_retry_chat == Some(chat.id) {
+                                        if self.panels.groups.history_retry_chat == Some(chat.id) {
                                             ui.add_space(SP_2);
                                             ui.horizontal(|ui| {
                                                 ui.label(
@@ -776,6 +1074,7 @@ impl App {
                                                 .color(rgb(t.text_secondary)),
                                         );
                                         let invite = self
+                                            .panels
                                             .groups
                                             .invite_link
                                             .as_ref()
@@ -797,7 +1096,7 @@ impl App {
                                                 .clicked()
                                                 {
                                                     ui.ctx().copy_text(link.clone());
-                                                    self.notice = Some(Notice::info(
+                                                    self.shell.notice = Some(Notice::info(
                                                         crate::i18n::t("profile.link_copied"),
                                                     ));
                                                 }
@@ -867,6 +1166,7 @@ impl App {
                                         );
                                         // Announcement and locked modes.
                                         let (announce_on, locked_on) = self
+                                            .panels
                                             .groups
                                             .modes
                                             .get(&chat.id)
@@ -929,14 +1229,18 @@ impl App {
                                         // seeds from the label the backend
                                         // last reported for this group;
                                         // saving an empty field clears it.
-                                        if self.groups.member_label_draft_chat != Some(chat.id) {
-                                            self.groups.member_label_draft = self
+                                        if self.panels.groups.member_label_draft_chat
+                                            != Some(chat.id)
+                                        {
+                                            self.panels.groups.member_label_draft = self
+                                                .panels
                                                 .groups
                                                 .own_member_labels
                                                 .get(&chat.id)
                                                 .cloned()
                                                 .unwrap_or_default();
-                                            self.groups.member_label_draft_chat = Some(chat.id);
+                                            self.panels.groups.member_label_draft_chat =
+                                                Some(chat.id);
                                         }
                                         ui.label(
                                             RichText::new(crate::i18n::t("profile.member_label"))
@@ -947,11 +1251,13 @@ impl App {
                                             egui::vec2(ui.available_width(), 40.0),
                                             egui::Layout::right_to_left(egui::Align::Center),
                                             |ui| {
-                                                let pending = self.groups.member_label_pending
-                                                    == Some(chat.id);
+                                                let pending =
+                                                    self.panels.groups.member_label_pending
+                                                        == Some(chat.id);
                                                 let unchanged =
-                                                    self.groups.member_label_draft.trim()
+                                                    self.panels.groups.member_label_draft.trim()
                                                         == self
+                                                            .panels
                                                             .groups
                                                             .own_member_labels
                                                             .get(&chat.id)
@@ -974,7 +1280,7 @@ impl App {
                                                 text_field(
                                                     ui,
                                                     t,
-                                                    &mut self.groups.member_label_draft,
+                                                    &mut self.panels.groups.member_label_draft,
                                                     &crate::i18n::t("profile.member_label_hint"),
                                                     w,
                                                 );
@@ -988,9 +1294,16 @@ impl App {
                                 // are what the backend answered, with
                                 // the archived body when this device
                                 // holds the message.
-                                if self.groups.own_admin.get(&chat.id).copied().unwrap_or(false) {
-                                    if !self.groups.reported_requested.contains(&chat.id) {
-                                        self.groups.reported_requested.insert(chat.id);
+                                if self
+                                    .panels
+                                    .groups
+                                    .own_admin
+                                    .get(&chat.id)
+                                    .copied()
+                                    .unwrap_or(false)
+                                {
+                                    if !self.panels.groups.reported_requested.contains(&chat.id) {
+                                        self.panels.groups.reported_requested.insert(chat.id);
                                         if let Some(jid) = self.live_jid(chat.id) {
                                             // The fetch-once mark stands
                                             // only when the command
@@ -1004,8 +1317,11 @@ impl App {
                                                     chat_jid: jid,
                                                 },
                                             ) {
-                                                self.groups.reported_requested.remove(&chat.id);
-                                                self.groups.reported_error = Some((
+                                                self.panels
+                                                    .groups
+                                                    .reported_requested
+                                                    .remove(&chat.id);
+                                                self.panels.groups.reported_error = Some((
                                                     chat.id,
                                                     crate::i18n::t("notice.dispatch_failed"),
                                                 ));
@@ -1013,12 +1329,14 @@ impl App {
                                         }
                                     }
                                     let reported_rows = self
+                                        .panels
                                         .groups
                                         .reported
                                         .as_ref()
                                         .filter(|(id, _)| *id == chat.id)
                                         .map(|(_, rows)| rows.clone());
                                     let reported_error = self
+                                        .panels
                                         .groups
                                         .reported_error
                                         .as_ref()
@@ -1044,8 +1362,11 @@ impl App {
                                                 )
                                                 .clicked()
                                                 {
-                                                    self.groups.reported_error = None;
-                                                    self.groups.reported_requested.remove(&chat.id);
+                                                    self.panels.groups.reported_error = None;
+                                                    self.panels
+                                                        .groups
+                                                        .reported_requested
+                                                        .remove(&chat.id);
                                                 }
                                             } else if let Some(rows) = &reported_rows {
                                                 if rows.is_empty() {
@@ -1130,6 +1451,7 @@ impl App {
                                                 }
                                             });
                                             let requests = self
+                                                .panels
                                                 .groups
                                                 .join_requests
                                                 .as_ref()
@@ -1220,28 +1542,10 @@ impl App {
                                         },
                                     );
                                 }
-                                // Leave group: a danger row in its
-                                // own section; the confirmation is the
-                                // house modal, never an inline strip.
-                                ui.add_space(SP_SECTION);
-                                let leave_clicked = dock_card(ui, t, |ui| {
-                                    dock_row(
-                                        ui,
-                                        t,
-                                        None,
-                                        &crate::i18n::t("profile.leave_group"),
-                                        t.danger,
-                                        false,
-                                    )
-                                    .clicked()
-                                })
-                                .inner;
-                                if leave_clicked {
-                                    self.ui_confirm = Some(UiConfirm::LeaveGroup {
-                                        chat_id: chat.id,
-                                        name: chat.title.clone(),
-                                    });
-                                }
+                                // Leaving the group lives in the
+                                // bottom action group below (the
+                                // native Exit group row), confirmed
+                                // by the house modal there.
                             } else {
                                 ui.add_space(SP_3);
                                 ui.label(
@@ -1253,319 +1557,6 @@ impl App {
                                 );
                             }
                         }
-
-                        // Members (live list wins over demo names).
-                        // Each row is one clean unit; every per-member
-                        // action lives in the row's kebab menu.
-                        if chat.kind == ChatKind::Group {
-                            if let Some(live_list) = &live_members {
-                                // The painted list is capped:
-                                // a group can exceed 1,000 members,
-                                // and painting every row (plus a
-                                // per-member avatar lookup) every
-                                // frame degrades the whole panel. The
-                                // tail states the remainder honestly,
-                                // the demo fallback's own pattern.
-                                const MEMBER_LIST_CAP: usize = 200;
-                                let shown = live_list.len().min(MEMBER_LIST_CAP);
-                                let member_photos: Vec<Option<egui::TextureId>> = live_list
-                                    .iter()
-                                    .take(shown)
-                                    .map(|row| {
-                                        self.member_avatar_photo(&ctx, &row.address, &row.label)
-                                    })
-                                    .collect();
-                                let mut member_action: Option<MemberAction> = None;
-                                dock_card_section(
-                                    ui,
-                                    t,
-                                    &format!(
-                                        "{} ({})",
-                                        crate::i18n::t("profile.members"),
-                                        live_list.len()
-                                    ),
-                                    None,
-                                    |ui| {
-                                        for (row, photo) in
-                                            live_list.iter().take(shown).zip(member_photos.iter())
-                                        {
-                                            let Some(kebab) = dock_member_row_labeled(
-                                                ui,
-                                                t,
-                                                &row.label,
-                                                row.detail.as_deref(),
-                                                row.admin,
-                                                true,
-                                                *photo,
-                                                row.member_label.as_deref(),
-                                            ) else {
-                                                continue;
-                                            };
-                                            egui::Popup::menu(&kebab)
-                                                .frame(crate::theme::glass_panel_frame(
-                                                    t,
-                                                    crate::theme::RADIUS_PANEL,
-                                                ))
-                                                .width(208.0)
-                                                .show(|ui| {
-                                                    // Message is offered
-                                                    // only when a DM chat
-                                                    // with this member
-                                                    // actually exists.
-                                                    let dm_id = self.live.as_ref().and_then(|s| {
-                                                        s.jids
-                                                            .iter()
-                                                            .find(|(_, jid)| **jid == row.address)
-                                                            .map(|(id, _)| *id)
-                                                    });
-                                                    if let Some(dm_id) = dm_id {
-                                                        if crate::widgets::menu_item_icon(
-                                                            ui,
-                                                            t,
-                                                            Some(Icon::Chat),
-                                                            &crate::i18n::t("profile.message"),
-                                                            None,
-                                                        )
-                                                        .clicked()
-                                                        {
-                                                            member_action =
-                                                                Some(MemberAction::Message(dm_id));
-                                                            ui.close();
-                                                        }
-                                                    }
-                                                    let (label_key, op) = if row.admin {
-                                                        (
-                                                            "profile.remove_admin",
-                                                            backend::ParticipantOp::Demote,
-                                                        )
-                                                    } else {
-                                                        (
-                                                            "profile.make_admin",
-                                                            backend::ParticipantOp::Promote,
-                                                        )
-                                                    };
-                                                    if crate::widgets::menu_item_icon(
-                                                        ui,
-                                                        t,
-                                                        Some(Icon::Shield),
-                                                        &crate::i18n::t(label_key),
-                                                        None,
-                                                    )
-                                                    .clicked()
-                                                    {
-                                                        member_action = Some(MemberAction::Op(
-                                                            row.address.clone(),
-                                                            op,
-                                                        ));
-                                                        ui.close();
-                                                    }
-                                                    // A painted hairline, not
-                                                    // ui.separator(): the split
-                                                    // before the danger item
-                                                    // takes the standard soft
-                                                    // form, inset to the item
-                                                    // text line at the soft
-                                                    // alpha (design standard,
-                                                    // hairline discipline).
-                                                    ui.add_space(SP_1);
-                                                    let (line, _) = ui.allocate_exact_size(
-                                                        egui::vec2(ui.available_width(), 1.0),
-                                                        egui::Sense::hover(),
-                                                    );
-                                                    let inset =
-                                                        crate::theme::LIST_PANEL_INSET_X as f32;
-                                                    let c = rgb(t.border);
-                                                    ui.painter().hline(
-                                                        (line.left() + inset)
-                                                            ..=(line.right() - inset),
-                                                        line.center().y,
-                                                        egui::Stroke::new(
-                                                            1.0_f32,
-                                                            egui::Color32::from_rgba_unmultiplied(
-                                                                c.r(),
-                                                                c.g(),
-                                                                c.b(),
-                                                                100,
-                                                            ),
-                                                        ),
-                                                    );
-                                                    ui.add_space(SP_1);
-                                                    if crate::widgets::menu_item_danger(
-                                                        ui,
-                                                        t,
-                                                        Icon::Delete,
-                                                        &crate::i18n::t("common.remove"),
-                                                    )
-                                                    .clicked()
-                                                    {
-                                                        member_action = Some(MemberAction::Remove(
-                                                            row.address.clone(),
-                                                            row.label.clone(),
-                                                        ));
-                                                        ui.close();
-                                                    }
-                                                });
-                                            crate::anim::stock_popup_enter(
-                                                ui.ctx(),
-                                                egui::Popup::default_response_id(&kebab),
-                                                kebab.rect.center(),
-                                            );
-                                            ui.add_space(SP_1);
-                                        }
-                                        if live_list.len() > shown {
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "… and {} more",
-                                                    live_list.len() - shown
-                                                ))
-                                                .size(12.0)
-                                                .color(rgb(t.text_faint)),
-                                            );
-                                        }
-                                    },
-                                );
-                                match member_action {
-                                    Some(MemberAction::Message(dm_id)) => {
-                                        self.select_chat_now(dm_id);
-                                        close = true;
-                                    }
-                                    Some(MemberAction::Op(address, op)) => {
-                                        self.group_participant_op(chat.id, Some(address), op);
-                                    }
-                                    Some(MemberAction::Remove(address, name)) => {
-                                        self.ui_confirm = Some(UiConfirm::RemoveMember {
-                                            chat_id: chat.id,
-                                            address,
-                                            name,
-                                        });
-                                    }
-                                    None => {}
-                                }
-                            }
-                        }
-                        // Members (demo names from the subtitle).
-                        // Demo rows carry no actions (there is no
-                        // backend behind them), so they render
-                        // without a kebab: a menu with no working
-                        // items would be a dead control.
-                        if chat.kind == ChatKind::Group
-                            && live_members.is_none()
-                            && !members.is_empty()
-                        {
-                            dock_card_section(
-                                ui,
-                                t,
-                                &format!(
-                                    "{} ({})",
-                                    crate::i18n::t("profile.members"),
-                                    members.len() + extra_members
-                                ),
-                                None,
-                                |ui| {
-                                    // Add member row: in live groups it
-                                    // opens the inline add form right here;
-                                    // demo mode says group management is
-                                    // live-only.
-                                    if dock_row(
-                                        ui,
-                                        t,
-                                        Some((Icon::Plus, t.accent)),
-                                        &crate::i18n::t("profile.add_member"),
-                                        t.accent,
-                                        false,
-                                    )
-                                    .on_hover_text(crate::i18n::t("profile.add_member_caption"))
-                                    .clicked()
-                                    {
-                                        if self.live.is_some() {
-                                            self.add_member_open = !self.add_member_open;
-                                            self.add_participant_input.clear();
-                                        } else {
-                                            self.notice = Some(Notice::info(crate::i18n::t(
-                                                "profile.add_member_caption",
-                                            )));
-                                        }
-                                    }
-                                    if self.add_member_open && self.live.is_some() {
-                                        ui.add_space(SP_1);
-                                        ui.allocate_ui_with_layout(
-                                            egui::vec2(ui.available_width(), 40.0),
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                if button(ui, t, "Add", Btn::Primary).clicked() {
-                                                    self.group_participant_op(
-                                                        chat.id,
-                                                        None,
-                                                        backend::ParticipantOp::Add,
-                                                    );
-                                                    self.add_participant_input.clear();
-                                                    self.add_member_open = false;
-                                                }
-                                                let w = ui.available_width();
-                                                text_field(
-                                                    ui,
-                                                    t,
-                                                    &mut self.add_participant_input,
-                                                    "Phone number or address",
-                                                    w,
-                                                );
-                                            },
-                                        );
-                                    }
-                                    for (i, name) in members.iter().enumerate() {
-                                        if i > 0 {
-                                            dock_separator(ui, t);
-                                        }
-                                        let photo = self.demo_avatar(&ctx, name);
-                                        dock_member_row(ui, t, name, None, i == 0, false, photo);
-                                        ui.add_space(SP_1);
-                                    }
-                                    if extra_members > 0 {
-                                        ui.horizontal(|ui| {
-                                            ui.add_space(DOCK_LABEL_X);
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "… and {extra_members} more"
-                                                ))
-                                                .size(12.0)
-                                                .color(rgb(t.text_faint)),
-                                            );
-                                        });
-                                    }
-                                },
-                            );
-                            // Leave group row (demo: archives the
-                            // row locally, like live leave), in its
-                            // own section, confirmed by the house modal.
-                            ui.add_space(SP_SECTION);
-                            let leave_clicked = dock_card(ui, t, |ui| {
-                                dock_row(
-                                    ui,
-                                    t,
-                                    None,
-                                    &crate::i18n::t("profile.leave_group"),
-                                    t.danger,
-                                    false,
-                                )
-                                .clicked()
-                            })
-                            .inner;
-                            if leave_clicked {
-                                self.ui_confirm = Some(UiConfirm::LeaveGroup {
-                                    chat_id: chat.id,
-                                    name: chat.title.clone(),
-                                });
-                            }
-                        }
-
-                        profile_counts_section(
-                            ui,
-                            t,
-                            media_count,
-                            link_count,
-                            doc_count,
-                            &mut intents,
-                        );
                     }
                 }
             },
@@ -1576,31 +1567,58 @@ impl App {
             // gathered during it is discarded.
             return;
         }
-        if gallery_actions.back {
-            self.gallery_section = None;
+        if disappearing_actions.back {
+            self.shell.disappearing_open = false;
         }
-        if let Some(section) = gallery_actions.section {
-            self.gallery_section = Some(section);
+        if let Some(secs) = disappearing_actions.pick {
+            self.set_disappearing_timer(chat.id, secs);
         }
-        if let Some(id) = gallery_actions.view_photo {
-            self.media.viewing_photo = Some(id);
+        if disappearing_actions.open_settings {
+            // The footer's link lands on the default-timer row
+            // of Settings > Privacy & Security, the real
+            // account default this panel's footer names.
+            self.shell.disappearing_open = false;
+            self.panels.profile_open = false;
+            self.shell.screen = crate::state::Screen::Settings;
+            self.open_setting("Privacy & Security", "privacy.default_timer", ctx.input(|i| i.time));
         }
-        if let Some(id) = gallery_actions.locate {
-            self.scroll_to_message = Some(id);
-            self.highlight_message = Some(id);
-            self.highlight_started = None;
-        }
-        for id in gallery_actions.fetch_photos {
-            self.ensure_photo_fetch(id);
-        }
-        for id in gallery_actions.fetch_stickers {
-            self.ensure_sticker_fetch(id);
-        }
+        self.apply_gallery_actions(gallery_actions);
         if intents.toggle_block {
             self.toggle_block_contact(chat.id);
         }
         if intents.report {
             self.report_chat(chat.id);
+        }
+        if intents.open_verify {
+            self.panels.profile_verify = true;
+        }
+        if intents.open_starred {
+            self.shell.screen = crate::state::Screen::Starred;
+            close = true;
+        }
+        if intents.toggle_favorite {
+            self.apply_favorite(chat.id, !chat.favorite);
+        }
+        if intents.toggle_lock {
+            self.request_lock_chat(chat.id, !chat.locked);
+        }
+        if intents.toggle_mute {
+            toggle_mute = true;
+        }
+        if business_share {
+            self.shell.notice = Some(Notice::info(crate::i18n::t("business.profile_copied")));
+        }
+        if intents.clear_chat {
+            self.shell.ui_confirm =
+                Some(UiConfirm::ClearChat { chat_id: chat.id, name: chat.title.clone() });
+        }
+        if intents.delete_chat {
+            self.shell.ui_confirm =
+                Some(UiConfirm::DeleteChat { chat_id: chat.id, name: chat.title.clone() });
+        }
+        if intents.exit_group {
+            self.shell.ui_confirm =
+                Some(UiConfirm::LeaveGroup { chat_id: chat.id, name: chat.title.clone() });
         }
         if let Some(secs) = intents.ephemeral_pick {
             self.set_disappearing_timer(chat.id, secs);
@@ -1609,7 +1627,7 @@ impl App {
             export = true;
         }
         if let Some(section) = intents.gallery {
-            self.gallery_section = Some(section);
+            self.panels.gallery_section = Some(section);
         }
         if toggle_mute {
             // Same routing as the header menu: apply_chat_action
@@ -1638,10 +1656,11 @@ impl App {
                 match std::fs::read(&path) {
                     Ok(bytes) => match super::my_profile::prepare_profile_jpeg(&bytes) {
                         Ok(jpeg) => self.set_group_picture(chat.id, Some(jpeg)),
-                        Err(e) => self.notice = Some(Notice::error(e)),
+                        Err(e) => self.shell.notice = Some(Notice::error(e)),
                     },
                     Err(e) => {
-                        self.notice = Some(Notice::error(format!("Could not read that file: {e}")));
+                        self.shell.notice =
+                            Some(Notice::error(format!("Could not read that file: {e}")));
                     }
                 }
             }
@@ -1654,27 +1673,40 @@ impl App {
             // close the dock back onto the conversation. (Before
             // this fix the action focused the chat-list search
             // instead, which searches other chats entirely.)
-            self.chat_search.open = true;
-            self.chat_search.chat_id = self.selected_chat;
-            self.chat_search.focus_armed = true;
+            self.conversation.chat_search.open = true;
+            self.conversation.chat_search.chat_id = self.chatlist.selected_chat;
+            self.conversation.chat_search.focus_armed = true;
             close = true;
         }
         if let Some(text) = intents.suggestion {
-            self.composer.draft = text;
+            self.conversation.composer.draft = text;
             close = true;
         }
         if intents.start_call {
             self.start_call_from_header();
         }
         self.dispatch_dock_commands(dock_commands);
+        if edit_pencil {
+            // The header pencil performs the panel's own edit
+            // action: for a group it toggles the description
+            // editor, exactly like the pencil beside the
+            // description; for the own chat it opens the own
+            // profile editor.
+            if kind == ProfileKind::Group {
+                self.panels.group_desc_edit_open = !self.panels.group_desc_edit_open;
+            } else {
+                self.open_my_profile();
+            }
+        }
         if close || intents.close {
-            self.profile_open = false;
-            self.business.catalog_open_for = None;
-            self.gallery_section = None;
-            self.profile_form_for = None;
-            self.groups.members_requested.remove(&chat.id);
+            self.panels.profile_open = false;
+            self.panels.business.catalog_open_for = None;
+            self.panels.gallery_section = None;
+            self.shell.disappearing_open = false;
+            self.panels.profile_form_for = None;
+            self.panels.groups.members_requested.remove(&chat.id);
             if let Some(jid) = self.live_jid(chat.id) {
-                self.business.profiles_failed.remove(&jid);
+                self.panels.business.profiles_failed.remove(&jid);
             }
         }
     }
@@ -1701,7 +1733,7 @@ impl App {
             if let backend::BackendCommand::FetchCatalog { chat_jid, .. } = &cmd {
                 let chat_jid = chat_jid.clone();
                 if !self.send_backend_outcome(cmd) {
-                    if let Some(state) = self.business.catalogs.get_mut(&chat_jid) {
+                    if let Some(state) = self.panels.business.catalogs.get_mut(&chat_jid) {
                         state.loading = false;
                         state.failed = Some(crate::i18n::t("notice.dispatch_failed"));
                     }
@@ -1711,7 +1743,7 @@ impl App {
             if let backend::BackendCommand::FetchCollections { chat_jid } = &cmd {
                 let chat_jid = chat_jid.clone();
                 if !self.send_backend_outcome(cmd) {
-                    if let Some(state) = self.business.catalogs.get_mut(&chat_jid) {
+                    if let Some(state) = self.panels.business.catalogs.get_mut(&chat_jid) {
                         state.collections_loading = false;
                     }
                 } else {
@@ -1719,17 +1751,18 @@ impl App {
                     // entry is created if the answer
                     // arms would be its first sight of the chat,
                     // like the failure entries.
-                    let state = self.business.catalogs.entry(chat_jid).or_insert_with(|| {
-                        crate::state::CatalogState {
-                            products: Vec::new(),
-                            after: None,
-                            loading: false,
-                            failed: None,
-                            collections: None,
-                            collections_loading: false,
-                            landed: false,
-                        }
-                    });
+                    let state =
+                        self.panels.business.catalogs.entry(chat_jid).or_insert_with(|| {
+                            crate::state::CatalogState {
+                                products: Vec::new(),
+                                after: None,
+                                loading: false,
+                                failed: None,
+                                collections: None,
+                                collections_loading: false,
+                                landed: false,
+                            }
+                        });
                     state.collections_loading = true;
                 }
                 continue;
@@ -1737,7 +1770,8 @@ impl App {
             if let backend::BackendCommand::FetchProductImage { url } = &cmd {
                 let url = url.clone();
                 if !self.send_backend_outcome(cmd) {
-                    self.business
+                    self.panels
+                        .business
                         .product_images
                         .insert(url, crate::state::ProductImageState::Failed);
                 }
@@ -1746,7 +1780,7 @@ impl App {
             if let backend::BackendCommand::FetchContactAbout { chat_jid } = &cmd {
                 let chat_jid = chat_jid.clone();
                 if !self.send_backend_outcome(cmd) {
-                    self.contact_about_requested.remove(&chat_jid);
+                    self.session.contact_about_requested.remove(&chat_jid);
                 }
                 continue;
             }
@@ -1777,8 +1811,8 @@ impl App {
                 return;
             }
         }
-        if self.live.is_some() {
-            self.pending_timers.entry(chat_id).or_insert(previous);
+        if self.session.live.is_some() {
+            self.conversation.pending_timers.entry(chat_id).or_insert(previous);
         }
         self.apply_disappearing_changed(chat_id, duration_secs);
     }
@@ -1794,9 +1828,10 @@ impl App {
         let Some(jid) = self.live_jid(chat_id) else {
             return;
         };
-        let subject = self.group_subject_edit.trim().to_owned();
-        let description = self.group_desc_edit.trim().to_owned();
+        let subject = self.panels.group_subject_edit.trim().to_owned();
+        let description = self.panels.group_desc_edit.trim().to_owned();
         let previous_title = self
+            .chatlist
             .chats
             .iter()
             .find(|c| c.id == chat_id)
@@ -1825,6 +1860,7 @@ impl App {
         // outcome settles the oldest queued save and applies
         // or spends only that save's subject.
         let entry = self
+            .conversation
             .pending_group_info
             .entry(chat_id)
             .or_insert_with(|| (previous_title, std::collections::VecDeque::new()));
@@ -1855,7 +1891,7 @@ impl App {
         {
             return;
         }
-        self.notice = Some(Notice::busy(crate::i18n::t(if removing {
+        self.shell.notice = Some(Notice::busy(crate::i18n::t(if removing {
             "profile.group_picture_removing"
         } else {
             "profile.group_picture_updating"
@@ -1873,13 +1909,14 @@ impl App {
         let Some(jid) = self.live_jid(chat_id) else {
             return;
         };
-        let target = address.unwrap_or_else(|| self.add_participant_input.trim().to_owned());
+        let target = address.unwrap_or_else(|| self.panels.add_participant_input.trim().to_owned());
         if target.is_empty() {
-            self.notice = Some(Notice::info("Type a phone number or address first.".to_owned()));
+            self.shell.notice =
+                Some(Notice::info("Type a phone number or address first.".to_owned()));
             return;
         }
         let is_add = matches!(op, backend::ParticipantOp::Add);
-        if is_add && self.groups.share_history {
+        if is_add && self.panels.groups.share_history {
             // Add with history (row 64): the records come from
             // this device's archive, and the outcome arrives
             // as a GroupHistoryReported event (the refreshed
@@ -1900,9 +1937,10 @@ impl App {
                 if self.send_backend_outcome(backend::BackendCommand::FetchGroupMembers {
                     chat_jid: jid,
                 }) {
-                    self.groups.participant_add_awaiting = Some((chat_id, target));
-                    self.groups.live_members.remove(&chat_id);
-                    self.notice = Some(Notice::busy(crate::i18n::t("notice.updating_members")));
+                    self.panels.groups.participant_add_awaiting = Some((chat_id, target));
+                    self.panels.groups.live_members.remove(&chat_id);
+                    self.shell.notice =
+                        Some(Notice::busy(crate::i18n::t("notice.updating_members")));
                 }
             }
             return;
@@ -1932,10 +1970,10 @@ impl App {
             // lands, not now: at send time the outcome
             // is unknown, and clearing here would eat the typed
             // address of a failed add.
-            self.groups.participant_add_awaiting = Some((chat_id, target));
+            self.panels.groups.participant_add_awaiting = Some((chat_id, target));
         }
-        self.groups.live_members.remove(&chat_id);
-        self.notice = Some(Notice::busy(crate::i18n::t("notice.updating_members")));
+        self.panels.groups.live_members.remove(&chat_id);
+        self.shell.notice = Some(Notice::busy(crate::i18n::t("notice.updating_members")));
     }
 
     /// The shareable history records for a group, from this
@@ -1945,7 +1983,8 @@ impl App {
     /// eligibility rules on top; this only bounds and shapes
     /// what the archive can offer.
     fn history_records(&self, chat_jid: &str) -> Vec<backend::HistoryMessageRecord> {
-        let Some(store) = self.live.as_ref().and_then(|session| session.store.as_ref()) else {
+        let Some(store) = self.session.live.as_ref().and_then(|session| session.store.as_ref())
+        else {
             return Vec::new();
         };
         let Ok(messages) = store.messages(chat_jid) else {
@@ -1981,7 +2020,7 @@ impl App {
         let Some(jid) = self.live_jid(chat_id) else {
             return;
         };
-        let label = self.groups.member_label_draft.trim().to_owned();
+        let label = self.panels.groups.member_label_draft.trim().to_owned();
         // The pending flag arms only when the command
         // actually left: it clears only in the
         // outcome events, and the editor's Save stays
@@ -1990,7 +2029,7 @@ impl App {
             chat_jid: jid,
             label,
         }) {
-            self.groups.member_label_pending = Some(chat_id);
+            self.panels.groups.member_label_pending = Some(chat_id);
         }
     }
 
@@ -2007,15 +2046,16 @@ impl App {
             if !self.send_backend_outcome(backend::BackendCommand::LeaveGroup { chat_jid: jid }) {
                 return;
             }
-            let previous = self.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.archived);
-            self.pending_leave.entry(chat_id).or_insert(previous);
+            let previous =
+                self.chatlist.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.archived);
+            self.conversation.pending_leave.entry(chat_id).or_insert(previous);
         }
         // Archive locally WITHOUT routing through apply_chat_action:
         // its three-way diff also fired Unpin/Unmute (and a backend
         // Archive) for a group the user simply left (logic review
         // F19). Local state + archive write only.
         let mut flipped = false;
-        if let Some(c) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+        if let Some(c) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
             flipped = !c.archived;
             c.archived = true;
         }
@@ -2025,14 +2065,14 @@ impl App {
         // the left group under the unarchived filters
         // (mirroring the LeaveGroupFailed rollback).
         if flipped {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
-        let snapshot = self.live.as_ref().and_then(|session| {
+        let snapshot = self.session.live.as_ref().and_then(|session| {
             let jid = session.jids.get(&chat_id)?.clone();
             let ts = session.times.get(&chat_id).copied().unwrap_or(0);
-            let chat = self.chats.iter().find(|c| c.id == chat_id)?.clone();
+            let chat = self.chatlist.chats.iter().find(|c| c.id == chat_id)?.clone();
             Some((chat, jid, ts))
         });
         if let Some((chat, jid, ts)) = snapshot {
@@ -2040,14 +2080,14 @@ impl App {
             // plain one strips community
             // parentage on this write path too.
             let row = self.chat_row_to_live(&chat, &jid, ts);
-            if let Some(session) = &self.live {
+            if let Some(session) = &self.session.live {
                 if let Some(store) = &session.store {
                     let _ = store.upsert_chat(&row);
                 }
             }
         }
-        if self.live.is_none() {
-            self.notice = Some(Notice::info("You left the group.".to_owned()));
+        if self.session.live.is_none() {
+            self.shell.notice = Some(Notice::info("You left the group.".to_owned()));
         }
     }
 
@@ -2064,27 +2104,30 @@ impl App {
     /// Report row blocked the contact, which its label never
     /// said.
     pub(crate) fn report_chat(&mut self, chat_id: u64) {
-        if self.live.is_none() {
-            self.notice = Some(Notice::error(crate::i18n::t("notice.report_needs_connection")));
+        if self.session.live.is_none() {
+            self.shell.notice =
+                Some(Notice::error(crate::i18n::t("notice.report_needs_connection")));
             return;
         }
         let candidate = self
+            .session
             .live
             .as_ref()
             .and_then(|s| s.messages.get(&chat_id))
             .and_then(|msgs| msgs.iter().rev().find(|(_, m)| m.sender.is_some()).map(|(_, m)| m.id))
-            .filter(|id| self.protocol_ids.contains_key(id));
+            .filter(|id| self.session.protocol_ids.contains_key(id));
         let Some(msg_id) = candidate else {
-            self.notice = Some(Notice::error(crate::i18n::t("notice.report_unavailable")));
+            self.shell.notice = Some(Notice::error(crate::i18n::t("notice.report_unavailable")));
             return;
         };
         let name = self
+            .chatlist
             .chats
             .iter()
             .find(|c| c.id == chat_id)
             .map(|c| c.title.clone())
             .unwrap_or_else(|| "this contact".to_owned());
-        self.ui_confirm = Some(crate::state::UiConfirm::ReportSpam { chat_id, msg_id, name });
+        self.shell.ui_confirm = Some(crate::state::UiConfirm::ReportSpam { chat_id, msg_id, name });
     }
 
     /// Blocks/unblocks a DM contact: local state plus the backend
@@ -2096,7 +2139,7 @@ impl App {
     /// mode has no server to wait for, so its notice stays
     /// immediate and local, like the demo's other truths.
     pub(crate) fn toggle_block_contact(&mut self, chat_id: u64) {
-        let was_blocked = self.blocked_chats.contains(&chat_id);
+        let was_blocked = self.session.blocked_chats.contains(&chat_id);
         let now_blocked = !was_blocked;
         let mut sent = false;
         if let Some(jid) = self.live_jid(chat_id) {
@@ -2110,13 +2153,13 @@ impl App {
             }) {
                 return;
             }
-            self.pending_blocks.entry(chat_id).or_insert(was_blocked);
+            self.conversation.pending_blocks.entry(chat_id).or_insert(was_blocked);
             sent = true;
         }
         if was_blocked {
-            self.blocked_chats.remove(&chat_id);
+            self.session.blocked_chats.remove(&chat_id);
         } else {
-            self.blocked_chats.insert(chat_id);
+            self.session.blocked_chats.insert(chat_id);
         }
         // The set is persisted (to the encrypted archive store)
         // so the panel still shows the right
@@ -2124,7 +2167,7 @@ impl App {
         // backend's connect-time blocklist fetch.
         self.persist_blocked_chats();
         if !sent {
-            self.notice = Some(Notice::info(if now_blocked {
+            self.shell.notice = Some(Notice::info(if now_blocked {
                 "Contact blocked.".to_owned()
             } else {
                 "Contact unblocked.".to_owned()

@@ -46,7 +46,7 @@ pub(super) fn channel_from_metadata(meta: &whatsapp_rust::NewsletterMetadata) ->
 /// `whatsapp.com/channel/<code>` link, the bare code, or a
 /// link with tracking parameters. Returns None when nothing
 /// code-shaped remains.
-fn invite_code_of(input: &str) -> Option<String> {
+pub(super) fn invite_code_of(input: &str) -> Option<String> {
     let trimmed = input.trim();
     let tail = trimmed.rsplit("channel/").next().unwrap_or(trimmed);
     let code: String =
@@ -93,7 +93,7 @@ pub(super) async fn lookup_channel(client: &whatsapp_rust::Client, events: &Even
 /// into the account (a follow or a creation): the channel's
 /// updates need a chat to land in, and a fresh follow has no
 /// history yet, so the row starts empty at the current time.
-fn fresh_channel_chat(channel: &LiveChannel) -> LiveChat {
+pub(super) fn fresh_channel_chat(channel: &LiveChannel) -> LiveChat {
     LiveChat {
         jid: channel.jid.clone(),
         title: channel.name.clone(),
@@ -470,6 +470,88 @@ pub(super) async fn watch_channel(client: std::sync::Arc<whatsapp_rust::Client>,
         }
     });
 }
+
+#[allow(clippy::result_large_err)]
+pub(super) async fn try_handle_channels(
+    ctx: &mut super::session::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
+    match cmd {
+        BackendCommand::FetchChannels => {
+            super::channels::fetch_channels(&ctx.client, &ctx.events).await;
+        }
+        BackendCommand::LookupChannel { code } => {
+            super::channels::lookup_channel(&ctx.client, &ctx.events, &code).await;
+        }
+        BackendCommand::FollowChannel { jid } => {
+            super::channels::follow_channel(&ctx.client, &ctx.events, &jid).await;
+        }
+        BackendCommand::UnfollowChannel { jid } => {
+            super::channels::unfollow_channel(&ctx.client, &ctx.events, &jid).await;
+        }
+        BackendCommand::CreateChannel { name, description } => {
+            super::channels::create_channel(&ctx.client, &ctx.events, &name, &description).await;
+        }
+        BackendCommand::FetchChannelHistory { jid, count, before } => {
+            super::channels::fetch_channel_history(&ctx.client, &ctx.events, &jid, count, before)
+                .await;
+        }
+        BackendCommand::WatchChannel { jid } => {
+            if ctx.watched_channels.insert(jid.clone()) {
+                super::channels::watch_channel(ctx.client.clone(), &jid).await;
+            }
+        }
+        BackendCommand::ReactToChannelUpdate { jid, server_id, emoji } => {
+            super::channels::react_to_channel_update(
+                &ctx.client,
+                &ctx.events,
+                &jid,
+                server_id,
+                &emoji,
+            )
+            .await;
+        }
+        BackendCommand::CreateChannelPoll { jid, question, options, multiple } => {
+            super::channels::create_channel_poll(
+                &ctx.client,
+                &ctx.events,
+                &jid,
+                &question,
+                &options,
+                multiple,
+            )
+            .await;
+        }
+        BackendCommand::VoteChannelPoll { jid, server_id, options } => {
+            super::channels::vote_channel_poll(&ctx.client, &ctx.events, &jid, server_id, &options)
+                .await;
+        }
+        BackendCommand::EditChannelUpdate { jid, message_id, text } => {
+            super::channels::edit_channel_update(
+                &ctx.client,
+                &ctx.events,
+                &jid,
+                &message_id,
+                &text,
+            )
+            .await;
+        }
+        BackendCommand::RevokeChannelUpdate { jid, message_id } => {
+            super::channels::revoke_channel_update(&ctx.client, &ctx.events, &jid, &message_id)
+                .await;
+        }
+        BackendCommand::FetchChannelInfo { jid } => {
+            super::channels::fetch_channel_info(&ctx.client, &ctx.events, &jid).await;
+        }
+        BackendCommand::SetChannelMuted { jid, muted } => {
+            super::channels::set_channel_muted(&ctx.client, &ctx.events, &jid, muted).await;
+        }
+        _ => return Err(cmd),
+    }
+    Ok(())
+}
+
+use crate::BackendCommand;
 
 #[cfg(test)]
 mod tests {

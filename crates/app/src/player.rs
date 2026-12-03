@@ -112,7 +112,7 @@ pub(crate) fn decode_voice(bytes: &[u8]) -> Result<Vec<i16>, String> {
 /// note" shape: the note may be a music file in another codec, or
 /// its bytes may be damaged.
 fn not_playable() -> String {
-    "That voice note is not in a format WhatsHaven can play.".to_owned()
+    "That voice note is not in a format WhatsHeaven can play.".to_owned()
 }
 
 /// Which output a player runs against.
@@ -222,7 +222,7 @@ impl VoicePlayer {
         let thread_state = Arc::clone(&state);
         let thread_stop = Arc::clone(&stop);
         let thread = std::thread::Builder::new()
-            .name("whatshaven-voice".into())
+            .name("whatsheaven-voice".into())
             .spawn(move || match sink {
                 VoiceSink::Null => {
                     let _ = ready_tx.send(Ok(()));

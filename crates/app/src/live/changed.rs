@@ -18,17 +18,22 @@ impl crate::state::App {
     /// server-reported chat change below must land on together
     /// or the open conversation and the list would disagree.
     pub(super) fn mutate_mirror_chat(&mut self, chat_id: u64, f: impl Fn(&mut Chat)) {
-        if let Some(c) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+        if let Some(c) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
             f(c);
         }
-        if let Some(c) = self.detached_chat.as_mut().filter(|c| c.id == chat_id) {
+        if let Some(c) = self.conversation.detached_chat.as_mut().filter(|c| c.id == chat_id) {
             f(c);
         }
     }
 
     pub(crate) fn apply_disappearing_changed(&mut self, chat_id: u64, duration_secs: u32) {
-        let current =
-            self.chats.iter().find(|c| c.id == chat_id).map(|c| c.ephemeral_secs).unwrap_or(0);
+        let current = self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == chat_id)
+            .map(|c| c.ephemeral_secs)
+            .unwrap_or(0);
         self.set_ephemeral_state(chat_id, duration_secs);
         if current != duration_secs {
             self.push_system_notice(
@@ -89,11 +94,15 @@ impl crate::state::App {
         // The pin drives the pinned-first partition of every
         // filtered view, so a flip is a roster change;
         // a report restating the current pin is not.
-        let flipped =
-            self.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.pinned != pinned);
+        let flipped = self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == chat_id)
+            .is_some_and(|c| c.pinned != pinned);
         self.mutate_mirror_chat(chat_id, |c| c.pinned = pinned);
         if flipped {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
@@ -117,11 +126,15 @@ impl crate::state::App {
         // The archived flag decides which views the chat
         // belongs to, so a flip is a roster change;
         // a report restating the current state is not.
-        let flipped =
-            self.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.archived != archived);
+        let flipped = self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == chat_id)
+            .is_some_and(|c| c.archived != archived);
         self.mutate_mirror_chat(chat_id, |c| c.archived = archived);
         if flipped {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
@@ -136,11 +149,15 @@ impl crate::state::App {
         // The locked flag decides which views the chat belongs
         // to, so a flip is a roster change; a report
         // restating the current state is not.
-        let flipped =
-            self.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.locked != locked);
+        let flipped = self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == chat_id)
+            .is_some_and(|c| c.locked != locked);
         self.mutate_mirror_chat(chat_id, |c| c.locked = locked);
         if flipped {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
@@ -155,16 +172,16 @@ impl crate::state::App {
         // A rollback that flips the flag back is a roster
         // change like the change it undoes.
         let mut flipped = false;
-        if let Some(c) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+        if let Some(c) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
             flipped = c.locked != was_locked;
             c.locked = was_locked;
         }
         if flipped {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
-        if let Some(c) = self.detached_chat.as_mut().filter(|c| c.id == chat_id) {
+        if let Some(c) = self.conversation.detached_chat.as_mut().filter(|c| c.id == chat_id) {
             c.locked = was_locked;
         }
         self.persist_chat_row(chat_id);
@@ -196,13 +213,13 @@ impl crate::state::App {
         // The protocol-id bookkeeping an upsert would have done,
         // so the flag write-through below finds the archive row
         // even for a message this session has not re-upserted.
-        self.protocol_ids.insert(msg_id, protocol_id.to_owned());
+        self.session.protocol_ids.insert(msg_id, protocol_id.to_owned());
         // A server report settles any star change of mine still
         // pending for this message: the reported state is the
         // state now, whether it confirms my change or supersedes
         // it, so nothing remains to roll back.
-        self.pending_stars.remove(&msg_id);
-        if let Some(entry) = self.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+        self.conversation.pending_stars.remove(&msg_id);
+        if let Some(entry) = self.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
             for (_, m) in entry.iter_mut() {
                 if m.id == msg_id {
                     m.starred = starred;
@@ -210,7 +227,7 @@ impl crate::state::App {
             }
         }
         self.set_live_flag(chat_id, msg_id, store::FLAG_STARRED, starred);
-        if self.selected_chat == chat_id {
+        if self.chatlist.selected_chat == chat_id {
             self.sync_conversation();
         }
     }
@@ -230,8 +247,8 @@ impl crate::state::App {
     ) {
         // The protocol-id bookkeeping an upsert would have done,
         // so the flag write-through below finds the archive row.
-        self.protocol_ids.insert(msg_id, protocol_id.to_owned());
-        if let Some(entry) = self.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+        self.session.protocol_ids.insert(msg_id, protocol_id.to_owned());
+        if let Some(entry) = self.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
             for (_, m) in entry.iter_mut() {
                 if m.id == msg_id {
                     m.pinned = pinned;
@@ -239,7 +256,7 @@ impl crate::state::App {
             }
         }
         self.set_live_flag(chat_id, msg_id, store::FLAG_PINNED_MESSAGE, pinned);
-        if self.selected_chat == chat_id {
+        if self.chatlist.selected_chat == chat_id {
             self.sync_conversation();
         }
     }
@@ -260,10 +277,12 @@ impl crate::state::App {
         // (bounded by the retention window) and check each
         // row's binding, instead of scanning the whole binding
         // map, which holds an entry per filed message.
-        let mirrored = self.live.as_ref().and_then(|s| {
+        let mirrored = self.session.live.as_ref().and_then(|s| {
             s.messages.get(&chat_id).and_then(|rows| {
                 rows.iter()
-                    .find(|(_, m)| self.protocol_ids.get(&m.id).is_some_and(|p| p == protocol_id))
+                    .find(|(_, m)| {
+                        self.session.protocol_ids.get(&m.id).is_some_and(|p| p == protocol_id)
+                    })
                     .map(|(_, m)| m.id)
             })
         });
@@ -276,8 +295,8 @@ impl crate::state::App {
         // write. Without this the message paged in
         // later rendered unpinned while pinned everywhere else.
         let msg_id = mirrored.unwrap_or_else(|| message_id(chat_jid, protocol_id));
-        self.protocol_ids.insert(msg_id, protocol_id.to_owned());
-        if let Some(entry) = self.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+        self.session.protocol_ids.insert(msg_id, protocol_id.to_owned());
+        if let Some(entry) = self.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
             for (_, m) in entry.iter_mut() {
                 if m.id == msg_id {
                     m.pinned = pinned;
@@ -285,7 +304,7 @@ impl crate::state::App {
             }
         }
         self.set_live_flag(chat_id, msg_id, store::FLAG_PINNED_MESSAGE, pinned);
-        if self.selected_chat == chat_id {
+        if self.chatlist.selected_chat == chat_id {
             self.sync_conversation();
         }
     }
@@ -305,10 +324,10 @@ impl crate::state::App {
         protocol_id: &str,
         kept: bool,
     ) {
-        self.protocol_ids.insert(msg_id, protocol_id.to_owned());
-        self.pending_keeps.remove(&msg_id);
+        self.session.protocol_ids.insert(msg_id, protocol_id.to_owned());
+        self.conversation.pending_keeps.remove(&msg_id);
         let mut expires_at = 0;
-        if let Some(entry) = self.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+        if let Some(entry) = self.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
             for (_, m) in entry.iter_mut() {
                 if m.id == msg_id {
                     m.kept = kept;
@@ -320,7 +339,7 @@ impl crate::state::App {
         // kept message leaves it, an un-kept one rejoins it.
         // The sweep also verifies against the mirror, so this
         // is promptness, not the only line of defense.
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if kept {
                 session.drop_ephemeral_entry(chat_id, msg_id, expires_at);
             } else {
@@ -328,7 +347,7 @@ impl crate::state::App {
             }
         }
         self.set_live_flag(chat_id, msg_id, store::FLAG_KEPT, kept);
-        if self.selected_chat == chat_id {
+        if self.chatlist.selected_chat == chat_id {
             self.sync_conversation();
         }
     }
@@ -342,13 +361,13 @@ impl crate::state::App {
     /// the row from the mirror's final state in the batch's one
     /// transaction instead of one commit per event.
     pub(crate) fn persist_chat_row(&mut self, chat_id: u64) {
-        if self.event_batch.active {
-            self.event_batch.chat_rows_dirty.insert(chat_id);
+        if self.session.event_batch.active {
+            self.session.event_batch.chat_rows_dirty.insert(chat_id);
             return;
         }
-        if let Some(session) = &self.live {
+        if let Some(session) = &self.session.live {
             if let (Some(store), Some(jid)) = (&session.store, session.jids.get(&chat_id)) {
-                if let Some(chat) = self.chats.iter().find(|c| c.id == chat_id) {
+                if let Some(chat) = self.chatlist.chats.iter().find(|c| c.id == chat_id) {
                     let ts = session.times.get(&chat_id).copied().unwrap_or(0);
                     let _ = store.upsert_chat(&self.chat_row_to_live(chat, jid, ts));
                 }
@@ -373,7 +392,7 @@ impl crate::state::App {
     /// W3): while a catch-up is running they hold the sync row,
     /// exactly as a history chunk does.
     pub(crate) fn stamp_sync_activity(&mut self) {
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if session.syncing {
                 session.sync_last_activity = Some(std::time::Instant::now());
             }
@@ -386,15 +405,20 @@ impl crate::state::App {
         // count that actually moves is a roster change:
         // a chat read elsewhere must leave the
         // Unread view, and one marked unread must enter it.
-        let moved = self.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.unread != unread);
+        let moved = self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == chat_id)
+            .is_some_and(|c| c.unread != unread);
         self.mutate_mirror_chat(chat_id, |c| c.unread = unread);
         if moved {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
         if read {
-            self.unread_live.remove(&chat_id);
+            self.session.unread_live.remove(&chat_id);
         }
         self.persist_chat_row(chat_id);
     }
@@ -428,12 +452,15 @@ impl crate::state::App {
         // badge was seeded before this session may never have
         // been opened here, but its rows are on disk).
         let mut known: Vec<(String, i64, bool)> = Vec::new();
-        if let Some(session) = &self.live {
+        if let Some(session) = &self.session.live {
             if let Some(rows) = session.messages.get(&chat_id) {
                 known = rows
                     .iter()
                     .filter_map(|(ts, m)| {
-                        self.protocol_ids.get(&m.id).map(|pid| (pid.clone(), *ts, m.is_mine()))
+                        self.session
+                            .protocol_ids
+                            .get(&m.id)
+                            .map(|pid| (pid.clone(), *ts, m.is_mine()))
                     })
                     .collect();
             }
@@ -465,7 +492,7 @@ impl crate::state::App {
         // watermark were read in the same action on the other
         // device, whether or not the receipt named them.
         if let Some(watermark) = watermark {
-            if let Some(queue) = self.unread_live.get(&chat_id) {
+            if let Some(queue) = self.session.unread_live.get(&chat_id) {
                 let by_pid: std::collections::HashMap<&str, i64> =
                     known.iter().map(|(pid, ts, _)| (pid.as_str(), *ts)).collect();
                 for pid in queue {
@@ -484,22 +511,22 @@ impl crate::state::App {
         // was already subtracted, and subtracting again would
         // eat the badge of newer unreads and persist the
         // understated count.
-        cleared.retain(|pid| self.self_read_adopted.insert((chat_id, pid.clone())));
+        cleared.retain(|pid| self.session.self_read_adopted.insert((chat_id, pid.clone())));
         if cleared.is_empty() {
             return;
         }
-        if let Some(queue) = self.unread_live.get_mut(&chat_id) {
+        if let Some(queue) = self.session.unread_live.get_mut(&chat_id) {
             queue.retain(|pid| !cleared.contains(pid));
             if queue.is_empty() {
-                self.unread_live.remove(&chat_id);
+                self.session.unread_live.remove(&chat_id);
             }
         }
         let cleared_count = u32::try_from(cleared.len()).unwrap_or(u32::MAX);
-        let old = self.chats.iter().find(|c| c.id == chat_id).map_or(0, |c| c.unread);
+        let old = self.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(0, |c| c.unread);
         let new = old.saturating_sub(cleared_count);
         if new != old {
             self.mutate_mirror_chat(chat_id, |c| c.unread = new);
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
             self.persist_chat_row(chat_id);
@@ -525,11 +552,14 @@ impl crate::state::App {
         // Per-message helper entries go first, while the mirror
         // still lists the messages they belong to.
         let helpers: Vec<(u64, Option<String>)> = self
+            .session
             .live
             .as_ref()
             .and_then(|s| s.messages.get(&chat_id))
             .map(|msgs| {
-                msgs.iter().map(|(_, m)| (m.id, self.protocol_ids.get(&m.id).cloned())).collect()
+                msgs.iter()
+                    .map(|(_, m)| (m.id, self.session.protocol_ids.get(&m.id).cloned()))
+                    .collect()
             })
             .unwrap_or_default();
         for (msg_id, protocol_id) in helpers {
@@ -541,9 +571,9 @@ impl crate::state::App {
         // queued row would be archived after the deletion
         // removed the chat (the queued chat upserts got
         // the same treatment at the flush).
-        self.event_batch.store_writes.retain(|row| row.chat_jid != chat_jid);
-        self.preview_sources.remove(&chat_id);
-        if let Some(session) = &mut self.live {
+        self.session.event_batch.store_writes.retain(|row| row.chat_jid != chat_jid);
+        self.chatlist.preview_sources.remove(&chat_id);
+        if let Some(session) = &mut self.session.live {
             session.messages.remove(&chat_id);
             session.invalidate_msg_index(chat_id);
             session.jids.remove(&chat_id);
@@ -570,23 +600,23 @@ impl crate::state::App {
         // Storage page already discloses that exports are not
         // encrypted.
         backend::remove_downloads_for_chat(&backend::data_dir(), chat_jid);
-        self.unread_live.remove(&chat_id);
-        self.live_typing.remove(&chat_id);
-        self.pending_notifications.retain(|n| n.chat_id != chat_id);
-        self.chats.retain(|c| c.id != chat_id);
-        if self.detached_chat.as_ref().is_some_and(|c| c.id == chat_id) {
-            self.detached_chat = None;
+        self.session.unread_live.remove(&chat_id);
+        self.session.live_typing.remove(&chat_id);
+        self.session.pending_notifications.retain(|n| n.chat_id != chat_id);
+        self.chatlist.chats.retain(|c| c.id != chat_id);
+        if self.conversation.detached_chat.as_ref().is_some_and(|c| c.id == chat_id) {
+            self.conversation.detached_chat = None;
         }
-        self.composer.chat_drafts.remove(&chat_id);
-        self.composer.chat_parked.remove(&chat_id);
-        if self.selected_chat == chat_id {
-            let next = self.chats.first().map_or(0, |c| c.id);
+        self.conversation.composer.chat_drafts.remove(&chat_id);
+        self.conversation.composer.chat_parked.remove(&chat_id);
+        if self.chatlist.selected_chat == chat_id {
+            let next = self.chatlist.chats.first().map_or(0, |c| c.id);
             self.switch_composer_chat(chat_id, next);
             // The switch parked the deleted chat's composer
             // state under its id; a deleted chat keeps nothing.
-            self.composer.chat_drafts.remove(&chat_id);
-            self.composer.chat_parked.remove(&chat_id);
-            self.selected_chat = next;
+            self.conversation.composer.chat_drafts.remove(&chat_id);
+            self.conversation.composer.chat_parked.remove(&chat_id);
+            self.chatlist.selected_chat = next;
             self.sync_conversation();
         }
         // The deleted chat's draft leaves the persisted set
@@ -623,6 +653,7 @@ impl crate::state::App {
         // id), while the mirror still lists them: the helper
         // cleanup below needs both.
         let doomed: Vec<(u64, Option<String>)> = self
+            .session
             .live
             .as_ref()
             .and_then(|s| s.messages.get(&chat_id))
@@ -632,7 +663,7 @@ impl crate::state::App {
                         last_message_timestamp.is_none_or(|bound| *ts <= bound)
                             && (delete_starred || !m.starred)
                     })
-                    .map(|(_, m)| (m.id, self.protocol_ids.get(&m.id).cloned()))
+                    .map(|(_, m)| (m.id, self.session.protocol_ids.get(&m.id).cloned()))
                     .collect()
             })
             .unwrap_or_default();
@@ -647,10 +678,11 @@ impl crate::state::App {
         // flag map at the flush, never from the queue).
         let doomed_pids: std::collections::HashSet<&str> =
             doomed.iter().filter_map(|(_, pid)| pid.as_deref()).collect();
-        self.event_batch
+        self.session
+            .event_batch
             .store_writes
             .retain(|row| !(row.chat_jid == chat_jid && doomed_pids.contains(row.id.as_str())));
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if let Some(msgs) = session.messages.get_mut(&chat_id) {
                 let doomed_ids: std::collections::HashSet<u64> =
                     doomed.iter().map(|(id, _)| *id).collect();
@@ -662,7 +694,7 @@ impl crate::state::App {
         }
         let mut archive_starred_moved = false;
         let mut cleared_ids: Vec<String> = Vec::new();
-        if let Some(session) = &self.live {
+        if let Some(session) = &self.session.live {
             if let Some(store) = &session.store {
                 if !delete_starred {
                     // One source of truth for "starred" at
@@ -680,7 +712,7 @@ impl crate::state::App {
                             msgs.iter()
                                 .filter(|(_, m)| m.starred)
                                 .filter_map(|(_, m)| {
-                                    let pid = self.protocol_ids.get(&m.id)?;
+                                    let pid = self.session.protocol_ids.get(&m.id)?;
                                     let flags = session.flags.get(&m.id).copied().unwrap_or(0)
                                         | store::FLAG_STARRED;
                                     Some((pid.clone(), flags))
@@ -709,7 +741,7 @@ impl crate::state::App {
             }
         }
         if archive_starred_moved {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_archive_starred_change();
             }
         }
@@ -740,6 +772,7 @@ impl crate::state::App {
             }
         }
         let mirror_empty = self
+            .session
             .live
             .as_ref()
             .and_then(|s| s.messages.get(&chat_id))
@@ -751,12 +784,12 @@ impl crate::state::App {
             // the archive's survivors (rows past the bound,
             // kept starred rows) are the preview's source.
             self.refresh_preview_from_archive(chat_id);
-            if self.selected_chat == chat_id {
+            if self.chatlist.selected_chat == chat_id {
                 self.sync_conversation();
             }
         } else if !doomed.is_empty() {
             self.refresh_preview_from_mirror(chat_id);
-            if self.selected_chat == chat_id {
+            if self.chatlist.selected_chat == chat_id {
                 self.sync_conversation();
             }
         }
@@ -784,12 +817,13 @@ impl crate::state::App {
         // A queued write of this very message leaves the
         // batch queue, or the flush would archive it after
         // the deletion below removed it.
-        self.event_batch
+        self.session
+            .event_batch
             .store_writes
             .retain(|row| !(row.chat_jid == chat_jid && row.id.as_str() == protocol_id));
         let mut removed_newest = false;
         let mut mirror_had_rows = false;
-        if let Some(msgs) = self.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
+        if let Some(msgs) = self.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id)) {
             mirror_had_rows = !msgs.is_empty();
             if let Some(pos) = msgs.iter().position(|(_, m)| m.id == msg_id) {
                 // Inside a batch the vec is in arrival order
@@ -803,7 +837,7 @@ impl crate::state::App {
             }
         }
         let mut archive_row_deleted = false;
-        if let Some(session) = &self.live {
+        if let Some(session) = &self.session.live {
             if let Some(store) = &session.store {
                 archive_row_deleted = store.delete_message(chat_jid, protocol_id).unwrap_or(false);
             }
@@ -813,7 +847,7 @@ impl crate::state::App {
             // mirror no longer retains: it has no session flag
             // entry, so nothing the Starred panel's memo folds
             // witnessed its archive row leaving.
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_archive_starred_change();
             }
         }
@@ -829,7 +863,7 @@ impl crate::state::App {
             // source; the archive's survivors can.
             self.refresh_preview_from_archive(chat_id);
         }
-        if self.selected_chat == chat_id {
+        if self.chatlist.selected_chat == chat_id {
             self.sync_conversation();
         }
     }
@@ -853,7 +887,7 @@ impl crate::state::App {
         // the change it undoes; the mute group owns
         // none.
         let mut flipped = false;
-        if let Some(c) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+        if let Some(c) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
             match group {
                 "archive" => {
                     flipped = c.archived != archived;
@@ -870,11 +904,11 @@ impl crate::state::App {
             }
         }
         if flipped {
-            if let Some(session) = &mut self.live {
+            if let Some(session) = &mut self.session.live {
                 session.note_roster_change();
             }
         }
-        if let Some(c) = self.detached_chat.as_mut().filter(|c| c.id == chat_id) {
+        if let Some(c) = self.conversation.detached_chat.as_mut().filter(|c| c.id == chat_id) {
             match group {
                 "archive" => c.archived = archived,
                 "pin" => c.pinned = pinned,
@@ -903,7 +937,7 @@ impl crate::state::App {
         row: &backend::LiveMessage,
         flags: i64,
     ) {
-        if let Some(session) = &self.live {
+        if let Some(session) = &self.session.live {
             if let Some(store) = &session.store {
                 if let Err(error) = store.upsert_message(row, flags) {
                     self.surface_archive_write_failure(&error);
@@ -911,7 +945,7 @@ impl crate::state::App {
             }
         }
         let msg_id = message_id(&row.chat_jid, &row.id);
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if let Some(reference) = &row.photo_ref {
                 session.photo_refs.insert(msg_id, reference.clone());
             }
@@ -990,12 +1024,12 @@ impl crate::state::App {
                 session.seed_ephemeral(chat_id, msg_id, expires_at);
             }
         }
-        self.protocol_ids.insert(msg_id, row.id.clone());
+        self.session.protocol_ids.insert(msg_id, row.id.clone());
         if let Some(jid) = &row.sender_jid {
             self.note_sender_jid(msg_id, jid);
         }
         self.refresh_preview_from_mirror(chat_id);
-        if self.selected_chat == chat_id {
+        if self.chatlist.selected_chat == chat_id {
             self.sync_conversation();
         }
     }
@@ -1021,11 +1055,11 @@ mod star_pin_tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(Args::parse(), &ctx);
-        app.live_start_error = None;
-        app.logged_out = false;
+        app.session.live_start_error = None;
+        app.session.logged_out = false;
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<BackendCommand>();
         let (evt_tx, evt_rx) = std::sync::mpsc::channel::<BackendEvent>();
-        app.live = Some(LiveSession {
+        app.session.live = Some(LiveSession {
             saved_contacts: std::collections::HashMap::new(),
             saved_contact_forms: std::collections::HashMap::new(),
             retired_contact_forms: std::collections::HashMap::new(),
@@ -1101,14 +1135,14 @@ mod star_pin_tests {
             paged_chats: std::collections::HashSet::new(),
             paged_to_start: std::collections::HashSet::new(),
         });
-        app.live_mode = true;
+        app.session.live_mode = true;
         (app, evt_tx, ctx, cmd_rx)
     }
 
     pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
         for _ in 0..512 {
             app.poll_backend(ctx);
-            if app.event_queue.is_empty() && !app.event_batch.flush_pending {
+            if app.session.event_queue.is_empty() && !app.session.event_batch.flush_pending {
                 return;
             }
             // Yield between polls: the deferred archive load
@@ -1142,7 +1176,7 @@ mod star_pin_tests {
         let proto = msg.id.clone();
         tx.send(BackendEvent::MessageUpsert(msg)).unwrap();
         drain_all(app, ctx);
-        app.selected_chat = jid_id(&chat_jid);
+        app.chatlist.selected_chat = jid_id(&chat_jid);
         app.sync_conversation();
         message_id(&chat_jid, &proto)
     }
@@ -1168,16 +1202,16 @@ mod star_pin_tests {
     }
 
     pub(super) fn archived_has(app: &App, chat_jid: &str, protocol_id: &str) -> bool {
-        let store = app.live.as_ref().unwrap().store.as_ref().unwrap();
+        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
         store.messages(chat_jid).unwrap().iter().any(|(m, _)| m.id == protocol_id)
     }
 
     pub(super) fn notice_kind(app: &App) -> Option<crate::state::NoticeKind> {
-        app.notice.as_ref().map(|n| n.kind)
+        app.shell.notice.as_ref().map(|n| n.kind)
     }
 
     pub(super) fn mirror_flag(app: &App, chat_id: u64, mid: u64, pin: bool) -> bool {
-        let mirror = app.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
+        let mirror = app.session.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
         let msg = &mirror.iter().find(|(_, m)| m.id == mid).unwrap().1;
         if pin {
             msg.pinned
@@ -1187,7 +1221,7 @@ mod star_pin_tests {
     }
 
     pub(super) fn view_flag(app: &App, mid: u64, pin: bool) -> bool {
-        let msg = app.conversation.iter().find(|m| m.id == mid).unwrap();
+        let msg = app.conversation.conversation.iter().find(|m| m.id == mid).unwrap();
         if pin {
             msg.pinned
         } else {
@@ -1196,7 +1230,7 @@ mod star_pin_tests {
     }
 
     pub(super) fn archived_flags(app: &App, chat_jid: &str, protocol_id: &str) -> i64 {
-        let store = app.live.as_ref().unwrap().store.as_ref().unwrap();
+        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
         store
             .messages(chat_jid)
             .unwrap()
@@ -1246,7 +1280,11 @@ mod star_pin_tests {
         assert_eq!(sender_jid.as_deref(), Some(ALICE_JID), "the author is named");
         assert!(!from_me);
         assert!(star);
-        assert_eq!(app.pending_stars.get(&mid), Some(&false), "the change awaits settlement");
+        assert_eq!(
+            app.conversation.pending_stars.get(&mid),
+            Some(&false),
+            "the change awaits settlement"
+        );
     }
 
     /// A group pin follows the same author rule as the star.
@@ -1261,7 +1299,11 @@ mod star_pin_tests {
         assert_eq!(sender_jid.as_deref(), Some(ALICE_JID), "the author is named");
         assert!(!from_me);
         assert!(pin);
-        assert_eq!(app.pending_pins.get(&mid), Some(&false), "the change awaits settlement");
+        assert_eq!(
+            app.conversation.pending_pins.get(&mid),
+            Some(&false),
+            "the change awaits settlement"
+        );
     }
 
     /// Starring my own group message needs no sender: the
@@ -1320,7 +1362,7 @@ mod star_pin_tests {
         assert!(!view_flag(&app, mid, false), "the open view rolls back");
         assert!(!mirror_flag(&app, chat_id, mid, false), "the mirror rolls back");
         assert_eq!(archived_flags(&app, GROUP_JID, "g1"), 0, "the archive flag clears");
-        assert!(!app.pending_stars.contains_key(&mid), "nothing stays pending");
+        assert!(!app.conversation.pending_stars.contains_key(&mid), "nothing stays pending");
         let notice = app.notice_str().unwrap_or_default().to_owned();
         assert!(notice.contains("Starring failed"), "the failure is surfaced: {notice}");
     }
@@ -1347,7 +1389,7 @@ mod star_pin_tests {
         assert!(!view_flag(&app, mid, true), "the open view rolls back");
         assert!(!mirror_flag(&app, chat_id, mid, true), "the mirror rolls back");
         assert_eq!(archived_flags(&app, GROUP_JID, "g1"), 0, "the archive flag clears");
-        assert!(!app.pending_pins.contains_key(&mid), "nothing stays pending");
+        assert!(!app.conversation.pending_pins.contains_key(&mid), "nothing stays pending");
         let notice = app.notice_str().unwrap_or_default().to_owned();
         assert!(notice.contains("Pinning the message failed"), "the failure is surfaced: {notice}");
     }
@@ -1385,8 +1427,11 @@ mod star_pin_tests {
         let chat_id = jid_id(GROUP_JID);
         let mid = open_message(&mut app, &tx, &ctx, alice_group_message());
         app.delete_for_me(mid);
-        assert!(app.conversation.iter().all(|m| m.id != mid), "the message leaves the open view");
-        let mirror = app.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
+        assert!(
+            app.conversation.conversation.iter().all(|m| m.id != mid),
+            "the message leaves the open view"
+        );
+        let mirror = app.session.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
         assert!(mirror.iter().all(|(_, m)| m.id != mid), "and the session mirror");
         let sent = sent_commands(&cmd_rx);
         assert!(
@@ -1414,19 +1459,19 @@ mod star_pin_tests {
         let _ = sent_commands(&cmd_rx);
         app.request_delete_message(mid, true);
         assert_eq!(
-            app.ui_confirm,
+            app.shell.ui_confirm,
             Some(crate::state::UiConfirm::DeleteMessageEveryone { msg_id: mid }),
             "the ask parks the everyone confirmation"
         );
         assert!(
-            app.conversation.iter().find(|m| m.id == mid).is_some_and(|m| !m.deleted),
+            app.conversation.conversation.iter().find(|m| m.id == mid).is_some_and(|m| !m.deleted),
             "nothing is deleted before the confirm"
         );
         assert!(sent_commands(&cmd_rx).is_empty(), "no command leaves before the confirm");
         app.execute_ui_confirm(&ctx);
-        assert!(app.ui_confirm.is_none(), "the confirmation is consumed");
+        assert!(app.shell.ui_confirm.is_none(), "the confirmation is consumed");
         assert!(
-            app.conversation.iter().find(|m| m.id == mid).is_some_and(|m| m.deleted),
+            app.conversation.conversation.iter().find(|m| m.id == mid).is_some_and(|m| m.deleted),
             "the confirm performs the deletion"
         );
         let sent = sent_commands(&cmd_rx);
@@ -1450,17 +1495,20 @@ mod star_pin_tests {
         let _ = sent_commands(&cmd_rx);
         app.request_delete_message(mid, false);
         assert_eq!(
-            app.ui_confirm,
+            app.shell.ui_confirm,
             Some(crate::state::UiConfirm::DeleteMessageForMe { msg_id: mid }),
             "the ask parks the for-me confirmation"
         );
         assert!(
-            app.conversation.iter().any(|m| m.id == mid),
+            app.conversation.conversation.iter().any(|m| m.id == mid),
             "the message stands before the confirm"
         );
         assert!(sent_commands(&cmd_rx).is_empty(), "no command leaves before the confirm");
         app.execute_ui_confirm(&ctx);
-        assert!(app.conversation.iter().all(|m| m.id != mid), "the confirm removes the message");
+        assert!(
+            app.conversation.conversation.iter().all(|m| m.id != mid),
+            "the confirm removes the message"
+        );
         let sent = sent_commands(&cmd_rx);
         assert!(
             sent.iter().any(|c| matches!(
@@ -1482,7 +1530,7 @@ mod star_pin_tests {
         let mid = open_message(&mut app, &tx, &ctx, msg);
         app.toggle_keep_message(mid);
         assert!(
-            app.conversation.iter().find(|m| m.id == mid).is_some_and(|m| m.kept),
+            app.conversation.conversation.iter().find(|m| m.id == mid).is_some_and(|m| m.kept),
             "the optimistic keep shows"
         );
         assert_eq!(archived_flags(&app, GROUP_JID, "g1"), store::FLAG_KEPT);
@@ -1503,11 +1551,11 @@ mod star_pin_tests {
         .unwrap();
         drain_all(&mut app, &ctx);
         assert!(
-            !app.conversation.iter().find(|m| m.id == mid).is_some_and(|m| m.kept),
+            !app.conversation.conversation.iter().find(|m| m.id == mid).is_some_and(|m| m.kept),
             "the view rolls back"
         );
         assert_eq!(archived_flags(&app, GROUP_JID, "g1"), 0, "the archive flag clears");
-        assert!(!app.pending_keeps.contains_key(&mid), "nothing stays pending");
+        assert!(!app.conversation.pending_keeps.contains_key(&mid), "nothing stays pending");
     }
 
     /// Section 24: a keep made on another device arrives as a
@@ -1527,7 +1575,7 @@ mod star_pin_tests {
         .unwrap();
         drain_all(&mut app, &ctx);
         assert!(
-            app.conversation.iter().find(|m| m.id == mid).is_some_and(|m| m.kept),
+            app.conversation.conversation.iter().find(|m| m.id == mid).is_some_and(|m| m.kept),
             "the reported keep shows"
         );
         assert_eq!(archived_flags(&app, GROUP_JID, "g1"), store::FLAG_KEPT);
@@ -1545,14 +1593,14 @@ mod star_pin_tests {
         // Start from a known read state, whatever the arrival
         // itself did to the badge.
         app.apply_chat_read_changed(chat_id, true, 0);
-        assert_eq!(app.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread), 0);
+        assert_eq!(app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread), 0);
         app.mark_chat_unread(chat_id);
         assert_eq!(
-            app.chats.iter().find(|c| c.id == chat_id).map_or(0, |c| c.unread),
+            app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(0, |c| c.unread),
             1,
             "the badge floors at one"
         );
-        let store = app.live.as_ref().unwrap().store.as_ref().unwrap();
+        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
         let archived = store.chats().unwrap();
         assert_eq!(
             archived.iter().find(|c| c.jid == GROUP_JID).map_or(0, |c| c.unread),
@@ -1575,7 +1623,7 @@ mod star_pin_tests {
         let _mid = open_message(&mut app, &tx, &ctx, alice_group_message());
         let chat_id = jid_id(GROUP_JID);
         app.apply_mute_for(chat_id, MuteChoice::Hours8);
-        let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+        let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
         assert!(chat.muted);
         let until = chat.mute_until;
         let now = unix_now_secs();
@@ -1593,7 +1641,7 @@ mod star_pin_tests {
             "the wire end is the mirror end in milliseconds: {sent:?}"
         );
         app.lift_expired_mutes(until);
-        let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+        let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
         assert!(!chat.muted && chat.mute_until == 0, "the mute lifts itself at its end");
     }
 
@@ -1623,7 +1671,7 @@ mod star_pin_tests {
         );
         assert!(notice_kind(&app) == Some(crate::state::NoticeKind::Busy), "the wait is announced");
         assert!(
-            app.conversation.iter().any(|m| m.id == mid2),
+            app.conversation.conversation.iter().any(|m| m.id == mid2),
             "nothing is cleared before the server answers"
         );
         tx.send(BackendEvent::ChatCleared {
@@ -1633,9 +1681,12 @@ mod star_pin_tests {
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        assert!(app.conversation.iter().any(|m| m.id == mid), "the starred message stays");
-        assert!(app.conversation.iter().all(|m| m.id != mid2), "the rest is cleared");
-        assert!(app.pending_clears.is_empty(), "the wait is settled");
+        assert!(
+            app.conversation.conversation.iter().any(|m| m.id == mid),
+            "the starred message stays"
+        );
+        assert!(app.conversation.conversation.iter().all(|m| m.id != mid2), "the rest is cleared");
+        assert!(app.conversation.pending_clears.is_empty(), "the wait is settled");
     }
 
     /// Section 24: a failed clear destroys nothing: every
@@ -1653,13 +1704,13 @@ mod star_pin_tests {
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        assert!(app.conversation.iter().any(|m| m.id == mid), "the message survives");
+        assert!(app.conversation.conversation.iter().any(|m| m.id == mid), "the message survives");
         assert!(archived_has(&app, GROUP_JID, "g1"), "the archive row survives");
         assert!(
             notice_kind(&app) == Some(crate::state::NoticeKind::Error),
             "the failure is announced"
         );
-        assert!(app.pending_clears.is_empty(), "the wait is settled");
+        assert!(app.conversation.pending_clears.is_empty(), "the wait is settled");
     }
 
     /// Section 24: deleting a chat is ack-gated too: the chat
@@ -1669,7 +1720,7 @@ mod star_pin_tests {
         let (mut app, tx, ctx, cmd_rx) = live_app();
         let _mid = open_message(&mut app, &tx, &ctx, alice_group_message());
         let chat_id = jid_id(GROUP_JID);
-        assert!(app.chats.iter().any(|c| c.id == chat_id));
+        assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id));
         app.delete_chat(chat_id);
         let sent = sent_commands(&cmd_rx);
         assert!(
@@ -1679,13 +1730,13 @@ mod star_pin_tests {
             "the delete command is sent: {sent:?}"
         );
         assert!(
-            app.chats.iter().any(|c| c.id == chat_id),
+            app.chatlist.chats.iter().any(|c| c.id == chat_id),
             "the chat stays until the server confirms"
         );
         tx.send(BackendEvent::ChatDeleted { chat_jid: GROUP_JID.to_owned() }).unwrap();
         drain_all(&mut app, &ctx);
-        assert!(app.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
-        assert!(app.pending_chat_deletes.is_empty(), "the wait is settled");
+        assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
+        assert!(app.conversation.pending_chat_deletes.is_empty(), "the wait is settled");
     }
 
     /// Section 24: a failed delete keeps the chat, its
@@ -1702,7 +1753,7 @@ mod star_pin_tests {
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        assert!(app.chats.iter().any(|c| c.id == chat_id), "the chat stays");
+        assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "the chat stays");
         assert!(archived_has(&app, GROUP_JID, "g1"), "its messages stay");
         assert!(
             notice_kind(&app) == Some(crate::state::NoticeKind::Error),
@@ -1719,7 +1770,7 @@ mod star_pin_tests {
         let _mid = open_message(&mut app, &tx, &ctx, alice_group_message());
         let chat_id = jid_id(GROUP_JID);
         app.apply_mute_for(chat_id, MuteChoice::Hours8);
-        let until = app.chats.iter().find(|c| c.id == chat_id).unwrap().mute_until;
+        let until = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().mute_until;
         assert!(until > 0);
         tx.send(BackendEvent::ChatActionFailed {
             chat_jid: GROUP_JID.to_owned(),
@@ -1728,13 +1779,13 @@ mod star_pin_tests {
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+        let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
         assert!(!chat.muted && chat.mute_until == 0, "the failed mute rolls back fully");
         assert!(notice_kind(&app) == Some(crate::state::NoticeKind::Error));
         // And the other direction: a settled timed mute whose
         // unmute fails keeps its end.
         app.apply_mute_for(chat_id, MuteChoice::Hours8);
-        let until = app.chats.iter().find(|c| c.id == chat_id).unwrap().mute_until;
+        let until = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().mute_until;
         tx.send(BackendEvent::MuteChanged {
             chat_jid: GROUP_JID.to_owned(),
             muted: true,
@@ -1742,7 +1793,7 @@ mod star_pin_tests {
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        assert!(app.pending_chat_actions.is_empty(), "the report settles the mute");
+        assert!(app.conversation.pending_chat_actions.is_empty(), "the report settles the mute");
         app.apply_chat_action(chat_id, false, false, false);
         tx.send(BackendEvent::ChatActionFailed {
             chat_jid: GROUP_JID.to_owned(),
@@ -1751,7 +1802,7 @@ mod star_pin_tests {
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+        let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
         assert!(
             chat.muted && chat.mute_until == until,
             "the failed unmute restores the timed mute"
@@ -1767,7 +1818,7 @@ mod star_pin_tests {
         let chat_id = jid_id(GROUP_JID);
         app.apply_chat_read_changed(chat_id, true, 0);
         app.mark_chat_unread(chat_id);
-        assert_eq!(app.chats.iter().find(|c| c.id == chat_id).map_or(0, |c| c.unread), 1);
+        assert_eq!(app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(0, |c| c.unread), 1);
         tx.send(BackendEvent::MarkUnreadFailed {
             chat_jid: GROUP_JID.to_owned(),
             message: "Marking the chat unread failed: connection lost".to_owned(),
@@ -1775,7 +1826,7 @@ mod star_pin_tests {
         .unwrap();
         drain_all(&mut app, &ctx);
         assert_eq!(
-            app.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
+            app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
             0,
             "the badge rolls back"
         );
@@ -1790,27 +1841,30 @@ mod star_pin_tests {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         let _mid = open_message(&mut app, &tx, &ctx, alice_dm_message());
         let chat_id = jid_id(DM_JID);
-        app.notice = None;
+        app.shell.notice = None;
         app.toggle_block_contact(chat_id);
-        assert!(app.blocked_chats.contains(&chat_id), "the set flips at once");
-        assert!(app.notice.is_none(), "no success is claimed before the server answers");
+        assert!(app.session.blocked_chats.contains(&chat_id), "the set flips at once");
+        assert!(app.shell.notice.is_none(), "no success is claimed before the server answers");
         tx.send(BackendEvent::Blocklist(vec![DM_JID.to_owned()])).unwrap();
         drain_all(&mut app, &ctx);
         assert!(
             app.notice_str() == Some("Contact blocked."),
             "the confirmation speaks the success: {:?}",
-            app.notice
+            app.shell.notice
         );
         // Unblock, then fail it: the contact stays blocked.
         app.toggle_block_contact(chat_id);
-        assert!(!app.blocked_chats.contains(&chat_id));
+        assert!(!app.session.blocked_chats.contains(&chat_id));
         tx.send(BackendEvent::BlockFailed {
             chat_jid: DM_JID.to_owned(),
             message: "Changing the block failed: connection lost".to_owned(),
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        assert!(app.blocked_chats.contains(&chat_id), "the failed unblock restores the block");
+        assert!(
+            app.session.blocked_chats.contains(&chat_id),
+            "the failed unblock restores the block"
+        );
         assert!(notice_kind(&app) == Some(crate::state::NoticeKind::Error));
     }
 
@@ -1822,30 +1876,30 @@ mod star_pin_tests {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         let _mid = open_message(&mut app, &tx, &ctx, alice_group_message());
         let chat_id = jid_id(GROUP_JID);
-        let old_title = app.chats.iter().find(|c| c.id == chat_id).unwrap().title.clone();
-        app.group_subject_edit = "Renamed Group".to_owned();
-        app.group_desc_edit = String::new();
-        app.notice = None;
+        let old_title = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().title.clone();
+        app.panels.group_subject_edit = "Renamed Group".to_owned();
+        app.panels.group_desc_edit = String::new();
+        app.shell.notice = None;
         app.save_group_info(chat_id);
         assert_eq!(
-            app.chats.iter().find(|c| c.id == chat_id).unwrap().title,
+            app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().title,
             old_title,
             "the title does not move at click time"
         );
-        assert!(app.notice.is_none(), "nothing is claimed at click time");
+        assert!(app.shell.notice.is_none(), "nothing is claimed at click time");
         tx.send(BackendEvent::GroupInfoFailed {
             chat_jid: GROUP_JID.to_owned(),
             message: "Saving the group info failed: connection lost".to_owned(),
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        assert_eq!(app.chats.iter().find(|c| c.id == chat_id).unwrap().title, old_title);
+        assert_eq!(app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().title, old_title);
         assert!(notice_kind(&app) == Some(crate::state::NoticeKind::Error));
         app.save_group_info(chat_id);
         tx.send(BackendEvent::GroupInfoSaved { chat_jid: GROUP_JID.to_owned() }).unwrap();
         drain_all(&mut app, &ctx);
         assert_eq!(
-            app.chats.iter().find(|c| c.id == chat_id).unwrap().title,
+            app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().title,
             "Renamed Group",
             "the confirmed save applies the title"
         );
@@ -1863,7 +1917,7 @@ mod star_pin_tests {
         let _mid = open_message(&mut app, &tx, &ctx, alice_group_message());
         let chat_id = jid_id(GROUP_JID);
         app.leave_group(chat_id);
-        assert!(app.chats.iter().find(|c| c.id == chat_id).unwrap().archived);
+        assert!(app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().archived);
         tx.send(BackendEvent::LeaveGroupFailed {
             chat_jid: GROUP_JID.to_owned(),
             message: "Leaving the group failed: connection lost".to_owned(),
@@ -1871,7 +1925,7 @@ mod star_pin_tests {
         .unwrap();
         drain_all(&mut app, &ctx);
         assert!(
-            !app.chats.iter().find(|c| c.id == chat_id).unwrap().archived,
+            !app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().archived,
             "the failed leave un-archives the row"
         );
         assert!(notice_kind(&app) == Some(crate::state::NoticeKind::Error));
@@ -1889,25 +1943,25 @@ mod star_pin_tests {
         let chat_id = jid_id(GROUP_JID);
         let visible_ids = |app: &App| -> Vec<u64> {
             let indices: Vec<usize> = app.visible_chats().iter().copied().collect();
-            indices.iter().map(|&index| app.chats[index].id).collect()
+            indices.iter().map(|&index| app.chatlist.chats[index].id).collect()
         };
-        app.filter = core::filter::ChatFilter::All;
+        app.chatlist.filter = core::filter::ChatFilter::All;
         assert!(visible_ids(&app).contains(&chat_id), "the group starts in All");
-        let before = app.live.as_ref().unwrap().roster_generation;
+        let before = app.session.live.as_ref().unwrap().roster_generation;
         app.leave_group(chat_id);
         assert_eq!(
-            app.live.as_ref().unwrap().roster_generation,
+            app.session.live.as_ref().unwrap().roster_generation,
             before + 1,
             "the optimistic archive bumps the roster generation once"
         );
         assert!(!visible_ids(&app).contains(&chat_id), "the left group leaves All");
-        app.filter = core::filter::ChatFilter::Archived;
+        app.chatlist.filter = core::filter::ChatFilter::Archived;
         assert!(visible_ids(&app).contains(&chat_id), "the left group appears under Archived");
         // Leaving again does not flip the flag, so it does
         // not bump again.
         app.leave_group(chat_id);
         assert_eq!(
-            app.live.as_ref().unwrap().roster_generation,
+            app.session.live.as_ref().unwrap().roster_generation,
             before + 1,
             "a leave that flips nothing bumps nothing"
         );
@@ -1941,9 +1995,13 @@ mod star_pin_tests {
         mine.sender = None;
         mine.from_me = true;
         let mid = open_message(&mut app, &tx, &ctx, mine);
-        let original = app.conversation.iter().find(|m| m.id == mid).unwrap().body.clone();
+        let original =
+            app.conversation.conversation.iter().find(|m| m.id == mid).unwrap().body.clone();
         app.apply_edit(mid, "a corrected body");
-        assert_eq!(app.conversation.iter().find(|m| m.id == mid).unwrap().body, "a corrected body");
+        assert_eq!(
+            app.conversation.conversation.iter().find(|m| m.id == mid).unwrap().body,
+            "a corrected body"
+        );
         tx.send(BackendEvent::EditMessageFailed {
             chat_jid: GROUP_JID.to_owned(),
             message_id: "g1".to_owned(),
@@ -1951,11 +2009,11 @@ mod star_pin_tests {
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        let msg = app.conversation.iter().find(|m| m.id == mid).unwrap();
+        let msg = app.conversation.conversation.iter().find(|m| m.id == mid).unwrap();
         assert_eq!(msg.body, original, "the failed edit restores the body");
         assert!(!msg.edited, "and the edited mark");
         app.delete_for_everyone(mid);
-        assert!(app.conversation.iter().find(|m| m.id == mid).unwrap().deleted);
+        assert!(app.conversation.conversation.iter().find(|m| m.id == mid).unwrap().deleted);
         tx.send(BackendEvent::RevokeMessageFailed {
             chat_jid: GROUP_JID.to_owned(),
             message_id: "g1".to_owned(),
@@ -1964,7 +2022,7 @@ mod star_pin_tests {
         .unwrap();
         drain_all(&mut app, &ctx);
         assert!(
-            !app.conversation.iter().find(|m| m.id == mid).unwrap().deleted,
+            !app.conversation.conversation.iter().find(|m| m.id == mid).unwrap().deleted,
             "the failed revoke restores the message"
         );
     }
@@ -1977,7 +2035,10 @@ mod star_pin_tests {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         let mid = open_message(&mut app, &tx, &ctx, alice_group_message());
         app.delete_for_me(mid);
-        assert!(app.conversation.iter().all(|m| m.id != mid), "the removal applies at once");
+        assert!(
+            app.conversation.conversation.iter().all(|m| m.id != mid),
+            "the removal applies at once"
+        );
         tx.send(BackendEvent::DeleteForMeFailed {
             chat_jid: GROUP_JID.to_owned(),
             message_id: "g1".to_owned(),
@@ -1985,10 +2046,10 @@ mod star_pin_tests {
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        assert!(app.conversation.iter().any(|m| m.id == mid), "the view gets it back");
+        assert!(app.conversation.conversation.iter().any(|m| m.id == mid), "the view gets it back");
         assert!(archived_has(&app, GROUP_JID, "g1"), "the archive gets it back");
         assert!(notice_kind(&app) == Some(crate::state::NoticeKind::Error));
-        assert!(app.pending_delete_for_me.is_empty(), "the wait is settled");
+        assert!(app.conversation.pending_delete_for_me.is_empty(), "the wait is settled");
     }
 
     /// Section 24: a failed poll vote restores my previous
@@ -2006,11 +2067,17 @@ mod star_pin_tests {
             correct: None,
         };
         let mid = open_message(&mut app, &tx, &ctx, poll);
-        let my_votes =
-            |app: &App| match &app.conversation.iter().find(|m| m.id == mid).unwrap().kind {
-                MessageKind::Poll { ref my_votes, .. } => my_votes.clone(),
-                _ => panic!("not a poll"),
-            };
+        let my_votes = |app: &App| match &app
+            .conversation
+            .conversation
+            .iter()
+            .find(|m| m.id == mid)
+            .unwrap()
+            .kind
+        {
+            MessageKind::Poll { ref my_votes, .. } => my_votes.clone(),
+            _ => panic!("not a poll"),
+        };
         app.vote_poll(mid, 1);
         assert_eq!(my_votes(&app), vec![1], "the vote applies at once");
         tx.send(BackendEvent::PollVoteFailed {
@@ -2022,7 +2089,7 @@ mod star_pin_tests {
         drain_all(&mut app, &ctx);
         assert_eq!(my_votes(&app), vec![0], "the failed vote restores my selection");
         assert!(notice_kind(&app) == Some(crate::state::NoticeKind::Error));
-        assert!(app.pending_poll_votes.is_empty(), "the wait is settled");
+        assert!(app.conversation.pending_poll_votes.is_empty(), "the wait is settled");
     }
 
     fn alice_event_message() -> LiveMessage {
@@ -2048,7 +2115,7 @@ mod star_pin_tests {
     }
 
     fn view_event(app: &App, mid: u64) -> (Option<core::model::EventRsvp>, u32, String) {
-        match &app.conversation.iter().find(|m| m.id == mid).unwrap().kind {
+        match &app.conversation.conversation.iter().find(|m| m.id == mid).unwrap().kind {
             MessageKind::Event { my_rsvp, going, name, .. } => (*my_rsvp, *going, name.clone()),
             _ => panic!("not an event"),
         }
@@ -2077,7 +2144,7 @@ mod star_pin_tests {
         assert_eq!(view_event(&app, mid).0, None, "the failed RSVP restores my answer");
         assert_eq!(view_event(&app, mid).1, 0, "and the tally");
         assert!(notice_kind(&app) == Some(crate::state::NoticeKind::Error));
-        assert!(app.pending_event_rsvps.is_empty(), "the wait is settled");
+        assert!(app.conversation.pending_event_rsvps.is_empty(), "the wait is settled");
     }
 
     /// a poll vote whose dispatch
@@ -2097,12 +2164,13 @@ mod star_pin_tests {
         let mid = open_message(&mut app, &tx, &ctx, poll);
         drop(cmd_rx);
         app.vote_poll(mid, 1);
-        let votes = match &app.conversation.iter().find(|m| m.id == mid).unwrap().kind {
+        let votes = match &app.conversation.conversation.iter().find(|m| m.id == mid).unwrap().kind
+        {
             MessageKind::Poll { ref my_votes, .. } => my_votes.clone(),
             _ => panic!("not a poll"),
         };
         assert_eq!(votes, vec![0], "a vote that never left must not apply");
-        assert!(app.pending_poll_votes.is_empty(), "and no rollback wait is armed");
+        assert!(app.conversation.pending_poll_votes.is_empty(), "and no rollback wait is armed");
     }
 
     /// an event RSVP whose dispatch
@@ -2114,7 +2182,7 @@ mod star_pin_tests {
         drop(cmd_rx);
         app.respond_event(mid, core::model::EventRsvp::Going, None);
         assert_eq!(view_event(&app, mid).0, None, "an RSVP that never left must not apply");
-        assert!(app.pending_event_rsvps.is_empty(), "and no rollback wait is armed");
+        assert!(app.conversation.pending_event_rsvps.is_empty(), "and no rollback wait is armed");
     }
 
     /// an event
@@ -2133,11 +2201,11 @@ mod star_pin_tests {
             }
         };
         let mirror_event = |app: &App, chat_id: u64, mid: u64| -> (String, bool) {
-            let mirror = app.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
+            let mirror = app.session.live.as_ref().unwrap().messages.get(&chat_id).unwrap();
             event_fields(&mirror.iter().find(|(_, m)| m.id == mid).unwrap().1)
         };
         let archived_event = |app: &App| -> (String, bool) {
-            let store = app.live.as_ref().unwrap().store.as_ref().unwrap();
+            let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
             let row = store
                 .messages(GROUP_JID)
                 .unwrap()
@@ -2158,12 +2226,12 @@ mod star_pin_tests {
         assert_eq!(archived_event(&app).0, "Sunday hike", "control: the archive holds the event");
         drop(cmd_rx);
         app.open_event_edit(mid);
-        app.event_edit_draft.as_mut().unwrap().2.name = "Phantom".to_owned();
+        app.conversation.event_edit_draft.as_mut().unwrap().2.name = "Phantom".to_owned();
         app.submit_event_edit();
         assert_eq!(view_event(&app, mid).2, "Sunday hike", "the conversation keeps the name");
         assert_eq!(mirror_event(&app, chat_id, mid).0, "Sunday hike", "the mirror keeps the name");
         assert_eq!(archived_event(&app).0, "Sunday hike", "the archive keeps the name");
-        assert!(app.pending_event_edits.is_empty(), "and no rollback wait is armed");
+        assert!(app.conversation.pending_event_edits.is_empty(), "and no rollback wait is armed");
         // Cancel leg: cancel my event on a dead channel.
         let (mut app2, tx2, ctx2, cmd_rx2) = live_app();
         let mut mine2 = alice_event_message();
@@ -2171,7 +2239,7 @@ mod star_pin_tests {
         let mid2 = open_message(&mut app2, &tx2, &ctx2, mine2);
         drop(cmd_rx2);
         app2.cancel_event(chat_id, mid2);
-        let view = app2.conversation.iter().find(|m| m.id == mid2).unwrap();
+        let view = app2.conversation.conversation.iter().find(|m| m.id == mid2).unwrap();
         assert_eq!(
             event_fields(view),
             ("Sunday hike".to_owned(), false),
@@ -2187,7 +2255,7 @@ mod star_pin_tests {
             ("Sunday hike".to_owned(), false),
             "the archive is not canceled"
         );
-        assert!(app2.pending_event_edits.is_empty(), "and no rollback wait is armed");
+        assert!(app2.conversation.pending_event_edits.is_empty(), "and no rollback wait is armed");
     }
 
     /// P7: another participant's answer lands on the tallies.
@@ -2218,7 +2286,8 @@ mod star_pin_tests {
         mine.from_me = true;
         let mid = open_message(&mut app, &tx, &ctx, mine);
         app.open_event_edit(mid);
-        app.event_edit_draft.as_mut().unwrap().2.name = "Sunday hike (moved)".to_owned();
+        app.conversation.event_edit_draft.as_mut().unwrap().2.name =
+            "Sunday hike (moved)".to_owned();
         app.submit_event_edit();
         assert_eq!(view_event(&app, mid).2, "Sunday hike (moved)", "the edit applies at once");
         tx.send(BackendEvent::EventEditFailed {
@@ -2230,7 +2299,7 @@ mod star_pin_tests {
         drain_all(&mut app, &ctx);
         assert_eq!(view_event(&app, mid).2, "Sunday hike", "the failed edit restores the name");
         assert!(notice_kind(&app) == Some(crate::state::NoticeKind::Error));
-        assert!(app.pending_event_edits.is_empty(), "the wait is settled");
+        assert!(app.conversation.pending_event_edits.is_empty(), "the wait is settled");
     }
 
     /// A pin made on another device arrives as a
@@ -2292,12 +2361,12 @@ mod star_pin_tests {
         tx.send(BackendEvent::MessageUpsert(status_msg)).unwrap();
         drain_all(&mut app, &ctx);
         assert!(
-            app.chats.iter().all(|c| c.title != "status"),
+            app.chatlist.chats.iter().all(|c| c.title != "status"),
             "no status chat exists: {:?}",
-            app.chats.iter().map(|c| &c.title).collect::<Vec<_>>()
+            app.chatlist.chats.iter().map(|c| &c.title).collect::<Vec<_>>()
         );
         assert!(
-            !app.live.as_ref().unwrap().messages.contains_key(&jid_id("status@broadcast")),
+            !app.session.live.as_ref().unwrap().messages.contains_key(&jid_id("status@broadcast")),
             "no mirror is kept under the broadcast address"
         );
     }
@@ -2311,7 +2380,7 @@ mod star_pin_tests {
         let _mid = open_message(&mut app, &tx, &ctx, alice_group_message());
         let chat_id = jid_id(GROUP_JID);
         app.apply_mute_for(chat_id, MuteChoice::Hours8);
-        let until = app.chats.iter().find(|c| c.id == chat_id).unwrap().mute_until;
+        let until = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap().mute_until;
         tx.send(BackendEvent::ChatUpsert(LiveChat {
             jid: GROUP_JID.to_owned(),
             title: "Group".to_owned(),
@@ -2333,9 +2402,9 @@ mod star_pin_tests {
         }))
         .unwrap();
         drain_all(&mut app, &ctx);
-        let chat = app.chats.iter().find(|c| c.id == chat_id).unwrap();
+        let chat = app.chatlist.chats.iter().find(|c| c.id == chat_id).unwrap();
         assert!(chat.muted && chat.mute_until == until, "the timed mute keeps its end");
-        let store = app.live.as_ref().unwrap().store.as_ref().unwrap();
+        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
         let archived = store.chats().unwrap();
         let row = archived.iter().find(|c| c.jid == GROUP_JID).unwrap();
         assert_eq!(row.mute_until, i64::try_from(until).unwrap_or(0), "the archive keeps it too");
@@ -2352,12 +2421,12 @@ mod star_pin_tests {
         app.report_chat(chat_id);
         assert!(
             matches!(
-                app.ui_confirm,
+                app.shell.ui_confirm,
                 Some(crate::state::UiConfirm::ReportSpam { chat_id: c, msg_id: m, .. })
                     if c == chat_id && m == mid
             ),
             "the confirmation names the latest incoming message: {:?}",
-            app.ui_confirm.as_ref().map(|_| "other")
+            app.shell.ui_confirm.as_ref().map(|_| "other")
         );
         // A chat with no incoming message: an honest refusal,
         // no modal that could only fail.
@@ -2367,7 +2436,7 @@ mod star_pin_tests {
         mine.from_me = true;
         let _ = open_message(&mut app2, &tx2, &ctx2, mine);
         app2.report_chat(chat_id);
-        assert!(app2.ui_confirm.is_none(), "no confirmation opens");
+        assert!(app2.shell.ui_confirm.is_none(), "no confirmation opens");
         assert!(
             notice_kind(&app2) == Some(crate::state::NoticeKind::Error),
             "the refusal is spoken"
@@ -2432,7 +2501,7 @@ mod star_pin_tests {
 
         app.toggle_star_message(mid);
         assert!(!view_flag(&app, mid, false), "the optimistic unstar shows");
-        assert_eq!(app.pending_stars.get(&mid), Some(&true));
+        assert_eq!(app.conversation.pending_stars.get(&mid), Some(&true));
 
         tx.send(BackendEvent::StarFailed {
             chat_jid: GROUP_JID.to_owned(),
@@ -2444,7 +2513,7 @@ mod star_pin_tests {
         assert!(view_flag(&app, mid, false), "the confirmed star is restored");
         assert!(mirror_flag(&app, chat_id, mid, false));
         assert_eq!(archived_flags(&app, GROUP_JID, "g1"), store::FLAG_STARRED);
-        assert!(!app.pending_stars.contains_key(&mid), "nothing stays pending");
+        assert!(!app.conversation.pending_stars.contains_key(&mid), "nothing stays pending");
     }
 
     /// A server report of the star settles the pending change:
@@ -2457,7 +2526,7 @@ mod star_pin_tests {
         let chat_id = jid_id(GROUP_JID);
         let mid = open_message(&mut app, &tx, &ctx, alice_group_message());
         app.toggle_star_message(mid);
-        assert!(app.pending_stars.contains_key(&mid));
+        assert!(app.conversation.pending_stars.contains_key(&mid));
 
         tx.send(BackendEvent::StarChanged {
             chat_jid: GROUP_JID.to_owned(),
@@ -2467,7 +2536,10 @@ mod star_pin_tests {
         .unwrap();
         drain_all(&mut app, &ctx);
         assert!(mirror_flag(&app, chat_id, mid, false), "the star stands");
-        assert!(!app.pending_stars.contains_key(&mid), "the report confirms the change");
+        assert!(
+            !app.conversation.pending_stars.contains_key(&mid),
+            "the report confirms the change"
+        );
     }
 
     /// An upsert that already carries the pinned state settles
@@ -2479,13 +2551,16 @@ mod star_pin_tests {
         let chat_id = jid_id(GROUP_JID);
         let mid = open_message(&mut app, &tx, &ctx, alice_group_message());
         app.toggle_pin_message(mid, backend::PinDuration::Days7);
-        assert!(app.pending_pins.contains_key(&mid));
+        assert!(app.conversation.pending_pins.contains_key(&mid));
 
         let mut confirmed = alice_group_message();
         confirmed.pinned = true;
         tx.send(BackendEvent::MessageUpsert(confirmed)).unwrap();
         drain_all(&mut app, &ctx);
         assert!(mirror_flag(&app, chat_id, mid, true), "the pin stands");
-        assert!(!app.pending_pins.contains_key(&mid), "the upsert confirms the change");
+        assert!(
+            !app.conversation.pending_pins.contains_key(&mid),
+            "the upsert confirms the change"
+        );
     }
 }

@@ -13,7 +13,7 @@
 //! Storage backends: the OS keyring when available (feature
 //! `keyring-store`), otherwise a JSON file under the app data dir
 //! with `0600` permissions on Unix. Environment variables
-//! (`WHATSHAVEN_CRED_<SLOT>`, comma-separated) override both for
+//! (`WHATSHEAVEN_CRED_<SLOT>`, comma-separated) override both for
 //! development. Values are never written to the archive database,
 //! never logged, and never part of the repository.
 
@@ -410,10 +410,10 @@ fn write_secret_file(path: &std::path::Path, text: &str) -> Result<(), Credentia
 
 /// Keyring service the credential entries live under.
 #[cfg(feature = "keyring-store")]
-const KEYRING_SERVICE: &str = "whatshaven-credentials";
+const KEYRING_SERVICE: &str = "whatsheaven-credentials";
 
 /// OS keyring backend (feature `keyring-store`): one entry per slot,
-/// values joined as a JSON array under the `whatshaven-credentials`
+/// values joined as a JSON array under the `whatsheaven-credentials`
 /// service.
 #[cfg(feature = "keyring-store")]
 pub struct KeyringBackend;
@@ -633,7 +633,7 @@ impl CredentialStore {
     }
 
     /// Keys for a slot: environment override first
-    /// (`WHATSHAVEN_CRED_<SLOT>` comma-separated, plus values from a
+    /// (`WHATSHEAVEN_CRED_<SLOT>` comma-separated, plus values from a
     /// `.env.local` the host loaded into the environment), then the
     /// persisted pool.
     #[must_use]
@@ -716,14 +716,14 @@ impl CredentialStore {
 }
 
 /// The environment variable that overrides a slot, e.g.
-/// `example_api_key` → `WHATSHAVEN_CRED_EXAMPLE_API_KEY`.
+/// `example_api_key` → `WHATSHEAVEN_CRED_EXAMPLE_API_KEY`.
 #[must_use]
 pub(crate) fn env_var_name(slot: &str) -> String {
     let upper: String = slot
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' })
         .collect();
-    format!("WHATSHAVEN_CRED_{upper}")
+    format!("WHATSHEAVEN_CRED_{upper}")
 }
 
 /// Parses `KEY=VALUE` lines from a `.env.local`-style file into a
@@ -813,13 +813,13 @@ mod tests {
 
     #[test]
     fn env_var_name_is_stable() {
-        assert_eq!(env_var_name("example_api_key"), "WHATSHAVEN_CRED_EXAMPLE_API_KEY");
-        assert_eq!(env_var_name("weather_api_key"), "WHATSHAVEN_CRED_WEATHER_API_KEY");
+        assert_eq!(env_var_name("example_api_key"), "WHATSHEAVEN_CRED_EXAMPLE_API_KEY");
+        assert_eq!(env_var_name("weather_api_key"), "WHATSHEAVEN_CRED_WEATHER_API_KEY");
     }
 
     #[test]
     fn file_backend_round_trips_and_stays_private() {
-        let dir = std::env::temp_dir().join(format!("whatshaven-cred-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("whatsheaven-cred-{}", std::process::id()));
         let path = dir.join("secrets.json");
         let backend = FileBackend::new(path.clone());
         let mut store = CredentialStore::open(Box::new(backend)).expect("open");
@@ -854,10 +854,10 @@ mod tests {
         // that list back would bake the throwaway env key into
         // the stored file. The `.env.local`
         // override map stands in for the real
-        // `WHATSHAVEN_CRED_EXAMPLE_API_KEY` variable here (same seam
+        // `WHATSHEAVEN_CRED_EXAMPLE_API_KEY` variable here (same seam
         // `keys_for` reads).
         let dir =
-            std::env::temp_dir().join(format!("whatshaven-cred-env-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("whatsheaven-cred-env-test-{}", std::process::id()));
         let path = dir.join("secrets.json");
         let backend = FileBackend::new(path.clone());
         let mut store = CredentialStore::open(Box::new(backend)).expect("open");
@@ -870,7 +870,7 @@ mod tests {
             }],
         );
         let override_map = BTreeMap::from([(
-            "WHATSHAVEN_CRED_EXAMPLE_API_KEY".to_string(),
+            "WHATSHEAVEN_CRED_EXAMPLE_API_KEY".to_string(),
             "env-only-key".to_string(),
         )]);
         store.set_overrides(override_map.clone());
@@ -922,7 +922,7 @@ mod tests {
         // A second save replaces the file (rename, not
         // truncate-in-place) and leaves no temp file behind.
         let dir =
-            std::env::temp_dir().join(format!("whatshaven-cred-atomic-{}", std::process::id()));
+            std::env::temp_dir().join(format!("whatsheaven-cred-atomic-{}", std::process::id()));
         let path = dir.join("secrets.json");
         let backend = FileBackend::new(path.clone());
         backend

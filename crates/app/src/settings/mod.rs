@@ -1,29 +1,43 @@
-//! Settings: a navigation shell (this file) plus one module
-//! per category page. The category panel on the left is real
-//! navigation: selecting a category shows only that page on
-//! the right. The search field above it is an index over the
-//! registry below, which is defined next to the form
-//! definitions it points at: activating a result switches to
-//! the result's category and briefly highlights the row. The
-//! search never renders a second copy of a control.
+//! Settings: the native client's left panel (this file's
+//! shell) plus one module per destination page. The panel
+//! replaces the chat list while Settings is open: the
+//! account name as its title, a search field under it, the
+//! own avatar large and centred with its thought bubble,
+//! and the native menu rows (Profile, Account, Privacy,
+//! Chats, Notifications, Keyboard shortcuts, Help and
+//! feedback) over a red Log out row at the bottom. Picking
+//! a row shows that destination's existing page in the
+//! content area on the right; until a row is picked the
+//! content area keeps the empty conversation placeholder,
+//! the native landing state. In single-pane mode the panel
+//! takes the whole width and a picked page replaces it,
+//! with the header chevron stepping back to the panel.
+//!
+//! The panel search filters the panel rows, and below the
+//! filtered rows it offers the registry index below: the
+//! registry is defined next to the form definitions it
+//! points at, activating a result switches to the result's
+//! category and briefly highlights the row. The search
+//! never renders a second copy of a control.
 //!
 //! Everything here is built into the app; there is no plugin
-//! system. The page modules are appearance, chats,
-//! notifications, privacy, storage and about.
+//! system. The page modules are account, appearance, chats,
+//! notifications, privacy, shortcuts, about and help.
 
 mod about;
+mod account;
 mod appearance;
 mod blocked;
-mod business;
 mod chats;
+mod help;
 mod notifications;
 mod privacy;
+mod shell;
 mod shortcuts;
-mod storage;
 
 use crate::state::{App, Notice};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_SECTION};
-use crate::widgets::{avatar, radio_row};
+use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_4};
+use crate::widgets::radio_row;
 use core::theme::ThemeId;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
@@ -74,16 +88,40 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "wallpaper pattern background chat doodle",
     },
     SettingEntry {
+        id: "chats.theme",
+        tab: "Chats",
+        title_en: "Theme",
+        keywords: "dark light system default appearance",
+    },
+    SettingEntry {
+        id: "chats.chat_background",
+        tab: "Chats",
+        title_en: "Default chat background",
+        keywords: "wallpaper doodle pattern background",
+    },
+    SettingEntry {
+        id: "chats.spell_check",
+        tab: "Chats",
+        title_en: "Spell check",
+        keywords: "spelling dictionary underline misspelled ejaan kamus garis bawah salah eja",
+    },
+    SettingEntry {
+        id: "chats.replace_emoticons",
+        tab: "Chats",
+        title_en: "Replace text with emoji",
+        keywords: "emoticon smiley convert typing",
+    },
+    SettingEntry {
         id: "chats.enter_sends",
         tab: "Chats",
         title_en: "Enter sends",
         keywords: "ctrl enter keyboard",
     },
     SettingEntry {
-        id: "chats.keep_archived",
+        id: "chats.animated_autoplay",
         tab: "Chats",
-        title_en: "Keep chats archived",
-        keywords: "archive stays",
+        title_en: "Autoplay animated images",
+        keywords: "gif animation move automatically emoji",
     },
     SettingEntry {
         id: "notifications.messages",
@@ -180,94 +218,214 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "lock screen start",
     },
     SettingEntry {
+        id: "shortcut_mark_unread",
+        tab: "Shortcuts",
+        title_en: "Mark as unread",
+        keywords: "keyboard shortcut ctrl alt shift u unread",
+    },
+    SettingEntry {
+        id: "shortcut_mute",
+        tab: "Shortcuts",
+        title_en: "Mute",
+        keywords: "keyboard shortcut ctrl alt shift m mute",
+    },
+    SettingEntry {
+        id: "shortcut_archive",
+        tab: "Shortcuts",
+        title_en: "Archive chat",
+        keywords: "keyboard shortcut ctrl alt shift e archive",
+    },
+    SettingEntry {
+        id: "shortcut_pin",
+        tab: "Shortcuts",
+        title_en: "Pin chat",
+        keywords: "keyboard shortcut ctrl alt shift p pin",
+    },
+    SettingEntry {
+        id: "shortcut_search",
+        tab: "Shortcuts",
+        title_en: "Search",
+        keywords: "keyboard shortcut ctrl alt slash search",
+    },
+    SettingEntry {
+        id: "shortcut_search_chat",
+        tab: "Shortcuts",
+        title_en: "Search chat",
+        keywords: "keyboard shortcut ctrl shift f search chat",
+    },
+    SettingEntry {
         id: "shortcut_new_chat",
         tab: "Shortcuts",
         title_en: "New chat",
         keywords: "keyboard shortcut ctrl alt n",
     },
     SettingEntry {
-        id: "shortcut_new_chat_plain",
-        tab: "Shortcuts",
-        title_en: "New chat",
-        keywords: "keyboard shortcut ctrl n",
-    },
-    SettingEntry {
         id: "shortcut_next_chat",
         tab: "Shortcuts",
         title_en: "Next chat",
-        keywords: "keyboard shortcut ctrl shift bracket",
+        keywords: "keyboard shortcut ctrl alt shift bracket",
     },
     SettingEntry {
         id: "shortcut_prev_chat",
         tab: "Shortcuts",
         title_en: "Previous chat",
-        keywords: "keyboard shortcut ctrl shift bracket",
+        keywords: "keyboard shortcut ctrl alt shift bracket",
     },
     SettingEntry {
-        id: "shortcut_archive",
+        id: "shortcut_close_chat",
         tab: "Shortcuts",
-        title_en: "Archive or unarchive chat",
-        keywords: "keyboard shortcut ctrl e archive",
+        title_en: "Close chat",
+        keywords: "keyboard shortcut escape close",
     },
     SettingEntry {
-        id: "shortcut_mute",
+        id: "shortcut_new_group",
         tab: "Shortcuts",
-        title_en: "Mute or unmute chat",
-        keywords: "keyboard shortcut ctrl shift m mute",
+        title_en: "New group",
+        keywords: "keyboard shortcut ctrl alt shift n group",
     },
     SettingEntry {
-        id: "shortcut_mark_unread",
+        id: "shortcut_profile_about",
         tab: "Shortcuts",
-        title_en: "Mark chat as unread",
-        keywords: "keyboard shortcut ctrl shift u unread",
+        title_en: "Profile and About",
+        keywords: "keyboard shortcut ctrl alt p profile about",
     },
     SettingEntry {
-        id: "shortcut_search",
+        id: "shortcut_voice_speed_up",
         tab: "Shortcuts",
-        title_en: "Search in chat",
-        keywords: "keyboard shortcut ctrl f find",
+        title_en: "Increase voice speed",
+        keywords: "keyboard shortcut shift period voice speed",
     },
     SettingEntry {
-        id: "shortcut_search_chats",
+        id: "shortcut_voice_speed_down",
         tab: "Shortcuts",
-        title_en: "Search chats",
-        keywords: "keyboard shortcut ctrl k search",
-    },
-    SettingEntry {
-        id: "shortcut_sidebar",
-        tab: "Shortcuts",
-        title_en: "Collapse or expand sidebar",
-        keywords: "keyboard shortcut ctrl b sidebar",
+        title_en: "Decrease voice speed",
+        keywords: "keyboard shortcut shift comma voice speed",
     },
     SettingEntry {
         id: "shortcut_open_settings",
         tab: "Shortcuts",
-        title_en: "Open settings",
-        keywords: "keyboard shortcut ctrl comma settings",
+        title_en: "Settings",
+        keywords: "keyboard shortcut ctrl alt comma settings",
+    },
+    SettingEntry {
+        id: "shortcut_emoji_panel",
+        tab: "Shortcuts",
+        title_en: "Emoji panel",
+        keywords: "keyboard shortcut ctrl alt e emoji",
+    },
+    SettingEntry {
+        id: "shortcut_sticker_panel",
+        tab: "Shortcuts",
+        title_en: "Sticker panel",
+        keywords: "keyboard shortcut ctrl alt s sticker",
     },
     SettingEntry {
         id: "shortcut_lock_app",
         tab: "Shortcuts",
-        title_en: "Lock the app",
+        title_en: "Lock app",
         keywords: "keyboard shortcut ctrl alt l lock",
     },
     SettingEntry {
-        id: "storage.archive",
-        tab: "Data & Storage",
-        title_en: "Archive database & messages",
-        keywords: "storage size",
+        id: "shortcut_chat_info",
+        tab: "Shortcuts",
+        title_en: "Open chat info",
+        keywords: "keyboard shortcut alt i info",
     },
     SettingEntry {
-        id: "storage.session",
-        tab: "Data & Storage",
-        title_en: "Linked account data",
-        keywords: "storage session size",
+        id: "shortcut_block",
+        tab: "Shortcuts",
+        title_en: "Block chat",
+        keywords: "keyboard shortcut ctrl shift b block",
     },
     SettingEntry {
-        id: "storage.other",
-        tab: "Data & Storage",
-        title_en: "Feature data, settings & logs",
-        keywords: "storage size",
+        id: "shortcut_attach_options",
+        tab: "Shortcuts",
+        title_en: "Open attachment options",
+        keywords: "keyboard shortcut alt a attachment",
+    },
+    SettingEntry {
+        id: "shortcut_send_ptt",
+        tab: "Shortcuts",
+        title_en: "Send PTT",
+        keywords: "keyboard shortcut ctrl enter ptt voice",
+    },
+    SettingEntry {
+        id: "shortcut_edit_last",
+        tab: "Shortcuts",
+        title_en: "Edit last message",
+        keywords: "keyboard shortcut ctrl arrowup edit",
+    },
+    SettingEntry {
+        id: "shortcut_call_camera",
+        tab: "Shortcuts",
+        title_en: "Toggle camera",
+        keywords: "keyboard shortcut ctrl alt v call camera",
+    },
+    SettingEntry {
+        id: "shortcut_call_mute",
+        tab: "Shortcuts",
+        title_en: "Toggle mute",
+        keywords: "keyboard shortcut ctrl alt m call mute",
+    },
+    SettingEntry {
+        id: "shortcut_call_hand",
+        tab: "Shortcuts",
+        title_en: "Raise hand",
+        keywords: "keyboard shortcut ctrl alt h call hand",
+    },
+    SettingEntry {
+        id: "shortcut_call_end",
+        tab: "Shortcuts",
+        title_en: "End call",
+        keywords: "keyboard shortcut ctrl alt w call end",
+    },
+    SettingEntry {
+        id: "account.name",
+        tab: "Account",
+        title_en: "Name",
+        keywords: "account info profile name",
+    },
+    SettingEntry {
+        id: "account.phone",
+        tab: "Account",
+        title_en: "Phone number",
+        keywords: "account info jid number",
+    },
+    SettingEntry {
+        id: "account.about",
+        tab: "Account",
+        title_en: "About",
+        keywords: "account info status text",
+    },
+    SettingEntry {
+        id: "account.security_notifications",
+        tab: "Account",
+        title_en: "Security notifications",
+        keywords: "security notifications account safety",
+    },
+    SettingEntry {
+        id: "account.two_step",
+        tab: "Account",
+        title_en: "Two-step verification",
+        keywords: "two step verification pin security",
+    },
+    SettingEntry {
+        id: "help.help_center",
+        tab: "Help",
+        title_en: "Help Center",
+        keywords: "help center faq support",
+    },
+    SettingEntry {
+        id: "help.contact_us",
+        tab: "Help",
+        title_en: "Contact us",
+        keywords: "contact us report a bug feedback",
+    },
+    SettingEntry {
+        id: "help.privacy_policy",
+        tab: "Help",
+        title_en: "Privacy Policy",
+        keywords: "privacy policy legal",
     },
     SettingEntry {
         id: "about.version",
@@ -433,525 +591,134 @@ pub(super) fn row_hl_stacked(
     paint_highlight(ui, hl, motion, id, rect, t);
 }
 
-/// The category icon for a settings tab id, shared by the
-/// navigation column and the legacy simple list panel.
-fn settings_tab_icon(item: &str) -> crate::icons::Icon {
-    match item {
-        "Appearance" => crate::icons::Icon::Contrast,
-        "Chats" => crate::icons::Icon::Chat,
-        "Notifications" => crate::icons::Icon::Bell,
-        "Privacy & Security" => crate::icons::Icon::Shield,
-        "Shortcuts" => crate::icons::Icon::Keyboard,
-        "Business" => crate::icons::Icon::Storefront,
-        "Data & Storage" => crate::icons::Icon::Database,
-        _ => crate::icons::Icon::Info,
-    }
+/// One row of the native settings panel: its icon, its
+/// localized title and subtitle, and the destination it
+/// opens. `tab` is the existing settings page the row shows
+/// in the content area; the Profile row has none because it
+/// opens the profile editor, the existing profile surface.
+pub(crate) struct SettingsPanelRow {
+    pub(crate) id: &'static str,
+    pub(crate) icon: crate::icons::Icon,
+    pub(crate) title_key: &'static str,
+    pub(crate) sub_key: &'static str,
+    pub(crate) tab: Option<&'static str>,
 }
 
-impl App {
-    pub(crate) fn draw_simple_list_panel(&mut self, root: &mut egui::Ui, title: &str) {
-        let t = self.tokens();
-        let panel = egui::Panel::left("simple_list")
-            .exact_size(280.0)
-            .frame(
-                egui::Frame::new()
-                    .fill(rgb(t.bg_panel))
-                    .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
-            )
-            .show(root, |ui| {
-                ui.label(
-                    RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_HEADING)),
-                );
-                ui.add_space(SP_2_5);
-                if title == "Settings" {
-                    ui.horizontal(|ui| {
-                        avatar(ui, false, 46.0, t);
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new("t3z4").font(crate::theme::semibold(15.0)));
-                            ui.label(
-                                RichText::new("Hey there! I am using WhatsHaven.")
-                                    .size(12.0)
-                                    .color(rgb(t.text_secondary)),
-                            );
-                        });
-                    });
-                    // No separator under the profile header:
-                    // header and list share one flat panel, and
-                    // spacing separates them (design standard,
-                    // hairline discipline).
-                    ui.add_space(SP_3);
-                }
-                for item in panel_items(title) {
-                    let selected = title == "Settings" && self.settings_tab == item;
-                    let icon =
-                        if title == "Settings" { Some(settings_tab_icon(item)) } else { None };
-                    let (rect, response) = ui
-                        .allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
-                    // Selected is the steady panel-alt fill;
-                    // hover and press are the eased washes, so
-                    // the row under the pointer never reads as
-                    // the selected one.
-                    if selected {
-                        ui.painter().rect_filled(
-                            rect,
-                            CornerRadius::same(crate::theme::RADIUS_SMALL),
-                            rgb(t.bg_panel_alt),
-                        );
-                    } else {
-                        let hov = crate::anim::hover_factor(
-                            ui,
-                            ("settings_simple_row", item),
-                            response.hovered(),
-                        );
-                        if hov > 0.001 {
-                            ui.painter().rect_filled(
-                                rect,
-                                CornerRadius::same(crate::theme::RADIUS_SMALL),
-                                crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
-                            );
-                        }
-                        let press = crate::anim::press_factor(
-                            ui,
-                            ("settings_simple_row", item),
-                            response.is_pointer_button_down_on(),
-                        );
-                        if press > 0.001 {
-                            ui.painter().rect_filled(
-                                rect,
-                                CornerRadius::same(crate::theme::RADIUS_SMALL),
-                                crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
-                            );
-                        }
-                    }
-                    let label_color =
-                        if selected { rgb(t.text_primary) } else { rgb(t.text_secondary) };
-                    let mut text_x = rect.left() + 12.0;
-                    if let Some(icon) = icon {
-                        crate::icons::draw(
-                            ui.painter(),
-                            icon,
-                            Pos2::new(rect.left() + 21.0, rect.center().y),
-                            crate::icons::SIZE_ROW,
-                            if selected { rgb(t.accent) } else { rgb(t.text_secondary) },
-                            rgb(t.bg_panel),
-                        );
-                        text_x = rect.left() + 40.0;
-                    }
-                    ui.painter().text(
-                        Pos2::new(text_x, rect.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        tab_label(item),
-                        FontId::proportional(15.0),
-                        label_color,
-                    );
-                    if title == "Settings" && item == "About" && self.update_available() {
-                        ui.painter().circle_filled(
-                            Pos2::new(rect.right() - 14.0, rect.center().y),
-                            4.0,
-                            rgb(t.accent),
-                        );
-                    }
-                    if title == "Settings" && response.clicked() {
-                        self.settings_tab = item;
-                    }
-                }
-            });
-        crate::widgets::soft_right_edge(root, panel.response.rect, t);
-    }
+/// The native settings panel's rows, in the native order.
+/// Every row opens a real page or surface of its own:
+/// Profile opens the profile editor, Account lands on the
+/// Account page (the account's own identity read-back and
+/// its security notes), Privacy lands on the Privacy &
+/// Security page (blocked contacts, disappearing messages),
+/// and Help and feedback lands on the Help page (Help
+/// Center, Contact us, Privacy Policy). No two rows share
+/// a tab, so the selected state names exactly one row.
+pub(crate) const SETTINGS_PANEL_ROWS: &[SettingsPanelRow] = &[
+    SettingsPanelRow {
+        id: "profile",
+        icon: crate::icons::Icon::AccountCircle,
+        title_key: "settings.panel_profile",
+        sub_key: "settings.panel_profile_sub",
+        tab: None,
+    },
+    SettingsPanelRow {
+        id: "account",
+        icon: crate::icons::Icon::Key,
+        title_key: "settings.panel_account",
+        sub_key: "settings.panel_account_sub",
+        tab: Some("Account"),
+    },
+    SettingsPanelRow {
+        id: "privacy",
+        icon: crate::icons::Icon::Lock,
+        title_key: "settings.panel_privacy",
+        sub_key: "settings.panel_privacy_sub",
+        tab: Some("Privacy & Security"),
+    },
+    SettingsPanelRow {
+        id: "chats",
+        icon: crate::icons::Icon::ChatLines,
+        title_key: "settings.chats",
+        sub_key: "settings.panel_chats_sub",
+        tab: Some("Chats"),
+    },
+    SettingsPanelRow {
+        id: "notifications",
+        icon: crate::icons::Icon::Bell,
+        title_key: "settings.notifications",
+        sub_key: "settings.panel_notifications_sub",
+        tab: Some("Notifications"),
+    },
+    SettingsPanelRow {
+        id: "shortcuts",
+        icon: crate::icons::Icon::Keyboard,
+        title_key: "settings.panel_shortcuts",
+        sub_key: "settings.panel_shortcuts_sub",
+        tab: Some("Shortcuts"),
+    },
+    SettingsPanelRow {
+        id: "help",
+        icon: crate::icons::Icon::Help,
+        title_key: "settings.panel_help",
+        sub_key: "settings.panel_help_sub",
+        tab: Some("Help"),
+    },
+];
 
-    pub(crate) fn draw_settings(&mut self, root: &mut egui::Ui) {
-        let t = self.tokens();
-        // A paint that does not directly follow the previous
-        // settings paint is a reopen: the visit
-        // ended while Settings was closed, so the own
-        // business profile's failed-fetch latch releases
-        // here too, before the page paints. Without this,
-        // closing Settings on the Business tab and reopening
-        // straight onto it never passed a non-Business frame,
-        // and the release in settings_page never
-        // fired, leaving the fetch latched all session.
-        let frame = root.ctx().cumulative_frame_nr();
-        let reopened = match self.settings_painted_frame {
-            None => true,
-            Some(last) => frame > last + 1,
-        };
-        if reopened {
-            self.business.own_profile_failed = None;
-        }
-        self.settings_painted_frame = Some(frame);
-        egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(rgb(t.bg_app))
-                    .inner_margin(Margin::symmetric(28, SP_SECTION as i8)),
-            )
-            .show(root, |ui| {
-                ui.horizontal(|ui| {
-                    // The shared icon button: hover wash, pressed
-                    // step, pointing hand and tooltip, like every
-                    // other icon button in the app. The chevron is
-                    // the bundled Material glyph. In single-pane
-                    // mode, while a category page is showing, the
-                    // chevron steps back to the category list
-                    // instead of leaving Settings.
-                    let page_back = self.single_pane && self.settings_page_open;
-                    let back_tip = if page_back {
-                        crate::i18n::t("common.back")
-                    } else {
-                        crate::i18n::t("settings.back_chats")
-                    };
-                    if crate::widgets::icon_button(
-                        ui,
-                        t,
-                        crate::icons::Icon::ChevronLeft,
-                        32.0,
-                        &back_tip,
-                        None,
-                    )
-                    .clicked()
-                    {
-                        if page_back {
-                            self.settings_page_open = false;
-                        } else {
-                            self.screen = crate::state::Screen::Chats;
-                            // Leaving Settings ends the
-                            // Business visit too:
-                            // the own profile's failed-fetch
-                            // latch releases on close, so a
-                            // reopen asks again.
-                            self.business.own_profile_failed = None;
-                        }
-                    }
-                    ui.add_space(SP_1);
-                    ui.label(
-                        RichText::new(crate::i18n::t("settings.title"))
-                            .font(crate::theme::semibold(19.0)),
-                    );
-                });
-                ui.add_space(SP_3_5);
-                if self.single_pane && !self.settings_page_open {
-                    // A category-list frame ends the page visit:
-                    // clearing the painted frame makes
-                    // the next page frame count as a reopen above,
-                    // so backing out to the list and re-entering a
-                    // page releases the own business latch like a
-                    // full close does.
-                    self.settings_painted_frame = None;
-                    // Single-pane, category list: the nav takes
-                    // the whole width (scrollable, for short
-                    // landscape heights); picking a category
-                    // swaps it for that category's page.
-                    crate::widgets::show_scroll_area(
-                        ui,
-                        "settings_nav",
-                        egui::ScrollArea::vertical().auto_shrink([false, false]),
-                        |ui| {
-                            self.settings_nav(ui, t);
-                        },
-                    );
-                } else if self.single_pane {
-                    // Single-pane, category page: the page takes
-                    // the whole width; the header chevron above
-                    // returns to the category list.
-                    self.settings_page(ui, t);
-                } else {
-                    // Sidebar navigation: the category column on
-                    // the left (with the search field above it),
-                    // and on the right ONLY the selected
-                    // category's page.
-                    let full_h = ui.available_height();
-                    ui.horizontal_top(|ui| {
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(232.0, full_h),
-                            egui::Layout::top_down(egui::Align::Min),
-                            |ui| {
-                                self.settings_nav(ui, t);
-                            },
-                        );
-                        ui.add_space(SP_SECTION);
-                        self.settings_page(ui, t);
-                    });
-                }
-            });
-    }
-
-    /// The selected category's page in its scroll area, shared
-    /// by the two-pane layout (beside the nav column) and the
-    /// single-pane layout (the whole width).
-    fn settings_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        // A tab switch (or the blocked page opening or closing)
-        // crossfades the page in on the motion system's SWITCH
-        // run, the way screen switches fade in the shell: the
-        // nav column beside it never fades, only the page does.
-        // The key is compared before the page draws, and the nav
-        // is drawn earlier in the same frame, so a click's first
-        // frame of the new page already starts at zero.
-        let key = (self.settings_tab, self.settings_blocked_open);
-        match self.anim.settings_key {
-            None => self.anim.settings_key = Some(key),
-            Some(prev) if prev != key => {
-                self.anim.settings_key = Some(key);
-                self.anim.settings_fade =
-                    Some(self.fresh_anim(crate::motion::dur::SWITCH, ui.ctx()));
-            }
-            _ => {}
-        }
-        let now = ui.ctx().input(|i| i.time);
-        let fade_p = crate::motion::Anim::drive(&mut self.anim.settings_fade, ui.ctx(), now);
-        crate::widgets::show_scroll_area(
-            ui,
-            "settings_page",
-            egui::ScrollArea::vertical().auto_shrink([false, false]),
-            |ui| {
-                if fade_p < 0.999 {
-                    ui.set_opacity(fade_p);
-                }
-                // The scroll area inherits the horizontal layout of
-                // the nav row in two-pane mode; the page itself is a
-                // vertical stack, so force it here.
-                ui.vertical(|ui| {
-                    // The 680 cap holds when the window offers
-                    // it; below that the column takes what the
-                    // window actually has, so the page shrinks
-                    // instead of clipping at the window edge
-                    // under display scaling.
-                    ui.set_max_width(ui.available_width().min(680.0));
-                    // The storage page's measured sizes are cached
-                    // per visit (see storage.rs): showing any other
-                    // page ends the visit, so the next open measures
-                    // again.
-                    if self.settings_tab != "Data & Storage" {
-                        self.storage_sizes = None;
-                    }
-                    // The own business profile's failed-fetch
-                    // latch releases the same way:
-                    // showing any other page ends the Business
-                    // visit, so reopening it asks again, the
-                    // release the contact profile's latch gets
-                    // on profile dock close.
-                    if self.settings_tab != "Business" {
-                        self.business.own_profile_failed = None;
-                    }
-                    if self.settings_blocked_open {
-                        // The blocked-contacts page lives inside
-                        // the settings panel (reached from Privacy
-                        // & Security): a left list panel like every
-                        // secondary surface, never a full screen.
-                        self.page_blocked(ui, t);
-                    } else {
-                        // Settings pages carry the reference
-                        // client's 24 px content inset: the page
-                        // title, the section headers and the row
-                        // titles all share that one left axis, and
-                        // controls end the same distance from the
-                        // right edge. The blocked page above is a
-                        // list panel and keeps the list geometry.
-                        egui::Frame::new().inner_margin(Margin::symmetric(24, 0)).show(ui, |ui| {
-                            match self.settings_tab {
-                                "Appearance" => self.page_appearance(ui, t),
-                                "Chats" => self.page_chats(ui, t),
-                                "Notifications" => self.page_notifications(ui, t),
-                                "Privacy & Security" => self.page_privacy(ui, t),
-                                "Shortcuts" => self.page_shortcuts(ui, t),
-                                "Business" => self.page_business(ui, t),
-                                "Data & Storage" => self.page_storage(ui, t),
-                                _ => self.page_about(ui, t),
-                            }
-                        });
-                    }
-                    ui.add_space(SP_3);
-                });
-            },
-        );
-    }
-
-    /// The navigation column: the search field, then either the
-    /// category list or, while a query is typed, the matching
-    /// registry rows grouped by category. Results are an index
-    /// only: activating one switches the page and highlights
-    /// the row there; no control is ever duplicated here.
-    fn settings_nav(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        // The settings home leads with the own profile, the
-        // reference client's pattern: one flat row (avatar,
-        // name, about) above the search field and the category
-        // rows, opening the My Profile editor. Before the
-        // profile is seeded there is no name to show, and the
-        // header stays out instead of painting a placeholder.
-        if !self.my_profile.name.trim().is_empty() {
-            self.settings_profile_header(ui, t);
-            ui.add_space(SP_3);
-        }
-        // The field spans its column: a fixed 200 in the
-        // two-pane sidebar, the full content width in
-        // single-pane mode (portrait included), where the nav
-        // takes the whole screen and a 200-wide field stranded
-        // at the left. The
-        // field is handed its total width: text_field charges
-        // its frame margins against it.
-        let search_w = if self.single_pane { ui.available_width().max(120.0) } else { 200.0 };
-        crate::widgets::text_field(
-            ui,
-            t,
-            &mut self.settings_search,
-            &crate::i18n::t("settings.search"),
-            search_w,
-        );
-        ui.add_space(SP_2_5);
-        let query = self.settings_search.trim().to_lowercase();
-        if query.is_empty() {
-            for item in panel_items("Settings") {
-                let selected = self.settings_tab == item;
-                let dot = item == "About" && self.update_available();
-                if settings_nav_row(ui, t, item, selected, dot) {
-                    self.settings_tab = item;
-                    // Category navigation leaves the blocked
-                    // page: it belongs to Privacy & Security's
-                    // flow, not to the category list.
-                    self.settings_blocked_open = false;
-                    // In single-pane mode this swaps the list
-                    // for the page (ignored in two-pane mode).
-                    self.settings_page_open = true;
-                }
-            }
-            return;
-        }
-        let results = settings_search_results(&query);
-        let mut activate: Option<(&'static str, &'static str)> = None;
-        let mut any = false;
-        for tab in panel_items("Settings") {
-            let matches: Vec<&(&'static str, &'static str, String)> =
-                results.iter().filter(|c| c.0 == tab).collect();
-            if matches.is_empty() {
-                continue;
-            }
-            any = true;
-            group_label(ui, t, &tab_label(tab));
-            for (_, id, title) in &matches {
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
-                let hov =
-                    crate::anim::hover_factor(ui, ("settings_search_row", *id), response.hovered());
-                if hov > 0.001 {
-                    ui.painter().rect_filled(
-                        rect,
-                        CornerRadius::same(crate::theme::RADIUS_MICRO),
-                        crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
-                    );
-                }
-                let press = crate::anim::press_factor(
-                    ui,
-                    ("settings_search_row", *id),
-                    response.is_pointer_button_down_on(),
-                );
-                if press > 0.001 {
-                    ui.painter().rect_filled(
-                        rect,
-                        CornerRadius::same(crate::theme::RADIUS_MICRO),
-                        crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
-                    );
-                }
-                ui.painter().text(
-                    Pos2::new(rect.left() + 12.0, rect.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    title,
-                    FontId::proportional(12.0),
-                    rgb(t.text_secondary),
-                );
-                if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    activate = Some((tab, id));
-                }
-            }
-            ui.add_space(SP_2);
-        }
-        if !any {
-            ui.label(
-                RichText::new(crate::i18n::t("settings.no_match"))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
-            );
-        }
-        if let Some((tab, id)) = activate {
-            self.open_setting(tab, id, ui.ctx().input(|i| i.time));
-        }
-    }
-
-    /// Jumps to one settings row, the search field's
-    /// activation: switch to the row's page, open it (in
-    /// single-pane mode the page replaces the category list),
-    /// arm the row highlight, and clear the search field.
-    pub(crate) fn open_setting(&mut self, tab: &'static str, id: &'static str, now: f64) {
-        self.settings_tab = tab;
-        self.settings_blocked_open = false;
-        self.settings_page_open = true;
-        self.settings_highlight = Some(SettingHighlight { id, started: now, scroll: true });
-        self.settings_search.clear();
-    }
-
-    /// The settings home's profile header: the own avatar,
-    /// name and about line on one flat 64 px row at the top
-    /// of the navigation column. The whole row is the My
-    /// Profile editor's entry point, like the reference
-    /// client's settings home.
-    fn settings_profile_header(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
-        let hov = crate::anim::hover_factor(ui, "settings_profile_header", response.hovered());
-        if hov > 0.001 {
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(crate::theme::RADIUS_SMALL),
-                crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
-            );
-        }
-        let center = Pos2::new(rect.left() + 26.0, rect.center().y);
-        crate::profile::paint_my_avatar_disc(ui.painter(), center, 20.0, &self.my_profile, t);
-        let text_x = rect.left() + 58.0;
-        let budget = (rect.right() - text_x).max(0.0);
-        let about = self.my_profile.about.trim();
-        let name_y = if about.is_empty() { rect.center().y } else { rect.center().y - 10.0 };
-        let name = crate::widgets::ellipsize(
-            ui,
-            self.my_profile.name.trim(),
-            crate::theme::medium(16.0),
-            budget,
-        );
-        ui.painter().text(
-            Pos2::new(text_x, name_y),
-            egui::Align2::LEFT_CENTER,
-            name,
-            crate::theme::medium(16.0),
-            rgb(t.text_primary),
-        );
-        if !about.is_empty() {
-            let about = crate::widgets::ellipsize(ui, about, FontId::proportional(13.0), budget);
-            ui.painter().text(
-                Pos2::new(text_x, rect.center().y + 11.0),
-                egui::Align2::LEFT_CENTER,
-                about,
-                FontId::proportional(13.0),
-                rgb(t.text_secondary),
-            );
-        }
-        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            self.my_profile_open = true;
-        }
-    }
+/// The panel rows a search query keeps, in panel order. A
+/// row matches when every whitespace-separated token of the
+/// query appears in its title or subtitle (the localized
+/// strings the panel paints). An empty query keeps them all.
+/// The panel row a settings page belongs to in the search
+/// grouping: a page the panel opens maps to its own row;
+/// the two pages with no panel row of their own fold under
+/// the row whose native destination carries their content
+/// (Appearance under Chats, whose native page carries the
+/// theme and wallpaper rows; About under Help and feedback,
+/// where the native client keeps its app info).
+fn panel_row_for_tab(tab: &str) -> Option<&'static SettingsPanelRow> {
+    let id = match tab {
+        "Appearance" => "chats",
+        "About" => "help",
+        _ => return SETTINGS_PANEL_ROWS.iter().find(|r| r.tab == Some(tab)),
+    };
+    SETTINGS_PANEL_ROWS.iter().find(|r| r.id == id)
 }
 
-/// One row of the settings navigation column: category icon,
-/// localized label, and the update dot on About.
-fn settings_nav_row(
+fn panel_rows_for_query(query: &str) -> Vec<&'static SettingsPanelRow> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return SETTINGS_PANEL_ROWS.iter().collect();
+    }
+    let tokens: Vec<&str> = query.split_whitespace().collect();
+    SETTINGS_PANEL_ROWS
+        .iter()
+        .filter(|row| {
+            let haystack = format!(
+                "{} {}",
+                crate::i18n::t(row.title_key).to_lowercase(),
+                crate::i18n::t(row.sub_key).to_lowercase()
+            );
+            tokens.iter().all(|tok| haystack.contains(tok))
+        })
+        .collect()
+}
+
+/// One row of the settings panel: its icon, its title and
+/// subtitle on the native two-line rhythm, and the update
+/// dot on the Help row while an update waits. Selected is
+/// the steady panel-alt fill; hover and press are the eased
+/// washes, so the row under the pointer never reads as the
+/// selected one.
+fn settings_panel_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
-    item: &str,
+    row: &SettingsPanelRow,
     selected: bool,
     update_dot: bool,
 ) -> bool {
     let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
-    // Selected is the steady panel-alt fill; hover and press
-    // are the eased washes, so the row under the pointer never
-    // reads as the selected one.
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::click());
     if selected {
         ui.painter().rect_filled(
             rect,
@@ -959,7 +726,7 @@ fn settings_nav_row(
             rgb(t.bg_panel_alt),
         );
     } else {
-        let hov = crate::anim::hover_factor(ui, ("settings_nav_row", item), response.hovered());
+        let hov = crate::anim::hover_factor(ui, ("settings_panel_row", row.id), response.hovered());
         if hov > 0.001 {
             ui.painter().rect_filled(
                 rect,
@@ -969,7 +736,7 @@ fn settings_nav_row(
         }
         let press = crate::anim::press_factor(
             ui,
-            ("settings_nav_row", item),
+            ("settings_panel_row", row.id),
             response.is_pointer_button_down_on(),
         );
         if press > 0.001 {
@@ -982,18 +749,39 @@ fn settings_nav_row(
     }
     crate::icons::draw(
         ui.painter(),
-        settings_tab_icon(item),
-        Pos2::new(rect.left() + 21.0, rect.center().y),
-        crate::icons::SIZE_ROW,
-        if selected { rgb(t.accent) } else { rgb(t.text_secondary) },
+        row.icon,
+        Pos2::new(rect.left() + 22.0, rect.center().y),
+        crate::icons::SIZE_MENU,
+        rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
-    ui.painter().text(
-        Pos2::new(rect.left() + 40.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        tab_label(item),
+    let text_x = rect.left() + 52.0;
+    let budget = (rect.right() - text_x - 8.0).max(0.0);
+    let title = crate::widgets::ellipsize(
+        ui,
+        &crate::i18n::t(row.title_key),
         FontId::proportional(16.0),
-        if selected { rgb(t.text_primary) } else { rgb(t.text_secondary) },
+        budget,
+    );
+    ui.painter().text(
+        Pos2::new(text_x, rect.center().y - 11.0),
+        egui::Align2::LEFT_CENTER,
+        title,
+        FontId::proportional(16.0),
+        rgb(t.text_primary),
+    );
+    let sub = crate::widgets::ellipsize(
+        ui,
+        &crate::i18n::t(row.sub_key),
+        FontId::proportional(13.0),
+        budget,
+    );
+    ui.painter().text(
+        Pos2::new(text_x, rect.center().y + 12.0),
+        egui::Align2::LEFT_CENTER,
+        sub,
+        FontId::proportional(13.0),
+        rgb(t.text_secondary),
     );
     if update_dot {
         ui.painter().circle_filled(
@@ -1023,8 +811,8 @@ fn tab_label(item: &str) -> String {
         "Notifications" => crate::i18n::t("settings.notifications"),
         "Privacy & Security" => crate::i18n::t("settings.privacy"),
         "Shortcuts" => crate::i18n::t("settings.shortcuts"),
-        "Business" => crate::i18n::t("business.title"),
-        "Data & Storage" => crate::i18n::t("settings.storage"),
+        "Account" => crate::i18n::t("settings.panel_account"),
+        "Help" => crate::i18n::t("settings.panel_help"),
         "About" => crate::i18n::t("settings.about"),
         // Anything else is already a display string.
         other => other.to_owned(),
@@ -1335,18 +1123,6 @@ pub(super) fn wrapped_text_stacks(row_w: f32) -> bool {
     row_w < 420.0
 }
 
-/// Whether a business-hours day row must put its hour
-/// fields on their own line: on one line the row takes
-/// the day label (up to about 68 px for the widest day
-/// at 12 px), the 150 px mode picker and, in
-/// specific-hours mode, two 52 px fields around the
-/// dash, plus four gaps: about 360 px. Below that the
-/// close field paints past the row's right edge and the
-/// vertical-only scroll area cannot reach it.
-pub(super) fn business_day_stacks(row_w: f32) -> bool {
-    row_w < 360.0
-}
-
 /// The wrapped height of a text control at a column
 /// width, measured with the same fonts call the row
 /// grammar budgets titles with.
@@ -1618,55 +1394,21 @@ pub(super) fn choice_row(
 
 pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
     match title {
+        // Every page the settings shell can render: the
+        // panel rows' destinations, plus Appearance and
+        // About, which stay reachable through settings
+        // search (grouped under Chats and Help there).
         "Settings" => vec![
+            "Account",
             "Appearance",
             "Chats",
             "Notifications",
             "Privacy & Security",
             "Shortcuts",
-            "Business",
-            "Data & Storage",
+            "Help",
             "About",
         ],
         _ => vec![],
-    }
-}
-
-/// The storage page's three measurements over a data dir:
-/// the archive database file, the linked-accounts tree, and
-/// the whole tree.
-fn measure_storage(data_dir: &std::path::Path) -> (u64, u64, u64) {
-    (
-        std::fs::metadata(data_dir.join("archive.db")).map_or(0, |m| m.len()),
-        dir_size(&data_dir.join("accounts")),
-        dir_size(data_dir),
-    )
-}
-
-/// Total size of a directory tree (0 when missing/unreadable).
-fn dir_size(path: &std::path::Path) -> u64 {
-    let mut total = 0u64;
-    if let Ok(read) = std::fs::read_dir(path) {
-        for entry in read.flatten() {
-            let p = entry.path();
-            if p.is_dir() {
-                total += dir_size(&p);
-            } else if let Ok(m) = entry.metadata() {
-                total += m.len();
-            }
-        }
-    }
-    total
-}
-
-/// Human-readable byte size.
-fn fmt_bytes(n: u64) -> String {
-    if n < 1024 {
-        format!("{n} B")
-    } else if n < 1024 * 1024 {
-        format!("{:.1} KB", n as f64 / 1024.0)
-    } else {
-        format!("{:.1} MB", n as f64 / (1024.0 * 1024.0))
     }
 }
 
@@ -1674,32 +1416,6 @@ fn fmt_bytes(n: u64) -> String {
 mod tests {
     use super::*;
     use crate::state::Args;
-
-    /// A scratch directory tree under the system temp dir,
-    /// removed again when the test ends.
-    struct TempTree(std::path::PathBuf);
-
-    impl TempTree {
-        fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir()
-                .join(format!("whatshaven-settings-test-{}-{name}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).unwrap();
-            Self(dir)
-        }
-
-        fn write(&self, rel: &str, bytes: usize) {
-            let path = self.0.join(rel);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, vec![0u8; bytes]).unwrap();
-        }
-    }
-
-    impl Drop for TempTree {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
 
     /// The switch row's painted label column is the floored
     /// width its height is budgeted for: at a 232 px row the
@@ -1766,54 +1482,6 @@ mod tests {
         assert!(!wrapped_text_stacks(592.0));
     }
 
-    #[test]
-    fn business_day_stacks_below_the_single_line_fit() {
-        // The minimum window's 232 px row stacks, so the
-        // close field stays inside the card; a desktop
-        // row keeps the single line.
-        assert!(business_day_stacks(232.0));
-        assert!(business_day_stacks(359.0));
-        assert!(!business_day_stacks(360.0));
-        assert!(!business_day_stacks(592.0));
-    }
-
-    #[test]
-    fn dir_size_sums_files_across_nested_dirs() {
-        let tree = TempTree::new("dir-size");
-        tree.write("a.bin", 10);
-        tree.write("sub/b.bin", 20);
-        tree.write("sub/deep/c.bin", 30);
-        assert_eq!(dir_size(&tree.0), 60);
-        assert_eq!(dir_size(&tree.0.join("sub")), 50);
-    }
-
-    #[test]
-    fn dir_size_of_an_empty_or_missing_dir_is_zero() {
-        let tree = TempTree::new("dir-size-empty");
-        assert_eq!(dir_size(&tree.0), 0);
-        assert_eq!(dir_size(&tree.0.join("not-there")), 0);
-    }
-
-    #[test]
-    fn measure_storage_splits_archive_accounts_and_the_whole_tree() {
-        let tree = TempTree::new("measure");
-        tree.write("archive.db", 100);
-        tree.write("accounts/one/session.bin", 40);
-        tree.write("accounts/two.bin", 2);
-        tree.write("logs.txt", 7);
-        let (archive, accounts, total) = measure_storage(&tree.0);
-        assert_eq!(archive, 100, "the archive database file alone");
-        assert_eq!(accounts, 42, "the linked-accounts tree");
-        assert_eq!(total, 149, "everything under the data dir");
-        assert_eq!(total - archive - accounts, 7, "what the page reports as other data");
-    }
-
-    #[test]
-    fn measure_storage_of_a_missing_dir_is_all_zero() {
-        let missing = std::env::temp_dir().join("whatshaven-settings-test-not-a-dir");
-        assert_eq!(measure_storage(&missing), (0, 0, 0));
-    }
-
     fn result_ids(query: &str) -> Vec<(&'static str, &'static str)> {
         settings_search_results(query).into_iter().map(|(tab, id, _)| (tab, id)).collect()
     }
@@ -1867,14 +1535,14 @@ mod tests {
         // that file is part of the corpus).
         let corpus = concat!(
             include_str!("about.rs"),
+            include_str!("account.rs"),
             include_str!("appearance.rs"),
             include_str!("blocked.rs"),
-            include_str!("business.rs"),
             include_str!("chats.rs"),
+            include_str!("help.rs"),
             include_str!("notifications.rs"),
             include_str!("privacy.rs"),
             include_str!("shortcuts.rs"),
-            include_str!("storage.rs"),
             include_str!("../shortcuts.rs"),
         );
         for entry in SETTINGS_REGISTRY {
@@ -1953,17 +1621,112 @@ mod tests {
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here and wants the plain demo shell.
-        app.live = None;
-        app.live_mode = false;
-        app.settings_search = "gelap".to_owned();
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.settings.settings_search = "gelap".to_owned();
         app.open_setting("Appearance", "appearance.theme", 2.5);
-        assert_eq!(app.settings_tab, "Appearance");
-        assert!(app.settings_page_open);
-        let hl = app.settings_highlight.expect("the jump arms a highlight");
+        assert_eq!(app.settings.settings_tab, "Appearance");
+        assert!(app.shell.settings_page_open);
+        let hl = app.settings.settings_highlight.expect("the jump arms a highlight");
         assert_eq!(hl.id, "appearance.theme");
         assert_eq!(hl.started, 2.5);
         assert!(hl.scroll);
-        assert!(app.settings_search.is_empty(), "the search field clears after a jump");
+        assert!(app.settings.settings_search.is_empty(), "the search field clears after a jump");
+    }
+
+    #[test]
+    fn panel_rows_carry_the_native_order_and_real_destinations() {
+        // The native panel's rows, in its order: Profile
+        // opens the profile editor (no page tab), Account
+        // lands on its own Account page, Privacy on the
+        // Privacy & Security page, Chats, Notifications and
+        // Keyboard shortcuts on their pages, and Help and
+        // feedback on the Help page. No two rows share a
+        // tab, so a selected state names exactly one row.
+        let ids: Vec<&str> = SETTINGS_PANEL_ROWS.iter().map(|r| r.id).collect();
+        assert_eq!(
+            ids,
+            ["profile", "account", "privacy", "chats", "notifications", "shortcuts", "help"]
+        );
+        let tabs: Vec<Option<&str>> = SETTINGS_PANEL_ROWS.iter().map(|r| r.tab).collect();
+        assert_eq!(
+            tabs,
+            [
+                None,
+                Some("Account"),
+                Some("Privacy & Security"),
+                Some("Chats"),
+                Some("Notifications"),
+                Some("Shortcuts"),
+                Some("Help"),
+            ]
+        );
+        let mut distinct: Vec<&str> = tabs.iter().flatten().copied().collect();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), 6, "each destination tab is carried by exactly one row");
+        // Every destination is a page the settings shell can
+        // actually render.
+        for row in SETTINGS_PANEL_ROWS {
+            if let Some(tab) = row.tab {
+                assert!(
+                    panel_items("Settings").contains(&tab),
+                    "{} is not a settings page",
+                    row.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn panel_search_filters_rows_by_title_and_subtitle() {
+        assert_eq!(panel_rows_for_query("").len(), SETTINGS_PANEL_ROWS.len());
+        assert_eq!(panel_rows_for_query("   ").len(), SETTINGS_PANEL_ROWS.len());
+        let ids = |q: &str| -> Vec<&str> { panel_rows_for_query(q).iter().map(|r| r.id).collect() };
+        // By title.
+        assert_eq!(ids("keyboard"), ["shortcuts"]);
+        assert_eq!(ids("profile"), ["profile"]);
+        // By subtitle only: "blocked" appears in no title.
+        assert_eq!(ids("blocked"), ["privacy"]);
+        assert_eq!(ids("wallpaper"), ["chats"]);
+        // Every token must match, and matching ignores case.
+        assert_eq!(ids("Help Center"), ["help"]);
+        assert!(ids("profile zzznomatch").is_empty());
+    }
+
+    #[test]
+    fn search_groups_pages_under_the_native_panel_rows() {
+        // The search grouping is the panel taxonomy, not
+        // the old full-screen categories: each renderable
+        // page folds under exactly one panel row, with the
+        // two row-less pages under the rows whose native
+        // destinations carry their content.
+        for tab in panel_items("Settings") {
+            assert!(panel_row_for_tab(tab).is_some(), "{tab} groups under no panel row");
+        }
+        assert_eq!(panel_row_for_tab("Account").map(|r| r.id), Some("account"));
+        assert_eq!(panel_row_for_tab("Privacy & Security").map(|r| r.id), Some("privacy"));
+        assert_eq!(panel_row_for_tab("Appearance").map(|r| r.id), Some("chats"));
+        assert_eq!(panel_row_for_tab("About").map(|r| r.id), Some("help"));
+        assert_eq!(panel_row_for_tab("Help").map(|r| r.id), Some("help"));
+    }
+
+    #[test]
+    fn removed_business_and_storage_pages_are_not_searchable() {
+        // The Business and Data & Storage pages are gone
+        // (they were reachable only through search, under
+        // categories the native panel does not have), so
+        // their registry entries went with them and no
+        // result names their tabs.
+        for query in ["storage size", "archive database", "linked account data"] {
+            assert!(
+                settings_search_results(query).iter().all(|(tab, _, _)| *tab != "Data & Storage"),
+                "a removed page surfaces for {query:?}"
+            );
+        }
+        assert!(settings_search_results("storage size").is_empty());
+        assert!(!panel_items("Settings").contains(&"Business"));
+        assert!(!panel_items("Settings").contains(&"Data & Storage"));
     }
 
     #[test]

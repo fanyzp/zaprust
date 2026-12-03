@@ -1,4 +1,4 @@
-//! Crash-safety UI: the "WhatsHaven crashed last time" banner, the
+//! Crash-safety UI: the "WhatsHeaven crashed last time" banner, the
 //! full-report viewer, and the shared open-a-URL helper (cross-platform
 //! via the `open` crate; falls back to copying the URL + a note).
 
@@ -18,7 +18,7 @@ pub(crate) fn open_or_copy(app: &mut App, ui: &egui::Ui, url: &str) {
 pub(crate) fn open_or_copy_ctx(app: &mut App, ctx: &egui::Context, url: &str) {
     if open::that(url).is_err() {
         ctx.copy_text(url.to_owned());
-        app.notice = Some(Notice::info(
+        app.shell.notice = Some(Notice::info(
             "Could not open a browser, the link was copied to your clipboard.".to_owned(),
         ));
     }
@@ -34,7 +34,7 @@ fn open_or_copy_with(
 ) {
     if opener(url).is_err() {
         ui.ctx().copy_text(url.to_owned());
-        app.notice = Some(Notice::info(
+        app.shell.notice = Some(Notice::info(
             "Could not open a browser, the link was copied to your clipboard.".to_owned(),
         ));
     }
@@ -76,7 +76,7 @@ impl App {
     /// Whether the "copied" confirmation is still fresh
     /// enough to show next to an error surface's actions.
     pub(crate) fn error_copied_fresh(&self) -> bool {
-        matches!(self.error_copied_at, Some(at) if at.elapsed() < std::time::Duration::from_secs(4))
+        matches!(self.shell.error_copied_at, Some(at) if at.elapsed() < std::time::Duration::from_secs(4))
     }
 
     /// The shared auditable-error affordance: the two actions
@@ -106,7 +106,7 @@ impl App {
         }
         if copy {
             ui.ctx().copy_text(report.to_text());
-            self.error_copied_at = Some(std::time::Instant::now());
+            self.shell.error_copied_at = Some(std::time::Instant::now());
         }
         if report_it {
             let url = report.issue_url();
@@ -142,9 +142,9 @@ impl App {
 
         // A notice never paints while the crash details modal is
         // open.
-        let notice = self.notice.clone().filter(|_| {
-            !self.crash_details_open
-                && !(on_connect && self.live_start_error.as_deref() == self.notice_str())
+        let notice = self.shell.notice.clone().filter(|_| {
+            !self.shell.crash_details_open
+                && !(on_connect && self.session.live_start_error.as_deref() == self.notice_str())
         });
         // Placement by kind: a Busy or
         // Error notice is a standing banner and rides the
@@ -165,9 +165,11 @@ impl App {
         });
         let copied_fresh = self.error_copied_fresh();
         if let Some(notice) = &strip_notice {
-            let phase = crate::anim::popup_phase(root.ctx(), "notice_banner", true, self.motion);
+            let phase =
+                crate::anim::popup_phase(root.ctx(), "notice_banner", true, self.settings.motion);
             if let Some(banner_p) = phase {
-                let slide = if self.motion.slides() { (1.0 - banner_p) * 10.0 } else { 0.0 };
+                let slide =
+                    if self.settings.motion.slides() { (1.0 - banner_p) * 10.0 } else { 0.0 };
                 let mut dismiss = false;
                 let mut copy_report = false;
                 let mut send_report = false;
@@ -252,20 +254,20 @@ impl App {
                 if let Some(report) = &strip_report {
                     if copy_report {
                         root.ctx().copy_text(report.to_text());
-                        self.error_copied_at = Some(std::time::Instant::now());
+                        self.shell.error_copied_at = Some(std::time::Instant::now());
                     } else if send_report {
                         let url = report.issue_url();
                         open_or_copy(self, root, &url);
                     }
                 }
                 if dismiss {
-                    self.notice = None;
+                    self.shell.notice = None;
                 }
                 y = area.top() + strip_h + 8.0;
             }
         }
 
-        if !on_connect && self.crash_report.is_some() {
+        if !on_connect && self.shell.crash_report.is_some() {
             // The banner sizes to the window: the fixed cap on
             // wide windows, and never wider than the window minus
             // the same 12.0 side margins its top offset uses, so
@@ -288,10 +290,12 @@ impl App {
             // top banners keep from the window edges. It frames
             // through the shared popup frame and dismisses
             // through an icon button.
-            let phase = crate::anim::popup_phase(root.ctx(), "notice_banner", true, self.motion);
+            let phase =
+                crate::anim::popup_phase(root.ctx(), "notice_banner", true, self.settings.motion);
             if let Some(banner_p) = phase {
                 let width = (area.width() - 24.0).min(420.0);
-                let slide = if self.motion.slides() { (1.0 - banner_p) * 10.0 } else { 0.0 };
+                let slide =
+                    if self.settings.motion.slides() { (1.0 - banner_p) * 10.0 } else { 0.0 };
                 let mut dismiss = false;
                 egui::Area::new(egui::Id::unique("notice_toast"))
                     .pivot(egui::Align2::RIGHT_BOTTOM)
@@ -326,7 +330,7 @@ impl App {
                         });
                     });
                 if dismiss {
-                    self.notice = None;
+                    self.shell.notice = None;
                 }
             }
         }
@@ -335,7 +339,7 @@ impl App {
         // modal's exit animation runs after its open flag drops,
         // and the phase machine inside decides whether anything
         // is drawn at all.
-        if self.crash_report.is_some() {
+        if self.shell.crash_report.is_some() {
             self.draw_crash_details(root);
         }
     }
@@ -394,15 +398,15 @@ impl App {
         });
         match action {
             Some("report") => {
-                if let Some(report) = self.crash_report.clone() {
+                if let Some(report) = self.shell.crash_report.clone() {
                     let url = core::crash::crash_issue_url(&report);
                     open_or_copy(self, ui, &url);
                 }
                 self.dismiss_crash();
             }
             Some("details") => {
-                self.crash_copied = false;
-                self.crash_details_open = true;
+                self.shell.crash_copied = false;
+                self.shell.crash_details_open = true;
             }
             Some("dismiss") => self.dismiss_crash(),
             _ => {}
@@ -411,13 +415,13 @@ impl App {
     }
 
     fn dismiss_crash(&mut self) {
-        if let Some(report) = &self.crash_report {
+        if let Some(report) = &self.shell.crash_report {
             let dir = backend::data_dir().join("crashes");
             let _ = core::crash::mark_seen(&dir, report.timestamp_unix);
         }
-        self.crash_report = None;
-        self.crash_details_open = false;
-        self.crash_copied = false;
+        self.shell.crash_report = None;
+        self.shell.crash_details_open = false;
+        self.shell.crash_copied = false;
     }
 
     /// The crash details modal: compact and human. A title, one
@@ -429,8 +433,8 @@ impl App {
     /// as a toast painted over it.
     fn draw_crash_details(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let Some(report) = self.crash_report.clone() else {
-            self.crash_details_open = false;
+        let Some(report) = self.shell.crash_report.clone() else {
+            self.shell.crash_details_open = false;
             return;
         };
         // Visibility runs through the popup phase machine, like
@@ -440,12 +444,12 @@ impl App {
         let Some(det_p) = crate::anim::popup_phase(
             root.ctx(),
             "crash_details",
-            self.crash_details_open,
-            self.motion,
+            self.shell.crash_details_open,
+            self.settings.motion,
         ) else {
             return;
         };
-        let exiting = !self.crash_details_open;
+        let exiting = !self.shell.crash_details_open;
         let area = root.max_rect();
         root.painter().rect_filled(area, CornerRadius::ZERO, crate::theme::modal_dim(det_p));
         // The modal sizes to the window like the banners do:
@@ -509,7 +513,7 @@ impl App {
                         {
                             report_it = true;
                         }
-                        let copy_label = crate::i18n::t(if self.crash_copied {
+                        let copy_label = crate::i18n::t(if self.shell.crash_copied {
                             "crash.copied"
                         } else {
                             "crash.copy"
@@ -535,7 +539,7 @@ impl App {
         );
         if copy && !exiting {
             root.ctx().copy_text(report.full_text());
-            self.crash_copied = true;
+            self.shell.crash_copied = true;
         }
         if report_it && !exiting {
             let url = core::crash::crash_issue_url(&report);
@@ -543,7 +547,7 @@ impl App {
             self.dismiss_crash();
         }
         if close {
-            self.crash_details_open = false;
+            self.shell.crash_details_open = false;
         }
     }
 }
@@ -553,7 +557,7 @@ mod tests {
     use super::*;
     use crate::state::Args;
 
-    const URL: &str = "https://example.invalid/whatshaven-test-link";
+    const URL: &str = "https://example.invalid/whatsheaven-test-link";
 
     fn demo_app(ctx: &egui::Context) -> App {
         let mut app = App::new(Args::parse(), ctx);
@@ -561,9 +565,9 @@ mod tests {
         // this machine's data dir (and left its failure notice
         // behind when that start refused); the test owns the
         // state from here and wants a clean demo shell.
-        app.live = None;
-        app.live_mode = false;
-        app.notice = None;
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.shell.notice = None;
         app
     }
 
@@ -637,7 +641,7 @@ mod tests {
         assert!(text.contains(&format!("App version: {}", env!("CARGO_PKG_VERSION"))), "{text}");
         assert!(text.contains("Session: mode=demo, connected=no, sync=not applicable"), "{text}");
         let url = report.issue_url();
-        assert!(url.starts_with("https://github.com/t3z4/whatshaven/issues/new?title="), "{url}");
+        assert!(url.starts_with("https://github.com/t3z4/whatsheaven/issues/new?title="), "{url}");
     }
 
     /// When the opener succeeds, nothing is copied and no
@@ -648,6 +652,6 @@ mod tests {
         let mut app = demo_app(&ctx);
         let out = run(&mut app, &ctx, browser);
         assert!(copied_texts(&out).is_empty());
-        assert_eq!(app.notice, None);
+        assert_eq!(app.shell.notice, None);
     }
 }

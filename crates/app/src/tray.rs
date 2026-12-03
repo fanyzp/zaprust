@@ -1,6 +1,6 @@
 //! System tray residence (Linux): while the
 //! setting is on and the tray is genuinely hosted on the
-//! session bus, closing the window hides WhatsHaven to the
+//! session bus, closing the window hides WhatsHeaven to the
 //! tray instead of quitting. The tray menu is Open and
 //! Quit; the tray title carries the unread count.
 //!
@@ -117,21 +117,21 @@ impl TrayState {
 #[cfg(target_os = "linux")]
 impl ksni::Tray for TrayState {
     fn id(&self) -> String {
-        "whatshaven".to_owned()
+        "whatsheaven".to_owned()
     }
 
     fn title(&self) -> String {
         if self.unread > 0 {
-            format!("WhatsHaven ({})", self.unread)
+            format!("WhatsHeaven ({})", self.unread)
         } else {
-            "WhatsHaven".to_owned()
+            "WhatsHeaven".to_owned()
         }
     }
 
     fn icon_name(&self) -> String {
         // The themed icon the desktop integration installs
         // (desktop_install.rs), resolved by the tray host.
-        "whatshaven".to_owned()
+        "whatsheaven".to_owned()
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
@@ -158,7 +158,7 @@ impl ksni::Tray for TrayState {
         use ksni::menu::{MenuItem, StandardItem};
         vec![
             StandardItem {
-                label: "Open WhatsHaven".to_owned(),
+                label: "Open WhatsHeaven".to_owned(),
                 activate: Box::new(|tray: &mut Self| tray.open()),
                 ..Default::default()
             }
@@ -383,7 +383,7 @@ impl App {
     /// quit is in flight, and brings a hidden window back
     /// when the hosting it hid into disappears.
     pub(crate) fn tray_frame(&mut self, ctx: &egui::Context) {
-        if self.tray_residence && self.tray.is_none() {
+        if self.services.tray_residence && self.services.tray.is_none() {
             let live = Arc::new(AtomicBool::new(false));
             let host = Arc::new(AtomicBool::new(false));
             let hidden = Arc::new(AtomicBool::new(false));
@@ -391,14 +391,14 @@ impl App {
             spawn_host_monitor(
                 host.clone(),
                 hidden.clone(),
-                self.quit_requested.clone(),
+                self.services.quit_requested.clone(),
                 monitor_stop.clone(),
                 ctx.clone(),
             );
             let state = TrayState {
                 ctx: ctx.clone(),
-                unread: total_unread(&self.chats),
-                quit: self.quit_requested.clone(),
+                unread: total_unread(&self.chatlist.chats),
+                quit: self.services.quit_requested.clone(),
                 live: live.clone(),
                 hidden: hidden.clone(),
             };
@@ -409,29 +409,29 @@ impl App {
             // tray's watcher_online callback) and a host is
             // registered with the watcher, the tray is not
             // genuinely hosted and closes behave normally.
-            self.tray_last_unread = total_unread(&self.chats);
-            self.tray = Some(TrayRuntime {
+            self.services.tray_last_unread = total_unread(&self.chatlist.chats);
+            self.services.tray = Some(TrayRuntime {
                 handle,
                 live,
                 host,
                 hidden,
                 monitor_stop,
-                quit: self.quit_requested.clone(),
+                quit: self.services.quit_requested.clone(),
             });
         }
-        if !self.tray_residence {
-            if let Some(runtime) = self.tray.take() {
+        if !self.services.tray_residence {
+            if let Some(runtime) = self.services.tray.take() {
                 runtime.monitor_stop.store(true, Ordering::Relaxed);
                 runtime.handle.shutdown();
             }
             return;
         }
-        let Some(runtime) = &self.tray else {
+        let Some(runtime) = &self.services.tray else {
             return;
         };
-        let unread = total_unread(&self.chats);
-        if unread != self.tray_last_unread {
-            self.tray_last_unread = unread;
+        let unread = total_unread(&self.chatlist.chats);
+        if unread != self.services.tray_last_unread {
+            self.services.tray_last_unread = unread;
             runtime.handle.update(|tray| tray.unread = unread);
         }
         let close_requested = ctx.input(|i| i.viewport().close_requested());
@@ -452,11 +452,11 @@ impl App {
                 // vanishes reads as a quit that did not happen,
                 // and the tray menu is otherwise undiscoverable
                 // to anyone who does not already know it is there.
-                if !self.tray_hide_notice_shown {
-                    self.tray_hide_notice_shown = true;
+                if !self.services.tray_hide_notice_shown {
+                    self.services.tray_hide_notice_shown = true;
                     crate::notify::fire_os_notification(
-                        "WhatsHaven is still running".to_owned(),
-                        "WhatsHaven moved to the system tray. Open it again from the tray icon, or quit from the tray icon's menu."
+                        "WhatsHeaven is still running".to_owned(),
+                        "WhatsHeaven moved to the system tray. Open it again from the tray icon, or quit from the tray icon's menu."
                             .to_owned(),
                         false,
                     );
@@ -553,7 +553,7 @@ mod tests {
         assert!(!genuinely_hosted(true, false), "a watcher with no host displays nothing");
         assert!(
             !genuinely_hosted(false, true),
-            "a host without the item's registration shows no WhatsHaven icon"
+            "a host without the item's registration shows no WhatsHeaven icon"
         );
         assert!(!genuinely_hosted(false, false), "neither half, no tray");
     }
@@ -589,6 +589,6 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(labels, ["Open WhatsHaven", "Quit"]);
+        assert_eq!(labels, ["Open WhatsHeaven", "Quit"]);
     }
 }

@@ -13,7 +13,7 @@
 //! with typed Fetched/Failed pairs and are never optimistic.
 
 use super::*;
-use crate::state::{OrderDialog, OrderDialogState, OwnBusinessDayForm, OwnBusinessForm};
+use crate::state::{OrderDialog, OrderDialogState};
 
 /// The cutoff a fresh removal of `filehash` is recorded
 /// with: the newest archived occurrence's timestamp when
@@ -52,19 +52,20 @@ impl crate::state::App {
     pub(super) fn load_business_archive(&mut self, store: &store::Store) {
         let labels_loaded = match store.labels() {
             Ok(labels) => {
-                self.business.labels = labels;
+                self.panels.business.labels = labels;
                 true
             }
             Err(_) => false,
         };
         if let Ok(rows) = store.chat_labels() {
             for (label_id, chat_jid) in rows {
-                self.business.chat_labels.entry(chat_jid).or_default().insert(label_id);
+                self.panels.business.chat_labels.entry(chat_jid).or_default().insert(label_id);
             }
         }
         if let Ok(rows) = store.message_labels() {
             for (label_id, chat_jid, message_id) in rows {
-                self.business
+                self.panels
+                    .business
                     .message_labels
                     .entry((chat_jid, message_id))
                     .or_default()
@@ -82,9 +83,9 @@ impl crate::state::App {
         // every one of them from the archive.
         if labels_loaded {
             let defined: std::collections::HashSet<&str> =
-                self.business.labels.iter().map(|l| l.id.as_str()).collect();
+                self.panels.business.labels.iter().map(|l| l.id.as_str()).collect();
             let mut orphan_chats: Vec<(String, String)> = Vec::new();
-            for (chat_jid, set) in &mut self.business.chat_labels {
+            for (chat_jid, set) in &mut self.panels.business.chat_labels {
                 set.retain(|label_id| {
                     let keep = defined.contains(label_id.as_str());
                     if !keep {
@@ -97,7 +98,7 @@ impl crate::state::App {
                 let _ = store.set_chat_label(&label_id, &chat_jid, false);
             }
             let mut orphan_messages: Vec<(String, String, String)> = Vec::new();
-            for ((chat_jid, message_id), set) in &mut self.business.message_labels {
+            for ((chat_jid, message_id), set) in &mut self.panels.business.message_labels {
                 set.retain(|label_id| {
                     let keep = defined.contains(label_id.as_str());
                     if !keep {
@@ -115,10 +116,10 @@ impl crate::state::App {
             }
         }
         if let Ok(replies) = store.quick_replies() {
-            self.business.quick_replies = replies;
+            self.panels.business.quick_replies = replies;
         }
         if let Ok(favorites) = store.sticker_favorites() {
-            self.synced_sticker_favorites = favorites.into_iter().collect();
+            self.session.synced_sticker_favorites = favorites.into_iter().collect();
         }
         if let Ok(removals) = store.recent_sticker_removal_cutoffs() {
             // A cutoff stored before cutoffs existed is
@@ -137,7 +138,7 @@ impl crate::state::App {
                         recent_removal_cutoff(&scan, &hash, now)
                     }
                 };
-                self.synced_recent_sticker_removals.insert(hash, cutoff);
+                self.session.synced_recent_sticker_removals.insert(hash, cutoff);
             }
             if migrated {
                 self.persist_recent_sticker_removals(store);
@@ -150,6 +151,7 @@ impl crate::state::App {
     /// mirrors the in-memory one.
     fn persist_recent_sticker_removals(&self, store: &store::Store) {
         let mut removals: Vec<(String, i64)> = self
+            .session
             .synced_recent_sticker_removals
             .iter()
             .map(|(hash, cutoff)| (hash.clone(), *cutoff))
@@ -159,7 +161,7 @@ impl crate::state::App {
     }
 
     fn business_store(&self) -> Option<&store::Store> {
-        self.live.as_ref().and_then(|s| s.store.as_ref())
+        self.session.live.as_ref().and_then(|s| s.store.as_ref())
     }
 
     // Stickers: sync adoption
@@ -170,12 +172,13 @@ impl crate::state::App {
     /// shows the same set the sync last reported.
     pub(super) fn apply_sticker_favorite_changed(&mut self, filehash: String, favorite: bool) {
         if favorite {
-            self.synced_sticker_favorites.insert(filehash);
+            self.session.synced_sticker_favorites.insert(filehash);
         } else {
-            self.synced_sticker_favorites.remove(&filehash);
+            self.session.synced_sticker_favorites.remove(&filehash);
         }
         if let Some(store) = self.business_store() {
-            let favorites: Vec<String> = self.synced_sticker_favorites.iter().cloned().collect();
+            let favorites: Vec<String> =
+                self.session.synced_sticker_favorites.iter().cloned().collect();
             let _ = store.set_sticker_favorites(&favorites);
         }
     }
@@ -193,7 +196,7 @@ impl crate::state::App {
             .business_store()
             .and_then(|store| store.sticker_refs_by_filehash().ok())
             .map_or(now, |scan| recent_removal_cutoff(&scan, &filehash, now));
-        let entry = self.synced_recent_sticker_removals.entry(filehash).or_insert(cutoff);
+        let entry = self.session.synced_recent_sticker_removals.entry(filehash).or_insert(cutoff);
         *entry = (*entry).max(cutoff);
         if let Some(store) = self.business_store() {
             self.persist_recent_sticker_removals(store);
@@ -215,25 +218,31 @@ impl crate::state::App {
         predefined_id: Option<i32>,
         deleted: bool,
     ) {
-        self.business.pending_label_saves.remove(&label_id);
-        if self.business.label_editor.as_ref().is_some_and(|f| f.id.as_deref() == Some(&label_id)) {
-            self.business.label_editor = None;
-            self.business.label_editor_error = None;
+        self.panels.business.pending_label_saves.remove(&label_id);
+        if self
+            .panels
+            .business
+            .label_editor
+            .as_ref()
+            .is_some_and(|f| f.id.as_deref() == Some(&label_id))
+        {
+            self.panels.business.label_editor = None;
+            self.panels.business.label_editor_error = None;
         }
         if deleted {
             self.remove_label_everywhere(&label_id);
             return;
         }
-        self.business.deleted_label_ids.remove(&label_id);
+        self.panels.business.deleted_label_ids.remove(&label_id);
         let label = backend::LiveLabel {
             id: label_id.clone(),
             name: name.unwrap_or_default(),
             color: color.unwrap_or(0),
             predefined_id,
         };
-        match self.business.labels.iter_mut().find(|l| l.id == label_id) {
+        match self.panels.business.labels.iter_mut().find(|l| l.id == label_id) {
             Some(slot) => *slot = label.clone(),
-            None => self.business.labels.push(label.clone()),
+            None => self.panels.business.labels.push(label.clone()),
         }
         if let Some(store) = self.business_store() {
             let _ = store.set_label(&label);
@@ -246,31 +255,37 @@ impl crate::state::App {
     /// on the shared path, so a late association report is
     /// refused whichever of the two reported the deletion.
     fn remove_label_everywhere(&mut self, label_id: &str) {
-        self.business.deleted_label_ids.insert(label_id.to_owned());
+        self.panels.business.deleted_label_ids.insert(label_id.to_owned());
         // The editor for the deleted label closes with it,
         // on this shared path: a save submitted from a stale
         // editor would recreate the label server-side (the
         // backend maps a save for an unknown id to a create).
-        if self.business.label_editor.as_ref().is_some_and(|f| f.id.as_deref() == Some(label_id)) {
-            self.business.label_editor = None;
-            self.business.label_editor_error = None;
+        if self
+            .panels
+            .business
+            .label_editor
+            .as_ref()
+            .is_some_and(|f| f.id.as_deref() == Some(label_id))
+        {
+            self.panels.business.label_editor = None;
+            self.panels.business.label_editor_error = None;
         }
-        self.business.labels.retain(|l| l.id != label_id);
-        for set in self.business.chat_labels.values_mut() {
+        self.panels.business.labels.retain(|l| l.id != label_id);
+        for set in self.panels.business.chat_labels.values_mut() {
             set.remove(label_id);
         }
-        for set in self.business.message_labels.values_mut() {
+        for set in self.panels.business.message_labels.values_mut() {
             set.remove(label_id);
         }
-        if self.business.label_filter.as_deref() == Some(label_id) {
-            self.business.label_filter = None;
+        if self.panels.business.label_filter.as_deref() == Some(label_id) {
+            self.panels.business.label_filter = None;
         }
         // In-flight own actions for the label die with it:
         // a failure landing after the deletion must find
         // no snapshot to roll back over it.
-        self.business.pending_label_saves.remove(label_id);
-        self.business.pending_chat_labels.retain(|(id, _), _| id.as_str() != label_id);
-        self.business.pending_message_labels.retain(|(id, _, _), _| id.as_str() != label_id);
+        self.panels.business.pending_label_saves.remove(label_id);
+        self.panels.business.pending_chat_labels.retain(|(id, _), _| id.as_str() != label_id);
+        self.panels.business.pending_message_labels.retain(|(id, _, _), _| id.as_str() != label_id);
         if let Some(store) = self.business_store() {
             let _ = store.delete_label(label_id);
         }
@@ -284,11 +299,16 @@ impl crate::state::App {
         chat_jid: String,
         labeled: bool,
     ) {
-        self.business.pending_chat_labels.remove(&(label_id.clone(), chat_jid.clone()));
-        if labeled && self.business.deleted_label_ids.contains(&label_id) {
+        self.panels.business.pending_chat_labels.remove(&(label_id.clone(), chat_jid.clone()));
+        if labeled && self.panels.business.deleted_label_ids.contains(&label_id) {
             return;
         }
-        set_association(&mut self.business.chat_labels, chat_jid.clone(), &label_id, labeled);
+        set_association(
+            &mut self.panels.business.chat_labels,
+            chat_jid.clone(),
+            &label_id,
+            labeled,
+        );
         if let Some(store) = self.business_store() {
             let _ = store.set_chat_label(&label_id, &chat_jid, labeled);
         }
@@ -303,16 +323,16 @@ impl crate::state::App {
         message_id: String,
         labeled: bool,
     ) {
-        self.business.pending_message_labels.remove(&(
+        self.panels.business.pending_message_labels.remove(&(
             label_id.clone(),
             chat_jid.clone(),
             message_id.clone(),
         ));
-        if labeled && self.business.deleted_label_ids.contains(&label_id) {
+        if labeled && self.panels.business.deleted_label_ids.contains(&label_id) {
             return;
         }
         set_association(
-            &mut self.business.message_labels,
+            &mut self.panels.business.message_labels,
             (chat_jid.clone(), message_id.clone()),
             &label_id,
             labeled,
@@ -332,44 +352,58 @@ impl crate::state::App {
     ) {
         match action {
             backend::LabelAction::Save { label_id, .. } => {
-                if let Some(previous) = self.business.pending_label_saves.remove(&label_id) {
-                    if !self.business.deleted_label_ids.contains(&label_id) {
+                if let Some(previous) = self.panels.business.pending_label_saves.remove(&label_id) {
+                    if !self.panels.business.deleted_label_ids.contains(&label_id) {
                         match previous {
                             Some(label) => {
-                                match self.business.labels.iter_mut().find(|l| l.id == label_id) {
+                                match self
+                                    .panels
+                                    .business
+                                    .labels
+                                    .iter_mut()
+                                    .find(|l| l.id == label_id)
+                                {
                                     Some(slot) => *slot = label,
-                                    None => self.business.labels.push(label),
+                                    None => self.panels.business.labels.push(label),
                                 }
                             }
-                            None => self.business.labels.retain(|l| l.id != label_id),
+                            None => self.panels.business.labels.retain(|l| l.id != label_id),
                         }
                     }
                 }
-                if self.business.label_editor.is_some()
-                    && !self.business.deleted_label_ids.contains(&label_id)
+                if self.panels.business.label_editor.is_some()
+                    && !self.panels.business.deleted_label_ids.contains(&label_id)
                 {
-                    self.business.label_editor_error = Some(message.clone());
-                    self.business.label_editor_error_reportable = true;
+                    self.panels.business.label_editor_error = Some(message.clone());
+                    self.panels.business.label_editor_error_reportable = true;
                 }
             }
             backend::LabelAction::SetChat { label_id, chat_jid, .. } => {
-                if let Some(was) =
-                    self.business.pending_chat_labels.remove(&(label_id.clone(), chat_jid.clone()))
+                if let Some(was) = self
+                    .panels
+                    .business
+                    .pending_chat_labels
+                    .remove(&(label_id.clone(), chat_jid.clone()))
                 {
-                    if !self.business.deleted_label_ids.contains(&label_id) {
-                        set_association(&mut self.business.chat_labels, chat_jid, &label_id, was);
+                    if !self.panels.business.deleted_label_ids.contains(&label_id) {
+                        set_association(
+                            &mut self.panels.business.chat_labels,
+                            chat_jid,
+                            &label_id,
+                            was,
+                        );
                     }
                 }
             }
             backend::LabelAction::SetMessage { label_id, chat_jid, message_id, .. } => {
-                if let Some(was) = self.business.pending_message_labels.remove(&(
+                if let Some(was) = self.panels.business.pending_message_labels.remove(&(
                     label_id.clone(),
                     chat_jid.clone(),
                     message_id.clone(),
                 )) {
-                    if !self.business.deleted_label_ids.contains(&label_id) {
+                    if !self.panels.business.deleted_label_ids.contains(&label_id) {
                         set_association(
-                            &mut self.business.message_labels,
+                            &mut self.panels.business.message_labels,
                             (chat_jid, message_id),
                             &label_id,
                             was,
@@ -378,19 +412,19 @@ impl crate::state::App {
                 }
             }
         }
-        self.notice = Some(crate::state::Notice::error(message));
+        self.shell.notice = Some(crate::state::Notice::error(message));
     }
 
     /// The delete ack: the label goes everywhere at once.
     pub(super) fn apply_label_deleted(&mut self, label_id: String) {
         self.remove_label_everywhere(&label_id);
-        self.notice = Some(crate::state::Notice::info(crate::i18n::t("labels.deleted")));
+        self.shell.notice = Some(crate::state::Notice::info(crate::i18n::t("labels.deleted")));
     }
 
     /// A delete the server refused: nothing was applied, so
     /// there is nothing to roll back; the failure is spoken.
     pub(super) fn apply_label_delete_failed(&mut self, message: String) {
-        self.notice = Some(crate::state::Notice::error(message));
+        self.shell.notice = Some(crate::state::Notice::error(message));
     }
 
     // Labels: user actions
@@ -398,11 +432,11 @@ impl crate::state::App {
     /// Generates an id for a new label or quick reply:
     /// session-unique without a clock read at the call site.
     fn next_business_id(&mut self, prefix: &str) -> String {
-        self.business.id_counter += 1;
+        self.panels.business.id_counter += 1;
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        format!("{prefix}-{stamp}-{}", self.business.id_counter)
+        format!("{prefix}-{stamp}-{}", self.panels.business.id_counter)
     }
 
     /// Submits the label editor: validates, applies at once
@@ -410,14 +444,14 @@ impl crate::state::App {
     /// open until the sync echo settles it or the failure
     /// lands inline.
     pub(crate) fn submit_label_editor(&mut self) {
-        let (draft_name, draft_id, color) = match &self.business.label_editor {
+        let (draft_name, draft_id, color) = match &self.panels.business.label_editor {
             Some(form) => (form.name.clone(), form.id.clone(), form.color),
             None => return,
         };
         let name = draft_name.trim().to_owned();
         if name.is_empty() {
-            self.business.label_editor_error = Some(crate::i18n::t("labels.name_required"));
-            self.business.label_editor_error_reportable = false;
+            self.panels.business.label_editor_error = Some(crate::i18n::t("labels.name_required"));
+            self.panels.business.label_editor_error_reportable = false;
             return;
         }
         let (id, is_new) = match draft_id {
@@ -437,22 +471,22 @@ impl crate::state::App {
         }
         let label =
             backend::LiveLabel { id: id.clone(), name: name.clone(), color, predefined_id: None };
-        let previous = self.business.labels.iter().find(|l| l.id == id).cloned();
+        let previous = self.panels.business.labels.iter().find(|l| l.id == id).cloned();
         if !is_new {
-            if let Some(slot) = self.business.labels.iter_mut().find(|l| l.id == id) {
+            if let Some(slot) = self.panels.business.labels.iter_mut().find(|l| l.id == id) {
                 slot.name = name.clone();
                 slot.color = color;
             }
         } else {
-            self.business.labels.push(label);
+            self.panels.business.labels.push(label);
         }
         // The first in-flight save's snapshot stands: a
         // second submit from the still-open editor
         // must not overwrite it with the optimistic value,
         // or a double failure restores the rejected edit.
-        self.business.pending_label_saves.entry(id.clone()).or_insert(previous);
-        self.business.label_editor_error = None;
-        if let Some(form) = &mut self.business.label_editor {
+        self.panels.business.pending_label_saves.entry(id.clone()).or_insert(previous);
+        self.panels.business.label_editor_error = None;
+        if let Some(form) = &mut self.panels.business.label_editor {
             form.id = Some(id.clone());
         }
     }
@@ -460,12 +494,13 @@ impl crate::state::App {
     /// Asks for the delete confirmation for one label.
     pub(crate) fn request_delete_label(&mut self, label_id: &str) {
         let name = self
+            .panels
             .business
             .labels
             .iter()
             .find(|l| l.id == label_id)
             .map_or_else(|| label_id.to_owned(), |l| l.name.clone());
-        self.ui_confirm =
+        self.shell.ui_confirm =
             Some(crate::state::UiConfirm::DeleteLabel { label_id: label_id.to_owned(), name });
     }
 
@@ -480,8 +515,12 @@ impl crate::state::App {
     /// previous state snapshotted for the failure rollback.
     pub(crate) fn set_chat_label(&mut self, label_id: &str, chat_id: u64, labeled: bool) {
         let Some(chat_jid) = self.live_jid(chat_id) else { return };
-        let was =
-            self.business.chat_labels.get(&chat_jid).is_some_and(|set| set.contains(label_id));
+        let was = self
+            .panels
+            .business
+            .chat_labels
+            .get(&chat_jid)
+            .is_some_and(|set| set.contains(label_id));
         if was == labeled {
             return;
         }
@@ -494,11 +533,12 @@ impl crate::state::App {
         }) {
             return;
         }
-        self.business
+        self.panels
+            .business
             .pending_chat_labels
             .entry((label_id.to_owned(), chat_jid.clone()))
             .or_insert(was);
-        set_association(&mut self.business.chat_labels, chat_jid, label_id, labeled);
+        set_association(&mut self.panels.business.chat_labels, chat_jid, label_id, labeled);
     }
 
     /// Toggles one label on one message: optimistic, like the
@@ -512,12 +552,13 @@ impl crate::state::App {
         labeled: bool,
     ) {
         let (Some(chat_jid), Some(proto_id)) =
-            (self.live_jid(chat_id), self.protocol_ids.get(&msg_id).cloned())
+            (self.live_jid(chat_id), self.session.protocol_ids.get(&msg_id).cloned())
         else {
             return;
         };
         let key = (chat_jid.clone(), proto_id.clone());
-        let was = self.business.message_labels.get(&key).is_some_and(|set| set.contains(label_id));
+        let was =
+            self.panels.business.message_labels.get(&key).is_some_and(|set| set.contains(label_id));
         if was == labeled {
             return;
         }
@@ -531,11 +572,12 @@ impl crate::state::App {
         }) {
             return;
         }
-        self.business
+        self.panels
+            .business
             .pending_message_labels
             .entry((label_id.to_owned(), chat_jid.clone(), proto_id.clone()))
             .or_insert(was);
-        set_association(&mut self.business.message_labels, key, label_id, labeled);
+        set_association(&mut self.panels.business.message_labels, key, label_id, labeled);
     }
 
     // Quick replies: sync adoption and actions
@@ -548,21 +590,17 @@ impl crate::state::App {
         reply: backend::LiveQuickReply,
         deleted: bool,
     ) {
-        self.business.pending_quick_saves.remove(&reply.id);
-        if self.business.quick_editor.as_ref().is_some_and(|f| f.id.as_deref() == Some(&reply.id)) {
-            self.business.quick_editor = None;
-            self.business.quick_editor_error = None;
-        }
+        self.panels.business.pending_quick_saves.remove(&reply.id);
         if deleted {
-            self.business.quick_replies.retain(|r| r.id != reply.id);
+            self.panels.business.quick_replies.retain(|r| r.id != reply.id);
             if let Some(store) = self.business_store() {
                 let _ = store.delete_quick_reply(&reply.id);
             }
             return;
         }
-        match self.business.quick_replies.iter_mut().find(|r| r.id == reply.id) {
+        match self.panels.business.quick_replies.iter_mut().find(|r| r.id == reply.id) {
             Some(slot) => *slot = reply.clone(),
-            None => self.business.quick_replies.push(reply.clone()),
+            None => self.panels.business.quick_replies.push(reply.clone()),
         }
         if let Some(store) = self.business_store() {
             let _ = store.set_quick_reply(&reply);
@@ -571,125 +609,33 @@ impl crate::state::App {
 
     /// Rolls one failed quick reply save back to its snapshot.
     pub(super) fn apply_quick_reply_failed(&mut self, id: String, message: String) {
-        if let Some(previous) = self.business.pending_quick_saves.remove(&id) {
+        if let Some(previous) = self.panels.business.pending_quick_saves.remove(&id) {
             match previous {
-                Some(reply) => match self.business.quick_replies.iter_mut().find(|r| r.id == id) {
-                    Some(slot) => *slot = reply,
-                    None => self.business.quick_replies.push(reply),
-                },
-                None => self.business.quick_replies.retain(|r| r.id != id),
+                Some(reply) => {
+                    match self.panels.business.quick_replies.iter_mut().find(|r| r.id == id) {
+                        Some(slot) => *slot = reply,
+                        None => self.panels.business.quick_replies.push(reply),
+                    }
+                }
+                None => self.panels.business.quick_replies.retain(|r| r.id != id),
             }
         }
-        if self.business.quick_editor.is_some() {
-            self.business.quick_editor_error = Some(message);
-        } else {
-            self.notice = Some(crate::state::Notice::error(message));
-        }
+        self.shell.notice = Some(crate::state::Notice::error(message));
     }
 
     /// The quick reply delete ack.
     pub(super) fn apply_quick_reply_deleted(&mut self, id: String) {
-        self.business.quick_replies.retain(|r| r.id != id);
+        self.panels.business.quick_replies.retain(|r| r.id != id);
         if let Some(store) = self.business_store() {
             let _ = store.delete_quick_reply(&id);
         }
-        self.notice = Some(crate::state::Notice::info(crate::i18n::t("business.quick_deleted")));
+        self.shell.notice =
+            Some(crate::state::Notice::info(crate::i18n::t("business.quick_deleted")));
     }
 
     /// A quick reply delete the server refused.
     pub(super) fn apply_quick_reply_delete_failed(&mut self, message: String) {
-        self.notice = Some(crate::state::Notice::error(message));
-    }
-
-    /// Submits the quick reply editor: validates, applies at
-    /// once with a snapshot, and sends the save.
-    pub(crate) fn submit_quick_editor(&mut self) {
-        let (draft_shortcut, draft_message, draft_keywords, draft_id) =
-            match &self.business.quick_editor {
-                Some(form) => (
-                    form.shortcut.clone(),
-                    form.message.clone(),
-                    form.keywords.clone(),
-                    form.id.clone(),
-                ),
-                None => return,
-            };
-        let shortcut = draft_shortcut.trim().trim_start_matches('/').to_owned();
-        let message = draft_message.trim().to_owned();
-        if shortcut.is_empty() || message.is_empty() {
-            self.business.quick_editor_error = Some(crate::i18n::t("business.quick_required"));
-            return;
-        }
-        if self
-            .business
-            .quick_replies
-            .iter()
-            .any(|r| r.shortcut.eq_ignore_ascii_case(&shortcut) && Some(&r.id) != draft_id.as_ref())
-        {
-            self.business.quick_editor_error = Some(crate::i18n::t("business.quick_duplicate"));
-            return;
-        }
-        let keywords: Vec<String> = draft_keywords
-            .split(',')
-            .map(str::trim)
-            .filter(|k| !k.is_empty())
-            .map(str::to_owned)
-            .collect();
-        let (id, count) = match &draft_id {
-            Some(id) => (
-                id.clone(),
-                self.business.quick_replies.iter().find(|r| &r.id == id).map_or(0, |r| r.count),
-            ),
-            None => (self.next_business_id("qr"), 0),
-        };
-        // Dispatch first, the label editor's
-        // discipline.
-        if !self.send_backend_outcome(backend::BackendCommand::SaveQuickReply {
-            id: id.clone(),
-            shortcut: shortcut.clone(),
-            message: message.clone(),
-            keywords: keywords.clone(),
-            count,
-        }) {
-            return;
-        }
-        let reply = backend::LiveQuickReply {
-            id: id.clone(),
-            shortcut: shortcut.clone(),
-            message: message.clone(),
-            keywords: keywords.clone(),
-            count,
-        };
-        let previous = self.business.quick_replies.iter().find(|r| r.id == id).cloned();
-        match self.business.quick_replies.iter_mut().find(|r| r.id == id) {
-            Some(slot) => *slot = reply,
-            None => self.business.quick_replies.push(reply),
-        }
-        // The first in-flight save's snapshot stands, as
-        // on the label path.
-        self.business.pending_quick_saves.entry(id.clone()).or_insert(previous);
-        self.business.quick_editor_error = None;
-        if let Some(form) = &mut self.business.quick_editor {
-            form.id = Some(id.clone());
-        }
-    }
-
-    /// Asks for the delete confirmation for one quick reply.
-    pub(crate) fn request_delete_quick_reply(&mut self, id: &str) {
-        let shortcut = self
-            .business
-            .quick_replies
-            .iter()
-            .find(|r| r.id == id)
-            .map_or_else(|| id.to_owned(), |r| r.shortcut.clone());
-        self.ui_confirm =
-            Some(crate::state::UiConfirm::DeleteQuickReply { id: id.to_owned(), shortcut });
-    }
-
-    /// Sends the confirmed quick reply deletion (ack-gated,
-    /// like the label deletion).
-    pub(crate) fn delete_quick_reply_confirmed(&mut self, id: &str) {
-        self.send_backend(backend::BackendCommand::DeleteQuickReply { id: id.to_owned() });
+        self.shell.notice = Some(crate::state::Notice::error(message));
     }
 
     // Business profiles, catalogs, orders: fetches
@@ -704,19 +650,20 @@ impl crate::state::App {
         // The latch clears when the dock closes, so a
         // reopened dock asks again. The fetching mark arms
         // only on a dispatched outcome.
-        if self.live.is_none()
-            || self.business.profiles.contains_key(chat_jid)
-            || self.business.profile_fetching.contains(chat_jid)
-            || self.business.profiles_failed.contains_key(chat_jid)
+        if self.session.live.is_none()
+            || self.panels.business.profiles.contains_key(chat_jid)
+            || self.panels.business.profile_fetching.contains(chat_jid)
+            || self.panels.business.profiles_failed.contains_key(chat_jid)
         {
             return;
         }
         if self.send_backend_outcome(backend::BackendCommand::FetchBusinessProfile {
             chat_jid: chat_jid.to_owned(),
         }) {
-            self.business.profile_fetching.insert(chat_jid.to_owned());
+            self.panels.business.profile_fetching.insert(chat_jid.to_owned());
         } else {
-            self.business
+            self.panels
+                .business
                 .profiles_failed
                 .insert(chat_jid.to_owned(), crate::i18n::t("notice.dispatch_failed"));
         }
@@ -728,9 +675,9 @@ impl crate::state::App {
         chat_jid: String,
         profile: Option<backend::LiveBusinessProfile>,
     ) {
-        self.business.profile_fetching.remove(&chat_jid);
-        self.business.profiles_failed.remove(&chat_jid);
-        self.business.profiles.insert(chat_jid, profile);
+        self.panels.business.profile_fetching.remove(&chat_jid);
+        self.panels.business.profiles_failed.remove(&chat_jid);
+        self.panels.business.profiles.insert(chat_jid, profile);
     }
 
     /// Records one business profile fetch failure.
@@ -739,8 +686,8 @@ impl crate::state::App {
         chat_jid: String,
         message: String,
     ) {
-        self.business.profile_fetching.remove(&chat_jid);
-        self.business.profiles_failed.insert(chat_jid, message);
+        self.panels.business.profile_fetching.remove(&chat_jid);
+        self.panels.business.profiles_failed.insert(chat_jid, message);
     }
 
     /// Opens the dock's catalog view for one business and
@@ -754,8 +701,8 @@ impl crate::state::App {
         products: Vec<backend::LiveProduct>,
         after_cursor: Option<String>,
     ) {
-        let state =
-            self.business.catalogs.entry(chat_jid).or_insert_with(|| crate::state::CatalogState {
+        let state = self.panels.business.catalogs.entry(chat_jid).or_insert_with(|| {
+            crate::state::CatalogState {
                 products: Vec::new(),
                 after: None,
                 loading: false,
@@ -763,7 +710,8 @@ impl crate::state::App {
                 collections: None,
                 collections_loading: false,
                 landed: false,
-            });
+            }
+        });
         state.loading = false;
         state.failed = None;
         state.landed = true;
@@ -782,8 +730,8 @@ impl crate::state::App {
         // The entry is created here too: the
         // openers insert no state, so a first-page failure
         // had nowhere to land and the panel loaded forever.
-        let state =
-            self.business.catalogs.entry(chat_jid).or_insert_with(|| crate::state::CatalogState {
+        let state = self.panels.business.catalogs.entry(chat_jid).or_insert_with(|| {
+            crate::state::CatalogState {
                 products: Vec::new(),
                 after: None,
                 loading: false,
@@ -791,7 +739,8 @@ impl crate::state::App {
                 collections: None,
                 collections_loading: false,
                 landed: false,
-            });
+            }
+        });
         state.loading = false;
         state.failed = Some(message);
     }
@@ -802,8 +751,8 @@ impl crate::state::App {
         chat_jid: String,
         collections: Vec<backend::LiveCollection>,
     ) {
-        let state =
-            self.business.catalogs.entry(chat_jid).or_insert_with(|| crate::state::CatalogState {
+        let state = self.panels.business.catalogs.entry(chat_jid).or_insert_with(|| {
+            crate::state::CatalogState {
                 products: Vec::new(),
                 after: None,
                 loading: false,
@@ -811,7 +760,8 @@ impl crate::state::App {
                 collections: None,
                 collections_loading: false,
                 landed: false,
-            });
+            }
+        });
         state.collections = Some(collections);
         state.collections_loading = false;
     }
@@ -821,8 +771,8 @@ impl crate::state::App {
         // Same rule as the catalog failure: the
         // entry is created here too, or a collections failure
         // landing before any success is dropped.
-        let state =
-            self.business.catalogs.entry(chat_jid).or_insert_with(|| crate::state::CatalogState {
+        let state = self.panels.business.catalogs.entry(chat_jid).or_insert_with(|| {
+            crate::state::CatalogState {
                 products: Vec::new(),
                 after: None,
                 loading: false,
@@ -830,7 +780,8 @@ impl crate::state::App {
                 collections: None,
                 collections_loading: false,
                 landed: false,
-            });
+            }
+        });
         state.collections_loading = false;
     }
 
@@ -848,12 +799,12 @@ impl crate::state::App {
             Some(tex) => crate::state::ProductImageState::Ready(tex),
             None => crate::state::ProductImageState::Failed,
         };
-        self.business.product_images.insert(url, state);
+        self.panels.business.product_images.insert(url, state);
     }
 
     /// Records one product image failure.
     pub(super) fn apply_product_image_fetch_failed(&mut self, url: String) {
-        self.business.product_images.insert(url, crate::state::ProductImageState::Failed);
+        self.panels.business.product_images.insert(url, crate::state::ProductImageState::Failed);
     }
 
     /// Opens the order details dialog for one order message
@@ -862,7 +813,9 @@ impl crate::state::App {
     /// opens on the summary alone and says why there is no
     /// more to load.
     pub(crate) fn open_order_dialog(&mut self, chat_id: u64, msg_id: u64) {
-        let Some(chat) = self.conversation.iter().find(|m| m.id == msg_id) else { return };
+        let Some(chat) = self.conversation.conversation.iter().find(|m| m.id == msg_id) else {
+            return;
+        };
         let core::model::MessageKind::Order {
             order_id,
             token,
@@ -893,7 +846,7 @@ impl crate::state::App {
         } else {
             OrderDialogState::Failed(crate::i18n::t("notice.dispatch_failed"))
         };
-        self.business.order_dialog = Some(OrderDialog {
+        self.panels.business.order_dialog = Some(OrderDialog {
             chat_jid: chat_jid.clone(),
             order_id: order_id.clone(),
             item_count,
@@ -912,7 +865,7 @@ impl crate::state::App {
         order_id: String,
         order: backend::LiveOrder,
     ) {
-        if let Some(dialog) = &mut self.business.order_dialog {
+        if let Some(dialog) = &mut self.panels.business.order_dialog {
             if dialog.chat_jid == chat_jid && dialog.order_id == order_id {
                 dialog.state = OrderDialogState::Loaded(order);
             }
@@ -926,7 +879,7 @@ impl crate::state::App {
         order_id: String,
         message: String,
     ) {
-        if let Some(dialog) = &mut self.business.order_dialog {
+        if let Some(dialog) = &mut self.panels.business.order_dialog {
             if dialog.chat_jid == chat_jid && dialog.order_id == order_id {
                 dialog.state = OrderDialogState::Failed(message);
             }
@@ -936,94 +889,59 @@ impl crate::state::App {
     // Own business profile
 
     /// Asks for the account's own business profile unless it
-    /// is already here. Called when Settings > Business opens.
+    /// is already here. Called when the own profile is
+    /// re-read after a save landed.
     pub(crate) fn ensure_own_business_profile(&mut self) {
         // The in-flight flag and the failure latch gate
         // the ask: the caller runs every frame
         // while the settings page paints, so an ungated
         // failure re-dispatched at frame rate.
-        if self.live.is_none()
-            || self.business.own_profile.is_some()
-            || self.business.own_profile_fetching
-            || self.business.own_profile_failed.is_some()
+        if self.session.live.is_none()
+            || self.panels.business.own_profile.is_some()
+            || self.panels.business.own_profile_fetching
+            || self.panels.business.own_profile_failed.is_some()
         {
             return;
         }
         if self.send_backend_outcome(backend::BackendCommand::FetchOwnBusinessProfile) {
-            self.business.own_profile_fetching = true;
+            self.panels.business.own_profile_fetching = true;
         } else {
-            self.business.own_profile_failed = Some(crate::i18n::t("notice.dispatch_failed"));
+            self.panels.business.own_profile_failed =
+                Some(crate::i18n::t("notice.dispatch_failed"));
         }
     }
 
-    /// Adopts the own business profile answer. An open editor
-    /// is rebuilt from the fresh profile: the server's state
-    /// is what the form edits.
+    /// Adopts the own business profile answer.
     pub(super) fn apply_own_business_fetched(
         &mut self,
         profile: Option<backend::LiveBusinessProfile>,
     ) {
-        self.business.own_profile_fetching = false;
-        self.business.own_profile_failed = None;
-        self.business.own_profile = Some(profile);
-        if self.business.own_form.is_some() {
-            self.business.own_form =
-                self.business.own_profile.as_ref().and_then(|p| p.as_ref()).map(own_business_form);
-        }
+        self.panels.business.own_profile_fetching = false;
+        self.panels.business.own_profile_failed = None;
+        self.panels.business.own_profile = Some(profile);
     }
 
     /// Records the own profile fetch failure.
     pub(super) fn apply_own_business_fetch_failed(&mut self, message: String) {
-        self.business.own_profile_fetching = false;
-        self.business.own_profile_failed = Some(message);
+        self.panels.business.own_profile_fetching = false;
+        self.panels.business.own_profile_failed = Some(message);
     }
 
-    /// The own profile save landed: the editor closes and the
-    /// profile is re-read, so the page shows what the server
-    /// kept.
+    /// The own profile save landed (a save sent from
+    /// another device): the profile is re-read, so the
+    /// app shows what the server kept.
     pub(super) fn apply_own_business_saved(&mut self) {
-        self.business.own_saving = false;
-        self.business.own_form = None;
-        self.business.own_error = None;
-        self.business.own_profile = None;
-        self.business.own_profile_failed = None;
-        self.notice = Some(crate::state::Notice::info(crate::i18n::t("business.profile_saved")));
+        self.panels.business.own_profile = None;
+        self.panels.business.own_profile_failed = None;
+        self.shell.notice =
+            Some(crate::state::Notice::info(crate::i18n::t("business.profile_saved")));
         self.ensure_own_business_profile();
     }
 
-    /// The own profile save failed: the editor stays, with
-    /// the failure inline.
+    /// The own profile save failed (a save sent from
+    /// another device): the failure is spoken as a notice.
     pub(super) fn apply_own_business_save_failed(&mut self, message: String) {
-        self.business.own_saving = false;
-        self.business.own_error = Some(message);
-    }
-
-    /// Opens the own profile editor from the fetched profile.
-    pub(crate) fn open_own_business_form(&mut self) {
-        if let Some(profile) = self.business.own_profile.as_ref().and_then(|p| p.as_ref()) {
-            self.business.own_form = Some(own_business_form(profile));
-            self.business.own_error = None;
-        }
-    }
-
-    /// Submits the own profile editor: builds the delta
-    /// against the fetched profile and sends only what
-    /// changed. An unchanged form just closes.
-    pub(crate) fn submit_own_business_form(&mut self) {
-        let (Some(form), Some(profile)) = (
-            self.business.own_form.clone(),
-            self.business.own_profile.as_ref().and_then(|p| p.clone()),
-        ) else {
-            return;
-        };
-        let Some(update) = own_business_delta(&form, &profile) else {
-            self.business.own_form = None;
-            return;
-        };
-        if self.send_backend_outcome(backend::BackendCommand::UpdateOwnBusinessProfile { update }) {
-            self.business.own_saving = true;
-            self.business.own_error = None;
-        }
+        self.shell.notice = Some(crate::state::Notice::error(message));
     }
 }
 
@@ -1140,118 +1058,6 @@ pub(crate) fn format_money(amount_1000: i64, currency: &str) -> String {
     }
 }
 
-/// The seven form days, Monday first, by wire spelling.
-const FORM_DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-
-/// Formats minutes past midnight as `HH:MM` for the form.
-fn minutes_text(minutes: u32) -> String {
-    format!("{:02}:{:02}", minutes / 60, minutes % 60)
-}
-
-/// Parses an `HH:MM` field back to minutes past midnight.
-fn parse_minutes(text: &str) -> Option<u32> {
-    let (h, m) = text.trim().split_once(':')?;
-    let hours: u32 = h.parse().ok()?;
-    let minutes: u32 = m.parse().ok()?;
-    if hours > 24 || minutes > 59 || (hours == 24 && minutes > 0) {
-        return None;
-    }
-    Some(hours * 60 + minutes)
-}
-
-/// Builds the editor draft from a fetched profile.
-pub(crate) fn own_business_form(profile: &backend::LiveBusinessProfile) -> OwnBusinessForm {
-    OwnBusinessForm {
-        description: profile.description.clone(),
-        email: profile.email.clone().unwrap_or_default(),
-        address: profile.address.clone().unwrap_or_default(),
-        websites: profile.websites.join("\n"),
-        kept_categories: profile.categories.iter().map(|c| c.id.clone()).collect(),
-        timezone: profile.hours_timezone.clone().unwrap_or_default(),
-        days: FORM_DAYS
-            .iter()
-            .map(|day| {
-                let stated = profile.hours.iter().find(|h| h.day == *day);
-                OwnBusinessDayForm {
-                    day,
-                    mode: stated.map_or_else(|| "closed".to_owned(), |h| h.mode.clone()),
-                    open: stated
-                        .and_then(|h| h.open_minutes)
-                        .map_or_else(|| "08:00".to_owned(), minutes_text),
-                    close: stated
-                        .and_then(|h| h.close_minutes)
-                        .map_or_else(|| "17:00".to_owned(), minutes_text),
-                }
-            })
-            .collect(),
-    }
-}
-
-/// Builds the save delta from the draft against the fetched
-/// profile: `None` when nothing changed. Text fields map
-/// the form's empty string to a clear, exactly the
-/// contract's semantics.
-pub(crate) fn own_business_delta(
-    form: &OwnBusinessForm,
-    profile: &backend::LiveBusinessProfile,
-) -> Option<backend::LiveBusinessProfileUpdate> {
-    let mut update = backend::LiveBusinessProfileUpdate::default();
-    let text_delta = |typed: &str, current: Option<&str>| -> Option<Option<String>> {
-        let typed = typed.trim();
-        if typed == current.unwrap_or("") {
-            None
-        } else if typed.is_empty() {
-            Some(None)
-        } else {
-            Some(Some(typed.to_owned()))
-        }
-    };
-    if form.description.trim() != profile.description {
-        update.description = Some(if form.description.trim().is_empty() {
-            None
-        } else {
-            Some(form.description.trim().to_owned())
-        });
-    }
-    update.email = text_delta(&form.email, profile.email.as_deref());
-    update.address = text_delta(&form.address, profile.address.as_deref());
-    let websites: Vec<String> = form
-        .websites
-        .split(['\n', ','])
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(str::to_owned)
-        .collect();
-    if websites != profile.websites {
-        update.websites = Some(websites);
-    }
-    let current_categories: Vec<String> = profile.categories.iter().map(|c| c.id.clone()).collect();
-    if form.kept_categories != current_categories {
-        update.categories = Some(form.kept_categories.clone());
-    }
-    let days: Vec<backend::LiveBusinessDayHours> = form
-        .days
-        .iter()
-        .filter(|d| d.mode != "closed")
-        .map(|d| backend::LiveBusinessDayHours {
-            day: d.day.to_owned(),
-            mode: d.mode.clone(),
-            open_minutes: if d.mode == "specific_hours" { parse_minutes(&d.open) } else { None },
-            close_minutes: if d.mode == "specific_hours" { parse_minutes(&d.close) } else { None },
-        })
-        .collect();
-    let timezone =
-        if form.timezone.trim().is_empty() { None } else { Some(form.timezone.trim().to_owned()) };
-    if days != profile.hours || timezone != profile.hours_timezone {
-        update.hours = Some(backend::LiveBusinessHoursUpdate { timezone, note: None, days });
-    }
-    if update == backend::LiveBusinessProfileUpdate::default() {
-        None
-    } else {
-        Some(update)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1280,13 +1086,13 @@ mod tests {
         app.apply_sticker_favorite_changed("hash-b".to_owned(), true);
         app.apply_sticker_favorite_changed("hash-a".to_owned(), false);
         assert_eq!(
-            app.synced_sticker_favorites,
+            app.session.synced_sticker_favorites,
             std::collections::HashSet::from(["hash-b".to_owned()])
         );
         app.apply_recent_sticker_removed("hash-c".to_owned());
         app.apply_recent_sticker_removed("hash-c".to_owned());
-        assert_eq!(app.synced_recent_sticker_removals.len(), 1);
-        assert!(app.synced_recent_sticker_removals.contains_key("hash-c"));
+        assert_eq!(app.session.synced_recent_sticker_removals.len(), 1);
+        assert!(app.session.synced_recent_sticker_removals.contains_key("hash-c"));
     }
 
     /// A removal suppresses the
@@ -1299,21 +1105,37 @@ mod tests {
     fn a_removed_sticker_returns_to_recents_when_used_again() {
         let mut app = bare_app();
         app.apply_recent_sticker_removed("hash-c".to_owned());
-        let cutoff = app.synced_recent_sticker_removals["hash-c"];
+        let cutoff = app.session.synced_recent_sticker_removals["hash-c"];
         assert!(
-            recent_sticker_suppressed(&app.synced_recent_sticker_removals, "hash-c", cutoff),
+            recent_sticker_suppressed(
+                &app.session.synced_recent_sticker_removals,
+                "hash-c",
+                cutoff
+            ),
             "the occurrence the removal covered stays hidden"
         );
         assert!(
-            recent_sticker_suppressed(&app.synced_recent_sticker_removals, "hash-c", cutoff - 60),
+            recent_sticker_suppressed(
+                &app.session.synced_recent_sticker_removals,
+                "hash-c",
+                cutoff - 60
+            ),
             "an earlier occurrence stays hidden"
         );
         assert!(
-            !recent_sticker_suppressed(&app.synced_recent_sticker_removals, "hash-c", cutoff + 60),
+            !recent_sticker_suppressed(
+                &app.session.synced_recent_sticker_removals,
+                "hash-c",
+                cutoff + 60
+            ),
             "a use after the removal is recent again"
         );
         assert!(
-            !recent_sticker_suppressed(&app.synced_recent_sticker_removals, "hash-other", cutoff),
+            !recent_sticker_suppressed(
+                &app.session.synced_recent_sticker_removals,
+                "hash-other",
+                cutoff
+            ),
             "a sticker nobody removed is never suppressed"
         );
     }
@@ -1349,9 +1171,9 @@ mod tests {
         let mut app = bare_app();
         app.apply_label_edited("l1".into(), Some("One".into()), Some(3), None, false);
         app.apply_chat_label_changed("l1".into(), "123@s.whatsapp.net".into(), true);
-        assert!(app.business.chat_labels["123@s.whatsapp.net"].contains("l1"));
+        assert!(app.panels.business.chat_labels["123@s.whatsapp.net"].contains("l1"));
         app.apply_label_edited("l1".into(), None, None, None, true);
-        assert!(!app.business.chat_labels["123@s.whatsapp.net"].contains("l1"));
+        assert!(!app.panels.business.chat_labels["123@s.whatsapp.net"].contains("l1"));
         app.apply_chat_label_changed("l1".into(), "123@s.whatsapp.net".into(), true);
         app.apply_message_label_changed(
             "l1".into(),
@@ -1360,17 +1182,17 @@ mod tests {
             true,
         );
         assert!(
-            !app.business.chat_labels["123@s.whatsapp.net"].contains("l1"),
+            !app.panels.business.chat_labels["123@s.whatsapp.net"].contains("l1"),
             "the late chat association stays out"
         );
         assert!(
-            app.business.message_labels.values().all(|s| !s.contains("l1")),
+            app.panels.business.message_labels.values().all(|s| !s.contains("l1")),
             "the late message association stays out"
         );
         app.apply_label_edited("l1".into(), Some("One again".into()), Some(3), None, false);
         app.apply_chat_label_changed("l1".into(), "123@s.whatsapp.net".into(), true);
         assert!(
-            app.business.chat_labels["123@s.whatsapp.net"].contains("l1"),
+            app.panels.business.chat_labels["123@s.whatsapp.net"].contains("l1"),
             "a redefined label takes associations again"
         );
     }
@@ -1395,11 +1217,11 @@ mod tests {
             true,
         );
         assert!(
-            !app.business.chat_labels["123@s.whatsapp.net"].contains("l1"),
+            !app.panels.business.chat_labels["123@s.whatsapp.net"].contains("l1"),
             "the late chat association stays out after the ack"
         );
         assert!(
-            app.business.message_labels.values().all(|s| !s.contains("l1")),
+            app.panels.business.message_labels.values().all(|s| !s.contains("l1")),
             "the late message association stays out after the ack"
         );
     }
@@ -1416,11 +1238,20 @@ mod tests {
         app.apply_chat_label_changed("l1".into(), "123@s.whatsapp.net".into(), true);
         // A rename and a toggle are in flight when the
         // delete ack lands.
-        app.business.pending_label_saves.insert("l1".into(), Some(a_label("l1", "One")));
-        app.business.pending_chat_labels.insert(("l1".into(), "123@s.whatsapp.net".into()), true);
+        app.panels.business.pending_label_saves.insert("l1".into(), Some(a_label("l1", "One")));
+        app.panels
+            .business
+            .pending_chat_labels
+            .insert(("l1".into(), "123@s.whatsapp.net".into()), true);
         app.apply_label_deleted("l1".into());
-        assert!(app.business.pending_label_saves.is_empty(), "the save snapshot goes with it");
-        assert!(app.business.pending_chat_labels.is_empty(), "the toggle snapshot goes with it");
+        assert!(
+            app.panels.business.pending_label_saves.is_empty(),
+            "the save snapshot goes with it"
+        );
+        assert!(
+            app.panels.business.pending_chat_labels.is_empty(),
+            "the toggle snapshot goes with it"
+        );
         app.apply_label_action_failed(
             backend::LabelAction::Save { label_id: "l1".into(), name: "One".into(), color: 3 },
             "nope".into(),
@@ -1433,19 +1264,25 @@ mod tests {
             },
             "nope".into(),
         );
-        assert!(app.business.labels.iter().all(|l| l.id != "l1"), "the definition stays deleted");
         assert!(
-            app.business.chat_labels.values().all(|s| !s.contains("l1")),
+            app.panels.business.labels.iter().all(|l| l.id != "l1"),
+            "the definition stays deleted"
+        );
+        assert!(
+            app.panels.business.chat_labels.values().all(|s| !s.contains("l1")),
             "the association stays deleted"
         );
         // A snapshot that somehow outlives the deletion
         // meets the rollback's own tombstone guard.
-        app.business.pending_label_saves.insert("l1".into(), Some(a_label("l1", "One")));
+        app.panels.business.pending_label_saves.insert("l1".into(), Some(a_label("l1", "One")));
         app.apply_label_action_failed(
             backend::LabelAction::Save { label_id: "l1".into(), name: "One".into(), color: 3 },
             "nope".into(),
         );
-        assert!(app.business.labels.iter().all(|l| l.id != "l1"), "the guard refuses the restore");
+        assert!(
+            app.panels.business.labels.iter().all(|l| l.id != "l1"),
+            "the guard refuses the restore"
+        );
     }
 
     /// A deletion closes the editor for the deleted
@@ -1459,24 +1296,30 @@ mod tests {
         let mut app = bare_app();
         app.apply_label_edited("l1".into(), Some("One".into()), Some(3), None, false);
         app.apply_label_edited("l2".into(), Some("Two".into()), Some(3), None, false);
-        app.business.label_editor =
+        app.panels.business.label_editor =
             Some(crate::state::LabelForm { id: Some("l1".into()), name: "One".into(), color: 3 });
-        app.business.label_editor_error = Some("stale".into());
+        app.panels.business.label_editor_error = Some("stale".into());
         app.apply_label_deleted("l1".into());
-        assert!(app.business.label_editor.is_none(), "the ack closes the deleted label's editor");
-        assert!(app.business.label_editor_error.is_none(), "and its inline error goes with it");
+        assert!(
+            app.panels.business.label_editor.is_none(),
+            "the ack closes the deleted label's editor"
+        );
+        assert!(
+            app.panels.business.label_editor_error.is_none(),
+            "and its inline error goes with it"
+        );
         // The sync-report path behaves the same.
-        app.business.label_editor =
+        app.panels.business.label_editor =
             Some(crate::state::LabelForm { id: Some("l2".into()), name: "Two".into(), color: 3 });
         app.apply_label_edited("l2".into(), None, None, None, true);
-        assert!(app.business.label_editor.is_none(), "the sync deletion closes it too");
+        assert!(app.panels.business.label_editor.is_none(), "the sync deletion closes it too");
         // An editor open on a surviving label survives an
         // unrelated deletion.
         app.apply_label_edited("l3".into(), Some("Three".into()), Some(3), None, false);
-        app.business.label_editor =
+        app.panels.business.label_editor =
             Some(crate::state::LabelForm { id: Some("l3".into()), name: "Three".into(), color: 3 });
         app.apply_label_deleted("l1".into());
-        assert!(app.business.label_editor.is_some(), "another label's editor stays open");
+        assert!(app.panels.business.label_editor.is_some(), "another label's editor stays open");
     }
 
     /// A save failing for a label that has since been
@@ -1491,22 +1334,25 @@ mod tests {
         let mut app = bare_app();
         app.apply_label_edited("l1".into(), Some("One".into()), Some(3), None, false);
         app.apply_label_edited("l2".into(), Some("Two".into()), Some(3), None, false);
-        app.business.label_editor =
+        app.panels.business.label_editor =
             Some(crate::state::LabelForm { id: Some("l2".into()), name: "Two".into(), color: 3 });
         app.apply_label_deleted("l1".into());
         app.apply_label_action_failed(
             backend::LabelAction::Save { label_id: "l1".into(), name: "One".into(), color: 3 },
             "nope".into(),
         );
-        assert!(app.business.label_editor_error.is_none(), "no error lands for a tombstoned label");
-        assert!(app.notice.is_some(), "the failure is still spoken");
-        app.business.pending_label_saves.insert("l2".into(), Some(a_label("l2", "Two")));
+        assert!(
+            app.panels.business.label_editor_error.is_none(),
+            "no error lands for a tombstoned label"
+        );
+        assert!(app.shell.notice.is_some(), "the failure is still spoken");
+        app.panels.business.pending_label_saves.insert("l2".into(), Some(a_label("l2", "Two")));
         app.apply_label_action_failed(
             backend::LabelAction::Save { label_id: "l2".into(), name: "Two".into(), color: 3 },
             "nope".into(),
         );
         assert_eq!(
-            app.business.label_editor_error.as_deref(),
+            app.panels.business.label_editor_error.as_deref(),
             Some("nope"),
             "a live label's error lands"
         );
@@ -1527,9 +1373,9 @@ mod tests {
         store.set_message_label("gone", "123@s.whatsapp.net", "m1", true).unwrap();
         let mut app = bare_app();
         app.load_business_archive(&store);
-        assert!(app.business.chat_labels["123@s.whatsapp.net"].contains("kept"));
-        assert!(!app.business.chat_labels["123@s.whatsapp.net"].contains("gone"));
-        assert!(app.business.message_labels.values().all(|s| !s.contains("gone")));
+        assert!(app.panels.business.chat_labels["123@s.whatsapp.net"].contains("kept"));
+        assert!(!app.panels.business.chat_labels["123@s.whatsapp.net"].contains("gone"));
+        assert!(app.panels.business.message_labels.values().all(|s| !s.contains("gone")));
         assert!(store.chat_labels().unwrap().iter().all(|(l, _)| l != "gone"));
         assert!(store.chat_labels().unwrap().iter().any(|(l, _)| l == "kept"));
         assert!(store.message_labels().unwrap().is_empty());
@@ -1538,41 +1384,48 @@ mod tests {
     #[test]
     fn label_save_failure_restores_the_previous_label() {
         let mut app = bare_app();
-        app.business.labels.push(a_label("l1", "Old name"));
+        app.panels.business.labels.push(a_label("l1", "Old name"));
         // An edit in flight: the optimistic value is in the
         // list, the previous one is the pending snapshot.
-        app.business.labels[0].name = "New name".into();
-        app.business.pending_label_saves.insert("l1".into(), Some(a_label("l1", "Old name")));
+        app.panels.business.labels[0].name = "New name".into();
+        app.panels
+            .business
+            .pending_label_saves
+            .insert("l1".into(), Some(a_label("l1", "Old name")));
         app.apply_label_action_failed(
             backend::LabelAction::Save { label_id: "l1".into(), name: "New name".into(), color: 3 },
             "nope".into(),
         );
-        assert_eq!(app.business.labels[0].name, "Old name");
-        assert!(app.business.pending_label_saves.is_empty());
-        assert!(app.notice.is_some());
+        assert_eq!(app.panels.business.labels[0].name, "Old name");
+        assert!(app.panels.business.pending_label_saves.is_empty());
+        assert!(app.shell.notice.is_some());
     }
 
     #[test]
     fn label_create_failure_removes_the_optimistic_label() {
         let mut app = bare_app();
-        app.business.labels.push(a_label("l2", "Fresh"));
-        app.business.pending_label_saves.insert("l2".into(), None);
+        app.panels.business.labels.push(a_label("l2", "Fresh"));
+        app.panels.business.pending_label_saves.insert("l2".into(), None);
         app.apply_label_action_failed(
             backend::LabelAction::Save { label_id: "l2".into(), name: "Fresh".into(), color: 3 },
             "nope".into(),
         );
-        assert!(app.business.labels.is_empty());
+        assert!(app.panels.business.labels.is_empty());
     }
 
     #[test]
     fn chat_label_failure_restores_membership() {
         let mut app = bare_app();
-        app.business
+        app.panels
+            .business
             .chat_labels
             .entry("123@s.whatsapp.net".into())
             .or_default()
             .insert("l1".into());
-        app.business.pending_chat_labels.insert(("l1".into(), "123@s.whatsapp.net".into()), false);
+        app.panels
+            .business
+            .pending_chat_labels
+            .insert(("l1".into(), "123@s.whatsapp.net".into()), false);
         app.apply_label_action_failed(
             backend::LabelAction::SetChat {
                 label_id: "l1".into(),
@@ -1582,6 +1435,7 @@ mod tests {
             "nope".into(),
         );
         assert!(!app
+            .panels
             .business
             .chat_labels
             .get("123@s.whatsapp.net")
@@ -1596,11 +1450,11 @@ mod tests {
     fn a_first_page_catalog_failure_is_recorded_on_a_fresh_entry() {
         let mut app = bare_app();
         app.apply_catalog_fetch_failed("123@s.whatsapp.net".into(), "boom".into());
-        let state = &app.business.catalogs["123@s.whatsapp.net"];
+        let state = &app.panels.business.catalogs["123@s.whatsapp.net"];
         assert_eq!(state.failed.as_deref(), Some("boom"));
         assert!(!state.loading);
         app.apply_collections_fetch_failed("456@s.whatsapp.net".into(), "bang".into());
-        let state = &app.business.catalogs["456@s.whatsapp.net"];
+        let state = &app.panels.business.catalogs["456@s.whatsapp.net"];
         assert!(state.collections.is_none(), "the failed collections fetch landed no answer");
         assert!(!state.collections_loading, "the failed collections fetch is no longer in flight");
         assert!(state.fetch_plan().1, "the unlanded collections are asked for again on reopen");
@@ -1614,17 +1468,17 @@ mod tests {
     #[test]
     fn a_double_label_save_failure_restores_the_original() {
         let mut app = bare_app();
-        app.business.labels.push(a_label("l1", "One"));
-        app.business.label_editor =
+        app.panels.business.labels.push(a_label("l1", "One"));
+        app.panels.business.label_editor =
             Some(crate::state::LabelForm { id: Some("l1".into()), name: "Two".into(), color: 3 });
         app.submit_label_editor();
-        app.business.label_editor =
+        app.panels.business.label_editor =
             Some(crate::state::LabelForm { id: Some("l1".into()), name: "Three".into(), color: 3 });
         app.submit_label_editor();
         let fail = backend::LabelAction::Save { label_id: "l1".into(), name: "x".into(), color: 3 };
         app.apply_label_action_failed(fail.clone(), "nope".into());
         app.apply_label_action_failed(fail, "nope".into());
-        assert_eq!(app.business.labels[0].name, "One");
+        assert_eq!(app.panels.business.labels[0].name, "One");
     }
 
     /// the same double-save rule for a new label:
@@ -1634,11 +1488,11 @@ mod tests {
     #[test]
     fn a_double_new_label_save_failure_leaves_no_phantom() {
         let mut app = bare_app();
-        app.business.label_editor =
+        app.panels.business.label_editor =
             Some(crate::state::LabelForm { id: None, name: "Fresh".into(), color: 3 });
         app.submit_label_editor();
-        let id = app.business.labels[0].id.clone();
-        app.business.label_editor = Some(crate::state::LabelForm {
+        let id = app.panels.business.labels[0].id.clone();
+        app.panels.business.label_editor = Some(crate::state::LabelForm {
             id: Some(id.clone()),
             name: "Fresher".into(),
             color: 3,
@@ -1647,7 +1501,7 @@ mod tests {
         let fail = backend::LabelAction::Save { label_id: id, name: "x".into(), color: 3 };
         app.apply_label_action_failed(fail.clone(), "nope".into());
         app.apply_label_action_failed(fail, "nope".into());
-        assert!(app.business.labels.is_empty(), "no phantom label survives");
+        assert!(app.panels.business.labels.is_empty(), "no phantom label survives");
     }
 
     /// a failed first catalog page is retried
@@ -1659,7 +1513,7 @@ mod tests {
     fn a_failed_catalog_fetch_is_retried_when_the_catalog_is_reopened() {
         let mut app = bare_app();
         app.apply_catalog_fetch_failed("123@s.whatsapp.net".into(), "boom".into());
-        let state = &app.business.catalogs["123@s.whatsapp.net"];
+        let state = &app.panels.business.catalogs["123@s.whatsapp.net"];
         assert_eq!(state.failed.as_deref(), Some("boom"));
         assert_eq!(
             state.fetch_plan(),
@@ -1667,14 +1521,14 @@ mod tests {
             "the failed first page is refetched, and collections that never landed are asked for"
         );
         app.apply_catalog_fetched("123@s.whatsapp.net".into(), Vec::new(), None);
-        let state = &app.business.catalogs["123@s.whatsapp.net"];
+        let state = &app.panels.business.catalogs["123@s.whatsapp.net"];
         assert_eq!(
             state.fetch_plan(),
             (false, true),
             "a landed page ends the catalog retry; collections still never landed"
         );
         app.apply_collections_fetched("123@s.whatsapp.net".into(), Vec::new());
-        let state = &app.business.catalogs["123@s.whatsapp.net"];
+        let state = &app.panels.business.catalogs["123@s.whatsapp.net"];
         assert_eq!(state.fetch_plan(), (false, false), "landed collections end that retry too");
     }
 
@@ -1688,7 +1542,7 @@ mod tests {
         let mut app = bare_app();
         app.apply_catalog_fetched("123@s.whatsapp.net".into(), Vec::new(), None);
         app.apply_collections_fetch_failed("123@s.whatsapp.net".into(), "boom".into());
-        let state = &app.business.catalogs["123@s.whatsapp.net"];
+        let state = &app.panels.business.catalogs["123@s.whatsapp.net"];
         assert_eq!(state.fetch_plan(), (false, true), "the unlanded collections refetch");
     }
 
@@ -1708,19 +1562,20 @@ mod tests {
         // creates the entry), then the first page's
         // fetch is in flight in the same entry.
         app.apply_collections_fetched("123@s.whatsapp.net".into(), Vec::new());
-        app.business
+        app.panels
+            .business
             .catalogs
             .get_mut("123@s.whatsapp.net")
             .expect("the collections answer created the entry")
             .loading = true;
         // While the fetch is in flight a reopen asks
         // for nothing (preserved behavior).
-        let state = &app.business.catalogs["123@s.whatsapp.net"];
+        let state = &app.panels.business.catalogs["123@s.whatsapp.net"];
         assert_eq!(state.fetch_plan(), (false, false), "an in-flight first page is not re-asked");
         // The session ends: the boundary releases the
         // loading flag, and no answer ever lands.
         app.release_in_flight_state();
-        let state = &app.business.catalogs["123@s.whatsapp.net"];
+        let state = &app.panels.business.catalogs["123@s.whatsapp.net"];
         assert!(!state.loading, "control: the boundary released the loading flag");
         assert_eq!(
             state.fetch_plan(),
@@ -1730,7 +1585,7 @@ mod tests {
         // And a landed empty catalog is not re-asked:
         // the landed mark is what tells the two apart.
         app.apply_catalog_fetched("123@s.whatsapp.net".into(), Vec::new(), None);
-        let state = &app.business.catalogs["123@s.whatsapp.net"];
+        let state = &app.panels.business.catalogs["123@s.whatsapp.net"];
         assert_eq!(state.fetch_plan(), (false, false), "a landed empty catalog rests");
     }
 
@@ -1755,7 +1610,7 @@ mod tests {
             image_url: None,
         };
         app.apply_catalog_fetched("123@s.whatsapp.net".into(), vec![hidden], Some("page-2".into()));
-        let state = &app.business.catalogs["123@s.whatsapp.net"];
+        let state = &app.panels.business.catalogs["123@s.whatsapp.net"];
         assert!(state.products.is_empty(), "hidden products are dropped");
         assert_eq!(state.after.as_deref(), Some("page-2"), "the cursor survives");
         assert!(state.offers_next_page(), "the next page stays reachable");
@@ -1765,90 +1620,13 @@ mod tests {
     /// the quick-reply editor follows the same
     /// double-save rule.
     #[test]
-    fn a_double_quick_save_failure_restores_the_original() {
-        let mut app = bare_app();
-        app.business.quick_replies.push(backend::LiveQuickReply {
-            id: "q1".into(),
-            shortcut: "hi".into(),
-            message: "Hello".into(),
-            keywords: Vec::new(),
-            count: 0,
-        });
-        app.business.quick_editor = Some(crate::state::QuickReplyForm {
-            id: Some("q1".into()),
-            shortcut: "hi".into(),
-            message: "Hello v2".into(),
-            keywords: String::new(),
-        });
-        app.submit_quick_editor();
-        app.business.quick_editor = Some(crate::state::QuickReplyForm {
-            id: Some("q1".into()),
-            shortcut: "hi".into(),
-            message: "Hello v3".into(),
-            keywords: String::new(),
-        });
-        app.submit_quick_editor();
-        app.apply_quick_reply_failed("q1".into(), "nope".into());
-        app.apply_quick_reply_failed("q1".into(), "nope".into());
-        assert_eq!(app.business.quick_replies[0].message, "Hello");
-    }
-
-    #[test]
     fn label_echo_settles_the_pending_save() {
         let mut app = bare_app();
-        app.business.pending_label_saves.insert("l1".into(), None);
+        app.panels.business.pending_label_saves.insert("l1".into(), None);
         app.apply_label_edited("l1".into(), Some("Urgent".into()), Some(5), None, false);
-        assert_eq!(app.business.labels.len(), 1);
-        assert_eq!(app.business.labels[0].color, 5);
-        assert!(app.business.pending_label_saves.is_empty());
-    }
-
-    #[test]
-    fn quick_reply_failure_keeps_the_editor_open() {
-        let mut app = bare_app();
-        app.business.quick_editor = Some(crate::state::QuickReplyForm {
-            id: None,
-            shortcut: "hi".into(),
-            message: "Hello".into(),
-            keywords: String::new(),
-        });
-        app.apply_quick_reply_failed("qr-x".into(), "nope".into());
-        assert!(app.business.quick_editor.is_some());
-        assert_eq!(app.business.quick_editor_error.as_deref(), Some("nope"));
-    }
-
-    #[test]
-    fn own_business_delta_names_only_what_changed() {
-        let profile = backend::LiveBusinessProfile {
-            description: "Coffee and beans".into(),
-            email: Some("hi@example.com".into()),
-            websites: vec!["https://example.com".into()],
-            categories: vec![
-                backend::LiveBusinessCategory { id: "c1".into(), name: "Cafe".into() },
-                backend::LiveBusinessCategory { id: "c2".into(), name: "Bakery".into() },
-            ],
-            address: Some("1 Main St".into()),
-            hours_timezone: Some("Asia/Makassar".into()),
-            hours: Vec::new(),
-        };
-        // An untouched form produces no delta at all.
-        let form = own_business_form(&profile);
-        assert!(own_business_delta(&form, &profile).is_none());
-        // A retyped description and a dropped category are
-        // the delta; everything else stays out of it.
-        let mut form = own_business_form(&profile);
-        form.description = "Coffee, beans, and cake".into();
-        form.kept_categories.retain(|id| id != "c2");
-        let delta = own_business_delta(&form, &profile).expect("a delta");
-        assert_eq!(delta.description, Some(Some("Coffee, beans, and cake".into())));
-        assert_eq!(delta.categories, Some(vec!["c1".to_string()]));
-        assert_eq!(delta.email, None);
-        assert_eq!(delta.websites, None);
-        // Clearing a text field is a clear, not an omission.
-        let mut form = own_business_form(&profile);
-        form.email = String::new();
-        let delta = own_business_delta(&form, &profile).expect("a delta");
-        assert_eq!(delta.email, Some(None));
+        assert_eq!(app.panels.business.labels.len(), 1);
+        assert_eq!(app.panels.business.labels[0].color, 5);
+        assert!(app.panels.business.pending_label_saves.is_empty());
     }
 
     #[test]

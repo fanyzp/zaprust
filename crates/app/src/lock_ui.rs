@@ -20,16 +20,19 @@ impl App {
     /// button (or Enter in a field) submits, so the click that
     /// asked can never be the click that opens the gate.
     pub(crate) fn draw_code_prompt(&mut self, ctx: &egui::Context) {
-        let t = self.tokens;
-        if let Some(prompt) = &self.code_prompt {
+        let t = self.shell.tokens;
+        if let Some(prompt) = &self.session.code_prompt {
             ctx.data_mut(|d| d.insert_temp(egui::Id::unique("code_prompt_snap"), prompt.clone()));
         }
-        let Some(p) =
-            crate::anim::popup_phase(ctx, "code_prompt", self.code_prompt.is_some(), self.motion)
-        else {
+        let Some(p) = crate::anim::popup_phase(
+            ctx,
+            "code_prompt",
+            self.session.code_prompt.is_some(),
+            self.settings.motion,
+        ) else {
             return;
         };
-        let exiting = self.code_prompt.is_none();
+        let exiting = self.session.code_prompt.is_none();
         let Some(prompt) =
             ctx.data(|d| d.get_temp::<CodePrompt>(egui::Id::unique("code_prompt_snap")))
         else {
@@ -81,7 +84,7 @@ impl App {
                         let field = crate::widgets::text_field_password(
                             ui,
                             t,
-                            &mut self.code_entry,
+                            &mut self.session.code_entry,
                             &crate::i18n::t(if create {
                                 "locked.new_code_hint"
                             } else {
@@ -89,7 +92,7 @@ impl App {
                             }),
                             280.0,
                         );
-                        if !field.has_focus() && self.code_error.is_none() {
+                        if !field.has_focus() && self.session.code_error.is_none() {
                             // Focus the code field on open so
                             // the code can be typed at once.
                             field.request_focus();
@@ -102,7 +105,7 @@ impl App {
                             let repeat = crate::widgets::text_field_password(
                                 ui,
                                 t,
-                                &mut self.code_entry_repeat,
+                                &mut self.session.code_entry_repeat,
                                 &crate::i18n::t("locked.repeat_hint"),
                                 280.0,
                             );
@@ -111,7 +114,7 @@ impl App {
                                 submit = true;
                             }
                         }
-                        if let Some(error) = self.code_error {
+                        if let Some(error) = self.session.code_error {
                             ui.add_space(SP_1);
                             ui.label(
                                 RichText::new(crate::i18n::t(match error {
@@ -200,7 +203,7 @@ impl App {
                     );
                     ui.add_space(SP_2);
                     ui.label(
-                        RichText::new("WhatsHaven")
+                        RichText::new("WhatsHeaven")
                             .font(crate::theme::semibold(19.0))
                             .color(rgb(t.text_primary)),
                     );
@@ -219,19 +222,19 @@ impl App {
                             crate::widgets::text_field_password(
                                 ui,
                                 t,
-                                &mut self.code_entry,
+                                &mut self.session.code_entry,
                                 &crate::i18n::t("locked.code_hint"),
                                 240.0,
                             )
                         })
                         .inner;
-                    if !field.has_focus() && self.code_error.is_none() {
+                    if !field.has_focus() && self.session.code_error.is_none() {
                         field.request_focus();
                     }
                     if field.lost_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter)) {
                         submit = true;
                     }
-                    if let Some(error) = self.code_error {
+                    if let Some(error) = self.session.code_error {
                         ui.add_space(SP_1);
                         ui.label(
                             RichText::new(crate::i18n::t(match error {
@@ -253,7 +256,7 @@ impl App {
                     {
                         submit = true;
                     }
-                    if self.live.is_some() {
+                    if self.session.live.is_some() {
                         ui.add_space(SP_2_5);
                         ui.label(
                             RichText::new(crate::i18n::t("lockscreen.forgot"))
@@ -261,7 +264,7 @@ impl App {
                                 .color(rgb(t.text_secondary)),
                         );
                         ui.add_space(SP_1);
-                        let label = if self.lock_logout_armed {
+                        let label = if self.session.lock_logout_armed {
                             crate::i18n::t("lockscreen.logout_confirm")
                         } else {
                             crate::i18n::t("account.log_out")
@@ -270,7 +273,7 @@ impl App {
                             ui,
                             t,
                             &label,
-                            if self.lock_logout_armed {
+                            if self.session.lock_logout_armed {
                                 crate::widgets::Btn::Danger
                             } else {
                                 crate::widgets::Btn::Secondary
@@ -278,10 +281,10 @@ impl App {
                         )
                         .clicked()
                         {
-                            if self.lock_logout_armed {
+                            if self.session.lock_logout_armed {
                                 self.log_out();
                             } else {
-                                self.lock_logout_armed = true;
+                                self.session.lock_logout_armed = true;
                             }
                         }
                     }
@@ -289,13 +292,13 @@ impl App {
             },
         );
         if submit {
-            if self.lock_code.as_ref().is_some_and(|c| c.verify(&self.code_entry)) {
-                self.app_locked_now = false;
-                self.lock_logout_armed = false;
-                self.code_entry.clear();
-                self.code_error = None;
+            if self.session.lock_code.as_ref().is_some_and(|c| c.verify(&self.session.code_entry)) {
+                self.session.app_locked_now = false;
+                self.session.lock_logout_armed = false;
+                self.session.code_entry.clear();
+                self.session.code_error = None;
             } else {
-                self.code_error = Some(CodeError::Wrong);
+                self.session.code_error = Some(CodeError::Wrong);
             }
         }
     }

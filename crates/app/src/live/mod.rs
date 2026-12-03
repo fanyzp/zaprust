@@ -18,7 +18,7 @@ mod replay;
 mod session;
 mod zip;
 
-pub(crate) use actions::filter_new_chat_contacts;
+pub(crate) use actions::{dialpad_can_submit, dialpad_press, filter_new_chat_contacts};
 pub(crate) use business::{
     format_money, label_color, quick_reply_fragment, quick_reply_matches, quick_reply_matches_for,
     recent_sticker_suppressed,
@@ -36,10 +36,15 @@ use backend::{
     WhatsappBackend,
 };
 
-/// The mute duration choices the header menu offers (design
-/// standard section 24), matching the durations WhatsApp
-/// itself presents.
+/// The mute duration choices (design standard section 24),
+/// matching the durations WhatsApp itself presents. The
+/// header overflow menu no longer offers them (the native
+/// menu carries no mute rows; mute lives in the info
+/// panels), so the timed-mute entry point has no UI caller
+/// today: it stays for the mute tests and the info-panel
+/// work that owns the duration choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 pub(crate) enum MuteChoice {
     /// Mute for 8 hours.
     Hours8,
@@ -1879,11 +1884,11 @@ pub(crate) enum ConnectQr<'a> {
 impl crate::state::App {
     /// The connect screen's QR-area state (see [`ConnectQr`]).
     pub(crate) fn connect_qr(&self) -> ConnectQr<'_> {
-        if let Some(message) = &self.live_start_error {
+        if let Some(message) = &self.session.live_start_error {
             return ConnectQr::StartFailed(message);
         }
-        let Some(session) = &self.live else {
-            if self.logged_out {
+        let Some(session) = &self.session.live else {
+            if self.session.logged_out {
                 return ConnectQr::LoggedOut;
             }
             return ConnectQr::Demo;
@@ -1904,7 +1909,7 @@ impl crate::state::App {
     /// payload long before this fires, so it is the backstop for
     /// a library that goes quiet without an exhaustion event.
     fn sweep_qr_expiry(&mut self) {
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             let expired = session.qr.is_some()
                 && session.qr_expires_at.is_some_and(|at| at <= std::time::Instant::now());
             if expired {
@@ -2048,7 +2053,7 @@ pub(crate) fn human_error(message: &str) -> String {
     } else if m.contains("already in progress") {
         "A call is already in progress.".to_owned()
     } else if m.contains("secret") && m.contains("poll") {
-        "This poll cannot be voted on from WhatsHaven right now.".to_owned()
+        "This poll cannot be voted on from WhatsHeaven right now.".to_owned()
     } else if m.contains("timed out") || m.contains("timeout") || m.contains("network") {
         "The connection had a problem. Check your internet and try again.".to_owned()
     } else if m.contains("connection closed")
@@ -2862,7 +2867,7 @@ fn key_decision(key_result: &Result<[u8; 32], store::StoreError>, fake: bool) ->
         Ok(key) => KeyDecision::Run(*key),
         Err(_) if fake => KeyDecision::Run([0; 32]),
         Err(e) => KeyDecision::Abort(format!(
-            "WhatsHaven could not unlock your saved chats, so it did not connect. \
+            "WhatsHeaven could not unlock your saved chats, so it did not connect. \
              The unlock key stored on this device could not be read ({e}). \
              Nothing was changed. Make the key available again (the key file \
              in the app data folder, or unlock your keyring) and try connecting again."
@@ -3141,9 +3146,10 @@ impl crate::state::App {
     /// JID book.
     pub(crate) fn chat_row_to_live(&self, chat: &Chat, jid: &str, timestamp: i64) -> LiveChat {
         let mut row = chat_to_live(chat, jid, timestamp);
-        if let Some(parent_id) = self.chat_parents.get(&chat.id).copied() {
+        if let Some(parent_id) = self.session.chat_parents.get(&chat.id).copied() {
             row.is_parent = parent_id == chat.id;
-            row.parent_jid = self.live.as_ref().and_then(|s| s.jids.get(&parent_id).cloned());
+            row.parent_jid =
+                self.session.live.as_ref().and_then(|s| s.jids.get(&parent_id).cloned());
         }
         row
     }
@@ -3157,8 +3163,8 @@ impl crate::state::App {
     /// user hears about the loss once, not once per row.
     /// The next sync or edit writes the row again on its own.
     pub(crate) fn surface_archive_write_failure(&mut self, error: &store::StoreError) {
-        if self.notice.is_none() {
-            self.notice = Some(Notice::error(format!(
+        if self.shell.notice.is_none() {
+            self.shell.notice = Some(Notice::error(format!(
                 "A change could not be saved to the local archive ({error}). It is on screen, but it may not survive a restart."
             )));
         }

@@ -2,7 +2,7 @@
 name = "backend"
 version.workspace = true
 publish = false
-description = "WhatsHaven backend: the WhatsApp protocol boundary. A Backend trait with a whatsapp-rust implementation and a deterministic fake for tests and demos."
+description = "WhatsHeaven backend: the WhatsApp protocol boundary. A Backend trait with a whatsapp-rust implementation and a deterministic fake for tests and demos."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

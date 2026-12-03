@@ -2,7 +2,7 @@
 name = "app"
 version.workspace = true
 publish = false
-description = "WhatsHaven application: a thin egui shell over core. Ships the whatshaven binary."
+description = "WhatsHeaven application: a thin egui shell over core. Ships the whatsheaven binary."
 edition.workspace = true
 # The app floor is 1.89, above the workspace 1.85:
 # File::try_lock, which the single-instance guard
@@ -14,13 +14,13 @@ repository.workspace = true
 
 # The product binary keeps the brand name; the crate is just `app`.
 [[bin]]
-name = "whatshaven"
+name = "whatsheaven"
 path = "src/main.rs"
 
 [lints]
 workspace = true
 
-# build.rs embeds packaging/windows/whatshaven.ico into the
+# build.rs embeds packaging/windows/whatsheaven.ico into the
 # executable's icon resource on Windows targets. Not target-gated:
 # a build script is compiled for the host, so a target-gated
 # build-dependency is absent whenever the target is not Windows
@@ -31,6 +31,7 @@ winresource = "0.1"
 
 [dependencies]
 core = { path = "../core", features = ["keyring-store"] }
+ui-kit = { path = "../ui-kit" }
 backend = { path = "../backend", features = ["calls"] }
 store = { path = "../store" }
 export-chat = { path = "../features/export-chat" }
@@ -56,6 +57,10 @@ unicode-segmentation = "1.13"
 epaint = { version = "0.37", features = ["monochrome_emoji_fonts", "color_fonts"] }
 
 serde_json = "1"
+# Pure-Rust Hunspell engine for the composer's spell checker,
+# over the bundled en_US and id_ID dictionaries in
+# assets/dicts/ (see the NOTICE file there for their licenses).
+spellbook = "0.4.2"
 # Channel live-update counters key poll tallies by the
 # SHA-256 of the option name (the protocol's option hash);
 # the app matches them back to the options it renders.

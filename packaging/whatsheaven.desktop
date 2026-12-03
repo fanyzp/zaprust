@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=WhatsHeaven
+Comment=A fast, native WhatsApp client
+Exec=whatsheaven
+Icon=whatsheaven
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+StartupWMClass=whatsheaven

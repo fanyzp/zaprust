@@ -116,7 +116,7 @@ pub(crate) enum CallMediaHalf {
 
 /// An incoming call that rang while another call held the
 /// card, waiting to be presented (see
-/// [`crate::state::CallsState::pending_incoming`]).
+/// [`crate::state::CallState::pending_incoming`]).
 #[derive(Debug, Clone)]
 pub(crate) struct PendingIncoming {
     pub call_id: String,
@@ -830,9 +830,10 @@ impl App {
     /// starts a group call: the call belongs to the group.
     pub(crate) fn start_call_from_header(&mut self) {
         let group = self
+            .chatlist
             .chats
             .iter()
-            .find(|c| c.id == self.selected_chat)
+            .find(|c| c.id == self.chatlist.selected_chat)
             .is_some_and(|c| c.kind == core::model::ChatKind::Group);
         self.start_call_inner(false, group);
     }
@@ -855,17 +856,17 @@ impl App {
 
     /// The shared start path (live and test mode only).
     fn start_call_inner(&mut self, video: bool, group: bool) {
-        if !self.live_mode {
-            self.notice = Some(Notice::info(
+        if !self.session.live_mode {
+            self.shell.notice = Some(Notice::info(
                 "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
             ));
             return;
         }
         if self.calls.active.is_some() {
-            self.notice = Some(Notice::info("A call is already in progress.".to_owned()));
+            self.shell.notice = Some(Notice::info("A call is already in progress.".to_owned()));
             return;
         }
-        match self.live_jid(self.selected_chat) {
+        match self.live_jid(self.chatlist.selected_chat) {
             Some(jid) => {
                 // The flag arms only when the start actually
                 // left: adoption reads it, and a
@@ -881,7 +882,8 @@ impl App {
                 }
             }
             None => {
-                self.notice = Some(Notice::info("Open a real chat to start a call.".to_owned()));
+                self.shell.notice =
+                    Some(Notice::info("Open a real chat to start a call.".to_owned()));
             }
         }
     }
@@ -890,14 +892,14 @@ impl App {
     /// Connecting from the backend's first phase event, which
     /// the outgoing-link flag lets adoption recognize.
     pub(crate) fn join_call_link(&mut self, url: &str, video: bool) {
-        if !self.live_mode {
-            self.notice = Some(Notice::info(
+        if !self.session.live_mode {
+            self.shell.notice = Some(Notice::info(
                 "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
             ));
             return;
         }
         if self.calls.active.is_some() {
-            self.notice = Some(Notice::info("A call is already in progress.".to_owned()));
+            self.shell.notice = Some(Notice::info("A call is already in progress.".to_owned()));
             return;
         }
         // The outgoing flags arm only when the join actually
@@ -942,6 +944,7 @@ impl App {
     /// overlay draws.
     fn present_incoming_call(&mut self, call_id: &str, chat_id: u64, video: bool, group: bool) {
         let title = self
+            .chatlist
             .chats
             .iter()
             .find(|c| c.id == chat_id)
@@ -1040,7 +1043,7 @@ impl App {
         // Adopt an outgoing call the backend just confirmed: the
         // UI state is created from its first Ringing event.
         if self.calls.active.is_none() && phase == CallPhase::Ringing {
-            let chat = self.chats.iter().find(|c| c.id == chat_id).cloned();
+            let chat = self.chatlist.chats.iter().find(|c| c.id == chat_id).cloned();
             let title =
                 chat.as_ref().map_or_else(|| crate::i18n::t("call.unknown"), |c| c.title.clone());
             let group = chat.is_some_and(|c| c.kind == core::model::ChatKind::Group);
@@ -1442,14 +1445,15 @@ impl App {
     /// labels), then a DM chat with that JID, then the JID's
     /// user part.
     pub(crate) fn call_participant_name(&self, call: &CallUi, jid: &str) -> String {
-        if let Some(members) = self.groups.live_members.get(&call.chat_id) {
+        if let Some(members) = self.panels.groups.live_members.get(&call.chat_id) {
             if let Some(member) = members.iter().find(|m| m.address == jid) {
                 if !member.label.is_empty() {
                     return member.label.clone();
                 }
             }
         }
-        if let Some(chat) = self.chats.iter().find(|c| self.live_jid(c.id).as_deref() == Some(jid))
+        if let Some(chat) =
+            self.chatlist.chats.iter().find(|c| self.live_jid(c.id).as_deref() == Some(jid))
         {
             if !chat.title.is_empty() {
                 return chat.title.clone();
@@ -1583,6 +1587,29 @@ fn call_action(
 }
 
 impl App {
+    /// The mute toggle: flips optimistically with a backup,
+    /// armed only when the command actually left: the
+    /// backend's CallAudioState confirms it, an error reverts
+    /// it, and a dead channel produces neither.
+    pub(crate) fn toggle_call_mute(&mut self) {
+        let staged =
+            self.calls.active.as_ref().map(|call| (!call.muted, (call.muted, call.speaker)));
+        if let Some((muted, backup)) = staged {
+            if self.send_backend_outcome(BackendCommand::SetCallMuted { muted }) {
+                if let Some(call) = &mut self.calls.active {
+                    // One backup per send, queued in send
+                    // order: the backend answers each send in
+                    // order, and a second toggle before any
+                    // answer must not overwrite the first
+                    // send's rollback.
+                    call.mute_queue.push(backup.0);
+                    call.muted = muted;
+                    call.note_control_send(CallControlKind::AudioMute);
+                }
+            }
+        }
+    }
+
     /// The camera toggle: flips optimistically with a
     /// per-send backup queued, the same discipline as the
     /// audio toggles.
@@ -1736,7 +1763,7 @@ impl App {
         let Some(call) = self.calls.active.clone() else {
             return;
         };
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let mut action: Option<String> = None;
         let media_stage = self.calls.media.stage_texture.clone();
         let media_preview = self.calls.media.preview_texture.clone();
@@ -2016,7 +2043,13 @@ impl App {
                                     drag_delta += resp.drag_delta();
                                 }
                                 let center = rect.center();
-                                match self.chats.iter().find(|c| c.id == call.chat_id).cloned() {
+                                match self
+                                    .chatlist
+                                    .chats
+                                    .iter()
+                                    .find(|c| c.id == call.chat_id)
+                                    .cloned()
+                                {
                                     Some(chat) => {
                                         let photo = self.chat_avatar_photo(ui.ctx(), &chat);
                                         crate::widgets::paint_chat_avatar_photo(
@@ -2542,33 +2575,7 @@ impl App {
             Some("accept") => self.accept_active_call(),
             Some("reject") => self.reject_active_call(),
             Some("end") => self.end_active_call(),
-            Some("mute") => {
-                // Optimistic flip with a backup, armed only
-                // when the command actually left:
-                // the backend's CallAudioState confirms it, an
-                // error reverts it, and a dead channel
-                // produces neither.
-                let staged = self
-                    .calls
-                    .active
-                    .as_ref()
-                    .map(|call| (!call.muted, (call.muted, call.speaker)));
-                if let Some((muted, backup)) = staged {
-                    if self.send_backend_outcome(BackendCommand::SetCallMuted { muted }) {
-                        if let Some(call) = &mut self.calls.active {
-                            // One backup per send, queued in
-                            // send order: the backend answers
-                            // each send in order, and a second
-                            // toggle before any answer must
-                            // not overwrite the first send's
-                            // rollback.
-                            call.mute_queue.push(backup.0);
-                            call.muted = muted;
-                            call.note_control_send(CallControlKind::AudioMute);
-                        }
-                    }
-                }
-            }
+            Some("mute") => self.toggle_call_mute(),
             Some("speaker") => {
                 let staged = self
                     .calls
@@ -2621,6 +2628,7 @@ impl App {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
             let center = rect.center();
             match self
+                .chatlist
                 .chats
                 .iter()
                 .find(|c| self.live_jid(c.id).as_deref() == Some(participant.jid.as_str()))
@@ -2692,8 +2700,8 @@ impl App {
             return;
         };
         let chat_id = call.chat_id;
-        if self.groups.live_members.contains_key(&chat_id)
-            || self.groups.members_requested.contains(&chat_id)
+        if self.panels.groups.live_members.contains_key(&chat_id)
+            || self.panels.groups.members_requested.contains(&chat_id)
         {
             return;
         }
@@ -2703,7 +2711,7 @@ impl App {
             // dead channel would otherwise strand the mark and
             // refuse every later retry.
             if self.send_backend_outcome(BackendCommand::FetchGroupMembers { chat_jid: jid }) {
-                self.groups.members_requested.insert(chat_id);
+                self.panels.groups.members_requested.insert(chat_id);
             }
         }
     }
@@ -2718,7 +2726,7 @@ impl App {
             self.calls.invite_open = false;
             return;
         };
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let mut close = false;
         let mut invite: Option<String> = None;
         egui::Window::new(crate::i18n::t("call.add_people"))
@@ -2755,7 +2763,7 @@ impl App {
                     });
                 });
                 ui.add_space(SP_2);
-                match self.groups.live_members.get(&call.chat_id) {
+                match self.panels.groups.live_members.get(&call.chat_id) {
                     Some(members) => {
                         let in_call: std::collections::HashSet<&str> =
                             call.participants.iter().map(|p| p.jid.as_str()).collect();

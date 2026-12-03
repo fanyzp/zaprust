@@ -34,13 +34,13 @@ impl App {
         ctx: &egui::Context,
     ) -> std::collections::HashMap<u64, egui::TextureId> {
         let mut photos = std::collections::HashMap::new();
-        for id in self.blocked_chats.iter().copied().collect::<Vec<u64>>() {
-            if let Some(chat) = self.chats.iter().find(|c| c.id == id).cloned() {
+        for id in self.session.blocked_chats.iter().copied().collect::<Vec<u64>>() {
+            if let Some(chat) = self.chatlist.chats.iter().find(|c| c.id == id).cloned() {
                 if let Some(tex) = self.chat_avatar_photo(ctx, &chat) {
                     photos.insert(id, tex);
                 }
             } else {
-                let address = self.live.as_ref().and_then(|session| {
+                let address = self.session.live.as_ref().and_then(|session| {
                     session.jids.get(&id).map(|jid| {
                         let name = session
                             .names
@@ -84,8 +84,8 @@ impl App {
             );
         });
         if back {
-            self.settings_blocked_open = false;
-            self.settings_tab = "Privacy & Security";
+            self.panels.settings_blocked_open = false;
+            self.settings.settings_tab = "Privacy & Security";
             return;
         }
         ui.add_space(SP_4);
@@ -95,10 +95,10 @@ impl App {
         // surface, and the count on the Privacy page still
         // reports the set's full size.
         let mut entries: Vec<(u64, String, String)> = Vec::new();
-        for id in self.blocked_chats.iter().copied().collect::<Vec<u64>>() {
-            if let Some(chat) = self.chats.iter().find(|c| c.id == id) {
+        for id in self.session.blocked_chats.iter().copied().collect::<Vec<u64>>() {
+            if let Some(chat) = self.chatlist.chats.iter().find(|c| c.id == id) {
                 entries.push((id, chat.title.clone(), chat.subtitle.clone()));
-            } else if let Some(session) = &self.live {
+            } else if let Some(session) = &self.session.live {
                 if let Some(jid) = session.jids.get(&id) {
                     let name = session
                         .names
@@ -127,7 +127,7 @@ impl App {
                     if idx > 0 {
                         divider(ui, t);
                     }
-                    let chat = self.chats.iter().find(|c| c.id == *id);
+                    let chat = self.chatlist.chats.iter().find(|c| c.id == *id);
                     ui.horizontal(|ui| {
                         let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
                         match chat {
@@ -221,15 +221,17 @@ impl App {
         )
         .clicked()
         {
-            self.block_picker_open = !self.block_picker_open;
+            self.panels.block_picker_open = !self.panels.block_picker_open;
         }
-        if self.block_picker_open {
+        if self.panels.block_picker_open {
             ui.add_space(SP_2);
             let candidates: Vec<(u64, String)> = self
+                .chatlist
                 .chats
                 .iter()
                 .filter(|c| {
-                    c.kind == core::model::ChatKind::Dm && !self.blocked_chats.contains(&c.id)
+                    c.kind == core::model::ChatKind::Dm
+                        && !self.session.blocked_chats.contains(&c.id)
                 })
                 .map(|c| (c.id, c.title.clone()))
                 .collect();
@@ -281,7 +283,7 @@ impl App {
                             .clicked()
                             {
                                 toggle = Some(*id);
-                                self.block_picker_open = false;
+                                self.panels.block_picker_open = false;
                             }
                         });
                     });
@@ -305,10 +307,10 @@ mod tests {
     /// same way the demo branch of `App::new` does.
     fn demo_app(ctx: &egui::Context) -> crate::state::App {
         let mut app = crate::state::App::new(crate::state::Args::parse(), ctx);
-        app.live = None;
-        app.live_mode = false;
-        app.notice = None;
-        app.chats = core::model::demo_chats();
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.shell.notice = None;
+        app.chatlist.chats = core::model::demo_chats();
         app
     }
 
@@ -405,12 +407,13 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = demo_app(&ctx);
         let sarah = app
+            .chatlist
             .chats
             .iter()
             .find(|c| c.title == "Sarah Miller")
             .expect("the demo set has Sarah Miller")
             .clone();
-        app.blocked_chats.insert(sarah.id);
+        app.session.blocked_chats.insert(sarah.id);
         let list_photo = app.chat_avatar_photo(&ctx, &sarah);
         assert!(list_photo.is_some(), "the chat list paints Sarah's portrait");
         let photos = app.blocked_photos(&ctx);
@@ -429,12 +432,13 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = demo_app(&ctx);
         let group = app
+            .chatlist
             .chats
             .iter()
             .find(|c| c.title == "Lake House Christmas")
             .expect("the demo set has the showcase group")
             .clone();
-        app.blocked_chats.insert(group.id);
+        app.session.blocked_chats.insert(group.id);
         assert!(app.chat_avatar_photo(&ctx, &group).is_none());
         let photos = app.blocked_photos(&ctx);
         assert!(!photos.contains_key(&group.id));
@@ -464,9 +468,9 @@ mod tests {
         session.jids.insert(id, jid.to_owned());
         session.names.insert(jid.to_owned(), "Blocked Promo".to_owned());
         session.put_avatar_bytes(jid.to_owned(), png);
-        app.live = Some(session);
-        app.blocked_chats.insert(id);
-        assert!(app.chats.iter().all(|c| c.id != id), "no roster chat carries this id");
+        app.session.live = Some(session);
+        app.session.blocked_chats.insert(id);
+        assert!(app.chatlist.chats.iter().all(|c| c.id != id), "no roster chat carries this id");
         let direct = app.member_avatar_photo(&ctx, jid, "Blocked Promo");
         assert!(direct.is_some(), "the member funnel resolves the staged picture");
         let photos = app.blocked_photos(&ctx);

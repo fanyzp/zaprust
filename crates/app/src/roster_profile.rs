@@ -52,14 +52,14 @@ mod tests {
         let mut app = App::new(Args::for_test(), &ctx);
         // The profile measures roster preparation, not a live
         // session: demo mode, synthetic roster.
-        app.live = None;
-        app.live_mode = false;
-        app.chats = synthetic_roster(1_200);
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.chatlist.chats = synthetic_roster(1_200);
 
         // Warmup: the memos fill and the allocator settles.
         for _ in 0..5 {
             let _ = app.visible_chats().len();
-            let _ = crate::chat_list::roster_counts(&app.chats);
+            let _ = crate::chat_list::roster_counts(&app.chatlist.chats);
         }
 
         let frames = 60;
@@ -74,7 +74,7 @@ mod tests {
             std::hint::black_box(visible_len);
 
             let t1 = std::time::Instant::now();
-            let counts = crate::chat_list::roster_counts(&app.chats);
+            let counts = crate::chat_list::roster_counts(&app.chatlist.chats);
             counts_t += t1.elapsed();
             std::hint::black_box(counts);
 
@@ -83,7 +83,7 @@ mod tests {
             // same way the chat list reads it.
             let t2 = std::time::Instant::now();
             let badge_key =
-                app.live.as_ref().map(|s| (s.roster_generation, s.verified_names.len()));
+                app.session.live.as_ref().map(|s| (s.roster_generation, s.verified_names.len()));
             badge_t += t2.elapsed();
             std::hint::black_box(badge_key);
         }

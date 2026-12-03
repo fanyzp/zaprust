@@ -13,7 +13,7 @@ static COUNTER: AtomicU32 = AtomicU32::new(0);
 fn temp_db(name: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let dir =
-        std::env::temp_dir().join(format!("whatshaven-store-test-{}-{n}", std::process::id()));
+        std::env::temp_dir().join(format!("whatsheaven-store-test-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir.join(name)
 }

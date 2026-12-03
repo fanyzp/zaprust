@@ -18,20 +18,24 @@
 use core::model::{Chat, ChatKind};
 
 pub(crate) mod business;
+mod disappearing;
 pub(crate) mod dock;
-mod gallery;
+pub(crate) mod gallery;
+pub(crate) mod media_hub;
+pub(crate) mod members;
+mod members_panel;
 mod my_profile;
 mod panel;
 
 pub use my_profile::{
-    draw_my_profile_panel, my_profile_sync_photo, paint_my_avatar_disc, AccountProfile,
-    MyProfileMode, MyProfileState, SavePhase,
+    draw_my_profile_body, my_profile_sync_photo, paint_my_avatar_disc, AccountProfile,
+    MyProfileIntents, MyProfileMode, MyProfileRows, MyProfileState, SavePhase,
 };
 
 /// Which profile layout a chat gets. The signed-in user's own
 /// profile is not a variant here: it has no chat to classify, and
 /// its editor is a separate panel with its own state and intents
-/// ([`draw_my_profile_panel`]).
+/// ([`draw_my_profile_body`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProfileKind {
     /// A one-to-one contact.
@@ -78,7 +82,7 @@ pub(crate) struct ProfileIntents {
     /// An AI suggestion chip was clicked: put this text in the
     /// composer draft.
     pub suggestion: Option<String>,
-    /// An audio/video action was clicked: WhatsHaven has no calls
+    /// An audio/video action was clicked: WhatsHeaven has no calls
     /// surface yet, so the shell answers with a notice.
     pub start_call: bool,
     /// The export action cell was clicked (user variant, when the
@@ -90,6 +94,32 @@ pub(crate) struct ProfileIntents {
     /// A disappearing-messages duration was picked (user and
     /// group variants): seconds, `0` for off.
     pub ephemeral_pick: Option<u32>,
+    /// The Encryption row was clicked: swap the dock body to
+    /// the verify-security-code panel.
+    pub open_verify: bool,
+    /// The Starred messages row was clicked: open the starred
+    /// panel.
+    pub open_starred: bool,
+    /// The favorites row was clicked: flip the chat's favorite
+    /// state through the same path the chat-list menu uses.
+    pub toggle_favorite: bool,
+    /// The Chat lock row was clicked: flip the chat's lock
+    /// state through the lock entry point (which runs the
+    /// create-code prompt first when no code exists).
+    pub toggle_lock: bool,
+    /// The mute toggle row was flipped (business contact
+    /// variant): the shell routes it through the same
+    /// apply_chat_action path as every other mute control.
+    pub toggle_mute: bool,
+    /// The Clear chat row was clicked: park the clear
+    /// confirmation for this chat.
+    pub clear_chat: bool,
+    /// The Delete chat row was clicked (contact variant):
+    /// park the delete confirmation for this chat.
+    pub delete_chat: bool,
+    /// The Exit group row was clicked (group variant): park
+    /// the leave confirmation for this chat.
+    pub exit_group: bool,
 }
 
 /// What one member kebab menu asked for. The menu only records

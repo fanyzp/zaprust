@@ -98,7 +98,7 @@ pub(crate) fn compose(settings: NotifySettings, req: &NotifyRequest) -> (String,
     if req.locked {
         // A locked chat notifies without identifying itself:
         // the app name and the plain body, nothing else.
-        return ("WhatsHaven".to_owned(), "New message".to_owned());
+        return ("WhatsHeaven".to_owned(), "New message".to_owned());
     }
     let summary = match (&req.sender, req.kind) {
         (Some(sender), ChatKind::Group) => format!("{sender} in {}", req.title),
@@ -175,7 +175,7 @@ pub(crate) fn plan_popups(
     if !tail.is_empty() {
         let messages: usize = tail.iter().map(|(_, count)| count).sum();
         popups.push((
-            "WhatsHaven".to_owned(),
+            "WhatsHeaven".to_owned(),
             format!("{messages} new messages in {} chats", tail.len()),
         ));
     }
@@ -191,7 +191,7 @@ fn popup_for(settings: NotifySettings, rep: &NotifyRequest, count: usize) -> (St
     if count == 1 {
         compose(settings, rep)
     } else if rep.locked {
-        ("WhatsHaven".to_owned(), format!("{count} new messages"))
+        ("WhatsHeaven".to_owned(), format!("{count} new messages"))
     } else {
         (rep.title.clone(), format!("{count} new messages"))
     }
@@ -234,11 +234,11 @@ pub(crate) fn fire_os_notification(summary: String, body: String, sound: bool) {
 fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool)> {
     let (tx, rx) = std::sync::mpsc::sync_channel::<(String, String, bool)>(16);
     std::thread::Builder::new()
-        .name("whatshaven-notify".to_owned())
+        .name("whatsheaven-notify".to_owned())
         .spawn(move || {
             while let Ok((summary, body, sound)) = rx.recv() {
                 let mut n = notify_rust::Notification::new();
-                n.appname("WhatsHaven").summary(&summary).body(&body);
+                n.appname("WhatsHeaven").summary(&summary).body(&body);
                 if sound {
                     n.sound_name("message-new-instant");
                 }
@@ -257,26 +257,26 @@ impl App {
     /// the egui context so focus can suppress popups for the
     /// chat on screen.
     pub(crate) fn drain_os_notifications(&mut self, ctx: &egui::Context) {
-        if self.pending_notifications.is_empty() {
+        if self.session.pending_notifications.is_empty() {
             return;
         }
         let settings = NotifySettings {
-            messages: self.notify_messages,
-            groups: self.notify_groups,
-            sound: self.notify_sound,
-            preview: self.notify_preview,
+            messages: self.settings.notify_messages,
+            groups: self.settings.notify_groups,
+            sound: self.settings.notify_sound,
+            preview: self.settings.notify_preview,
         };
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
-        let looking_at = focused.then_some(self.selected_chat);
-        let queued: Vec<NotifyRequest> = std::mem::take(&mut self.pending_notifications);
+        let looking_at = focused.then_some(self.chatlist.selected_chat);
+        let queued: Vec<NotifyRequest> = std::mem::take(&mut self.session.pending_notifications);
         let popups = plan_popups(settings, &queued, looking_at);
-        if self.app_locked_now {
+        if self.session.app_locked_now {
             // While the app is locked, no popup identifies its
             // chat: the whole drain folds into one generic
             // popup, whatever the preview toggle says.
             if !popups.is_empty() {
                 fire_os_notification(
-                    "WhatsHaven".to_owned(),
+                    "WhatsHeaven".to_owned(),
                     "New message".to_owned(),
                     settings.sound,
                 );
@@ -361,12 +361,12 @@ mod tests {
         // Preview on, a sender named, a body present: none of
         // it may reach the popup.
         let (summary, body) = compose(settings(), &r);
-        assert_eq!(summary, "WhatsHaven");
+        assert_eq!(summary, "WhatsHeaven");
         assert_eq!(body, "New message");
         let popups = plan_popups(settings(), &[r.clone(), r], None);
         assert_eq!(
             popups,
-            vec![("WhatsHaven".to_owned(), "2 new messages".to_owned())],
+            vec![("WhatsHeaven".to_owned(), "2 new messages".to_owned())],
             "even the coalesced count popup hides the chat's title"
         );
     }

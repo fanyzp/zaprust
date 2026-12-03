@@ -8,7 +8,7 @@ screenshots/local/
 .env*
 !.env.example
 # Runtime artefacts (normally outside the repo, under the app data dir)
-/.whatshaven/
+/.whatsheaven/
 *.db
 secrets.json
 crashes/

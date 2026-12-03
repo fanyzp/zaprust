@@ -13,7 +13,7 @@ impl App {
         let root = crate::extras::feature_state_dir().join("stickers");
         let _ = stickers::ensure_default_pack(&root);
         if let Ok(packs) = stickers::list_packs(&root) {
-            self.picker.sticker_packs = packs;
+            self.conversation.picker.sticker_packs = packs;
         }
     }
 
@@ -21,21 +21,21 @@ impl App {
         // Motion: the picker fades/rises in when it opens and
         // plays the same run back, shorter, when it closes.
         let now = ctx.input(|i| i.time);
-        if self.picker.open && !self.anim.picker_was_open {
-            self.anim.picker = Some(self.fresh_anim(crate::motion::dur::SLIDE, ctx));
-            self.anim.picker_closing = false;
+        if self.conversation.picker.open && !self.shell.anim.picker_was_open {
+            self.shell.anim.picker = Some(self.fresh_anim(crate::motion::dur::SLIDE, ctx));
+            self.shell.anim.picker_closing = false;
             // A fresh opening re-reads the archive's sticker
             // scan: stickers received since the last opening
             // join the synced sections' resolution table.
-            self.picker.synced_sticker_refs = None;
+            self.conversation.picker.synced_sticker_refs = None;
             // The local pack list is re-read here, once per
             // opening (and after a pack changes), not on
             // every frame the picker is drawn.
             self.refresh_sticker_packs();
         }
-        if !self.picker.open && self.anim.picker_was_open {
-            self.anim.picker = Some(self.fresh_anim(crate::motion::dur::EXIT, ctx));
-            self.anim.picker_closing = true;
+        if !self.conversation.picker.open && self.shell.anim.picker_was_open {
+            self.shell.anim.picker = Some(self.fresh_anim(crate::motion::dur::EXIT, ctx));
+            self.shell.anim.picker_closing = true;
         }
         // Switching to the stickers tab re-reads the packs
         // too: it is the user's next look at the list, so a
@@ -43,26 +43,26 @@ impl App {
         // changed outside the app) recovers there instead
         // of waiting for a reopen, still without any
         // per-frame disk work.
-        if self.picker.open
-            && self.picker.tab == "stickers"
-            && self.anim.picker_tab_was != "stickers"
+        if self.conversation.picker.open
+            && self.conversation.picker.tab == "stickers"
+            && self.shell.anim.picker_tab_was != "stickers"
         {
             self.refresh_sticker_packs();
         }
-        self.anim.picker_tab_was = self.picker.tab.clone();
-        self.anim.picker_was_open = self.picker.open;
-        if !self.picker.open && !self.anim.picker_closing {
+        self.shell.anim.picker_tab_was = self.conversation.picker.tab.clone();
+        self.shell.anim.picker_was_open = self.conversation.picker.open;
+        if !self.conversation.picker.open && !self.shell.anim.picker_closing {
             return;
         }
-        let run_p = crate::motion::Anim::drive(&mut self.anim.picker, ctx, now);
-        if self.anim.picker_closing && self.anim.picker.is_none() {
-            self.anim.picker_closing = false;
+        let run_p = crate::motion::Anim::drive(&mut self.shell.anim.picker, ctx, now);
+        if self.shell.anim.picker_closing && self.shell.anim.picker.is_none() {
+            self.shell.anim.picker_closing = false;
             return;
         }
         // Visual openness: the entrance run drives it 0 to 1,
         // the exit run drives it 1 back to 0.
-        let picker_p = if self.anim.picker_closing { 1.0 - run_p } else { run_p };
-        let picker_slide = if self.motion.slides() {
+        let picker_p = if self.shell.anim.picker_closing { 1.0 - run_p } else { run_p };
+        let picker_slide = if self.settings.motion.slides() {
             (1.0 - picker_p) * crate::motion::PICKER_RISE_PX
         } else {
             0.0
@@ -73,7 +73,7 @@ impl App {
         // listing walks every pack directory on disk,
         // which made the whole picker feel sticky.
         let screen = ctx.content_rect();
-        let t = self.tokens;
+        let t = self.shell.tokens;
         // Fake-frost underlay behind the panel: the panel's outer
         // size is its 340 px content plus the popup frame's
         // margins, and the underlay rect pads it a little on every
@@ -100,13 +100,13 @@ impl App {
             ))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                show_popup(self.popup_frame(), self.tokens, ui, |ui| {
+                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                     if picker_p < 0.999 {
                         ui.set_opacity(picker_p);
                     }
                     ui.set_width(340.0);
                     ui.set_height(340.0);
-                    match self.picker.tab.as_str() {
+                    match self.conversation.picker.tab.as_str() {
                         "stickers" => self.picker_stickers_tab(ui),
                         _ => self.picker_emoji_tab(ui, t),
                     }
@@ -114,7 +114,7 @@ impl App {
                     // bottom, so the panel's chrome stays put
                     // as the user switches tabs.
                     crate::widgets::soft_separator(ui, t);
-                    let active = self.picker.tab.clone();
+                    let active = self.conversation.picker.tab.clone();
                     self.picker_tab_row(ui, t, &active);
                 });
             });
@@ -130,11 +130,11 @@ impl App {
             if crate::widgets::chip(ui, &crate::i18n::t("emoji.tab"), active == "emoji", t)
                 .clicked()
             {
-                self.picker.tab = "emoji".to_owned();
+                self.conversation.picker.tab = "emoji".to_owned();
             }
             for tab in Self::picker_tabs() {
                 if crate::widgets::chip(ui, &tab.label, active == tab.tab_id, t).clicked() {
-                    self.picker.tab = tab.tab_id.clone();
+                    self.conversation.picker.tab = tab.tab_id.clone();
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -148,7 +148,7 @@ impl App {
                 )
                 .clicked()
                 {
-                    self.picker.open = false;
+                    self.conversation.picker.open = false;
                 }
             });
         });
@@ -172,14 +172,15 @@ impl App {
             t,
             egui::Id::unique("emoji_search"),
             &crate::i18n::t("emoji.search_hint"),
-            &mut self.picker.emoji_search,
+            &mut self.conversation.picker.emoji_search,
         );
         if search.changed() {
-            self.picker.emoji_search = self.picker.emoji_search.to_lowercase();
+            self.conversation.picker.emoji_search =
+                self.conversation.picker.emoji_search.to_lowercase();
         }
         ui.add_space(SP_1);
-        let query = self.picker.emoji_search.trim().to_owned();
-        let recents = self.picker.emoji_recents.clone();
+        let query = self.conversation.picker.emoji_search.trim().to_owned();
+        let recents = self.conversation.picker.emoji_recents.clone();
         crate::widgets::show_scroll_area(ui, "emoji_grid", egui::ScrollArea::vertical(), |ui| {
             let mut used: Option<String> = None;
             if query.is_empty() && !recents.is_empty() {
@@ -212,8 +213,8 @@ impl App {
                 ui.add_space(SP_1_5);
             }
             if let Some(emoji) = used {
-                emoji::note_used(&mut self.picker.emoji_recents, &emoji);
-                self.composer.draft.push_str(&emoji);
+                emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
+                self.conversation.composer.draft.push_str(&emoji);
             }
         });
     }
@@ -229,16 +230,17 @@ impl App {
     fn synced_sticker_sections(&mut self, ui: &mut egui::Ui) {
         // Resolve the archive scan once per picker opening
         // (draw_picker clears the cache as the picker opens).
-        if self.picker.synced_sticker_refs.is_none() {
+        if self.conversation.picker.synced_sticker_refs.is_none() {
             let rows = self
+                .session
                 .live
                 .as_ref()
                 .and_then(|s| s.store.as_ref())
                 .and_then(|store| store.sticker_refs_by_filehash().ok())
                 .unwrap_or_default();
-            self.picker.synced_sticker_refs = Some(rows);
+            self.conversation.picker.synced_sticker_refs = Some(rows);
         }
-        let scan = self.picker.synced_sticker_refs.clone().unwrap_or_default();
+        let scan = self.conversation.picker.synced_sticker_refs.clone().unwrap_or_default();
         // Both sections follow the scan's newest-first order:
         // favorites by their newest archived occurrence, and
         // recents as the scan minus the occurrences the
@@ -249,13 +251,13 @@ impl App {
         let favorites: Vec<String> = scan
             .iter()
             .map(|(hash, _, _)| hash.clone())
-            .filter(|hash| self.synced_sticker_favorites.contains(hash))
+            .filter(|hash| self.session.synced_sticker_favorites.contains(hash))
             .collect();
         let recents: Vec<String> = scan
             .iter()
             .filter(|(hash, _, ts)| {
                 !crate::live::recent_sticker_suppressed(
-                    &self.synced_recent_sticker_removals,
+                    &self.session.synced_recent_sticker_removals,
                     hash,
                     *ts,
                 )
@@ -293,25 +295,26 @@ impl App {
         hashes: &[String],
         scan: &[(String, backend::StickerRef, i64)],
     ) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let to_fetch = synced_sticker_fetch_plan(
             hashes,
             scan,
             |hash| {
-                self.picker.synced_sticker_textures.get(hash).is_none()
-                    && !self.picker.synced_sticker_bytes.contains_key(hash)
-                    && !self.picker.synced_sticker_fetching.contains(hash)
-                    && !self.picker.synced_sticker_failed.contains(hash)
+                self.conversation.picker.synced_sticker_textures.get(hash).is_none()
+                    && !self.conversation.picker.synced_sticker_bytes.contains_key(hash)
+                    && !self.conversation.picker.synced_sticker_fetching.contains(hash)
+                    && !self.conversation.picker.synced_sticker_failed.contains(hash)
             },
-            self.picker.synced_sticker_fetching.len(),
+            self.conversation.picker.synced_sticker_fetching.len(),
         );
         let mut to_send: Option<Vec<u8>> = None;
         ui.horizontal_wrapped(|ui| {
             for hash in hashes {
-                if self.picker.synced_sticker_failed.contains(hash) {
+                if self.conversation.picker.synced_sticker_failed.contains(hash) {
                     continue;
                 }
-                let texture_id = self.picker.synced_sticker_textures.get(hash).map(|h| h.id());
+                let texture_id =
+                    self.conversation.picker.synced_sticker_textures.get(hash).map(|h| h.id());
                 let clicked = match texture_id {
                     Some(id) => tile_add(ui, t, |ui| {
                         ui.add(egui::Button::image(egui::load::SizedTexture::new(
@@ -341,7 +344,7 @@ impl App {
                     // A click sends only when the bytes are
                     // already in; a tile still fetching has
                     // nothing to send yet.
-                    if let Some(bytes) = self.picker.synced_sticker_bytes.get(hash) {
+                    if let Some(bytes) = self.conversation.picker.synced_sticker_bytes.get(hash) {
                         to_send = Some(bytes.clone());
                     }
                 }
@@ -352,7 +355,7 @@ impl App {
                 filehash: filehash.clone(),
                 sticker_ref,
             }) {
-                self.picker.synced_sticker_fetching.insert(filehash);
+                self.conversation.picker.synced_sticker_fetching.insert(filehash);
             }
         }
         if let Some(bytes) = to_send {
@@ -361,9 +364,9 @@ impl App {
     }
 
     fn picker_stickers_tab(&mut self, ui: &mut egui::Ui) {
-        let t = self.tokens;
+        let t = self.shell.tokens;
         let root = crate::extras::feature_state_dir().join("stickers");
-        let packs = self.picker.sticker_packs.clone();
+        let packs = self.conversation.picker.sticker_packs.clone();
         // The synced sections sit above the local packs,
         // separate from them: favorites and recents are the
         // account's stickers, the packs below are this
@@ -378,7 +381,7 @@ impl App {
             "stickers_grid",
             egui::ScrollArea::vertical(),
             |ui| {
-                if self.live_mode {
+                if self.session.live_mode {
                     self.synced_sticker_sections(ui);
                 }
                 if packs.is_empty() {
@@ -397,11 +400,15 @@ impl App {
                                 .file_stem()
                                 .map(|s| s.to_string_lossy().into_owned())
                                 .unwrap_or_default();
-                            let texture_id =
-                                self.picker.sticker_textures.get(sticker).map(|h| h.id());
+                            let texture_id = self
+                                .conversation
+                                .picker
+                                .sticker_textures
+                                .get(sticker)
+                                .map(|h| h.id());
                             if texture_id.is_none()
-                                && !self.picker.sticker_pending.contains(sticker)
-                                && !self.picker.sticker_failures.still_failed(sticker)
+                                && !self.conversation.picker.sticker_pending.contains(sticker)
+                                && !self.conversation.picker.sticker_failures.still_failed(sticker)
                             {
                                 missing.push(sticker.clone());
                             }
@@ -421,7 +428,11 @@ impl App {
                                     // preview pulses, a failed one rests
                                     // static), and it still sends on
                                     // click, as before.
-                                    let failed = self.picker.sticker_failures.still_failed(sticker);
+                                    let failed = self
+                                        .conversation
+                                        .picker
+                                        .sticker_failures
+                                        .still_failed(sticker);
                                     let (rect, resp) = ui.allocate_exact_size(
                                         Vec2::new(52.0, 52.0),
                                         egui::Sense::click(),
@@ -476,10 +487,11 @@ impl App {
                             // Deleting a pack removes files with no
                             // undo: it confirms through the shared modal
                             // (section 24), which also speaks the result.
-                            self.ui_confirm = Some(crate::state::UiConfirm::DeleteStickerPack {
-                                dir: pack.dir.clone(),
-                                name: pack.name.clone(),
-                            });
+                            self.shell.ui_confirm =
+                                Some(crate::state::UiConfirm::DeleteStickerPack {
+                                    dir: pack.dir.clone(),
+                                    name: pack.name.clone(),
+                                });
                         }
                     });
                 }
@@ -490,19 +502,25 @@ impl App {
                         .color(rgb(t.text_secondary)),
                 );
                 ui.horizontal(|ui| {
-                    crate::widgets::text_field(ui, t, &mut self.picker.sticker_new_pack, "", 220.0);
+                    crate::widgets::text_field(
+                        ui,
+                        t,
+                        &mut self.conversation.picker.sticker_new_pack,
+                        "",
+                        220.0,
+                    );
                     if crate::widgets::button(ui, t, "New pack", crate::widgets::Btn::Secondary)
                         .clicked()
-                        && !self.picker.sticker_new_pack.trim().is_empty()
+                        && !self.conversation.picker.sticker_new_pack.trim().is_empty()
                     {
-                        let name = self.picker.sticker_new_pack.clone();
+                        let name = self.conversation.picker.sticker_new_pack.clone();
                         match stickers::create_pack(&root, &name) {
                             Ok(_) => {
-                                self.picker.sticker_new_pack.clear();
+                                self.conversation.picker.sticker_new_pack.clear();
                                 self.refresh_sticker_packs();
                             }
                             Err(e) => {
-                                self.notice = Some(Notice::error(e));
+                                self.shell.notice = Some(Notice::error(e));
                                 // A create that failed partway can
                                 // leave the pack directory behind;
                                 // the cache re-reads so the row
@@ -518,7 +536,13 @@ impl App {
                         .color(rgb(t.text_secondary)),
                 );
                 ui.horizontal(|ui| {
-                    crate::widgets::text_field(ui, t, &mut self.picker.sticker_new_text, "", 220.0);
+                    crate::widgets::text_field(
+                        ui,
+                        t,
+                        &mut self.conversation.picker.sticker_new_text,
+                        "",
+                        220.0,
+                    );
                     if crate::widgets::button(
                         ui,
                         t,
@@ -528,23 +552,24 @@ impl App {
                     .clicked()
                     {
                         if let Some(first) = packs.first() {
-                            let text = self.picker.sticker_new_text.clone();
+                            let text = self.conversation.picker.sticker_new_text.clone();
                             match stickers::add_text_sticker(&first.dir, &text) {
                                 Ok(_) => {
-                                    self.picker.sticker_new_text.clear();
+                                    self.conversation.picker.sticker_new_text.clear();
                                     self.refresh_sticker_packs();
                                 }
-                                Err(e) => self.notice = Some(Notice::error(e)),
+                                Err(e) => self.shell.notice = Some(Notice::error(e)),
                             }
                         } else {
-                            self.notice = Some(Notice::info("Create a pack first.".to_owned()));
+                            self.shell.notice =
+                                Some(Notice::info("Create a pack first.".to_owned()));
                         }
                     }
                 });
                 ui.label(
                     RichText::new(crate::i18n::t("pickers.text_stickers_first_pack"))
                         .size(10.0)
-                        .color(rgb(self.tokens.text_faint)),
+                        .color(rgb(self.shell.tokens.text_faint)),
                 );
                 missing
             },
@@ -565,9 +590,9 @@ impl App {
         &mut self,
         ctx: &egui::Context,
     ) -> std::collections::HashMap<u64, egui::TextureId> {
-        let current = self.selected_chat;
+        let current = self.chatlist.selected_chat;
         let chats: Vec<core::model::Chat> =
-            self.chats.iter().filter(|c| c.id != current).cloned().collect();
+            self.chatlist.chats.iter().filter(|c| c.id != current).cloned().collect();
         let mut photos = std::collections::HashMap::new();
         for chat in &chats {
             if let Some(tex) = self.chat_avatar_photo(ctx, chat) {
@@ -578,31 +603,30 @@ impl App {
     }
 
     /// The forward target picker: a small popup listing the other
-    /// chats; one tap forwards the message exactly once (there is
-    /// no multi-target fan-out, by design).
+    /// chats; one tap forwards the message exactly once.
     pub(crate) fn draw_forward_picker(&mut self, ctx: &egui::Context) {
-        let t = self.tokens;
-        if let Some(id) = self.forward_from {
+        let t = self.shell.tokens;
+        if let Some(id) = self.conversation.forward_from {
             ctx.data_mut(|d| d.insert_temp(egui::Id::unique("forward_snap"), id));
         }
         let Some(fwd_p) = crate::anim::popup_phase(
             ctx,
             "forward_picker",
-            self.forward_from.is_some(),
-            self.motion,
+            self.conversation.forward_from.is_some(),
+            self.settings.motion,
         ) else {
             return;
         };
-        let exiting = self.forward_from.is_none();
+        let exiting = self.conversation.forward_from.is_none();
         let Some(msg_id) = ctx.data(|d| d.get_temp::<u64>(egui::Id::unique("forward_snap"))) else {
             return;
         };
-        let current = self.selected_chat;
+        let current = self.conversation.forward_source_chat.unwrap_or(self.chatlist.selected_chat);
         let photos = self.forward_photos(ctx);
         // Each target carries its display title (the self
-        // chat's "(You)" form) for the row text, and its
-        // resolved photo when the funnel has one.
+        // chat's "(You)" form) and its resolved photo.
         let targets: Vec<(u64, String, u8, bool, Option<egui::TextureId>)> = self
+            .chatlist
             .chats
             .iter()
             .filter(|c| c.id != current)
@@ -626,7 +650,7 @@ impl App {
                 if fwd_p < 0.999 {
                     ui.set_opacity(fwd_p);
                 }
-                show_popup(self.popup_frame(), self.tokens, ui, |ui| {
+                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                     ui.set_width(260.0);
                     ui.add_enabled_ui(!exiting, |ui| {
                         ui.label(
@@ -643,11 +667,8 @@ impl App {
                                 for (id, display_title, seed, group, photo) in &targets {
                                     // One row, one click target:
                                     // the avatar slot is part of
-                                    // the row itself, painted in
-                                    // the resting state at the
-                                    // same size and position it
-                                    // has on hover, and covered by
-                                    // the row's wash and click.
+                                    // the row itself, covered by
+                                    // its wash and click.
                                     let row = crate::widgets::list_row(
                                         ui,
                                         t,
@@ -667,9 +688,7 @@ impl App {
                                     // the chat list paints for
                                     // this chat (the silhouette
                                     // in the identity's tint pair,
-                                    // the group tile for groups),
-                                    // at the radius the 26 px slot
-                                    // actually holds.
+                                    // the group tile for groups).
                                     if let Some(tex) = photo {
                                         crate::widgets::paint_photo_avatar(
                                             ui.painter(),
@@ -739,11 +758,16 @@ impl App {
             fwd_p,
         );
         if let Some(target) = chosen {
-            self.do_forward(msg_id, target);
+            if current == self.chatlist.selected_chat {
+                self.do_forward(msg_id, target);
+            } else {
+                self.do_forward_from(msg_id, target, current);
+            }
             close = true;
         }
         if close {
-            self.forward_from = None;
+            self.conversation.forward_from = None;
+            self.conversation.forward_source_chat = None;
         }
     }
 
@@ -753,30 +777,31 @@ impl App {
     /// backend; the echo bubble is replaced by the backend's
     /// own upsert when it lands.
     pub(crate) fn send_sticker(&mut self, ctx: &egui::Context, path: &std::path::Path, name: &str) {
-        if !self.live_mode {
+        if !self.session.live_mode {
             self.send_demo_sticker(path, name);
             return;
         }
-        let Some(jid) = self.live_jid(self.selected_chat) else {
-            self.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
+        let Some(jid) = self.live_jid(self.chatlist.selected_chat) else {
+            self.shell.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
             return;
         };
         let bytes = match std::fs::read(path) {
             Ok(b) => b,
             Err(e) => {
-                self.notice = Some(Notice::error(format!("Could not read the sticker file: {e}")));
+                self.shell.notice =
+                    Some(Notice::error(format!("Could not read the sticker file: {e}")));
                 return;
             }
         };
         let webp = match sticker_webp(&bytes) {
             Ok(w) => w,
             Err(e) => {
-                self.notice = Some(Notice::error(format!("Sticker: {e}")));
+                self.shell.notice = Some(Notice::error(format!("Sticker: {e}")));
                 return;
             }
         };
         self.send_sticker_webp(ctx, jid, webp);
-        self.picker.open = false;
+        self.conversation.picker.open = false;
     }
 
     /// Sends one sticker whose WebP bytes are already in hand:
@@ -784,12 +809,12 @@ impl App {
     /// by reference, so there is no pack file to read or
     /// convert. Live only; the caller checks the mode.
     pub(crate) fn send_sticker_bytes(&mut self, ctx: &egui::Context, webp: Vec<u8>) {
-        let Some(jid) = self.live_jid(self.selected_chat) else {
-            self.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
+        let Some(jid) = self.live_jid(self.chatlist.selected_chat) else {
+            self.shell.notice = Some(Notice::info(crate::i18n::t("attach.open_live_first")));
             return;
         };
         self.send_sticker_webp(ctx, jid, webp);
-        self.picker.open = false;
+        self.conversation.picker.open = false;
     }
 
     /// The live sticker send's shared tail: the WebP goes out
@@ -812,10 +837,14 @@ impl App {
             gif_playback: false,
             seconds: 0,
             view_once: false,
-            ephemeral_secs: self.ephemeral_secs_of(self.selected_chat),
+            ephemeral_secs: self.ephemeral_secs_of(self.chatlist.selected_chat),
         });
-        let echo_id =
-            self.echo_live_media(self.selected_chat, MessageKind::Sticker, "Sticker", &proto_id);
+        let echo_id = self.echo_live_media(
+            self.chatlist.selected_chat,
+            MessageKind::Sticker,
+            "Sticker",
+            &proto_id,
+        );
         if !dispatched {
             self.fail_chat_sending_echo(&jid, &proto_id);
         }
@@ -832,21 +861,21 @@ impl App {
     /// bubble's id when the picker has one, so the bubble
     /// paints the sticker it sent.
     fn send_demo_sticker(&mut self, path: &std::path::Path, name: &str) {
-        self.sent_counter += 1;
-        let id = 900 + self.sent_counter;
+        self.conversation.sent_counter += 1;
+        let id = 900 + self.conversation.sent_counter;
         let msg =
             Message { kind: MessageKind::Sticker, ..Message::mine(id, String::new(), "19:36") };
-        self.conversation.push(msg.clone());
-        let chat_id = self.selected_chat;
-        if let Some(chat) = self.chats.iter_mut().find(|c| c.id == chat_id) {
+        self.conversation.conversation.push(msg.clone());
+        let chat_id = self.chatlist.selected_chat;
+        if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
             chat.messages.push(msg);
             chat.preview = format!("Sticker: {name}");
         }
-        if let Some(tex) = self.picker.sticker_textures.get(path) {
+        if let Some(tex) = self.conversation.picker.sticker_textures.get(path) {
             let tex = tex.clone();
             self.media.textures.insert(id, tex);
         }
-        self.picker.open = false;
+        self.conversation.picker.open = false;
     }
 
     /// Pushes the local echo for a live media send into the live
@@ -863,7 +892,7 @@ impl App {
         body: &str,
         proto_id: &str,
     ) -> u64 {
-        self.sent_counter += 1;
+        self.conversation.sent_counter += 1;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
@@ -873,9 +902,9 @@ impl App {
         let expires_at =
             if timer > 0 { u64::try_from(now + i64::from(timer)).unwrap_or(0) } else { 0 };
         let jid = self.live_jid(chat_id);
-        let echo_id = jid
-            .as_ref()
-            .map_or(9_000_000 + self.sent_counter, |j| crate::live::message_id(j, proto_id));
+        let echo_id = jid.as_ref().map_or(9_000_000 + self.conversation.sent_counter, |j| {
+            crate::live::message_id(j, proto_id)
+        });
         let echo = Message {
             kind: kind.clone(),
             delivery: Some(core::model::Delivery::Sending),
@@ -883,10 +912,10 @@ impl App {
             ..Message::mine(echo_id, body.to_owned(), "…")
         };
         if jid.is_some() {
-            self.protocol_ids.insert(echo_id, proto_id.to_owned());
+            self.session.protocol_ids.insert(echo_id, proto_id.to_owned());
         }
         self.push_local_message(chat_id, now, echo);
-        if let Some(session) = &mut self.live {
+        if let Some(session) = &mut self.session.live {
             if let (Some(store), Some(jid)) = (&session.store, &jid) {
                 let mut archived = backend::LiveMessage::text(
                     proto_id.to_owned(),
@@ -912,7 +941,7 @@ impl App {
                 let _ = store.upsert_message(&archived, 0);
             }
         }
-        if self.selected_chat == chat_id {
+        if self.chatlist.selected_chat == chat_id {
             self.sync_conversation();
         }
         echo_id
@@ -1118,11 +1147,11 @@ mod tests {
         // machine's data dir; the test owns the state from
         // here and wants the plain demo roster.
         let mut app = App::new(Args::for_test(), ctx);
-        app.live = None;
-        app.live_mode = false;
-        app.motion = crate::motion::MotionSetting::Off;
-        app.chats = core::model::demo_chats();
-        app.selected_chat = 1;
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.settings.motion = crate::motion::MotionSetting::Off;
+        app.chatlist.chats = core::model::demo_chats();
+        app.chatlist.selected_chat = 1;
         app
     }
 
@@ -1249,10 +1278,10 @@ mod tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
-        let before = app.conversation.len();
+        let before = app.conversation.conversation.len();
         app.send_sticker(&ctx, std::path::Path::new("star.png"), "Star");
-        assert_eq!(app.conversation.len(), before + 1);
-        let sent = app.conversation.last().expect("the sticker is filed");
+        assert_eq!(app.conversation.conversation.len(), before + 1);
+        let sent = app.conversation.conversation.last().expect("the sticker is filed");
         assert!(matches!(sent.kind, MessageKind::Sticker), "got {:?}", sent.kind);
     }
 
@@ -1269,13 +1298,13 @@ mod tests {
         let dir = stickers::create_pack(&root, &name).expect("the probe pack is created");
         app.refresh_sticker_packs();
         assert!(
-            app.picker.sticker_packs.iter().any(|p| p.name == name),
+            app.conversation.picker.sticker_packs.iter().any(|p| p.name == name),
             "a refresh lists the pack that exists on disk"
         );
         stickers::delete_pack(&dir).expect("the probe pack is removed");
         app.refresh_sticker_packs();
         assert!(
-            !app.picker.sticker_packs.iter().any(|p| p.name == name),
+            !app.conversation.picker.sticker_packs.iter().any(|p| p.name == name),
             "a refresh after the delete no longer lists it"
         );
     }
@@ -1307,6 +1336,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = picker_app(&ctx);
         let dexter = app
+            .chatlist
             .chats
             .iter()
             .find(|c| c.title == "Dexter Morgan")
@@ -1315,7 +1345,7 @@ mod tests {
         let portrait = app
             .chat_avatar_photo(&ctx, &dexter)
             .expect("control: the funnel resolves the portrait the chat list paints");
-        app.forward_from = Some(9001);
+        app.conversation.forward_from = Some(9001);
         // The first frame only sizes the popup area; the rows
         // are readable on the second.
         let _ = run_picker(&mut app, &ctx, 0.0);
@@ -1342,8 +1372,8 @@ mod tests {
         let mut session = staged_session();
         session.jids.insert(3, group_jid.to_owned());
         session.jids.insert(5, channel_jid.to_owned());
-        app.live = Some(session);
-        app.live_mode = true;
+        app.session.live = Some(session);
+        app.session.live_mode = true;
         let group_tex = ctx.load_texture(
             "fwd-test-group",
             egui::ColorImage::new([4, 4], vec![egui::Color32::from_rgb(200, 40, 40); 16]),
@@ -1358,8 +1388,8 @@ mod tests {
         );
         let channel_photo = channel_tex.id();
         app.media.live_avatar_textures.insert(channel_jid.to_owned(), channel_tex);
-        let group = app.chats.iter().find(|c| c.id == 3).expect("demo group").clone();
-        let channel = app.chats.iter().find(|c| c.id == 5).expect("demo channel").clone();
+        let group = app.chatlist.chats.iter().find(|c| c.id == 3).expect("demo group").clone();
+        let channel = app.chatlist.chats.iter().find(|c| c.id == 5).expect("demo channel").clone();
         assert_eq!(
             app.chat_avatar_photo(&ctx, &group),
             Some(group_photo),
@@ -1370,7 +1400,7 @@ mod tests {
             Some(channel_photo),
             "control: the funnel resolves the channel's own picture"
         );
-        app.forward_from = Some(9001);
+        app.conversation.forward_from = Some(9001);
         let _ = run_picker(&mut app, &ctx, 0.0);
         let painted = run_picker(&mut app, &ctx, 0.05);
         assert!(paints_texture(&painted, group_photo), "the group row wears its own picture");
@@ -1388,13 +1418,13 @@ mod tests {
         // A DM with no portrait anywhere joins the roster as
         // the no-photo control.
         let mut no_photo =
-            app.chats.iter().find(|c| c.title == "David Kim").expect("demo DM").clone();
+            app.chatlist.chats.iter().find(|c| c.title == "David Kim").expect("demo DM").clone();
         no_photo.id = 990;
         no_photo.title = "Zed Noportrait".to_owned();
-        app.chats.push(no_photo);
+        app.chatlist.chats.push(no_photo);
         let photos = app.forward_photos(&ctx);
-        let selected = app.selected_chat;
-        let chats: Vec<core::model::Chat> = app.chats.clone();
+        let selected = app.chatlist.selected_chat;
+        let chats: Vec<core::model::Chat> = app.chatlist.chats.clone();
         for chat in chats.iter().filter(|c| c.id != selected) {
             assert_eq!(
                 photos.get(&chat.id).copied(),
@@ -1409,6 +1439,6 @@ mod tests {
             chats.iter().find(|c| c.kind == core::model::ChatKind::Group).expect("demo group");
         assert!(!photos.contains_key(&group.id), "demo groups have no photo to resolve");
         assert!(!photos.contains_key(&990), "nothing is invented for a photo-less DM");
-        assert!(!photos.contains_key(&app.selected_chat), "the open chat is not a target");
+        assert!(!photos.contains_key(&app.chatlist.selected_chat), "the open chat is not a target");
     }
 }

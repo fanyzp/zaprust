@@ -1,0 +1,6 @@
+# Clippy thresholds. RATCHET RULE: these numbers may only ever
+# decrease (owner directive, see scripts/module-fences.conf).
+# Step 0 values equal the measured maxima of the tree on
+# clippy 1.93.1; each split step lowers them to the new maximum.
+too-many-lines-threshold = 1596
+cognitive-complexity-threshold = 278

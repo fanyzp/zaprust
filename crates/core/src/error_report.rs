@@ -96,7 +96,7 @@ impl ErrorReport {
     #[must_use]
     pub fn to_text(&self) -> String {
         format!(
-            "WhatsHaven error report\n\
+            "WhatsHeaven error report\n\
              Error: {message}\n\
              Details: {source}\n\
              Where: {context}\n\
@@ -311,7 +311,7 @@ mod tests {
     fn issue_url_round_trips_to_the_intended_title_and_body() {
         let report = sample();
         let url = report.issue_url();
-        assert!(url.starts_with("https://github.com/t3z4/whatshaven/issues/new?"), "{url}");
+        assert!(url.starts_with("https://github.com/t3z4/whatsheaven/issues/new?"), "{url}");
         assert!(!url.contains(' '), "no raw spaces in a URL: {url}");
         assert_eq!(percent_decode(query_param(&url, "title")), report.issue_title());
         assert_eq!(percent_decode(query_param(&url, "body")), report.to_text());
@@ -333,6 +333,6 @@ mod tests {
         assert!(url.len() <= 7_500, "url is {} chars", url.len());
         let body = percent_decode(query_param(&url, "body"));
         assert!(body.contains("[Truncated:"), "body must say it was truncated: {body}");
-        assert!(body.starts_with("WhatsHaven error report"), "{body}");
+        assert!(body.starts_with("WhatsHeaven error report"), "{body}");
     }
 }

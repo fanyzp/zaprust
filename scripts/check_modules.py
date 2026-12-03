@@ -289,6 +289,35 @@ def locale_problems():
     return problems
 
 
+def resolved_package_name(key, entry, manifest_dir):
+    """The package name Cargo resolves for one dependency entry.
+
+    The local key is only the name the dependency is imported
+    under: a `package = "X"` rename makes Cargo resolve X, and
+    a path dependency resolves to the package name declared
+    by the target crate's own manifest. A dependency fence
+    must judge that resolved name, not the key.
+    """
+    m = re.search(r'package\s*=\s*"([^"]+)"', entry)
+    if m:
+        return m.group(1)
+    m = re.search(r'path\s*=\s*"([^"]+)"', entry)
+    if m:
+        target = manifest_dir / m.group(1) / "Cargo.toml"
+        if target.exists():
+            in_package = False
+            for line in target.read_text().splitlines():
+                s = line.strip()
+                if s.startswith("["):
+                    in_package = s == "[package]"
+                    continue
+                if in_package:
+                    nm = re.match(r'name\s*=\s*"([^"]+)"', s)
+                    if nm:
+                        return nm.group(1)
+    return key
+
+
 def run_checks():
     conf = load_conf()
     manifest = load_manifest()
@@ -405,12 +434,16 @@ def run_checks():
                 in_deps = False
             if in_deps:
                 m = re.match(r"([A-Za-z_0-9-]+)\s*=", s)
-                if m and m.group(1) not in allowed:
-                    problems.append(
-                        f"UI-KIT DEPENDENCY {m.group(1)}: not in the "
-                        "allowlist in module-fences.conf; ui-kit may only "
-                        "use core, egui, and listed support crates"
+                if m:
+                    name = resolved_package_name(
+                        m.group(1), s, uikit_manifest.parent
                     )
+                    if name not in allowed:
+                        problems.append(
+                            f"UI-KIT DEPENDENCY {name}: not in the "
+                            "allowlist in module-fences.conf; ui-kit may only "
+                            "use core, egui, and listed support crates"
+                        )
     return problems
 
 

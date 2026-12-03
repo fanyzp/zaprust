@@ -863,6 +863,8 @@ name = "camera"
 version = "1.0.0"
 dependencies = [
  "libc",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

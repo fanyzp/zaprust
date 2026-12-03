@@ -34,11 +34,11 @@ mod text;
 mod voice;
 
 use media::{
-    audio_sub_line, carousel_block_h, carousel_card_h, doc_card_h, doc_dl_rect, doc_dl_w,
-    doc_sub_line, paint_opened_receipt, paint_tile_badge, paint_view_once_row,
-    paint_view_once_special_row, photo_tile_h, sticker_dims, view_once_special_size,
-    CAROUSEL_CARDS_PER_ROW, CAROUSEL_MAX_BUTTONS_PER_CARD, CAROUSEL_MAX_CARDS, DOC_CARD_PAD_X,
-    DOC_CARD_PAD_Y, DOC_DISC, DOC_DL, DOC_GAP, DOC_ROW_H, DOC_THUMB_H, VIEW_ONCE_THUMB,
+    carousel_block_h, carousel_card_h, doc_card_h, doc_dl_rect, doc_dl_w, paint_opened_receipt,
+    paint_tile_badge, paint_view_once_row, paint_view_once_special_row, photo_tile_h, sticker_dims,
+    view_once_special_size, CAROUSEL_CARDS_PER_ROW, CAROUSEL_MAX_BUTTONS_PER_CARD,
+    CAROUSEL_MAX_CARDS, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_DISC, DOC_DL, DOC_GAP, DOC_ROW_H,
+    DOC_THUMB_H, VIEW_ONCE_THUMB,
 };
 use poll::poll_option_row_h;
 use system::{
@@ -170,6 +170,7 @@ pub(super) struct BubbleFrame<'a> {
     secondary: Color32,
     mention_color: Color32,
     body_text: &'a str,
+    derived: media::DerivedLabels,
     quote: Option<QuoteLayout>,
     embed: Option<EmbedLayout>,
     sender_h: f32,
@@ -763,7 +764,8 @@ pub(crate) fn message_bubble(
     let body_text: &str = &body_display;
     let failed = msg.delivery == Some(Delivery::Failed);
     let meta_text = meta_display_text(failed, msg.edited, &msg.time);
-    let meta_w = measure_text(ui, &meta_text, small_font.clone())
+    let derived = media::derived_labels(ui, msg, &media, &meta_text, small_font.clone());
+    let meta_w = derived.meta_text_w
         + if msg.starred { 15.0 } else { 0.0 }
         + meta_glyph_reserve(sending, ticks);
 
@@ -784,6 +786,7 @@ pub(crate) fn message_bubble(
         secondary,
         mention_color,
         body_text,
+        derived,
         quote,
         embed,
         sender_h,
@@ -808,10 +811,8 @@ pub(crate) fn message_bubble(
     } else {
         content_w = content_w.max(meta_w + 6.0);
     }
-    // The 84 px floor yields to the cap: in a pane narrower
-    // than the floor (a starved split, a mid-resize frame) the
-    // cap is the honest width, and demanding the floor made
-    // clamp panic on min > max and crashed the app.
+    // The 84 px floor yields to the cap: demanding the floor
+    // in a narrower pane made clamp panic on min > max.
     let bubble_w = (content_w + pad_x * 2.0).clamp(84.0_f32.min(max_bubble), max_bubble);
     let inner_w = bubble_w - pad_x * 2.0;
 

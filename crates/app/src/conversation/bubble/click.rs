@@ -284,8 +284,6 @@ pub(super) fn click_action(
         }
         MessageKind::Event {
             ref description,
-            start_time,
-            end_time,
             ref location,
             ref join_link,
             scheduled_call,
@@ -304,8 +302,8 @@ pub(super) fn click_action(
                 let content_x = rect.left() + pad_x;
                 let desc_h = event_desc_h(ui, description, inner_w, text_color);
                 let show_guests = event_show_guests(extra_guests, my_rsvp, canceled);
-                let when = crate::live::fmt_event_when(start_time, end_time);
-                let when_h = event_row_h(ui, &when, inner_w - 20.0, text_color);
+                let when = frame.derived.event_when.as_deref().unwrap_or("");
+                let when_h = event_row_h(ui, when, inner_w - 20.0, text_color);
                 let mut y = content_top + body_galley.size().y + 6.0 + when_h;
                 if !location.is_empty() {
                     y += 2.0 + event_row_h(ui, location, inner_w - 20.0, text_color);

@@ -27,7 +27,7 @@ pub(super) fn paint_cards(
     let layout = frame.layout;
     let mut chip_action: Option<BubbleAction> = None;
     match &msg.kind {
-        MessageKind::Document { name, size_bytes, page_count } => {
+        MessageKind::Document { name, .. } => {
             // The document card: one inner card inside the
             // bubble, the document's own preview banner at
             // the card's top when it embedded one, then the
@@ -78,7 +78,7 @@ pub(super) fn paint_cards(
             painter.galley(Pos2::new(col_x, row_y + 5.0), name_g.clone(), text_color);
             let size_g = layout_text(
                 ui,
-                &doc_sub_line(*size_bytes, *page_count, media.view_once, media.view_once_opened),
+                frame.derived.doc_sub.as_deref().unwrap_or(""),
                 FontId::proportional(12.0),
                 secondary,
                 col_w,
@@ -158,7 +158,7 @@ pub(super) fn paint_cards(
                 );
             }
         }
-        MessageKind::Audio { secs, name, size_bytes } => {
+        MessageKind::Audio { name, .. } => {
             // The audio file card: the document card's
             // grammar with a speaker disc and duration +
             // size under the format name, inside the same
@@ -192,7 +192,7 @@ pub(super) fn paint_cards(
             painter.galley(Pos2::new(col_x, row_y + 5.0), name_g.clone(), text_color);
             let size_g = layout_text(
                 ui,
-                &audio_sub_line(*secs, *size_bytes),
+                frame.derived.audio_sub.as_deref().unwrap_or(""),
                 FontId::proportional(12.0),
                 secondary,
                 col_w,
@@ -294,9 +294,9 @@ pub(super) fn paint_cards(
                 );
                 let label_h = g.size().y;
                 painter.galley(Pos2::new(x + 21.0, oy), g, text_color);
-                let vt = format!("{votes}");
-                let vw = measure_text(ui, &vt, FontId::proportional(12.0));
-                let g = layout_text(ui, &vt, FontId::proportional(12.0), secondary, 40.0);
+                let vt = frame.derived.poll_vote_texts.get(opt_idx).map_or("", String::as_str);
+                let vw = measure_text(ui, vt, FontId::proportional(12.0));
+                let g = layout_text(ui, vt, FontId::proportional(12.0), secondary, 40.0);
                 painter.galley(Pos2::new(x + inner_w - vw, oy + 1.0), g, secondary);
                 // The bar rides under the label's last line,
                 // however many lines the label wrapped to:
@@ -316,8 +316,6 @@ pub(super) fn paint_cards(
         MessageKind::Event {
             name,
             description,
-            start_time,
-            end_time,
             location,
             join_link,
             scheduled_call,
@@ -327,6 +325,7 @@ pub(super) fn paint_cards(
             going,
             maybe,
             not_going,
+            ..
         } => {
             // Event card: name, when, where, description,
             // join link, tallies, then the RSVP row (my
@@ -348,10 +347,10 @@ pub(super) fn paint_cards(
                 secondary,
                 bubble_color,
             );
-            let when = crate::live::fmt_event_when(*start_time, *end_time);
+            let when = frame.derived.event_when.as_deref().unwrap_or("");
             let g = layout_text(
                 ui,
-                &when,
+                when,
                 FontId::proportional(INNER_BODY_SIZE),
                 secondary,
                 inner_w - 20.0,
@@ -523,7 +522,7 @@ pub(super) fn paint_cards(
                 }
             }
         }
-        MessageKind::Location { name, latitude, longitude } => {
+        MessageKind::Location { name, .. } => {
             // Location card: the payload's own map snapshot
             // above the pin row when it carried one, then
             // pin + name + coordinates. Clicking the card
@@ -563,8 +562,8 @@ pub(super) fn paint_cards(
             let g = layout_text(ui, title, body_font.clone(), text_color, inner_w - 34.0);
             let title_h = g.size().y;
             painter.galley(Pos2::new(x + 34.0, row_y + 2.0), g, text_color);
-            let coords = format!("{latitude:.5}, {longitude:.5}");
-            let g = layout_text(ui, &coords, FontId::proportional(12.0), secondary, inner_w - 34.0);
+            let coords = frame.derived.location_coords.as_deref().unwrap_or("");
+            let g = layout_text(ui, coords, FontId::proportional(12.0), secondary, inner_w - 34.0);
             painter.galley(Pos2::new(x + 34.0, row_y + 2.0 + title_h), g, secondary);
         }
         MessageKind::Contact { name, phone } => {
@@ -584,7 +583,7 @@ pub(super) fn paint_cards(
             let g = layout_text(ui, phone, FontId::proportional(12.0), secondary, inner_w - 40.0);
             painter.galley(Pos2::new(x + 36.0, y + 2.0 + name_h), g, secondary);
         }
-        MessageKind::Order { item_count, total_amount_1000, currency, status, .. } => {
+        MessageKind::Order { .. } => {
             // The order card, mirroring the contact card's
             // anatomy: a disc with the receipt glyph, the
             // title, and the summary line under it. The
@@ -608,9 +607,8 @@ pub(super) fn paint_cards(
                 inner_w - 40.0,
             );
             painter.galley(Pos2::new(x + 36.0, y + 2.0), g, text_color);
-            let summary = order_summary_line(*item_count, *total_amount_1000, currency, status);
-            let g =
-                layout_text(ui, &summary, FontId::proportional(12.0), secondary, inner_w - 40.0);
+            let summary = frame.derived.order_summary.as_deref().unwrap_or("");
+            let g = layout_text(ui, summary, FontId::proportional(12.0), secondary, inner_w - 40.0);
             painter.galley(Pos2::new(x + 36.0, y + 22.0), g, secondary);
         }
         _ => {}

@@ -102,9 +102,13 @@ impl App {
             })
             .unwrap_or_default();
         // The conversation's media items in stream order: the
-        // viewer's navigation set. A view-once item that was
-        // already opened (and so collapsed to its receipt) is not
-        // part of it; the item currently open always is, because
+        // viewer's navigation set. No view-once item but the
+        // current one is part of it: an already-opened one has
+        // collapsed to its receipt, and an unopened one's
+        // thumbnail must not be shown here (the bubble withholds
+        // it until the item is opened from the stream, and the
+        // filmstrip below paints whatever this set carries).
+        // The item currently open always is part of it, because
         // its single view is spent only when this viewing ends.
         let media_ids: Vec<u64> = self
             .conversation
@@ -114,9 +118,7 @@ impl App {
                 matches!(
                     m.kind,
                     core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
-                ) && !(m.is_view_once()
-                    && m.id != id
-                    && self.media.opened_view_once.contains(&m.id))
+                ) && !(m.is_view_once() && m.id != id)
             })
             .map(|m| m.id)
             .collect();

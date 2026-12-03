@@ -110,3 +110,46 @@ fn scrub_skips_an_unreadable_row_and_still_scrubs_the_rest() {
     assert!(good_body.is_empty(), "the readable view-once caption was scrubbed");
 }
 
+/// Two people whose numbers share one masked form: a
+/// rename for one of them must not rewrite the other's
+/// chat preview just because the preview text matches.
+/// The preview match is scoped by sender identity.
+#[test]
+fn rename_sender_does_not_rewrite_a_preview_sharing_the_mask() {
+    let store = Store::open_in_memory().unwrap();
+    // Both numbers mask to "+628 ••• 2222".
+    let a = "62811112222@s.whatsapp.net";
+    let b = "62899992222@s.whatsapp.net";
+    let shared_mask = "+628 ••• 2222";
+    for (chat_jid, sender_jid) in
+        [("120363430176830541@g.us", a), ("120363430176830542@g.us", b)]
+    {
+        let mut chat = titled_chat(chat_jid, "Group");
+        chat.preview_sender = Some(shared_mask.to_owned());
+        store.upsert_chat(&chat).unwrap();
+        let mut msg = LiveMessage::text(
+            "m1",
+            chat_jid,
+            Some(shared_mask.to_owned()),
+            "halo",
+            1_700_000_100,
+            false,
+        );
+        msg.sender_jid = Some(sender_jid.to_owned());
+        store.upsert_message(&msg, 0).unwrap();
+    }
+    store.rename_sender(a, "Andi Wijaya").unwrap();
+    let chats = store.chats().unwrap();
+    let preview =
+        |jid: &str| chats.iter().find(|c| c.jid == jid).unwrap().preview_sender.clone();
+    assert_eq!(
+        preview("120363430176830541@g.us").as_deref(),
+        Some("Andi Wijaya"),
+        "the renamed sender's own preview heals"
+    );
+    assert_eq!(
+        preview("120363430176830542@g.us").as_deref(),
+        Some(shared_mask),
+        "the other person's preview keeps the shared mask"
+    );
+}

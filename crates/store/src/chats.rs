@@ -214,6 +214,53 @@ impl Store {
         if name.trim().is_empty() || is_unresolved_title(name) {
             return Ok(None);
         }
+        // The preview update runs BEFORE the message update
+        // below: its identity scope matches the chat's preview
+        // label against the sender labels the messages still
+        // carry, and the message update rewrites exactly those
+        // labels, so after it the match could no longer tell
+        // whose preview this is.
+        // The preview may carry the sender's raw user part
+        // (archives written before the masked fallback), the
+        // masked form, the formatted number, or the
+        // server-masked form of the number; all are the same
+        // unresolved placeholder. The server form is matched
+        // by its exact candidates for this sender, never by
+        // shape alone; exact text is still not identity (see
+        // the scoping below).
+        let bare_user = sender_jid.split('@').next().unwrap_or(sender_jid);
+        let bare_user = bare_user.split(':').next().unwrap_or(bare_user);
+        let formatted = format!("+{bare_user}");
+        let raw = sender_jid.split('@').next().unwrap_or(sender_jid);
+        let masked = masked_identifier(sender_jid);
+        // The candidate match alone is not enough: the masked
+        // forms are lossy, so two people can share one, and a
+        // table-wide text match would rewrite the other
+        // person's previews. The match is therefore scoped by
+        // identity: the chat is this sender's own direct chat,
+        // or the chat actually holds a message from this sender
+        // carrying exactly this preview label. A shared mask in
+        // a chat this sender never wrote in (or wrote in under
+        // a different label) is not theirs to rename.
+        let mut preview_sql = String::from(
+        "UPDATE chats SET preview_sender = ?2 WHERE (preview_sender = ?1 OR preview_sender = ?3 OR preview_sender = ?4",
+    );
+        let mut preview_params: Vec<&str> = vec![raw, name, &masked, &formatted];
+        let user = sender_jid.split('@').next().unwrap_or(sender_jid);
+        let user = user.split(':').next().unwrap_or(user);
+        let candidates = server_masked_candidates(user);
+        for (i, candidate) in candidates.iter().enumerate() {
+            preview_sql.push_str(&format!(" OR preview_sender = ?{}", i + 5));
+            preview_params.push(candidate.as_str());
+        }
+        let scope_idx = candidates.len() + 5;
+        preview_sql.push_str(&format!(
+            ") AND (jid = ?{scope_idx} OR EXISTS (SELECT 1 FROM messages \
+             WHERE messages.chat_jid = chats.jid AND messages.sender_jid = ?{scope_idx} \
+             AND messages.sender = chats.preview_sender))"
+        ));
+        preview_params.push(sender_jid);
+        conn.execute(&preview_sql, rusqlite::params_from_iter(preview_params.iter()))?;
         // The sender_jid column is generated from the payload
         // and indexed (schema v15): this match is an index
         // lookup, where the json_extract form it replaces
@@ -223,9 +270,6 @@ impl Store {
         // mapping-learned broadcast writes it) must still give
         // way to a real name, and an exact full number can only
         // ever be this sender.
-        let bare_user = sender_jid.split('@').next().unwrap_or(sender_jid);
-        let bare_user = bare_user.split(':').next().unwrap_or(bare_user);
-        let formatted = format!("+{bare_user}");
         let changed = conn.execute(
             "UPDATE messages SET sender = ?2
              WHERE sender_jid = ?1
@@ -238,28 +282,6 @@ impl Store {
                       OR sender LIKE '%●%' OR sender LIKE '%∗%')))",
             params![sender_jid, name, formatted],
         )?;
-        // The preview may carry the sender's raw user part
-        // (archives written before the masked fallback), the
-        // masked form, the formatted number, or the
-        // server-masked form of the number; all are the same
-        // unresolved placeholder. The server form is matched
-        // by its exact candidates for this sender, never by
-        // shape alone, so one person's mask cannot be confused
-        // with another's.
-        let raw = sender_jid.split('@').next().unwrap_or(sender_jid);
-        let masked = masked_identifier(sender_jid);
-        let mut preview_sql = String::from(
-        "UPDATE chats SET preview_sender = ?2 WHERE preview_sender = ?1 OR preview_sender = ?3 OR preview_sender = ?4",
-    );
-        let mut preview_params: Vec<&str> = vec![raw, name, &masked, &formatted];
-        let user = sender_jid.split('@').next().unwrap_or(sender_jid);
-        let user = user.split(':').next().unwrap_or(user);
-        let candidates = server_masked_candidates(user);
-        for (i, candidate) in candidates.iter().enumerate() {
-            preview_sql.push_str(&format!(" OR preview_sender = ?{}", i + 5));
-            preview_params.push(candidate.as_str());
-        }
-        conn.execute(&preview_sql, rusqlite::params_from_iter(preview_params.iter()))?;
         Ok(Some(changed))
     }
 

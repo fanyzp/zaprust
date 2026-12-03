@@ -2778,6 +2778,9 @@ mod tests {
         assert_eq!(group.preview_sender.as_deref(), Some("Bima Prasetyo"));
     }
 
+    /// Two people whose numbers share one masked form: a
+    /// rename for one of them must not rewrite the other's
+    /// chat preview just because the preview text matches.
     /// The batch rename lands exactly what the same renames
     /// applied one by one land, refused pairs included, and
     /// reports the same total.

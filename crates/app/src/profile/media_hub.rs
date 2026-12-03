@@ -528,6 +528,34 @@ fn empty_illustration(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     })
 }
 
+/// The search field's rect inside the hub header. On wide
+/// panels it keeps its place beside the title block (the
+/// fixed 300pt offset); on narrow panels that offset would
+/// eat the whole field, so the field instead starts at the
+/// title block's own left edge and spans the header (the
+/// search state replaces the title block, as in the native
+/// hub). The right edge always leaves room for Cancel.
+fn search_field_rect(header_rect: Rect, panel_w: f32) -> Rect {
+    let left = if panel_w >= 640.0 {
+        header_rect.left() + 300.0
+    } else {
+        header_rect.left() + 20.0
+    };
+    Rect::from_min_max(
+        Pos2::new(left, header_rect.top() + 14.0),
+        Pos2::new(header_rect.right() - 84.0, header_rect.bottom() - 14.0),
+    )
+}
+
+/// The search field's inner rect, where the text edit
+/// lives: the horizontal inset is clamped to the field's
+/// own width, so the usable text width never goes negative
+/// on a narrow field.
+fn search_field_inner(field_rect: Rect) -> Rect {
+    let inset_x = (field_rect.width() / 2.0).min(38.0).max(0.0);
+    field_rect.shrink2(Vec2::new(inset_x, 6.0))
+}
+
 /// A plain text button in the hub header ("Cancel" in the
 /// search and selection states).
 fn header_text_button(ui: &mut egui::Ui, t: Tokens, label: &str) -> bool {
@@ -653,10 +681,7 @@ impl App {
                 );
                 if searching {
                     // The full-width rounded search field.
-                    let field_rect = Rect::from_min_max(
-                        Pos2::new(header_rect.left() + 300.0, header_rect.top() + 14.0),
-                        Pos2::new(header_rect.right() - 84.0, header_rect.bottom() - 14.0),
-                    );
+                    let field_rect = search_field_rect(header_rect, panel_w);
                     painter.rect_filled(field_rect, CornerRadius::same(18), rgb(t.bg_search));
                     painter.rect_stroke(
                         field_rect,
@@ -674,8 +699,7 @@ impl App {
                     );
                     {
                         let mut field_ui = ui.new_child(
-                            egui::UiBuilder::new()
-                                .max_rect(field_rect.shrink2(Vec2::new(38.0, 6.0))),
+                            egui::UiBuilder::new().max_rect(search_field_inner(field_rect)),
                         );
                         let edit = egui::TextEdit::singleline(&mut self.panels.media_hub.query)
                             .hint_text(crate::i18n::t("profile.hub_search_hint"))

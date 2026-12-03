@@ -236,6 +236,28 @@ fn hub_link_click_reports_the_pair_only_when_selecting() {
 }
 
 #[test]
+fn hub_search_field_stays_usable_on_narrow_panels() {
+    use eframe::egui::{Pos2, Rect};
+    // Panel widths at and below the old breaking point: a
+    // fixed 300pt left offset left a zero-width field (and a
+    // negative usable text width) on a 384pt panel.
+    for panel_w in [320.0, 384.0, 480.0, 704.0, 1180.0] {
+        let header = Rect::from_min_max(Pos2::ZERO, Pos2::new(panel_w, 64.0));
+        let field = super::search_field_rect(header, panel_w);
+        assert!(field.width() > 100.0, "panel {panel_w}: field width {}", field.width());
+        let inner = super::search_field_inner(field);
+        assert!(
+            inner.width() > 0.0,
+            "panel {panel_w}: usable text width {} must stay positive",
+            inner.width()
+        );
+    }
+    // Wide panels keep the field beside the title block.
+    let header = Rect::from_min_max(Pos2::ZERO, Pos2::new(1180.0, 64.0));
+    assert_eq!(super::search_field_rect(header, 1180.0).left(), 300.0);
+}
+
+#[test]
 fn hub_star_selection_applies_the_majority_rule() {
     let mut app = demo_app();
     // Star state read back through the hub's own resolver,

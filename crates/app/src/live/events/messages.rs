@@ -973,6 +973,10 @@ pub(super) fn try_apply(
             // is a roster change; deleting one it
             // never held changes nothing.
             let was_present = app.chatlist.chats.iter().any(|c| c.id == chat_id);
+            // The chat's in-flight downloads are untracked
+            // with it, so a landing that arrives afterwards
+            // reads as the deleted chat's (see landing).
+            landing::untrack_downloads_for_chat(app, chat_id);
             app.apply_chat_deleted(chat_id, &chat_jid);
             // The removal shifted every row after the deleted
             // chat: rebuild the position map from the list as
@@ -1087,10 +1091,13 @@ pub(super) fn try_apply(
             app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::MediaSaved { chat_jid, message_id: pid, path } => {
-            // The download is done: its chip stops spinning.
             let mid = message_id(&chat_jid, &pid);
+            // The sweep reads the in-flight set, so it asks
+            // before the entry below is removed.
+            let deleted = landing::sweep_if_chat_deleted(app, &chat_jid, &pid, mid);
+            // The download is done: its chip stops spinning.
             app.media.downloads.remove(&mid);
-            if !landing::sweep_if_chat_deleted(app, &chat_jid, &pid) {
+            if !deleted {
                 landing::settle_media_saved(app, mid, path);
             }
         }
@@ -1331,7 +1338,7 @@ pub(super) fn try_apply(
             // A regular video's bytes are on disk in the
             // video cache; the path is what the player opens.
             let mid = message_id(&chat_jid, &pid);
-            if !landing::sweep_if_chat_deleted(app, &chat_jid, &pid) {
+            if !landing::sweep_if_chat_deleted(app, &chat_jid, &pid, mid) {
                 landing::settle_video_ready(app, mid, path);
             }
         }

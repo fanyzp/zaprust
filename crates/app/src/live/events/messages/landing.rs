@@ -18,6 +18,42 @@ fn chat_still_exists(app: &App, chat_id: u64) -> bool {
             .is_some_and(|s| s.jids.contains_key(&chat_id) || s.messages.contains_key(&chat_id))
 }
 
+/// Whether any rail still tracks this landing's fetch as
+/// in flight: the shared download set, the video fetch
+/// state, or a ZIP gather waiting on the message. Deleting
+/// a chat untracks its downloads (see
+/// [`untrack_downloads_for_chat`]) and forgets its messages,
+/// which drops their fetch entries, so a landing still
+/// tracked by a rail the app issued cannot be told apart
+/// from one for a chat the mirror simply does not hold (an
+/// archive only chat, or one whose upsert has not landed
+/// yet); it settles the pre-existing way.
+fn landing_still_tracked(app: &App, mid: u64) -> bool {
+    app.media.downloads.contains(&mid)
+        || app.media.video_fetch.get(&mid) == Some(&crate::state::PhotoFetchState::Loading)
+        || app.session.zip_gather.as_ref().is_some_and(|g| g.waiting == Some(mid))
+}
+
+/// Drops the in-flight download entries of every message
+/// the mirror holds for a chat, run when the chat is
+/// deleted. The entries are the landing sweep's evidence
+/// that a download is still a live request; a deleted
+/// chat's downloads are not, so their landings must read
+/// as untracked and take the sweep below instead of
+/// settling with a Saved notice for a chat that is gone.
+pub(super) fn untrack_downloads_for_chat(app: &mut App, chat_id: u64) {
+    let mids: Vec<u64> = app
+        .session
+        .live
+        .as_ref()
+        .and_then(|s| s.messages.get(&chat_id))
+        .map(|msgs| msgs.iter().map(|(_, m)| m.id).collect())
+        .unwrap_or_default();
+    for mid in mids {
+        app.media.downloads.remove(&mid);
+    }
+}
+
 /// Re-runs the deletion's per-message file removal when a
 /// fetch lands for a chat that no longer exists, and
 /// reports whether it did. A video fetch or a media
@@ -28,9 +64,11 @@ fn chat_still_exists(app: &App, chat_id: u64) -> bool {
 /// eviction happened to reach it. The landing handlers call
 /// this first; a true answer means nothing else settles for
 /// the event (no Saved notice, no export item, no playable
-/// file).
-pub(super) fn sweep_if_chat_deleted(app: &App, chat_jid: &str, message_id: &str) -> bool {
-    if chat_still_exists(app, jid_id(chat_jid)) {
+/// file). Absence from the roster alone does not prove a
+/// deletion, so a landing still tracked as in flight (see
+/// [`landing_still_tracked`]) settles as usual.
+pub(super) fn sweep_if_chat_deleted(app: &App, chat_jid: &str, message_id: &str, mid: u64) -> bool {
+    if chat_still_exists(app, jid_id(chat_jid)) || landing_still_tracked(app, mid) {
         return false;
     }
     backend::remove_download_for_message(&backend::data_dir(), chat_jid, message_id);

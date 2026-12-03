@@ -36,21 +36,25 @@ pub(crate) fn env_override(slot: &str, overrides: &BTreeMap<String, String>) -> 
 
 /// Loads the slot map from the current keyring service,
 /// falling back to the pre-rename service when the current
-/// one holds nothing: keys saved before the rename live
-/// under the old service name and must not be hidden by an
-/// upgrade. A legacy read that fails (a locked keyring) does
-/// not mask the successful empty current read, so its error
-/// is dropped, not propagated.
+/// one has never been written: keys saved before the rename
+/// live under the old service name and must not be hidden
+/// by an upgrade. A current service whose index exists but
+/// is empty is authoritative (the user removed the last
+/// key after migrating); only an absent index counts as
+/// unmigrated. A legacy read that fails is propagated, not
+/// dropped: reporting the store as empty would let a later
+/// save make the current service non-empty, after which
+/// the legacy keys would never be consulted again.
 #[cfg(feature = "keyring-store")]
 pub(crate) fn load_all_with_fallback(
     current: &dyn crate::credentials::SlotStore,
     legacy: &dyn crate::credentials::SlotStore,
 ) -> Result<BTreeMap<String, Vec<String>>, CredentialError> {
     let loaded = crate::credentials::load_all_slots(current)?;
-    if !loaded.is_empty() {
+    if !loaded.is_empty() || current.read_slot("__slots__")?.is_some() {
         return Ok(loaded);
     }
-    Ok(crate::credentials::load_all_slots(legacy).unwrap_or_default())
+    crate::credentials::load_all_slots(legacy)
 }
 
 #[cfg(test)]
@@ -119,6 +123,47 @@ mod tests {
         current.seed("example_api_key", &["current-secret"]);
         let loaded = load_all_with_fallback(&current, &legacy).expect("load");
         assert_eq!(loaded.get("example_api_key"), Some(&vec!["current-secret".to_string()]));
+    }
+
+    /// A legacy service whose reads fail: the fallback must
+    /// surface the failure instead of reporting an empty
+    /// store.
+    #[cfg(feature = "keyring-store")]
+    struct FailingSlotStore;
+
+    #[cfg(feature = "keyring-store")]
+    impl crate::credentials::SlotStore for FailingSlotStore {
+        fn read_slot(&self, _slot: &str) -> Result<Option<Vec<String>>, CredentialError> {
+            Err(CredentialError::Corrupt("keyring locked".to_owned()))
+        }
+
+        fn write_slot(&self, _slot: &str, _keys: &[String]) -> Result<(), CredentialError> {
+            Ok(())
+        }
+
+        fn delete_slot(&self, _slot: &str) -> Result<(), CredentialError> {
+            Ok(())
+        }
+    }
+
+    #[cfg(feature = "keyring-store")]
+    #[test]
+    fn an_empty_current_index_is_authoritative_and_legacy_errors_propagate() {
+        // The current service holds an explicitly empty
+        // index (the last migrated key was removed): the
+        // legacy key must not come back.
+        let current = FakeSlotStore::default();
+        current.seed("__slots__", &[]);
+        let legacy = FakeSlotStore::default();
+        legacy.seed("__slots__", &["example_api_key"]);
+        legacy.seed("example_api_key", &["legacy-secret"]);
+        let loaded = load_all_with_fallback(&current, &legacy).expect("load");
+        assert!(loaded.is_empty(), "a removed key stays removed, got {loaded:?}");
+        // No current index at all and a legacy read that
+        // fails: the error surfaces instead of an empty map.
+        let current = FakeSlotStore::default();
+        let err = load_all_with_fallback(&current, &FailingSlotStore).unwrap_err();
+        assert!(matches!(err, CredentialError::Corrupt(_)), "got {err:?}");
     }
 
     #[test]

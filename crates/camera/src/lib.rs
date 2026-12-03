@@ -844,9 +844,7 @@ impl Camera {
         })
     }
 
-    /// Tears down a failed open attempt: clears the shared
-    /// reader slot (the cycle note is on Shared), then shuts
-    /// the source down.
+    /// Tears down a failed open attempt (the cycle note is on Shared).
     fn shutdown_attempt(
         shared: &Shared,
         source: &windows::Win32::Media::MediaFoundation::IMFMediaSource,
@@ -862,8 +860,7 @@ impl Camera {
     }
 
     /// Waits up to the startup budget for the first frame (or a
-    /// failure) after the first ReadSample; the frame stays in
-    /// the slot for next_frame to hand out.
+    /// failure) after the first ReadSample; it stays in the slot.
     fn wait_first_frame(shared: &Shared) -> Result<(), ()> {
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         let mut slot = shared.slot.lock().map_err(|_| ())?;

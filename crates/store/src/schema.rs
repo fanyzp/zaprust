@@ -185,9 +185,10 @@ impl Store {
         let mut scrubbed_any = false;
         let tx = self.conn.unchecked_transaction()?;
         for (chat_jid, id, timestamp, body, data_text) in &rows {
-            let data: MessageData = match data_text.as_deref() {
-                Some(text) => Self::parse_message_data(text, chat_jid, id)?,
-                None => MessageData::default(),
+            // An undecodable row is skipped, never a reason
+            // to abort the scrub (see scrub_row_data).
+            let Some(data) = Self::scrub_row_data(data_text.as_deref(), chat_jid, id) else {
+                continue;
             };
             let entry = newest.entry(chat_jid.as_str()).or_insert((*timestamp, id.as_str(), false));
             if (*timestamp, id.as_str()) >= (entry.0, entry.1) {

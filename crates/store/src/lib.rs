@@ -39,6 +39,10 @@ mod schema;
 mod search;
 mod settings_kv;
 
+#[cfg(test)]
+#[path = "step3_tests.rs"]
+mod step3_tests;
+
 pub use search::SearchHit;
 
 use backend::{LiveChat, LiveChatKind, LiveMessage};
@@ -1717,43 +1721,14 @@ mod tests {
         );
     }
 
-    /// The view-once caption scrub refuses to stamp itself
-    /// done over a row it cannot read: an undecodable payload
-    /// might be a view-once row whose caption would survive.
-    #[test]
-    fn scrub_refuses_to_stamp_done_over_an_unreadable_row() {
-        let store = Store::open_in_memory().unwrap();
-        let mut msg = scripted_messages()[0].clone();
-        msg.view_once = true;
-        msg.body = "a caption that must not survive".to_owned();
-        store.upsert_message(&msg, 0).unwrap();
-        store
-            .conn
-            .execute(
-                "UPDATE messages SET data = '{broken' WHERE chat_jid = ?1 AND id = ?2",
-                params![msg.chat_jid, msg.id],
-            )
-            .unwrap();
-        store
-            .conn
-            .execute(
-                "DELETE FROM store_meta WHERE key = ?1",
-                params![super::VIEW_ONCE_CAPTIONS_SCRUBBED_KEY],
-            )
-            .unwrap();
-        let err = store.scrub_view_once_captions_once().unwrap_err();
-        assert!(matches!(err, StoreError::CorruptData { .. }), "got {err:?}");
-        let stamped: bool = store
-            .conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM store_meta WHERE key = ?1)",
-                params![super::VIEW_ONCE_CAPTIONS_SCRUBBED_KEY],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(!stamped, "the scrub did not stamp itself done");
-    }
-
+    /// A rewrite over a row whose stored payload no longer
+    /// decodes is refused, whatever kind the rewrite carries:
+    /// the row is not replayed as plain text, not overwritten,
+    /// The view-once caption scrub skips a row it cannot read
+    /// instead of aborting: one corrupt payload must not block
+    /// the archive open that runs the scrub, and the bulk read
+    /// already skips such a row, so nothing readable can leak
+    /// from it. The readable view-once rows around it are still
     fn poster_reference() -> backend::PosterRef {
         backend::PosterRef {
             direct_path: "/v/t62.7118-24/poster.enc".to_owned(),

@@ -597,9 +597,8 @@ impl Camera {
     /// YUYV output at (or near) the asked size; the source
     /// reader's advanced video processing is enabled, so cameras
     /// that natively offer only NV12 or MJPEG are converted to
-    /// YUYV by its video processor instead of being refused.
-    /// (The basic video-processing attribute documents only
-    /// YUV-to-RGB32 conversion, not NV12-to-YUY2.)
+    /// YUYV by its video processor instead of being refused
+    /// (the basic attribute documents only YUV-to-RGB32).
     ///
     /// # Errors
     /// A user-readable sentence: no capture device answered, or
@@ -860,10 +859,9 @@ impl Camera {
         }
     }
 
-    /// Waits up to the startup budget for the first frame (or a
-    /// failure) after the first ReadSample; it stays in the
-    /// slot. Per-device and short on purpose: the capture
-    /// caller allows the whole search about three seconds.
+    /// Waits for the first frame (or a failure) after the first
+    /// ReadSample, up to a short per-device budget: the caller
+    /// allows the whole device search about three seconds.
     fn wait_first_frame(shared: &Shared) -> Result<(), ()> {
         let deadline = std::time::Instant::now() + Duration::from_millis(750);
         let mut slot = shared.slot.lock().map_err(|_| ())?;

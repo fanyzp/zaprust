@@ -191,8 +191,7 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
     },
     // The row (and its search hit) exists only where a tray
     // backend exists (Linux ksni, Windows and macOS tray-icon),
-    // so the toggle can never look functional while doing
-    // nothing.
+    // so the toggle can never look functional while doing nothing.
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     SettingEntry {
         id: "notifications.tray",

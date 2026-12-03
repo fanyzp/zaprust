@@ -40,6 +40,11 @@ pub(crate) struct MediaHubState {
     /// The selected items, as (chat id, message id) pairs:
     /// a selection spans chats by construction.
     pub selected: Vec<(u64, u64)>,
+    /// Hub downloads in flight, as (chat id, message id)
+    /// pairs: message ids are only unique within a chat, so
+    /// the pair, never the bare id, decides whether a hub
+    /// download is already running.
+    pub downloads_in_flight: std::collections::HashSet<(u64, u64)>,
 }
 
 /// Panel state, partitioned out of the root `App` struct at

@@ -448,9 +448,27 @@ impl App {
             self.shell.notice = Some(Notice::info("View-once media cannot be saved.".to_owned()));
             return;
         }
-        if self.media.downloads.contains(&msg_id) {
+        // The in-flight guard is keyed by the (chat, message)
+        // pair: message ids are only unique within a chat, so
+        // a download running for one chat's message must not
+        // silently swallow a request for another chat's
+        // message that happens to share the id. Entries whose
+        // bare id has left the shared download set (the
+        // backend answered, or the session ended) are stale
+        // and fall away here.
+        self.panels
+            .media_hub
+            .downloads_in_flight
+            .retain(|&(_, id)| self.media.downloads.contains(&id));
+        if self.panels.media_hub.downloads_in_flight.contains(&(chat_id, msg_id)) {
             return;
         }
+        // The protocol id and document ref are resolved for
+        // this item's own chat: the JID comes from the pair's
+        // chat, and in a live session the message id itself
+        // is derived from that chat's JID and the protocol id
+        // (see `live::message_id`), so the bare-id lookups
+        // below can only resolve to this chat's message.
         if let (Some(jid), Some(pid)) =
             (self.live_jid(chat_id), self.session.protocol_ids.get(&msg_id).cloned())
         {
@@ -464,6 +482,7 @@ impl App {
                     .and_then(|s| s.document_refs.get(&msg_id).cloned()),
             }) {
                 self.media.downloads.insert(msg_id);
+                self.panels.media_hub.downloads_in_flight.insert((chat_id, msg_id));
                 self.shell.notice = Some(Notice::busy("Downloading…".to_owned()));
             }
         } else {

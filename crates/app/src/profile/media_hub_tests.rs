@@ -184,6 +184,45 @@ fn hub_open_from_gallery_uses_the_full_open_path() {
 }
 
 #[test]
+fn hub_download_in_flight_is_scoped_to_the_chat_and_message() {
+    let mut app = demo_app();
+    // Two chats carrying a message under the SAME id (ids
+    // are only unique within a chat), mirroring the Docs
+    // collision case above.
+    let item = app
+        .media_hub_section_items(GallerySection::Media)
+        .into_iter()
+        .find(|i| !i.msg.is_view_once())
+        .expect("demo media exists");
+    let (chat_a, shared_id, msg) = (item.chat_id, item.msg.id, item.msg.clone());
+    let other_idx = app
+        .chatlist
+        .chats
+        .iter()
+        .position(|c| c.id != chat_a && c.id != app.chatlist.selected_chat)
+        .expect("a second, non-selected chat exists");
+    let chat_b = app.chatlist.chats[other_idx].id;
+    app.chatlist.chats[other_idx].messages.push(msg);
+    // Chat A's download of the shared id is in flight.
+    app.media.downloads.insert(shared_id);
+    app.panels.media_hub.downloads_in_flight.insert((chat_a, shared_id));
+    // Chat B's request for its own message with that id must
+    // not be swallowed by chat A's download: in demo mode it
+    // reaches the outcome notice instead of returning silently.
+    app.shell.notice = None;
+    app.media_hub_download(chat_b, shared_id);
+    assert!(
+        app.shell.notice.is_some(),
+        "chat B's download request produces an outcome, not silence"
+    );
+    // Chat A's own repeat request is the one that is already
+    // in flight, so it returns without any outcome.
+    app.shell.notice = None;
+    app.media_hub_download(chat_a, shared_id);
+    assert!(app.shell.notice.is_none(), "chat A's download is already in flight");
+}
+
+#[test]
 fn hub_star_selection_applies_the_majority_rule() {
     let mut app = demo_app();
     // Star state read back through the hub's own resolver,

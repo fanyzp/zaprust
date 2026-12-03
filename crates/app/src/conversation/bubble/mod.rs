@@ -16,6 +16,8 @@ use eframe::egui::{
     self, Align, Color32, CornerRadius, FontId, Layout, Pos2, Rect, Sense, Stroke, Vec2,
 };
 
+#[cfg(test)]
+mod clamp_tests;
 mod click;
 
 pub(crate) use click::open_external_target;
@@ -606,7 +608,10 @@ pub(crate) fn message_bubble(
     // bubble's own width share is measured, so an indented run
     // never pushes the bubble past the usual cap.
     let avatar_slot = if layout.avatar_column && !mine { AVATAR_SLOT } else { 0.0 };
-    let max_bubble = ((ui.available_width() - avatar_slot) * BUBBLE_SHARE).min(MAX_BUBBLE_W);
+    // The cap is clamped at zero like the album grid's: a
+    // pane narrower than the avatar column would otherwise
+    // hand the width clamp a negative cap.
+    let max_bubble = ((ui.available_width() - avatar_slot) * BUBBLE_SHARE).clamp(0.0, MAX_BUBBLE_W);
     let inner_max = max_bubble - pad_x * 2.0;
 
     let body_font = FontId::proportional(15.0);
@@ -803,7 +808,11 @@ pub(crate) fn message_bubble(
     } else {
         content_w = content_w.max(meta_w + 6.0);
     }
-    let bubble_w = (content_w + pad_x * 2.0).clamp(84.0, max_bubble);
+    // The 84 px floor yields to the cap: in a pane narrower
+    // than the floor (a starved split, a mid-resize frame) the
+    // cap is the honest width, and demanding the floor made
+    // clamp panic on min > max and crashed the app.
+    let bubble_w = (content_w + pad_x * 2.0).clamp(84.0_f32.min(max_bubble), max_bubble);
     let inner_w = bubble_w - pad_x * 2.0;
 
     // Photo and video heights settle here, at the width the

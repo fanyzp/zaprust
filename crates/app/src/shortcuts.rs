@@ -435,7 +435,7 @@ impl App {
             return;
         }
         // The shortcuts dialog is modal: while it stands, the
-        // only key it answers is Escape, which closes it.
+        // only key it answers is Escape.
         if self.shell.shortcuts_open {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.shell.shortcuts_open = false;
@@ -463,8 +463,7 @@ impl App {
             ShortcutAction::PrevChat => self.step_chat(-1),
             ShortcutAction::CloseChat => {
                 // Escape closes the open chat only when no
-                // surface above the conversation is standing:
-                // those surfaces answer Escape themselves.
+                // surface above it is standing (they answer it).
                 if self.shell.conversation_open
                     && self.calls.active.is_none()
                     && !self.conversation.picker.open
@@ -506,12 +505,15 @@ impl App {
                 self.mark_chat_unread(id);
             }
             ShortcutAction::BlockChat => {
+                // Gated on the open conversation, like SearchChat
+                // below: a closed chat must not be blocked invisibly.
                 let id = self.chatlist.selected_chat;
-                if self
-                    .chatlist
-                    .chats
-                    .iter()
-                    .any(|c| c.id == id && c.kind == core::model::ChatKind::Dm)
+                if self.shell.conversation_open
+                    && self
+                        .chatlist
+                        .chats
+                        .iter()
+                        .any(|c| c.id == id && c.kind == core::model::ChatKind::Dm)
                 {
                     self.toggle_block_contact(id);
                 }
@@ -527,10 +529,8 @@ impl App {
                 // The search field lives on the chat list: land
                 // on the Chats screen with the list in front (in
                 // single-pane an open conversation would cover
-                // it), then ask egui to focus the field by the
-                // id the chat list draws it under. The request
-                // is made before the screens draw this frame, so
-                // the field takes focus in this same pass.
+                // it), then ask egui to focus the field by the id
+                // the chat list draws it under, in this same pass.
                 self.shell.screen = crate::state::Screen::Chats;
                 self.shell.conversation_open = false;
                 ctx.memory_mut(|m| m.request_focus(egui::Id::unique("chat_search")));
@@ -793,6 +793,75 @@ mod tests {
                 "shortcut_call_hand",
                 "shortcut_call_end"
             ]
+        );
+    }
+
+    /// Builds a plain demo-mode app for the handler tests:
+    /// the demo roster loaded, no live session behind it.
+    fn handler_app(ctx: &egui::Context) -> App {
+        crate::theme::install_fonts(ctx);
+        let mut app = App::new(crate::state::Args::parse(), ctx);
+        // App::new may have attempted a real live start against
+        // this machine's data dir; the test owns the state from
+        // here and wants the plain demo shell.
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.chatlist.chats = core::model::demo_chats();
+        app
+    }
+
+    /// Runs one frame whose only input is the Ctrl+Shift+B
+    /// block chord.
+    fn press_block_chord(app: &mut App, ctx: &egui::Context) {
+        let chord =
+            egui::Modifiers { command: true, ctrl: true, shift: true, ..Default::default() };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            events: vec![
+                egui::Event::ModifiersChanged(chord),
+                egui::Event::Key {
+                    key: egui::Key::B,
+                    physical_key: Some(egui::Key::B),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: chord,
+                },
+            ],
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.handle_shortcuts(ctx));
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn block_chord_needs_an_open_conversation() {
+        let ctx = egui::Context::default();
+        let mut app = handler_app(&ctx);
+        let dm = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.kind == core::model::ChatKind::Dm)
+            .expect("the demo roster has a DM chat")
+            .id;
+        app.chatlist.selected_chat = dm;
+        // The conversation is closed (the state Escape leaves
+        // behind): the chord must not block the contact.
+        app.shell.conversation_open = false;
+        press_block_chord(&mut app, &ctx);
+        assert!(
+            !app.session.blocked_chats.contains(&dm),
+            "no block while the conversation is closed"
+        );
+        // With the conversation open the same chord blocks.
+        app.shell.conversation_open = true;
+        press_block_chord(&mut app, &ctx);
+        assert!(
+            app.session.blocked_chats.contains(&dm),
+            "the chord blocks the open conversation's contact"
         );
     }
 }

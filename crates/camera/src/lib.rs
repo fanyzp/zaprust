@@ -472,12 +472,18 @@ impl windows::Win32::Media::MediaFoundation::IMFSourceReaderCallback_Impl for Fr
         sample: windows::core::Ref<'_, windows::Win32::Media::MediaFoundation::IMFSample>,
     ) -> windows::core::Result<()> {
         use windows::Win32::Media::MediaFoundation::{
-            MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR,
-            MF_SOURCE_READER_FIRST_VIDEO_STREAM,
+            MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
+            MF_SOURCE_READERF_ERROR, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
         };
+        // A mid-stream media type change is a failure here, not a
+        // renegotiation: the camera reports the dimensions
+        // negotiated at open for its whole life, so samples of a
+        // new size would be interpreted at the old dimensions.
+        // Failing lets the caller drop and reopen the camera.
         let failed = status.is_err()
             || stream_flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0
-            || stream_flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0;
+            || stream_flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0
+            || stream_flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0;
         if failed {
             if let Ok(mut slot) = self.shared.slot.lock() {
                 slot.failed = true;

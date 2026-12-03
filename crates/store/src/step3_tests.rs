@@ -110,6 +110,78 @@ fn scrub_skips_an_unreadable_row_and_still_scrubs_the_rest() {
     assert!(good_body.is_empty(), "the readable view-once caption was scrubbed");
 }
 
+/// A batch carrying one corrupt row still archives the
+/// valid rows around it: the corrupt row's own rewrite is
+/// refused and reported, but the batch commits the rest
+/// instead of rolling everything back.
+#[test]
+fn a_corrupt_row_does_not_roll_back_the_rest_of_a_batch() {
+    let store = Store::open_in_memory().unwrap();
+    let mut corrupt = scripted_messages()[0].clone();
+    store.upsert_message(&corrupt, 0).unwrap();
+    store
+        .conn
+        .execute(
+            "UPDATE messages SET data = 'not-json' WHERE chat_jid = ?1 AND id = ?2",
+            params![corrupt.chat_jid, corrupt.id],
+        )
+        .unwrap();
+    corrupt.body = "a rewrite that must not land".to_owned();
+    let fresh = scripted_messages()[1].clone();
+    let err = store.upsert_messages(&[(corrupt, 0), (fresh.clone(), 0)]).unwrap_err();
+    assert!(matches!(err, StoreError::CorruptData { .. }), "got {err:?}");
+    let fresh_body: Option<String> = store
+        .conn
+        .query_row(
+            "SELECT body FROM messages WHERE chat_jid = ?1 AND id = ?2",
+            params![fresh.chat_jid, fresh.id],
+            |row| row.get(0),
+        )
+        .ok();
+    assert_eq!(fresh_body.as_deref(), Some(fresh.body.as_str()), "the valid row committed");
+}
+
+/// A corrupt newest message still decides its chat's
+/// preview: the preview was derived from it, its kind is
+/// unknown, and a legacy view-once caption sitting in the
+/// preview must not survive the scrub just because the
+/// row itself cannot be decoded.
+#[test]
+fn scrub_hides_a_preview_derived_from_a_corrupt_newest_row() {
+    let store = Store::open_in_memory().unwrap();
+    let mut older = scripted_messages()[0].clone();
+    let mut chat = titled_chat(&older.chat_jid, "Chat");
+    chat.preview = "a leaked view-once caption".to_owned();
+    store.upsert_chat(&chat).unwrap();
+    store.upsert_message(&older, 0).unwrap();
+    let mut newest = scripted_messages()[1].clone();
+    newest.chat_jid.clone_from(&older.chat_jid);
+    newest.timestamp = older.timestamp + 100;
+    store.upsert_message(&newest, 0).unwrap();
+    store
+        .conn
+        .execute(
+            "UPDATE messages SET data = 'not-json' WHERE chat_jid = ?1 AND id = ?2",
+            params![newest.chat_jid, newest.id],
+        )
+        .unwrap();
+    store
+        .conn
+        .execute(
+            "DELETE FROM store_meta WHERE key = ?1",
+            params![super::VIEW_ONCE_CAPTIONS_SCRUBBED_KEY],
+        )
+        .unwrap();
+    store.scrub_view_once_captions_once().unwrap();
+    let preview: String = store
+        .conn
+        .query_row("SELECT preview FROM chats WHERE jid = ?1", params![older.chat_jid], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(preview, core::model::VIEW_ONCE_PREVIEW, "the leaked caption is hidden");
+}
+
 /// Two people whose numbers share one masked form: a
 /// rename for one of them must not rewrite the other's
 /// chat preview just because the preview text matches.

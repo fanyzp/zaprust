@@ -316,13 +316,15 @@ mod tests {
         // The fixture builds against a throwaway data home,
         // never the machine's real profile: the demo
         // constructor keeps App::new from starting a live
-        // session at all, and the XDG override points every
-        // data-dir read or write the constructor still makes
-        // (settings, crash state) at a temp directory instead
-        // of the user's own.
+        // session at all, and the backend's data-dir
+        // override points every data-dir read or write the
+        // constructor still makes (settings, crash state)
+        // at a temp directory instead of the user's own, on
+        // every platform and without mutating the process
+        // environment.
         let temp_home = std::env::temp_dir().join("whatsheaven-shell-test-home");
         let _ = std::fs::create_dir_all(&temp_home);
-        std::env::set_var("XDG_DATA_HOME", &temp_home);
+        backend::set_data_dir_override(Some(temp_home));
         let mut app = App::new(Args::for_test(), ctx);
         app.session.live = None;
         app.session.live_mode = false;

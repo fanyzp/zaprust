@@ -50,6 +50,7 @@ pub(crate) mod audio;
 pub(crate) mod callvideo;
 
 pub mod contract;
+mod data_dir;
 mod downloads;
 pub mod fake;
 
@@ -125,11 +126,10 @@ pub fn stored_session_exists(config: &BackendConfig) -> bool {
 /// (XDG on Linux, AppData on Windows, Application Support on macOS). Falls back to a `.whatsheaven` folder under the current directory if the platform reports no data dir.
 #[must_use]
 pub fn data_dir() -> PathBuf {
-    let dir = directories::ProjectDirs::from("", "", "Whatsheaven")
-        .map_or_else(|| PathBuf::from(".whatsheaven"), |d| d.data_dir().to_path_buf());
-    downloads::migrate_legacy_data_dir(&dir);
-    dir
+    data_dir::resolve()
 }
+
+pub use data_dir::set_data_dir_override;
 
 /// Normalizes a phone number as typed into the digit string
 /// the protocol addresses: formatting characters (spaces,

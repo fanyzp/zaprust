@@ -205,6 +205,8 @@ mod media_landing_tests;
 mod own_profile_proof_tests;
 #[cfg(test)]
 mod reaction_batch_tests;
+#[cfg(test)]
+mod settle_regression_tests;
 
 impl crate::state::App {
     /// Records the call on screen at a session boundary (the

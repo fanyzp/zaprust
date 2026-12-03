@@ -109,15 +109,13 @@ pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
         // Quiescent means the queue is empty AND no budgeted
         // flush is still pending: a flush that deferred on
         // its frame budget holds unapplied work (including
-        // the deferred conversation rebuild) even when every
-        // event has left the queue.
+        // the deferred conversation rebuild) even when every event has left the queue.
         if app.session.event_queue.is_empty() && !app.session.event_batch.flush_pending {
             return;
         }
         // Yield between polls: the deferred archive load
         // settles on a worker thread, and a tight spin can
-        // starve it past the iteration cap on a slow or
-        // throttled machine.
+        // starve it past the iteration cap on a slow or throttled machine.
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     panic!("the event queue did not drain");
@@ -125,10 +123,8 @@ pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
 
 /// Section 25: the ZIP gather issues one fetch at a time
 /// on the item's own rail, settles the item when the
-/// answering event lands, and hands the completed
-/// collection to the writer, whose ZIP holds the
-/// transcript, the gathered media, and a manifest that
-/// accounts for the item that failed.
+/// answering event lands, and hands the completed collection to the writer, whose ZIP holds the
+/// transcript, the gathered media, and a manifest that accounts for the item that failed.
 #[test]
 pub(super) fn zip_gather_fetches_settles_and_writes() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
@@ -174,10 +170,15 @@ pub(super) fn zip_gather_fetches_settles_and_writes() {
     drain_all(&mut app, &ctx);
     app.zip_gather_advance(1.0);
     assert!(matches!(cmd_rx.try_recv(), Ok(BackendCommand::DownloadMedia { .. })));
-    // The document's download fails as a generic error: the
-    // item settles as missing, the export still completes,
-    // and no error notice hijacks the export's own arc.
-    tx.send(BackendEvent::Error { message: "media not found".to_owned() }).unwrap();
+    // The document's download fails with the typed
+    // failure carrying its message id: the item settles as
+    // missing, the export still completes, and no error notice hijacks the export's own arc.
+    tx.send(BackendEvent::MediaDownloadFailed {
+        chat_jid: CHAT_JID.to_owned(),
+        message_id: "dc-1".to_owned(),
+        message: "media not found".to_owned(),
+    })
+    .unwrap();
     drain_all(&mut app, &ctx);
     app.zip_gather_advance(2.0);
     assert!(app.session.zip_gather.is_none(), "every item settled, the gather finished");
@@ -244,8 +245,7 @@ pub(super) fn zip_gather_watchdog_settles_a_silent_fetch() {
     let _ = std::fs::remove_file(&path);
 }
 
-/// A ZIP fetch whose
-/// dispatch fails on a dead command channel must settle
+/// A ZIP fetch whose dispatch fails on a dead command channel must settle
 /// its item Missing at once.
 #[test]
 pub(super) fn zip_fetch_on_a_dead_channel_settles_missing_at_once() {

@@ -105,10 +105,9 @@ impl crate::state::App {
     }
 
     /// Settles the waiting item as not included, with the
-    /// reason the manifest will carry. `kind` `None` settles
-    /// whatever kind is waiting (the generic Error event
-    /// carries no kind; only a document wait may be settled
-    /// by it, which the caller enforces).
+    /// reason the manifest will carry. Every caller passes
+    /// the kind its typed failure event belongs to, so a
+    /// failure settles only the item it actually names.
     pub(crate) fn zip_collect_missing(
         &mut self,
         msg_id: u64,

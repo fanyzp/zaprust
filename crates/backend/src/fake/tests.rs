@@ -1909,7 +1909,7 @@ fn demo_video_fetch_serves_the_fixture_and_download_saves_it() {
             document_ref: None,
         })
         .unwrap();
-    assert!(matches!(next(&ch), BackendEvent::Error { .. }));
+    assert!(matches!(next(&ch), BackendEvent::MediaDownloadFailed { .. }));
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
 

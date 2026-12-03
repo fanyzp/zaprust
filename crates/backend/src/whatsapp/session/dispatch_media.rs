@@ -28,9 +28,8 @@ pub(super) async fn try_handle_media(
             // media the sender sealed.
             let sealed = proto.as_ref().is_some_and(|p| proto_is_view_once(p));
             if sealed {
-                ctx.events.emit(BackendEvent::Error {
-                    message: "View-once media cannot be downloaded.".to_owned(),
-                });
+                let msg = "View-once media cannot be downloaded.".to_owned();
+                emit_download_failed(&ctx.events, &chat_jid, &message_id, msg);
             }
             // A document received before this session is
             // no longer in the protocol cache; its
@@ -76,9 +75,7 @@ pub(super) async fn try_handle_media(
                                 message_id,
                                 path: path.to_string_lossy().into_owned(),
                             }),
-                            Err(e) => {
-                                events.emit(BackendEvent::Error { message: e });
-                            }
+                            Err(e) => emit_download_failed(&events, &chat_jid, &message_id, e),
                         }
                     });
                 }
@@ -91,7 +88,7 @@ pub(super) async fn try_handle_media(
                         // takes, and the dispatch loop (Shutdown
                         // included) must not wait behind it. The
                         // outcome arrives as the same MediaSaved
-                        // / Error events as before.
+                        // / MediaDownloadFailed events as before.
                         let client = ctx.client.clone();
                         let events = ctx.events.clone();
                         let targets = ctx.retry_targets.clone();
@@ -148,17 +145,17 @@ pub(super) async fn try_handle_media(
                                     path: path.to_string_lossy().into_owned(),
                                 }),
                                 Err(e) => {
-                                    events.emit(BackendEvent::Error { message: e });
+                                    emit_download_failed(&events, &chat_jid, &message_id, e)
                                 }
                             }
                         });
                     }
-                    None => ctx.events.emit(BackendEvent::Error {
-                        message: "That media is not available: it was received \
-                                      before this session and has no stored \
-                                      download reference."
-                            .to_owned(),
-                    }),
+                    None => emit_download_failed(
+                        &ctx.events,
+                        &chat_jid,
+                        &message_id,
+                        "That media is not available: it was received before this session and has no stored download reference.".to_owned(),
+                    ),
                 }
             }
         }
@@ -572,4 +569,20 @@ pub(super) async fn try_handle_media(
         _ => return Err(cmd),
     }
     Ok(())
+}
+
+/// Answers a DownloadMedia failure with the typed event
+/// that names the message, so the failure is attributed
+/// to exactly the download that produced it.
+fn emit_download_failed(
+    events: &crate::EventSink,
+    chat_jid: &str,
+    message_id: &str,
+    message: String,
+) {
+    events.emit(BackendEvent::MediaDownloadFailed {
+        chat_jid: chat_jid.to_owned(),
+        message_id: message_id.to_owned(),
+        message,
+    });
 }

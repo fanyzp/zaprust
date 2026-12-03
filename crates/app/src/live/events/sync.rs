@@ -402,28 +402,17 @@ pub(super) fn try_apply(
             // secret or phone shapes and pass unchanged.
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("backend error: {message}");
-            // A ZIP export waiting on a document download
-            // claims this error as its item's answer: the
-            // manifest carries the reason, and the export's
-            // own Busy-to-result arc keeps the notice line.
-            let zip_doc_wait = app.session.zip_gather.as_ref().and_then(|g| {
-                let waiting = g.waiting?;
-                g.items
-                    .iter()
-                    .find(|i| i.msg_id == waiting && i.kind == ZipKind::Document)
-                    .map(|_| waiting)
-            });
-            if let Some(waiting) = zip_doc_wait {
-                app.zip_collect_missing(waiting, Some(ZipKind::Document), message.clone());
-            }
+            // A generic error settles nothing typed: a ZIP
+            // export waiting on a document download is
+            // settled only by the MediaDownloadFailed event
+            // carrying that document's message id, never by
+            // an error that merely arrived while it waited.
             // An error while a call action is unconfirmed almost
             // always belongs to it; release the buttons (F18).
             if let Some(call) = &mut app.calls.active {
                 call.action_pending = false;
             }
-            if zip_doc_wait.is_none() {
-                app.shell.notice = Some(Notice::error(human_error(&message)));
-            }
+            app.shell.notice = Some(Notice::error(human_error(&message)));
             // A download that failed reports through this
             // arm; its chip stops spinning either way.
             app.media.downloads.clear();

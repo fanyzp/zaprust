@@ -90,8 +90,7 @@ pub enum BackendEvent {
         community_jid: String,
         /// Group JIDs that are now linked subgroups.
         linked: Vec<String>,
-        /// Groups the server refused, as (group JID, server
-        /// error code) pairs.
+        /// Groups the server refused, as (group JID, server error code) pairs.
         failed: Vec<(String, u32)>,
     },
     /// Groups were unlinked from a community (the answer to
@@ -101,8 +100,7 @@ pub enum BackendEvent {
         community_jid: String,
         /// Group JIDs that are no longer linked.
         unlinked: Vec<String>,
-        /// Groups the server refused, as (group JID, server
-        /// error code) pairs.
+        /// Groups the server refused, as (group JID, server error code) pairs.
         failed: Vec<(String, u32)>,
     },
     /// A subgroup was created inside a community (the answer to
@@ -276,8 +274,7 @@ pub enum BackendEvent {
         /// Whether the message is kept now.
         kept: bool,
     },
-    /// A [`BackendCommand::ReportSpam`] was accepted by the
-    /// server: the report is filed.
+    /// A [`BackendCommand::ReportSpam`] was accepted by the server: the report is filed.
     SpamReported {
         /// Chat JID the reported message belongs to.
         chat_jid: String,
@@ -444,8 +441,7 @@ pub enum BackendEvent {
         emoji: String,
     },
     /// A [`BackendCommand::ReactToChannelUpdate`] failed;
-    /// the app's optimistic reaction for the update is
-    /// rolled back.
+    /// the app's optimistic reaction for the update is rolled back.
     ChannelReactionFailed {
         /// Channel JID.
         jid: String,
@@ -723,8 +719,7 @@ pub enum BackendEvent {
         /// Why the revoke failed, in user words.
         message: String,
     },
-    /// A chat's disappearing-messages timer changed: set from
-    /// this client (the echo of
+    /// A chat's disappearing-messages timer changed: set from this client (the echo of
     /// [`BackendCommand::SetDisappearingTimer`]) or by another
     /// participant / device. `duration_secs` is `0` for off.
     DisappearingChanged {
@@ -964,8 +959,7 @@ pub enum BackendEvent {
     },
     /// A [`BackendCommand::BlockContact`] never reached the
     /// server. The app restores the blocked set (and its
-    /// persisted copy) to the state before the toggle and
-    /// shows `message` as the notice.
+    /// persisted copy) to the state before the toggle and shows `message` as the notice.
     BlockFailed {
         /// JID of the contact the toggle named.
         chat_jid: String,
@@ -1097,8 +1091,7 @@ pub enum BackendEvent {
         message: String,
     },
     /// The current call changed phase. While `Active`, the
-    /// backend re-emits this roughly once a second with the
-    /// running duration in `seconds`.
+    /// backend re-emits this roughly once a second with the running duration in `seconds`.
     CallChanged {
         /// Call identifier.
         call_id: String,
@@ -1220,8 +1213,7 @@ pub enum BackendEvent {
     /// The local camera's latest preview frame, already
     /// decoded and downscaled by the capture side: RGBA
     /// pixels for the call card's local tile. Dropped under
-    /// pressure like [`BackendEvent::CallVideoAu`]; only the
-    /// newest preview matters.
+    /// pressure like [`BackendEvent::CallVideoAu`]; only the newest preview matters.
     CallVideoFrame {
         /// RGBA pixels, row-major, `width` by `height`.
         rgba: Vec<u8>,
@@ -1287,6 +1279,18 @@ pub enum BackendEvent {
         message_id: String,
         /// Absolute path of the saved file.
         path: String,
+    },
+    /// A media download failed, reported per message (not
+    /// as a global `Error`): a ZIP export waiting on a
+    /// document settles only from this event, which names
+    /// the message it belongs to.
+    MediaDownloadFailed {
+        /// Chat JID the media belongs to.
+        chat_jid: String,
+        /// Protocol ID of the media message.
+        message_id: String,
+        /// Why the download failed, in user words.
+        message: String,
     },
     /// A photo fetch for display finished; the decrypted bytes
     /// are carried in memory and were never written to disk.
@@ -1392,8 +1396,7 @@ pub enum BackendEvent {
         typing: bool,
     },
     /// A watched contact's presence changed (or was first
-    /// reported after subscribing). Only ever sent for a chat
-    /// the app subscribed to with
+    /// reported after subscribing). Only ever sent for a chat the app subscribed to with
     /// [`BackendCommand::SetPresenceSubscription`].
     PresenceReceived {
         /// Chat JID (the contact).
@@ -1594,8 +1597,7 @@ pub enum BackendEvent {
     /// The answer to [`BackendCommand::FetchVerifiedName`]:
     /// the identity's certified business name, or `None` when
     /// the identity holds no certified name. A certified name
-    /// is not the verification badge; the badge hangs on the
-    /// tier a message envelope asserts.
+    /// is not the verification badge; the badge hangs on the tier a message envelope asserts.
     VerifiedNameResult {
         /// JID that was looked up.
         jid: String,
@@ -1730,8 +1732,7 @@ pub enum BackendEvent {
     /// A contact save landed (answering
     /// [`BackendCommand::SaveContact`]): the contact stands
     /// under the saved name from here on; the identity book's
-    /// next saved-contacts report carries it like any other
-    /// saved contact.
+    /// next saved-contacts report carries it like any other saved contact.
     ContactSaved {
         /// The number that was saved, as typed.
         phone: String,
@@ -1914,8 +1915,7 @@ pub enum BackendEvent {
         name: Option<String>,
         /// New color index (absent on a deletion).
         color: Option<i32>,
-        /// Predefined label id, when this label is one of
-        /// the protocol's predefined labels.
+        /// Predefined label id, when this label is one of the protocol's predefined labels.
         predefined_id: Option<i32>,
         /// Whether this report deletes the label.
         deleted: bool,

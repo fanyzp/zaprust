@@ -1483,12 +1483,22 @@ impl App {
     /// View-once media is refused here, before any command is
     /// sent: it is viewed inside the app only, never saved.
     pub(crate) fn download_media(&mut self, msg_id: u64) {
-        if self
-            .conversation
-            .conversation
-            .iter()
-            .find(|m| m.id == msg_id)
-            .is_some_and(|m| m.is_view_once())
+        // The kind-carried flag covers photos and videos; a
+        // view-once voice note (or document, or sticker) carries
+        // no flag on its kind, so the session's view-once set,
+        // the same one the bubble paints from, decides for it.
+        let view_once_id = self
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|s| s.view_once_ids.contains(&msg_id));
+        if view_once_id
+            || self
+                .conversation
+                .conversation
+                .iter()
+                .find(|m| m.id == msg_id)
+                .is_some_and(|m| m.is_view_once())
         {
             self.shell.notice = Some(Notice::info("View-once media cannot be saved.".to_owned()));
             return;

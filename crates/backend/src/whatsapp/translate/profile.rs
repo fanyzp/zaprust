@@ -150,6 +150,26 @@ pub(in super::super) fn is_masked_phone_title(text: &str) -> bool {
     digits >= 4 && masks >= 3
 }
 
+/// Whether a display string is a formatted phone number: a
+/// `+` followed only by digits (the exact shape
+/// `IdentityBook::phone_for` produces). Like the raw and
+/// masked forms, it is a label for a person, not a name: a
+/// chat titled by it is still unresolved and healable.
+pub(in super::super) fn is_formatted_phone_title(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('+') else {
+        return false;
+    };
+    rest.len() >= 7 && rest.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Whether a display string is a phone-number label in
+/// either of its unresolved shapes: the server-masked form
+/// or the formatted number. Both are labels for a person,
+/// never a name.
+pub(in super::super) fn is_phone_label(text: &str) -> bool {
+    is_masked_phone_title(text) || is_formatted_phone_title(text)
+}
+
 /// Whether a chat title is still an unresolved placeholder for
 /// the chat: the raw user part, its masked form, or (for a
 /// direct chat) the server-masked phone form. The session

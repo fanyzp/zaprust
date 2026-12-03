@@ -975,15 +975,7 @@ impl IdentityBook {
         }
         self.lid_to_pn.insert(lid.to_owned(), pn.to_owned());
         self.pn_to_lid.insert(pn.to_owned(), lid.to_owned());
-        let mut saved_moved = false;
-        if let Some(old_pn) = &prev_pn {
-            if old_pn != pn {
-                if let Some(name) = self.saved.remove(old_pn) {
-                    self.saved.entry(pn.to_owned()).or_insert(name);
-                    saved_moved = true;
-                }
-            }
-        }
+        let saved_moved = self.move_displaced_saved(lid, pn, &prev_pn, &prev_lid);
         PairLearning { changed: true, saved_moved, retired }
     }
 

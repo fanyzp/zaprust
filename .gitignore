@@ -7,6 +7,11 @@ screenshots/local/
 # Secrets and local env overrides, never committed.
 .env*
 !.env.example
+# Release signing keys (see packaging/RELEASE-SIGNING.md): the
+# key pair is generated in-tree and must never be committed.
+*.pem
+whatsheaven-release-ed25519.pem
+whatsheaven-release-ed25519.pub.pem
 # Runtime artefacts (normally outside the repo, under the app data dir)
 /.whatsheaven/
 *.db

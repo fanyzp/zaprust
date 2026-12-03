@@ -889,6 +889,79 @@ fn contact_removal_forgets_the_saved_contact_under_both_forms() {
     assert_eq!(book.name_for("21750217740322@lid"), None);
 }
 
+/// A re-point onto a number that already holds a saved
+/// name: the moved name must not be dropped. It stays
+/// reachable under the person's LID, and the number keeps
+/// the name it already held.
+#[test]
+fn repoint_onto_an_occupied_number_keeps_the_moved_name_under_the_lid() {
+    let mut book = super::IdentityBook::default();
+    book.note_saved("628111100001@s.whatsapp.net", "Andi Wijaya");
+    book.note_saved("628222200002@s.whatsapp.net", "Bima Prasetyo");
+    book.note_mapping("572400000001@lid", "628111100001@s.whatsapp.net");
+    // Andi's LID is re-pointed to Bima's number.
+    book.note_mapping("572400000001@lid", "628222200002@s.whatsapp.net");
+    assert_eq!(
+        book.name_for("572400000001@lid").as_deref(),
+        Some("Andi Wijaya"),
+        "the displaced name stays reachable under the LID"
+    );
+    assert_eq!(
+        book.name_for("628222200002@s.whatsapp.net").as_deref(),
+        Some("Bima Prasetyo"),
+        "the number keeps its own saved name"
+    );
+    assert_eq!(
+        book.name_for("628111100001@s.whatsapp.net"),
+        None,
+        "the old number holds no name anymore"
+    );
+}
+
+/// One payload re-pointing two contacts at once, swapping
+/// their numbers: both saved names survive, each attached
+/// to the right person under both of their forms.
+#[test]
+fn batch_repoint_swapping_two_numbers_keeps_both_names_on_the_right_people() {
+    let mut book = super::IdentityBook::default();
+    book.note_saved("628111100001@s.whatsapp.net", "Andi Wijaya");
+    book.note_saved("628222200002@s.whatsapp.net", "Bima Prasetyo");
+    book.note_mapping("572400000001@lid", "628111100001@s.whatsapp.net");
+    book.note_mapping("572400000002@lid", "628222200002@s.whatsapp.net");
+    let mut payload = super::IdentityBook::default();
+    payload.note_mapping("572400000001@lid", "628222200002@s.whatsapp.net");
+    payload.note_mapping("572400000002@lid", "628111100001@s.whatsapp.net");
+    book.absorb(payload);
+    assert_eq!(book.name_for("572400000001@lid").as_deref(), Some("Andi Wijaya"));
+    assert_eq!(book.name_for("628222200002@s.whatsapp.net").as_deref(), Some("Andi Wijaya"));
+    assert_eq!(book.name_for("572400000002@lid").as_deref(), Some("Bima Prasetyo"));
+    assert_eq!(book.name_for("628111100001@s.whatsapp.net").as_deref(), Some("Bima Prasetyo"));
+}
+
+/// The same swap as above, but the payload also carries
+/// its own saved-name assertions for both numbers (a
+/// history payload combines an address-book snapshot with
+/// its mappings): the names still follow their persons on
+/// every form, the incoming assertions included.
+#[test]
+fn batch_repoint_swap_with_saved_assertions_keeps_names_on_the_right_people() {
+    let mut book = super::IdentityBook::default();
+    book.note_saved("628111100001@s.whatsapp.net", "Bima Prasetyo");
+    book.note_saved("628222200002@s.whatsapp.net", "Andi Wijaya");
+    book.note_mapping("572400000001@lid", "628111100001@s.whatsapp.net");
+    book.note_mapping("572400000002@lid", "628222200002@s.whatsapp.net");
+    let mut payload = super::IdentityBook::default();
+    payload.note_saved("628111100001@s.whatsapp.net", "Bima Prasetyo");
+    payload.note_saved("628222200002@s.whatsapp.net", "Andi Wijaya");
+    payload.note_mapping("572400000001@lid", "628222200002@s.whatsapp.net");
+    payload.note_mapping("572400000002@lid", "628111100001@s.whatsapp.net");
+    book.absorb(payload);
+    assert_eq!(book.name_for("572400000001@lid").as_deref(), Some("Bima Prasetyo"));
+    assert_eq!(book.name_for("628222200002@s.whatsapp.net").as_deref(), Some("Bima Prasetyo"));
+    assert_eq!(book.name_for("572400000002@lid").as_deref(), Some("Andi Wijaya"));
+    assert_eq!(book.name_for("628111100001@s.whatsapp.net").as_deref(), Some("Andi Wijaya"));
+}
+
 /// A removal naming a contact the
 /// book never saved changes nothing, so nothing is
 /// re-reported: the revision discipline matches the growth

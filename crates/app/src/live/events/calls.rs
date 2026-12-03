@@ -7,6 +7,27 @@ use crate::state::App;
 /// event back when it belongs to another family; the sets are
 /// disjoint and together cover every `BackendEvent` variant
 /// (see `super::App::apply_event`).
+/// The call popup's summary and body: a locked chat rings
+/// without identifying itself, exactly like its message
+/// notifications (see notify::compose), so the popup must
+/// not leak the chat's title; with previews on, an unlocked
+/// chat rings under its own title.
+fn call_popup_text(locked: bool, preview: bool, title: String, video: bool) -> (String, String) {
+    if locked {
+        (
+            "WhatsHeaven".to_owned(),
+            if video { "Incoming video call".to_owned() } else { "Incoming voice call".to_owned() },
+        )
+    } else if preview {
+        (
+            title,
+            if video { "Incoming video call".to_owned() } else { "Incoming voice call".to_owned() },
+        )
+    } else {
+        ("WhatsHeaven".to_owned(), "Incoming call".to_owned())
+    }
+}
+
 pub(super) fn try_apply(
     app: &mut App,
     ctx: &egui::Context,
@@ -71,18 +92,8 @@ pub(super) fn try_apply(
                 // rings, so focus alone is the suppression.
                 let focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
                 if crate::notify::should_notify(settings, &req, focused) {
-                    let (summary, body) = if settings.preview {
-                        (
-                            title,
-                            if video {
-                                "Incoming video call".to_owned()
-                            } else {
-                                "Incoming voice call".to_owned()
-                            },
-                        )
-                    } else {
-                        ("WhatsHeaven".to_owned(), "Incoming call".to_owned())
-                    };
+                    let (summary, body) =
+                        call_popup_text(req.locked, settings.preview, title, video);
                     crate::notify::fire_os_notification(summary, body, settings.sound);
                 }
             }

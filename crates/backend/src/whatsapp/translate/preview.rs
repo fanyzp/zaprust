@@ -91,3 +91,46 @@ impl IdentityBook {
 #[cfg(test)]
 #[path = "tests/preview_sender_tests.rs"]
 mod preview_sender_tests;
+
+impl IdentityBook {
+    /// Moves the saved names a pairing change displaces, so
+    /// no name is dropped and no number keeps naming the
+    /// wrong person: a name standing under a number whose
+    /// LID changed hands follows its person under their old
+    /// LID, and a name under the LID's retired number follows
+    /// the person to the new number, unless that number
+    /// already holds a name of its own, in which case the
+    /// moved name stays reachable under the person's LID
+    /// instead of being dropped entirely. Reports whether
+    /// any saved entry moved.
+    pub(super) fn move_displaced_saved(
+        &mut self,
+        lid: &str,
+        pn: &str,
+        prev_pn: &Option<String>,
+        prev_lid: &Option<String>,
+    ) -> bool {
+        let mut saved_moved = false;
+        if let Some(old_lid) = prev_lid {
+            if old_lid != lid {
+                if let Some(name) = self.saved.remove(pn) {
+                    self.saved.entry(old_lid.to_owned()).or_insert(name);
+                    saved_moved = true;
+                }
+            }
+        }
+        if let Some(old_pn) = prev_pn {
+            if old_pn != pn {
+                if let Some(name) = self.saved.remove(old_pn) {
+                    if self.saved.contains_key(pn) {
+                        self.saved.entry(lid.to_owned()).or_insert(name);
+                    } else {
+                        self.saved.insert(pn.to_owned(), name);
+                    }
+                    saved_moved = true;
+                }
+            }
+        }
+        saved_moved
+    }
+}

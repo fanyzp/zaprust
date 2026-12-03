@@ -45,6 +45,28 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
+      # The workflow file comes from the default branch, but a
+      # dispatch checks out the named tag's tree. A pre-rename
+      # tag (v1.0.0, the only pre-rename release) builds a
+      # differently named binary, so the packaging steps below
+      # would fail obscurely on a missing
+      # target/release/whatsheaven. Refuse such a checkout up
+      # front, naming the binary the tree actually produces.
+      - name: Refuse pre-rename checkouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin_name="$(awk '/^\[\[bin\]\]/{in_bin=1; next} /^\[/{in_bin=0} in_bin && /^name = /{gsub(/"/, "", $3); print $3; exit}' crates/app/Cargo.toml)"
+          if [ -z "$bin_name" ]; then
+            bin_name="$(grep -m1 '^name = ' crates/app/Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
+          fi
+          if [ "$bin_name" != "whatsheaven" ]; then
+            echo "refusing to build this checkout: its app crate builds a binary named '$bin_name', but this workflow packages 'whatsheaven'." >&2
+            echo "Pre-rename tags (such as v1.0.0) are not supported by this workflow; build them with the workflow from their own tag instead." >&2
+            exit 1
+          fi
+          echo "checkout builds the whatsheaven binary"
+
       - name: System dependencies
         run: |
           sudo apt-get update
@@ -72,9 +94,22 @@ jobs:
           rpm_version="${version//-/"~"}"
           mkdir -p dist
           install -m 0755 target/release/whatsheaven dist/whatsheaven-linux-x86_64
+          # The bundled spell-check dictionaries carry license
+          # terms that must ship with the binary (see
+          # crates/app/assets/dicts/NOTICE.md): stage the notice
+          # and both license texts next to the raw binary and
+          # inside the RPM staging tree.
+          mkdir -p dist/dict-licenses
+          for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
+            install -m 0644 "crates/app/assets/dicts/$f" "dist/dict-licenses/$f"
+          done
           stage="$PWD/pkgstage"
           mkdir -p "$stage/usr/bin" "$stage/usr/share/applications" \
-            "$stage/usr/share/icons/hicolor/512x512/apps"
+            "$stage/usr/share/icons/hicolor/512x512/apps" \
+            "$stage/usr/share/licenses/whatsheaven/dicts"
+          for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
+            install -m 0644 "crates/app/assets/dicts/$f" "$stage/usr/share/licenses/whatsheaven/dicts/$f"
+          done
           install -m 0755 target/release/whatsheaven "$stage/usr/bin/whatsheaven"
           install -m 0644 packaging/whatsheaven.desktop "$stage/usr/share/applications/whatsheaven.desktop"
           install -m 0644 packaging/icons/whatsheaven-plate-512.png "$stage/usr/share/icons/hicolor/512x512/apps/whatsheaven.png"
@@ -93,6 +128,7 @@ jobs:
           path: |
             dist/whatsheaven-linux-x86_64
             dist/whatsheaven-linux-x86_64.rpm
+            dist/dict-licenses/*
 
   windows-x86_64:
     name: windows-x86_64
@@ -101,6 +137,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      # Same pre-rename guard as the Linux job: refuse a
+      # checkout whose app crate builds a differently named
+      # binary instead of failing obscurely in packaging.
+      - name: Refuse pre-rename checkouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin_name="$(awk '/^\[\[bin\]\]/{in_bin=1; next} /^\[/{in_bin=0} in_bin && /^name = /{gsub(/"/, "", $3); print $3; exit}' crates/app/Cargo.toml)"
+          if [ -z "$bin_name" ]; then
+            bin_name="$(grep -m1 '^name = ' crates/app/Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
+          fi
+          if [ "$bin_name" != "whatsheaven" ]; then
+            echo "refusing to build this checkout: its app crate builds a binary named '$bin_name', but this workflow packages 'whatsheaven'." >&2
+            echo "Pre-rename tags (such as v1.0.0) are not supported by this workflow; build them with the workflow from their own tag instead." >&2
+            exit 1
+          fi
+          echo "checkout builds the whatsheaven binary"
 
       # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
       # the Windows runners carry it in the preinstalled
@@ -131,6 +185,14 @@ jobs:
           New-Item -ItemType Directory -Force dist, setup | Out-Null
           Copy-Item target/release/whatsheaven.exe dist/whatsheaven-windows-x86_64.exe
           Copy-Item target/release/whatsheaven.exe setup/whatsheaven.exe
+          # Ship the dictionary notice and license texts with
+          # the binary: next to the raw exe in dist, and staged
+          # for the installer (see the .iss [Files] entries).
+          New-Item -ItemType Directory -Force dist/dict-licenses, setup/dict-licenses | Out-Null
+          foreach ($f in "NOTICE.md", "README-en_US.txt", "LICENSE-id_ID") {
+            Copy-Item "crates/app/assets/dicts/$f" "dist/dict-licenses/$f"
+            Copy-Item "crates/app/assets/dicts/$f" "setup/dict-licenses/$f"
+          }
           Copy-Item packaging/windows/whatsheaven.ico setup/whatsheaven.ico
           Copy-Item packaging/windows/whatsheaven.iss setup/whatsheaven.iss
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
@@ -148,6 +210,7 @@ jobs:
           path: |
             dist/whatsheaven-windows-x86_64.exe
             dist/WhatsHeaven-Setup.exe
+            dist/dict-licenses/*
 
   release:
     name: release
@@ -237,11 +300,22 @@ jobs:
             test -n "$src"
             cp "$src" "release/$f"
           done
+          # The dictionary notice and license texts ship as
+          # release assets too, so the raw binaries on the
+          # release page carry them just like the packages do.
+          mkdir -p release/dict-licenses
+          for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
+            src="$(find artifacts -path "*dict-licenses/$f" -type f | head -n 1)"
+            test -n "$src"
+            cp "$src" "release/dict-licenses/$f"
+          done
           cp install.sh release/install.sh
           ls -la release
           (cd release && sha256sum install.sh whatsheaven-linux-x86_64 \
             whatsheaven-linux-x86_64.rpm whatsheaven-windows-x86_64.exe \
-            WhatsHeaven-Setup.exe > SHA256SUMS)
+            WhatsHeaven-Setup.exe dict-licenses/NOTICE.md \
+            dict-licenses/README-en_US.txt dict-licenses/LICENSE-id_ID \
+            > SHA256SUMS)
           cat release/SHA256SUMS
           key_file="$(mktemp)"
           pub_file="$(mktemp)"
@@ -328,4 +402,7 @@ jobs:
             release/install.sh release/whatsheaven-linux-x86_64 \
             release/whatsheaven-linux-x86_64.rpm \
             release/whatsheaven-windows-x86_64.exe release/WhatsHeaven-Setup.exe \
+            release/dict-licenses/NOTICE.md \
+            release/dict-licenses/README-en_US.txt \
+            release/dict-licenses/LICENSE-id_ID \
             release/SHA256SUMS release/SHA256SUMS.sig

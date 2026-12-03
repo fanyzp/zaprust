@@ -500,6 +500,10 @@ def run_ratchet(ref):
         for key, val in base_m["bigfn"].items():
             if key in cur_m["bigfn"] and cur_m["bigfn"][key] > val:
                 problems.append(f"RATCHET LOOSENED bigfn {key}: {val} -> {cur_m['bigfn'][key]}")
+        for rel in cur_m["file"].keys() - base_m["file"].keys():
+            problems.append(f"RATCHET: new file entry {rel} versus {ref}")
+        for rel, name in cur_m["bigfn"].keys() - base_m["bigfn"].keys():
+            problems.append(f"RATCHET: new bigfn entry {rel}::{name} versus {ref}")
         for rel in cur_m["implapp"] - base_m["implapp"]:
             problems.append(f"RATCHET: new implapp entry {rel} versus {ref}")
         for name in cur_m["appfield"] - base_m["appfield"]:

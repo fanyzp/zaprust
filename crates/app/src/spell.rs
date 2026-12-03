@@ -116,8 +116,19 @@ impl SpellChecker {
     /// being typed.
     pub(crate) fn misspellings(&self, text: &str, caret: Option<usize>) -> Vec<Range<usize>> {
         let bytes = text.as_bytes();
+        // The whitespace-delimited chunks and their `@` marks,
+        // computed once for the whole text: the fusion test
+        // below consults them per token, and rescanning to the
+        // chunk boundaries for every token made one long
+        // unspaced string quadratic work.
+        let chunks = fused_chunks(bytes);
+        let mut chunk_idx = 0usize;
         let mut out = Vec::new();
         for range in tokenize(text) {
+            while chunk_idx + 1 < chunks.len() && chunks[chunk_idx].1 <= range.start {
+                chunk_idx += 1;
+            }
+            let chunk = chunks.get(chunk_idx).copied().unwrap_or((0, 0, false));
             let word = &text[range.clone()];
             if let Some(caret) = caret {
                 if range.contains(&caret) || caret == range.end {
@@ -138,7 +149,7 @@ impl SpellChecker {
             // fusion test looks at both sides of the token
             // (see `address_fused`): a sentence-final word in
             // front of a full stop is prose and is checked.
-            if address_fused(bytes, &range) {
+            if address_fused(bytes, &range, chunk) {
                 continue;
             }
             // All-caps runs are acronyms and initialisms.
@@ -167,17 +178,36 @@ impl SpellChecker {
 /// of the text, so the word is checked like any other.
 /// Address characters are ASCII by
 /// definition, so the scan runs on bytes.
-fn address_fused(bytes: &[u8], range: &Range<usize>) -> bool {
+/// The whitespace-delimited chunks of `bytes`, each with
+/// whether it contains an `@`: the chunk-level half of the
+/// fusion test, computed once per text so the per-token test
+/// never rescans to the boundaries.
+fn fused_chunks(bytes: &[u8]) -> Vec<(usize, usize, bool)> {
+    let mut chunks = Vec::new();
+    let mut start: Option<usize> = None;
+    let mut has_at = false;
+    for (i, b) in bytes.iter().enumerate() {
+        if b.is_ascii_whitespace() {
+            if let Some(lo) = start.take() {
+                chunks.push((lo, i, has_at));
+                has_at = false;
+            }
+        } else {
+            if start.is_none() {
+                start = Some(i);
+            }
+            has_at = has_at || *b == b'@';
+        }
+    }
+    if let Some(lo) = start {
+        chunks.push((lo, bytes.len(), has_at));
+    }
+    chunks
+}
+
+fn address_fused(bytes: &[u8], range: &Range<usize>, chunk: (usize, usize, bool)) -> bool {
     const PUNCT: &[u8] = b"./:";
-    let mut lo = range.start;
-    while lo > 0 && !bytes[lo - 1].is_ascii_whitespace() {
-        lo -= 1;
-    }
-    let mut hi = range.end;
-    while hi < bytes.len() && !bytes[hi].is_ascii_whitespace() {
-        hi += 1;
-    }
-    if bytes[lo..hi].contains(&b'@') {
+    if chunk.2 {
         return true;
     }
     // Fused forward: the punctuation after the token leads to

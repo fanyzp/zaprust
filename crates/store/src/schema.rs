@@ -185,14 +185,20 @@ impl Store {
         let mut scrubbed_any = false;
         let tx = self.conn.unchecked_transaction()?;
         for (chat_jid, id, timestamp, body, data_text) in &rows {
-            let data: MessageData = match data_text.as_deref() {
-                Some(text) => Self::parse_message_data(text, chat_jid, id)?,
-                None => MessageData::default(),
+            let decoded = Self::scrub_row_data(data_text.as_deref(), chat_jid, id);
+            Self::track_scrub_newest(
+                &mut newest,
+                chat_jid,
+                *timestamp,
+                id,
+                decoded.as_ref().is_none_or(|d| d.view_once),
+            );
+            // An undecodable row is skipped for the scrub
+            // itself, never a reason to abort it (see
+            // scrub_row_data).
+            let Some(data) = decoded else {
+                continue;
             };
-            let entry = newest.entry(chat_jid.as_str()).or_insert((*timestamp, id.as_str(), false));
-            if (*timestamp, id.as_str()) >= (entry.0, entry.1) {
-                *entry = (*timestamp, id.as_str(), data.view_once);
-            }
             if !data.view_once {
                 continue;
             }
@@ -216,16 +222,13 @@ impl Store {
                 scrubbed_any = true;
             }
         }
-        for (chat_jid, (_, _, view_once)) in &newest {
-            if *view_once {
-                tx.execute(
-                    "UPDATE chats SET preview = ?2 WHERE jid = ?1",
-                    params![chat_jid, core::model::VIEW_ONCE_PREVIEW],
-                )?;
-            }
-        }
+        let previews_updated = Self::apply_scrub_previews(&tx, &newest)?;
         tx.commit()?;
-        if scrubbed_any {
+        // The checkpoint is what physically drops the old
+        // page images: a preview-only change (a corrupt
+        // newest row whose caption lived in chats.preview)
+        // needs it just as much as a message rewrite does.
+        if scrubbed_any || previews_updated {
             self.checkpoint_truncate()?;
         }
         self.conn.execute(
@@ -244,6 +247,80 @@ impl Store {
     /// and to the one-time purge, never to single-row deletes;
     /// those rely on `secure_delete` zeroing plus the WAL
     /// truncation in [`Store::delete_message`].
+    /// Reclaims after a committed mass deletion whose caller
+    /// must report the removed keys either way: a reclaim
+    /// failure is logged, never propagated over the keys, or
+    /// the caller could not delete the removed rows' saved
+    /// downloads and cached playback files. The freed pages
+    /// stay for the next successful reclaim.
+    pub(crate) fn reclaim_deleted_or_log(&self, context: &str) {
+        if let Err(err) = self.reclaim_deleted() {
+            eprintln!("reclaim after {context} failed: {err}");
+        }
+    }
+
+    /// One scrub row's payload: `None` for a row whose
+    /// payload no longer decodes. The bulk read already skips
+    /// such a row, so nothing readable can leak from it, and
+    /// one corrupt row must not abort the scrub (and with it
+    /// the archive open that runs it) or lock the user out of
+    /// every other chat. The skip is logged by identity so
+    /// the loss stays visible.
+    /// Records one row in the scrub's newest-message-per-chat
+    /// decision. Every row takes part, decodable or not: the
+    /// preview derives from the newest row, so a corrupt
+    /// newest row must not let an older row's preview stand
+    /// in for it. The caller passes an undecodable row's flag
+    /// as view-once (its kind is unknown; the privacy-safe
+    /// direction is that a possibly leaked caption is
+    /// hidden, never kept).
+    fn track_scrub_newest<'a>(
+        newest: &mut std::collections::HashMap<&'a str, (i64, &'a str, bool)>,
+        chat_jid: &'a str,
+        timestamp: i64,
+        id: &'a str,
+        view_once: bool,
+    ) {
+        let entry = newest.entry(chat_jid).or_insert((timestamp, id, false));
+        if (timestamp, id) >= (entry.0, entry.1) {
+            *entry = (timestamp, id, view_once);
+        }
+    }
+
+    /// Replaces the stored preview of every chat whose
+    /// newest message is (or may be) view-once with the
+    /// view-once placeholder, so no sealed caption survives
+    /// in the chat list.
+    fn apply_scrub_previews(
+        tx: &rusqlite::Transaction,
+        newest: &std::collections::HashMap<&str, (i64, &str, bool)>,
+    ) -> Result<bool, StoreError> {
+        let mut updated = false;
+        for (chat_jid, (_, _, view_once)) in newest {
+            if *view_once {
+                tx.execute(
+                    "UPDATE chats SET preview = ?2 WHERE jid = ?1",
+                    params![chat_jid, core::model::VIEW_ONCE_PREVIEW],
+                )?;
+                updated = true;
+            }
+        }
+        Ok(updated)
+    }
+
+    fn scrub_row_data(text: Option<&str>, chat_jid: &str, id: &str) -> Option<MessageData> {
+        match text {
+            None => Some(MessageData::default()),
+            Some(text) => match Self::parse_message_data(text, chat_jid, id) {
+                Ok(data) => Some(data),
+                Err(err) => {
+                    eprintln!("view-once caption scrub: skipping undecodable message {id} in chat {chat_jid}: {err}");
+                    None
+                }
+            },
+        }
+    }
+
     pub(crate) fn reclaim_deleted(&self) -> Result<(), StoreError> {
         self.checkpoint_truncate()?;
         self.conn.execute_batch("VACUUM;")?;

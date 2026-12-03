@@ -35,6 +35,10 @@ use std::path::{Path, PathBuf};
 use crate::StoreError;
 
 const KEYRING_SERVICE: &str = "whatsheaven";
+/// The pre-rename keyring service: a key that survives only
+/// in the keyring may have been stored under this name, so
+/// the recovery lookup falls back to it on a miss.
+const LEGACY_KEYRING_SERVICE: &str = "whatshaven";
 const KEYRING_ACCOUNT: &str = "database-key";
 const KEY_FILE_NAME: &str = "db.key";
 
@@ -114,6 +118,25 @@ pub fn load_or_create_key(data_dir: &Path) -> Result<[u8; 32], StoreError> {
                         "the database key could not be read from the system keyring: {e}"
                     ))));
                 }
+            }
+        }
+    }
+    // The current service held no usable key: the key may
+    // predate the product rename and survive only under the
+    // legacy service name. A legacy hit is adopted the same
+    // way (file first from here on) and mirrored into the
+    // current service so later loads take the primary path.
+    // A legacy miss or failure concludes nothing and falls
+    // through to the missing-key guard below.
+    if let Ok(legacy) = keyring::Entry::new(LEGACY_KEYRING_SERVICE, KEYRING_ACCOUNT) {
+        if let Ok(saved) = legacy.get_password() {
+            if let Some(key) = decode_key(&saved) {
+                let _ = std::fs::create_dir_all(data_dir);
+                let _ = write_key_file(&file, &encode_key(&key));
+                if let Some(entry) = &entry {
+                    let _ = entry.set_password(&saved);
+                }
+                return Ok(key);
             }
         }
     }

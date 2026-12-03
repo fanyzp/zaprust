@@ -4,6 +4,7 @@ use super::*;
 use crate::state::App;
 
 mod landing;
+mod reaction_write;
 
 /// Applies one event of this family to the app. Returns the
 /// event back when it belongs to another family; the sets are
@@ -182,11 +183,25 @@ pub(super) fn try_apply(
                             // rows: the index entry has to
                             // follow this bind to the protocol
                             // ID.
+                            // The candidate must be accounted
+                            // for by time as well: a receipt
+                            // cannot confirm a send that had
+                            // not happened when the receipt was
+                            // issued, so an echo newer than the
+                            // receipt is never its target. (A
+                            // receipt for a foreign-device send
+                            // whose upsert has not landed yet
+                            // names a message this session did
+                            // not send at that earlier time, and
+                            // binding it would move this later
+                            // echo onto the wrong message.)
                             let echo_pos = entry
                                 .iter()
                                 .enumerate()
                                 .filter(|(_, row)| {
-                                    row.1.delivery == Some(Delivery::Sending) && row.1.is_mine()
+                                    row.1.delivery == Some(Delivery::Sending)
+                                        && row.1.is_mine()
+                                        && row.0 <= at
                                 })
                                 .min_by_key(|(_, row)| row.0)
                                 .map(|(pos, _)| pos);
@@ -394,29 +409,7 @@ pub(super) fn try_apply(
                     .map(count_reactions)
                     .unwrap_or_default();
                 let mine = app.conversation.my_reactions.get(&mid).cloned();
-                if app.session.event_batch.active {
-                    let mut queued = false;
-                    for write in &mut app.session.event_batch.store_writes {
-                        if write.chat_jid == chat_jid && write.id == pid {
-                            write.reactions = counts.clone();
-                            write.my_reaction = mine.clone();
-                            queued = true;
-                        }
-                    }
-                    if !queued {
-                        app.session.event_batch.deferred_writes.push(
-                            DeferredStoreWrite::SetMessageReactions {
-                                chat_jid: chat_jid.clone(),
-                                message_id: pid.clone(),
-                                reactions: counts,
-                                my_reaction: mine,
-                            },
-                        );
-                    }
-                } else if let Some(store) = app.session.live.as_ref().and_then(|s| s.store.as_ref())
-                {
-                    let _ = store.set_message_reactions(&chat_jid, &pid, &counts, mine.as_deref());
-                }
+                reaction_write::record_reaction_write(app, &chat_jid, &pid, counts, mine);
                 if app.chatlist.selected_chat == chat_id {
                     app.sync_conversation();
                 }
@@ -1064,12 +1057,20 @@ pub(super) fn try_apply(
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("mark unread failed: {message}");
             if let Some(previous) = app.conversation.pending_unread.remove(&chat_id) {
-                // The badge was mine alone: the count goes
-                // back to what it was before the mark.
-                if previous == 0 {
+                // Undo only the unread state the failed mark
+                // itself introduced: the mark raised a read
+                // chat's count from `previous` to
+                // max(previous, 1), and anything above that in
+                // the current count arrived while the mark was
+                // pending and is not the mark's to roll back.
+                let current =
+                    app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(0, |c| c.unread);
+                let introduced = previous.max(1) - previous;
+                let target = current.saturating_sub(introduced);
+                if target == 0 {
                     app.apply_chat_read_changed(chat_id, true, 0);
                 } else {
-                    app.apply_chat_read_changed(chat_id, false, previous);
+                    app.apply_chat_read_changed(chat_id, false, target);
                 }
             }
             app.shell.notice = Some(Notice::error(human_error(&message)));

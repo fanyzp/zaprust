@@ -5787,6 +5787,7 @@ dependencies = [
  "core",
  "egui",
  "image",
+ "skrifa",
  "unicode-segmentation",
 ]
 

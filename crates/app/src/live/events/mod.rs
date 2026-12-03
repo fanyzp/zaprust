@@ -188,7 +188,9 @@ fn orphaned_forms(
 }
 
 mod calls;
+mod chat_merge;
 mod groups;
+mod intake;
 mod messages;
 mod profile;
 mod sync;
@@ -199,6 +201,10 @@ mod burst_drain_tests;
 mod chat_state_routing_tests;
 #[cfg(test)]
 mod media_landing_tests;
+#[cfg(test)]
+mod own_profile_proof_tests;
+#[cfg(test)]
+mod reaction_batch_tests;
 
 impl crate::state::App {
     /// Records the call on screen at a session boundary (the
@@ -326,19 +332,10 @@ impl crate::state::App {
         // every queued event before reporting the closure, so
         // nothing the backend said is lost by tearing down after
         // the drain.
-        let mut backend_gone = false;
-        if let Some(session) = &self.session.live {
-            loop {
-                match session.channels.events.try_recv() {
-                    Ok(event) => self.session.event_queue.push_back(event),
-                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        backend_gone = true;
-                        break;
-                    }
-                }
-            }
-        }
+        let (backend_gone, intake_capped) = match &self.session.live {
+            Some(live) => intake::top_up_event_queue(live, &mut self.session.event_queue),
+            None => (false, false),
+        };
         if self.session.archive_load.is_none()
             && (!self.session.event_queue.is_empty() || self.session.event_batch.flush_pending)
         {
@@ -393,7 +390,10 @@ impl crate::state::App {
                 }
                 self.finish_event_batch();
             }
-            if !self.session.event_queue.is_empty() || self.session.event_batch.flush_pending {
+            if intake_capped
+                || !self.session.event_queue.is_empty()
+                || self.session.event_batch.flush_pending
+            {
                 ctx.request_repaint();
             }
         }
@@ -675,7 +675,7 @@ impl crate::state::App {
                                     }
                                 }
                                 if let Some(store) = &session.store {
-                                    let _ = store.upsert_chats(&rows);
+                                    intake::upsert_chats_logged(store, &rows);
                                 }
                             }
                         }
@@ -1015,7 +1015,7 @@ impl crate::state::App {
                                 }
                                 if !rows.is_empty() {
                                     if let Some(store) = &session.store {
-                                        let _ = store.upsert_chats(&rows);
+                                        intake::upsert_chats_logged(store, &rows);
                                     }
                                 }
                             }
@@ -1705,35 +1705,7 @@ impl crate::state::App {
                 merged.ephemeral_secs = known.ephemeral_secs;
             }
         }
-        // Same protection for mute: an arrival upsert reports
-        // `false` without knowing better, so it must not unmute
-        // a chat this client knows is muted. Server-side mute
-        // changes have their own authoritative path
-        // (MuteChanged events); this merge only protects the
-        // stored value, exactly as for the timer above.
-        if !merged.muted {
-            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
-                merged.muted = known.muted;
-            }
-        }
-        // The mute's end time gets the same protection, and
-        // without it the protection above was a trap: an
-        // arrival upsert reports mute_until 0 ("no end"),
-        // the merge kept `muted` but zeroed the end, and a
-        // timed mute silently became a permanent one. Only a
-        // live timed mute is preserved (a known end already in
-        // the past is spent either way), and real unmutes and
-        // re-mutes arrive through MuteChanged, never through
-        // this merge.
-        if merged.mute_until == 0 {
-            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
-                let now = i64::try_from(unix_now_secs()).unwrap_or(0);
-                let known_until = i64::try_from(known.mute_until).unwrap_or(0);
-                if known.muted && known_until > now {
-                    merged.mute_until = known_until;
-                }
-            }
-        }
+        chat_merge::protect_mute(&mut merged, self.chatlist.chats.iter().find(|c| c.id == id));
         // Same protection for pin and archive: an arrival upsert
         // reports `false` for both without knowing better, so it
         // must not unpin or unarchive a chat this client knows
@@ -1980,6 +1952,12 @@ impl crate::state::App {
             chat.locked = fresh.locked;
             chat.ephemeral_secs = fresh.ephemeral_secs;
             chat.muted = fresh.muted;
+            // The mute's end time rides with the flag: copying
+            // one without the other leaves the mirror holding
+            // a stale end, and the batch flush persists the
+            // mirror, so a timed mute could become indefinite
+            // (or an ended one revive).
+            chat.mute_until = fresh.mute_until;
             changed
         } else {
             // An append moves no other row, so the position map

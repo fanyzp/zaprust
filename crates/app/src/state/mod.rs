@@ -19,6 +19,10 @@ pub(crate) use chatlist::ChatListState;
 pub(crate) use conversation::ConversationState;
 pub(crate) use panels::PanelState;
 pub(crate) use panels::{dock_overlays, GallerySection, MediaHubState, DOCK_WIDTH};
+pub(crate) use panels::{
+    insert_decode_negative, upsert_status, StagedStatusMedia, StatusEntry, StatusViewer,
+    UpdatesState,
+};
 
 mod calls;
 mod media;
@@ -948,203 +952,6 @@ pub(crate) enum VoiceFetchState {
     /// The fetch failed, the bytes did not decode, or no output
     /// device would open; the note is unavailable until retried.
     Failed,
-}
-
-/// Updates (status) state: the received feed, my own posts,
-/// and the composer / viewer state. Session-scoped on purpose:
-/// statuses are receive-driven (there is no fetch for them)
-/// and expire 24 hours after posting, so nothing here is
-/// persisted; a restart's feed is whatever history sync
-/// redelivers at link time (see updates.rs).
-pub(crate) struct UpdatesState {
-    /// Other people's statuses received this session, in
-    /// arrival order; the screen groups and sorts them for
-    /// display. Entries older than 24 hours are pruned as
-    /// events land and frames draw.
-    pub(crate) feed: Vec<StatusEntry>,
-    /// My own statuses this session: posted from this client,
-    /// or delivered back under the broadcast (including posts
-    /// made on the phone and redelivered by history sync).
-    pub(crate) mine: Vec<StatusEntry>,
-    /// Protocol IDs of feed statuses already opened in the
-    /// viewer this session: the feed's viewed split.
-    pub(crate) viewed: std::collections::HashSet<String>,
-    /// Status authors muted this session (author JIDs), the
-    /// feed's muted section. The account-level record is the
-    /// library's app-state user-status-mute action, set through
-    /// `BackendCommand::SetStatusMute`; this set is the session
-    /// mirror the feed groups by, kept like `viewed` beside it.
-    pub(crate) status_muted: std::collections::HashSet<String>,
-    /// The muted authors' rows are expanded under the feed's
-    /// Hidden row: the reference panel files muted authors
-    /// behind that one row with a Show action, and the rows
-    /// themselves appear only once it is used. Session-only,
-    /// like the mute mirror beside it.
-    pub(crate) muted_expanded: bool,
-    /// My status privacy audience mode: `contacts`, `except`
-    /// or `share_with`, adopted from the account's synced
-    /// status-privacy record (see `App::apply_privacy_state`)
-    /// and edited on the Privacy page. Defaults to `contacts`,
-    /// the protocol's own default audience.
-    pub(crate) status_privacy_mode: String,
-    /// The JID list the list modes of `status_privacy_mode`
-    /// carry: the exceptions for `except`, the share list for
-    /// `share_with`.
-    pub(crate) status_privacy_list: Vec<String>,
-    /// The status audience has been adopted from the account,
-    /// or a fetch for it has been sent: the adoption trigger in
-    /// `App::apply_privacy_state` asks at most once per
-    /// session, so a backend whose answer carries no audience
-    /// (none observed yet) is not re-asked on every privacy
-    /// state that lands.
-    pub(crate) status_privacy_synced: bool,
-    /// The status viewer overlay's state, while it is open.
-    pub(crate) viewer: Option<StatusViewer>,
-    /// The status composer modal is open.
-    pub(crate) composer_open: bool,
-    /// The status composer modal's text field: the status
-    /// text, or the caption when a media file is staged.
-    pub(crate) draft: String,
-    /// A media file staged in the composer (picked, not yet
-    /// posted). While one is staged, posting sends it instead
-    /// of a text status.
-    pub(crate) staged: Option<StagedStatusMedia>,
-    /// The staged media of a post in flight, kept so the
-    /// landed post carries its bytes for the session view
-    /// (the backend keeps no reference for a just-posted
-    /// status). Taken when the post settles.
-    pub(crate) pending_media: Option<StagedStatusMedia>,
-    /// The status composer modal's inline error: a validation
-    /// refusal, or the backend's answer after a failed live post.
-    pub(crate) error: Option<String>,
-    /// A live post is in flight: the command was sent and its
-    /// result event has not landed yet. The composer stays open
-    /// and inert meanwhile, so a failure lands inside it instead
-    /// of behind a closed dialog.
-    pub(crate) posting: bool,
-    /// The audience the most recent post used, kept so a
-    /// delete of that post can fan out to the same recipient
-    /// list (a status revoke is addressed like the post was).
-    pub(crate) last_audience: Vec<String>,
-    /// Counter for the locally minted IDs of demo-mode posts
-    /// (no session, so no protocol ID exists).
-    pub(crate) local_seq: u64,
-    /// Per-status reaction actors (protocol ID → actor →
-    /// emoji), the accounting behind each status's reaction
-    /// summary, kept like the chat path's actor map.
-    pub(crate) reaction_actors:
-        std::collections::HashMap<String, std::collections::HashMap<String, String>>,
-    /// My optimistic reactions awaiting the server's word
-    /// (protocol ID → the reaction it replaced), for the
-    /// failure rollback.
-    pub(crate) reaction_pending: std::collections::HashMap<String, Option<String>>,
-    /// Who has viewed each of my statuses (protocol ID →
-    /// (viewer JID, viewed-at unix seconds) in arrival
-    /// order), built from the read receipts the broadcast
-    /// addresses back to the author: the "Viewed by" list of
-    /// the official client. An entry lives exactly as long
-    /// as its status: the 24-hour prune and a revoke or
-    /// delete take the viewers with the post.
-    pub(crate) status_viewers: std::collections::HashMap<String, Vec<(String, i64)>>,
-    /// The status timeline's clock anchor: the newest status
-    /// timestamp seen, with the instant it was seen. Ages and
-    /// the 24-hour prune read time as the anchor plus elapsed
-    /// real time, so a scripted timeline in test mode ages in
-    /// its own era instead of the wall clock emptying the
-    /// feed at once (the guarded-clock pattern).
-    pub(crate) clock_anchor: Option<(i64, std::time::Instant)>,
-}
-
-/// One status in the feed or in My Status: the backend's
-/// value, plus the bytes of a media post made from this
-/// client this session (the only copy the viewer can play
-/// until the post is redelivered with references).
-#[derive(Clone)]
-pub(crate) struct StatusEntry {
-    /// The status itself.
-    pub(crate) status: backend::LiveStatus,
-    /// Media bytes of an own post, kept for the session view.
-    pub(crate) local_bytes: Option<Vec<u8>>,
-}
-
-/// The status viewer overlay's state: which list it walks,
-/// where in the author's run it stands, and the reply form.
-#[derive(Clone)]
-pub(crate) struct StatusViewer {
-    /// The author whose statuses are being viewed (my own JID
-    /// for the My Status run).
-    pub(crate) author_jid: String,
-    /// True when the run is my own statuses (the delete action
-    /// replaces the reply form).
-    pub(crate) mine: bool,
-    /// Index into the author's run, oldest first.
-    pub(crate) index: usize,
-    /// The reply draft (feed runs only).
-    pub(crate) reply: String,
-    /// An inline error inside the viewer: a failed delete or
-    /// a reaction the backend refused.
-    pub(crate) error: Option<String>,
-    /// A delete of the shown status is in flight.
-    pub(crate) deleting: bool,
-    /// The protocol ID of the item whose photo fetch was
-    /// dispatched for this viewing, so the fetch is sent once
-    /// per item instead of once per frame (a landed fetch
-    /// clears its in-flight mark, which must not re-arm the
-    /// dispatch). Reset when the item changes or a retry is
-    /// asked for.
-    pub(crate) dispatched: Option<String>,
-    /// The viewers list of the shown own status is expanded
-    /// in the bottom bar (my runs only). Reset when the item
-    /// changes.
-    pub(crate) show_viewers: bool,
-}
-
-/// A media file staged in the status composer: the picked
-/// file's bytes and the derived posting material (thumbnail,
-/// probed duration), ready for `PostMediaStatus`.
-pub(crate) struct StagedStatusMedia {
-    /// Photo or video.
-    pub(crate) kind: backend::MediaKind,
-    /// The picked file's name, for the staged chip.
-    pub(crate) name: String,
-    /// The file's bytes.
-    pub(crate) data: Vec<u8>,
-    /// The file's MIME type.
-    pub(crate) mime: String,
-    /// JPEG thumbnail bytes (the photo at preview fidelity,
-    /// or a real first frame of the video); empty when no
-    /// thumbnail could be made.
-    pub(crate) thumbnail: Vec<u8>,
-    /// Duration in seconds for a video (probed); 0 for a photo.
-    pub(crate) seconds: u32,
-}
-
-/// Cap on one decode-failure negative set
-/// ([`MediaState::thumb_decode_failed`] and
-/// [`MediaState::avatar_decode_failed`]). The keys are
-/// sender-controlled: any peer can mint fresh message IDs and
-/// fresh undecodable byte strings without limit, so an
-/// unbounded set grows for the whole session at the sender's
-/// pace. Honest sessions collect a handful of negatives at
-/// most, so the cap sits far above them while keeping the
-/// worst case at a few hundred kilobytes.
-pub(crate) const MAX_DECODE_FAILURE_NEGATIVES: usize = 4096;
-
-/// Inserts one entry into a decode-failure negative set,
-/// keeping the set under [`MAX_DECODE_FAILURE_NEGATIVES`]: a
-/// set already at the cap is emptied before a new key goes
-/// in. A negative is a pure optimization (it saves one decode
-/// attempt per frame), so forgetting the old entries costs at
-/// most one re-decode of a still-visible bad thumbnail; the
-/// newest failure is always remembered.
-pub(crate) fn insert_decode_negative<K: std::hash::Hash + Eq>(
-    set: &mut std::collections::HashSet<K>,
-    key: K,
-) {
-    if set.len() >= MAX_DECODE_FAILURE_NEGATIVES && !set.contains(&key) {
-        set.clear();
-    }
-    set.insert(key);
 }
 
 /// One DM contact's presence, as last reported by the backend
@@ -2582,6 +2389,7 @@ impl App {
                     error: None,
                     posting: false,
                     last_audience: Vec::new(),
+                    post_audiences: std::collections::HashMap::new(),
                     local_seq: 0,
                     reaction_actors: std::collections::HashMap::new(),
                     reaction_pending: std::collections::HashMap::new(),
@@ -4879,14 +4687,14 @@ mod tests {
     #[test]
     fn decode_negative_insert_stays_bounded() {
         let mut set: std::collections::HashSet<(u64, u64)> = std::collections::HashSet::new();
-        for i in 0..MAX_DECODE_FAILURE_NEGATIVES as u64 {
+        for i in 0..panels::MAX_DECODE_FAILURE_NEGATIVES as u64 {
             insert_decode_negative(&mut set, (i, i));
         }
-        assert_eq!(set.len(), MAX_DECODE_FAILURE_NEGATIVES);
+        assert_eq!(set.len(), panels::MAX_DECODE_FAILURE_NEGATIVES);
         // Re-recording a known failure at the cap changes
         // nothing: no restart, no growth.
         insert_decode_negative(&mut set, (0, 0));
-        assert_eq!(set.len(), MAX_DECODE_FAILURE_NEGATIVES);
+        assert_eq!(set.len(), panels::MAX_DECODE_FAILURE_NEGATIVES);
         assert!(set.contains(&(0, 0)));
         // One fresh failure past the cap restarts the set
         // around the newest entry instead of growing past it.
@@ -4906,7 +4714,7 @@ mod tests {
     fn embedded_thumb_negatives_stay_bounded_through_the_paint_path() {
         let mut app = demo_app();
         let ctx = egui::Context::default();
-        let attempts = MAX_DECODE_FAILURE_NEGATIVES + 100;
+        let attempts = panels::MAX_DECODE_FAILURE_NEGATIVES + 100;
         for i in 0..attempts as u64 {
             let mut bytes = vec![0xABu8; 16];
             bytes[..8].copy_from_slice(&i.to_le_bytes());
@@ -4914,7 +4722,7 @@ mod tests {
             assert!(painted.is_none(), "garbage bytes never paint");
         }
         assert!(
-            app.media.thumb_decode_failed.len() <= MAX_DECODE_FAILURE_NEGATIVES,
+            app.media.thumb_decode_failed.len() <= panels::MAX_DECODE_FAILURE_NEGATIVES,
             "the negative set grew to {}",
             app.media.thumb_decode_failed.len()
         );

@@ -73,10 +73,11 @@ impl App {
                         {
                             self.shell.screen = screen;
                             // Rail navigation lands on the new
-                            // screen's list: in single-pane mode
-                            // an open conversation closes back to
-                            // it (the two-pane layout ignores this).
-                            self.shell.conversation_open = false;
+                            // screen's list; only in single-pane
+                            // mode does that close the conversation.
+                            if self.shell.single_pane {
+                                self.shell.conversation_open = false;
+                            }
                             self.chatlist.filter = screen.filter();
                             self.panels.open_community = None;
                             self.panels.community_home_from_overview = false;

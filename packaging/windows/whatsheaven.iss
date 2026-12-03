@@ -45,6 +45,12 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 [Files]
 Source: "whatsheaven.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "whatsheaven.ico"; DestDir: "{app}"; Flags: ignoreversion
+; The bundled spell-check dictionaries carry license terms
+; that must ship with the binary: install the notice and both
+; license texts under {app}\licenses\dicts.
+Source: "dict-licenses\NOTICE.md"; DestDir: "{app}\licenses\dicts"; Flags: ignoreversion
+Source: "dict-licenses\README-en_US.txt"; DestDir: "{app}\licenses\dicts"; Flags: ignoreversion
+Source: "dict-licenses\LICENSE-id_ID"; DestDir: "{app}\licenses\dicts"; Flags: ignoreversion
 
 ; The pre-rename releases installed whatshaven.exe and
 ; whatshaven.ico in {app} and created WhatsHaven shortcuts.

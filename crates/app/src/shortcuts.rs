@@ -425,11 +425,47 @@ pub(crate) const SHORTCUTS: &[Shortcut] = &[
     },
 ];
 
+/// The shortcut action one frame of input fires, if any.
+/// Chords match against the modifiers carried by the key event
+/// itself, not the frame's aggregate modifier snapshot: a
+/// modifier released inside the same frame batch changes the
+/// snapshot before this runs, which both misfires chords that
+/// were never pressed and misses chords that were.
+fn fired_shortcut(i: &egui::InputState) -> Option<ShortcutAction> {
+    i.events.iter().find_map(|event| {
+        let egui::Event::Key { key, pressed: true, modifiers, .. } = event else {
+            return None;
+        };
+        SHORTCUTS.iter().find_map(|s| {
+            (modifiers.command == s.command
+                && modifiers.alt == s.alt
+                && modifiers.shift == s.shift
+                && *key == s.key)
+                .then_some(s.action)
+        })
+    })
+}
+
 impl App {
     /// Answers this frame's shortcut chords. Called by the
     /// shell once per frame, after the backend polls and
     /// before the screens draw, and never while the app is
     /// locked (the shell draws the lock screen instead).
+    /// The SendPtt chord's work: the chord is consumed whether
+    /// or not a recording is active (left in the input, the
+    /// same Enter press reaches the composer's Enter-send and
+    /// sends whatever is staged, a photo or a file, when no
+    /// recorder is up), and an active recording finishes.
+    fn send_ptt(&mut self, ctx: &egui::Context) {
+        ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter);
+        });
+        if self.media.recorder.is_some() {
+            let mut engaged = false;
+            self.finish_recording(&mut engaged);
+        }
+    }
+
     pub(crate) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         if self.session.code_prompt.is_some() || self.shell.ui_confirm.is_some() {
             return;
@@ -442,15 +478,7 @@ impl App {
             }
             return;
         }
-        let fired = ctx.input(|i| {
-            SHORTCUTS.iter().find_map(|s| {
-                (i.modifiers.command == s.command
-                    && i.modifiers.alt == s.alt
-                    && i.modifiers.shift == s.shift
-                    && i.key_pressed(s.key))
-                .then_some(s.action)
-            })
-        });
+        let fired = ctx.input(fired_shortcut);
         let Some(action) = fired else { return };
         match action {
             ShortcutAction::NewChat => {
@@ -583,10 +611,7 @@ impl App {
                 }
             }
             ShortcutAction::SendPtt => {
-                if self.media.recorder.is_some() {
-                    let mut engaged = false;
-                    self.finish_recording(&mut engaged);
-                }
+                self.send_ptt(ctx);
             }
             ShortcutAction::EditLastMessage => {
                 if self.shell.conversation_open {

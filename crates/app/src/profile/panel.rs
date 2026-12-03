@@ -694,7 +694,7 @@ impl App {
                                 )
                                 .clicked()
                                 {
-                                    self.save_group_info(chat.id);
+                                    self.save_group_description(chat.id);
                                     self.panels.group_desc_edit_open = false;
                                 }
                             }
@@ -1609,6 +1609,11 @@ impl App {
             self.shell.notice = Some(Notice::info(crate::i18n::t("business.profile_copied")));
         }
         if intents.clear_chat {
+            // Same reset the chat-list and conversation entry
+            // points perform: the confirm's Keep-starred toggle
+            // starts from its default, not from whatever state
+            // a previous clear left in the shared flag.
+            self.shell.clear_keep_starred = true;
             self.shell.ui_confirm =
                 Some(UiConfirm::ClearChat { chat_id: chat.id, name: chat.title.clone() });
         }
@@ -1824,6 +1829,40 @@ impl App {
     /// applying the new title with the saved notice and
     /// GroupInfoFailed speaking the failure. A title asserted
     /// before its outcome existed was a fake success.
+    /// Saves from the description pencil editor, which opens
+    /// only the description field: the command carries no
+    /// subject, so a stale subject buffer can never revert a
+    /// rename made elsewhere while the editor stood open.
+    pub(crate) fn save_group_description(&mut self, chat_id: u64) {
+        let Some(jid) = self.live_jid(chat_id) else {
+            return;
+        };
+        let description = self.panels.group_desc_edit.trim().to_owned();
+        let description = if description.is_empty() { None } else { Some(description) };
+        if !self.send_backend_outcome(backend::BackendCommand::SetGroupInfo {
+            chat_jid: jid,
+            subject: None,
+            description,
+        }) {
+            return;
+        }
+        // The pending queue settles saves in order; this save
+        // carries no subject, so its slot applies none.
+        let previous_title = self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == chat_id)
+            .map(|c| c.title.clone())
+            .unwrap_or_default();
+        let entry = self
+            .conversation
+            .pending_group_info
+            .entry(chat_id)
+            .or_insert_with(|| (previous_title, std::collections::VecDeque::new()));
+        entry.1.push_back(None);
+    }
+
     pub(crate) fn save_group_info(&mut self, chat_id: u64) {
         let Some(jid) = self.live_jid(chat_id) else {
             return;

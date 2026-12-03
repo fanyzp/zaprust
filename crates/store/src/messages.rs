@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod batch_write;
+
 impl Store {
     /// Inserts or replaces a message row. `flags` is a bitfield of
     /// the `FLAG_*` constants (deleted, starred, pinned states).
@@ -18,26 +20,6 @@ impl Store {
     pub fn upsert_message(&self, msg: &LiveMessage, flags: i64) -> Result<(), StoreError> {
         self.note_revision();
         Self::write_message(&self.conn, msg, flags)?;
-        self.note_write_commit();
-        Ok(())
-    }
-
-    /// Inserts or replaces many message rows in a single
-    /// transaction. A history-sync burst can carry thousands of
-    /// upserts; paying one commit per row made the burst the
-    /// slowest part of linking. Either every row lands or none
-    /// does, matching the all-or-nothing shape callers expect
-    /// from a batch.
-    ///
-    /// # Errors
-    /// [`StoreError`] on SQLite failures.
-    pub fn upsert_messages(&self, msgs: &[(LiveMessage, i64)]) -> Result<(), StoreError> {
-        self.note_revision();
-        let tx = self.conn.unchecked_transaction()?;
-        for (msg, flags) in msgs {
-            Self::write_message(&tx, msg, *flags)?;
-        }
-        tx.commit()?;
         self.note_write_commit();
         Ok(())
     }
@@ -150,10 +132,9 @@ impl Store {
         // floor, poll and event merges): this write used to run
         // a separate SELECT for the payload and another for the
         // flag word on every row, and a history-sync burst pays
-        // that per message. Each leg below keeps the error
-        // behavior it had when it read the row itself: the
-        // strict legs fail on a corrupt payload, the delivery
-        // leg tolerates it.
+        // that per message. A corrupt stored payload fails
+        // the rewrite before any leg runs (see below), so the
+        // legs can each read the row as they need it.
         let (existing_text, stored_flags) = {
             use rusqlite::OptionalExtension;
             let mut stmt = conn.prepare_cached(
@@ -170,13 +151,14 @@ impl Store {
             }
         };
         let parse_existing = |text: &str| Self::parse_message_data(text, &msg.chat_jid, &msg.id);
-        // A fetched poster lands in the archive through
-        // set_video_thumbnail, not through the message mirror
-        // (whose thumbnail field stays empty for a video whose
-        // payload carried none). A later rewrite of the row (a
-        // reaction, an edit) must not erase the poster the fetch
-        // archived: when the incoming message carries no
-        // thumbnail, the stored one survives.
+        existing_text.as_deref().map(parse_existing).transpose()?; // a corrupt stored payload refuses the rewrite: replaying it as text would silently erase what it held
+                                                                   // A fetched poster lands in the archive through
+                                                                   // set_video_thumbnail, not through the message mirror
+                                                                   // (whose thumbnail field stays empty for a video whose
+                                                                   // payload carried none). A later rewrite of the row (a
+                                                                   // reaction, an edit) must not erase the poster the fetch
+                                                                   // archived: when the incoming message carries no
+                                                                   // thumbnail, the stored one survives.
         let preserved_thumbnail = if msg.video_thumbnail.is_none()
             && matches!(
                 msg.kind,
@@ -497,7 +479,7 @@ impl Store {
         }
         tx.commit()?;
         if !removed.is_empty() {
-            self.reclaim_deleted()?;
+            self.reclaim_deleted_or_log("expiring messages");
         }
         Ok(removed)
     }
@@ -550,7 +532,7 @@ impl Store {
         )?;
         tx.commit()?;
         if !removed.is_empty() {
-            self.reclaim_deleted()?;
+            self.reclaim_deleted_or_log("clearing chat messages");
         }
         Ok(removed)
     }

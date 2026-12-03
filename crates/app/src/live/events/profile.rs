@@ -10,11 +10,36 @@ use crate::state::App;
 /// acts on the answer: a lookup the user cancelled while
 /// it was in flight does not yank them anywhere.
 fn apply_lookup_resolved(app: &mut App, chat: backend::LiveChat, alt_jid: Option<String>) {
+    // The success outcome is correlated with its request like
+    // the failure outcomes below: it answers only the surface
+    // whose outstanding check names the number this resolution
+    // is for. A slow success for a number the user has since
+    // replaced must not open the old number's chat.
     if app.panels.new_chat.open {
-        app.apply_contact_resolved(chat, alt_jid);
-    } else if app.calls.dial.checking.is_some() {
-        app.apply_call_dial_resolved(chat, alt_jid);
+        let outstanding = app.panels.new_chat.checking.clone();
+        if outstanding.is_some_and(|phone| lookup_matches(&phone, &chat, alt_jid.as_deref())) {
+            app.apply_contact_resolved(chat, alt_jid);
+        }
+    } else if let Some(phone) = app.calls.dial.checking.clone() {
+        if lookup_matches(&phone, &chat, alt_jid.as_deref()) {
+            app.apply_call_dial_resolved(chat, alt_jid);
+        }
     }
+}
+
+/// Whether a resolved chat is the answer to the lookup of
+/// `phone`: either of the chat's identity forms (its own JID or
+/// the alternate the backend reported) must name the checked
+/// number. The comparison runs on digit strings, so the typed
+/// formatting never matters.
+fn lookup_matches(phone: &str, chat: &backend::LiveChat, alt_jid: Option<&str>) -> bool {
+    let Some(want) = backend::phone_digits(phone) else {
+        return false;
+    };
+    std::iter::once(chat.jid.as_str()).chain(alt_jid).any(|jid| {
+        let user = jid.split(['@', ':']).next().unwrap_or("");
+        !user.is_empty() && user.chars().filter(char::is_ascii_digit).collect::<String>() == want
+    })
 }
 
 /// Routes a not-on-WhatsApp answer to the surface whose

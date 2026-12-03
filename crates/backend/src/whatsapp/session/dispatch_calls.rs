@@ -9,8 +9,38 @@ use whatsapp_rust::wacore::types::events::Event;
 #[cfg(feature = "calls")]
 use super::super::calls::{
     accept_incoming_call, create_call_link, join_call_link, offer_call_id, preview_call_link,
-    reject_incoming_call, set_call_video, start_group_call, start_outgoing_call,
+    reject_incoming_call, set_call_video, start_group_call, start_outgoing_call, CallActive,
+    CallJoining,
 };
+
+/// The slots EndCall acts on, read under one combined lock
+/// hold: while the joining guard is held, a completing join
+/// cannot clear its slot between the two reads, so a join
+/// landing mid-EndCall is either already active (terminated
+/// by the caller) or still in the joining slot (cancelled by
+/// the caller), never neither. The joining slot is only
+/// taken when no call is active. When both come back empty,
+/// the active slot is read once more: a join that cleared
+/// its slot just before the snapshot lands there as soon as
+/// the locks are released.
+#[cfg(feature = "calls")]
+fn end_call_slots(
+    active: &CallActive,
+    joining: &CallJoining,
+) -> (Option<whatsapp_rust::voip::CallHandle>, Option<std::sync::Arc<std::sync::atomic::AtomicBool>>)
+{
+    let (mut handle, taken) = {
+        let active_guard = lock_cache(active);
+        let mut joining_guard = lock_cache(joining);
+        let handle = active_guard.as_ref().map(|a| a.handle.clone());
+        let taken = if handle.is_none() { joining_guard.take() } else { None };
+        (handle, taken)
+    };
+    if handle.is_none() && taken.is_none() {
+        handle = lock_cache(active).as_ref().map(|a| a.handle.clone());
+    }
+    (handle, taken)
+}
 #[cfg(feature = "calls")]
 use super::super::util::{error_words, lock_cache};
 
@@ -195,14 +225,7 @@ pub(super) async fn try_handle_calls(
         }
         #[cfg(feature = "calls")]
         BackendCommand::EndCall => {
-            let handle = lock_cache(&ctx.call_active).as_ref().map(|a| a.handle.clone());
-            // The joining slot is taken under its own
-            // short lock hold: an if-let would keep the
-            // guard alive across the awaits below. It is
-            // only taken when no call is active, exactly
-            // as the branch order below implies.
-            let joining =
-                if handle.is_none() { lock_cache(&ctx.call_joining).take() } else { None };
+            let (handle, joining) = end_call_slots(&ctx.call_active, &ctx.call_joining);
             if let Some(handle) = handle {
                 // The pump notices the end and
                 // emits the final CallChanged.

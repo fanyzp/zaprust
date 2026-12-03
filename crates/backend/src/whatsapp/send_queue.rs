@@ -113,6 +113,23 @@ pub(super) fn fail_queued_sends(events: &EventSink, cmds: Vec<BackendCommand>) {
     }
 }
 
+/// Fails every send stranded at session end: the ones still
+/// in the per-chat queues (closed and taken here) and the
+/// ones parked in the dispatch `pending` buffer, which never
+/// reached the queues at all. Non-send commands in the
+/// buffer carry no echo and are skipped by the same rule as
+/// id-less sends (see `fail_queued_sends`).
+pub(super) fn fail_stranded_sends(
+    events: &EventSink,
+    queues: &std::sync::Mutex<ChatSendQueues>,
+    pending: &mut VecDeque<BackendCommand>,
+) {
+    let mut stranded =
+        queues.lock().unwrap_or_else(std::sync::PoisonError::into_inner).close_and_take_all();
+    stranded.extend(pending.drain(..));
+    fail_queued_sends(events, stranded);
+}
+
 /// Executes one queued send with panic isolation: the send
 /// runs on its own task, so a panic inside it is observed as a
 /// join error here instead of killing the chat's drain task.
@@ -229,8 +246,14 @@ pub(super) async fn execute_chat_send(
                     }
                 }
                 Err(e) => {
-                    events.emit(BackendEvent::Error {
-                        message: format!("Invalid chat address: {e}"),
+                    tracing::warn!("invalid chat address for the send: {e}");
+                    events.emit(BackendEvent::MessageSendFailed {
+                        chat_jid: chat_jid.clone(),
+                        message_id: send_id.clone(),
+                        failure: crate::SendFailure {
+                            kind: crate::SendFailureKind::Rejected,
+                            stage: crate::SendFailureStage::Other,
+                        },
                     });
                 }
             }
@@ -313,8 +336,14 @@ pub(super) async fn execute_chat_send(
                         }
                     }
                     Err(e) => {
-                        events.emit(BackendEvent::Error {
-                            message: format!("Invalid chat address: {e}"),
+                        tracing::warn!("invalid chat address for the send: {e}");
+                        events.emit(BackendEvent::MessageSendFailed {
+                            chat_jid: chat_jid.clone(),
+                            message_id: send_id.clone(),
+                            failure: crate::SendFailure {
+                                kind: crate::SendFailureKind::Rejected,
+                                stage: crate::SendFailureStage::Other,
+                            },
                         });
                     }
                 }
@@ -348,8 +377,14 @@ pub(super) async fn execute_chat_send(
                     }
                 }
                 Err(e) => {
-                    events.emit(BackendEvent::Error {
-                        message: format!("Invalid chat address: {e}"),
+                    tracing::warn!("invalid chat address for the send: {e}");
+                    events.emit(BackendEvent::MessageSendFailed {
+                        chat_jid: chat_jid.clone(),
+                        message_id: send_id.clone(),
+                        failure: crate::SendFailure {
+                            kind: crate::SendFailureKind::Rejected,
+                            stage: crate::SendFailureStage::Other,
+                        },
                     });
                 }
             }
@@ -375,8 +410,14 @@ pub(super) async fn execute_chat_send(
                     }
                 }
                 Err(e) => {
-                    events.emit(BackendEvent::Error {
-                        message: format!("Invalid chat address: {e}"),
+                    tracing::warn!("invalid chat address for the send: {e}");
+                    events.emit(BackendEvent::MessageSendFailed {
+                        chat_jid: chat_jid.clone(),
+                        message_id: send_id.clone(),
+                        failure: crate::SendFailure {
+                            kind: crate::SendFailureKind::Rejected,
+                            stage: crate::SendFailureStage::Other,
+                        },
                     });
                 }
             }
@@ -417,8 +458,14 @@ pub(super) async fn execute_chat_send(
                     }
                 }
                 Err(e) => {
-                    events.emit(BackendEvent::Error {
-                        message: format!("Invalid chat address: {e}"),
+                    tracing::warn!("invalid chat address for the send: {e}");
+                    events.emit(BackendEvent::MessageSendFailed {
+                        chat_jid: chat_jid.clone(),
+                        message_id: send_id.clone(),
+                        failure: crate::SendFailure {
+                            kind: crate::SendFailureKind::Rejected,
+                            stage: crate::SendFailureStage::Other,
+                        },
                     });
                 }
             }

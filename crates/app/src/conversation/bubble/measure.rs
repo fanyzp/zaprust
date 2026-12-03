@@ -425,14 +425,6 @@ pub(super) fn measure_kind(
         }
         MessageKind::ListMsg { description, button_label, footer, sections } => {
             body_galley = layout_text(ui, body_text, body_font.clone(), text_color, inner_max);
-            let desc_h = if description.is_empty() {
-                0.0
-            } else {
-                layout_text(ui, description, FontId::proportional(12.0), text_color, inner_max)
-                    .size()
-                    .y
-                    + 4.0
-            };
             let widest = sections
                 .iter()
                 .flat_map(|s| &s.rows)
@@ -441,8 +433,20 @@ pub(super) fn measure_kind(
             content_w = content_w.max(body_galley.size().x.max((widest + 24.0).min(inner_max)));
             // The block's elements are laid out at the width
             // the paint pass will give them: this arm's final
-            // content width, capped at the bubble cap.
+            // content width, capped at the bubble cap. The
+            // description is measured at that same width: at
+            // the wider inner_max it wraps to fewer lines than
+            // the paint pass gives it, and the bubble comes up
+            // short.
             let wrap_w = content_w.min(inner_max);
+            let desc_h = if description.is_empty() {
+                0.0
+            } else {
+                layout_text(ui, description, FontId::proportional(12.0), text_color, wrap_w)
+                    .size()
+                    .y
+                    + 4.0
+            };
             kind_h = body_galley.size().y
                 + desc_h
                 + 6.0

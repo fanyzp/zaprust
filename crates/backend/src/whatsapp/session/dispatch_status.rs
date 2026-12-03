@@ -90,7 +90,7 @@ pub(super) async fn try_handle_status(
                 });
             } else {
                 let data_len = data.len() as u64;
-                match post_media_status(
+                match post_media_status_with_deadline(
                     &ctx.client,
                     kind,
                     data,
@@ -194,4 +194,33 @@ pub(super) async fn try_handle_status(
         _ => return Err(cmd),
     }
     Ok(())
+}
+
+/// Posts one media status under the send path's media
+/// deadline: the upload runs inline in the serial command
+/// loop, and its HTTP layer bounds only the connect, not
+/// the transfer, so without a deadline a stalled upload
+/// would block every later command. The outcome is flattened
+/// to the posted receipt or a message, the two shapes the
+/// caller's arms already speak.
+#[allow(clippy::too_many_arguments)]
+async fn post_media_status_with_deadline(
+    client: &whatsapp_rust::Client,
+    kind: crate::MediaKind,
+    data: Vec<u8>,
+    caption: &str,
+    thumbnail: Vec<u8>,
+    seconds: u32,
+    audience: &[Jid],
+    privacy: whatsapp_rust::StatusPrivacySetting,
+) -> Result<SendResult, String> {
+    match tokio::time::timeout(
+        super::SEND_MEDIA_TIMEOUT,
+        post_media_status(client, kind, data, caption, thumbnail, seconds, audience, privacy),
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => Err("the upload did not finish in time".to_owned()),
+    }
 }

@@ -1321,14 +1321,14 @@ impl App {
                     // The event's join link opens in the system
                     // browser, on the user's own click only (the
                     // same route the location card takes).
-                    let _ = open::that(url);
+                    crate::bubble::open_external_target(&url);
                 }
                 BubbleAction::OpenExternal(target) => {
                     // A template button's link or call target
                     // goes to the system handler, on the user's
                     // own click only (the same route the join
                     // link takes).
-                    let _ = open::that(target);
+                    crate::bubble::open_external_target(&target);
                 }
                 BubbleAction::CopyText(text) => {
                     // A template button's code copies to the

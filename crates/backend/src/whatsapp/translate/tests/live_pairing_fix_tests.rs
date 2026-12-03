@@ -282,6 +282,37 @@ fn history_view_once_photo_is_sealed() {
     assert!(once.photo_thumbnail.is_none(), "a view-once photo carries no thumbnail");
 }
 
+/// A view-once photo's caption is sealed with its reference
+/// and thumbnail: the Media kind must not carry the caption
+/// into the archive or any glanceable surface.
+#[test]
+fn history_view_once_photo_caption_is_sealed() {
+    let mut image = wa::message::ImageMessage::default();
+    image.direct_path = Some("/v/t62.7119-24/abc".to_owned());
+    image.media_key = Some(vec![7u8; 32]);
+    image.file_sha256 = Some(vec![8u8; 32]);
+    image.file_enc_sha256 = Some(vec![9u8; 32]);
+    image.caption = Some("a caption that must not survive".to_owned());
+    let mut inner = wa::Message::default();
+    inner.image_message = MessageField::some(image);
+    let mut wrapper = wa::message::FutureProofMessage::default();
+    wrapper.message = MessageField::some(inner);
+    let mut sealed = wa::Message::default();
+    sealed.view_once_message = MessageField::some(wrapper);
+    let events =
+        history_events("12345@s.whatsapp.net", vec![history_info("once", false, 200, sealed)]);
+    let msgs = upserts(&events);
+    let once = msgs.iter().find(|m| m.id == "once").expect("view-once upsert");
+    assert!(once.view_once);
+    match &once.kind {
+        crate::LiveMessageKind::Media { caption, .. } => {
+            assert!(caption.is_empty(), "the view-once caption is cleared, got {caption:?}");
+        }
+        other => panic!("expected a media kind, got {other:?}"),
+    }
+    assert_eq!(once.body, "Photo", "the body stays the kind label, never the caption");
+}
+
 /// The forwarding chain count rides the wire context into
 /// the translated message, beside the forwarded flag.
 #[test]
@@ -574,6 +605,53 @@ fn history_number_titled_dm_stays_unresolved() {
     assert_eq!(title_of("62899999@s.whatsapp.net").as_deref(), Some("Named Friend"));
     assert!(unresolved.contains(&("62812345@s.whatsapp.net".to_owned(), LiveChatKind::Dm)));
     assert!(!unresolved.contains(&("62899999@s.whatsapp.net".to_owned(), LiveChatKind::Dm)));
+}
+
+/// A direct chat whose last sender resolved only to the
+/// formatted phone number (the book's number fallback, not
+/// a name): the displayed title is that number, but the
+/// chat is still reported unresolved so the heal pass can
+/// bring a saved name learned later. Before the fix the
+/// sender fallback accepted the formatted number as a
+/// name-grade title and the chat was never healed.
+#[test]
+fn history_dm_titled_by_a_formatted_number_sender_stays_unresolved() {
+    let mut text = wa::Message::default();
+    text.conversation = Some("hello".to_owned());
+    let mut key = wa::MessageKey::default();
+    key.id = Some("d1".to_owned());
+    key.from_me = Some(false);
+    key.remote_jid = Some("6281234567849@s.whatsapp.net".to_owned());
+    let mut info = wa::WebMessageInfo::default();
+    info.key = MessageField::some(key);
+    info.message = MessageField::some(text);
+    info.message_timestamp = Some(100);
+    let mut conv = wa::Conversation::default();
+    conv.id = "6281234567849@s.whatsapp.net".to_owned();
+    conv.messages = vec![{
+        let mut e = wa::HistorySyncMsg::default();
+        e.message = MessageField::some(info);
+        e
+    }];
+    let mut sync = wa::HistorySync::default();
+    sync.conversations = vec![conv];
+    let (tx, rx) = std::sync::mpsc::sync_channel(16);
+    let sink = EventSink { tx, wake: std::sync::Arc::new(|| {}) };
+    let (unresolved, _marks) =
+        translate_history_sync(&sync, &sink, &mut super::IdentityBook::default());
+    let events: Vec<BackendEvent> = rx.try_iter().collect();
+    let title = events.iter().find_map(|e| match e {
+        BackendEvent::ChatUpsert(c) => Some(c.title.clone()),
+        _ => None,
+    });
+    assert_eq!(title.as_deref(), Some("+6281234567849"));
+    assert!(
+        unresolved.contains(&("6281234567849@s.whatsapp.net".to_owned(), LiveChatKind::Dm)),
+        "a formatted-number title is a label, not a resolution"
+    );
+    assert!(super::is_formatted_phone_title("+6281234567849"));
+    assert!(!super::is_formatted_phone_title("Named Friend"));
+    assert!(!super::is_formatted_phone_title("+62 8123 4567 849"));
 }
 
 /// The server-masked phone form the owner saw as a chat

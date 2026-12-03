@@ -23,8 +23,8 @@ use whatsapp_rust::wacore::types::events::Event;
 use super::heal_titles::{emit_mapping_learned, heal_unresolved_titles, on_mapping_learned};
 use super::history_page::history_page_outcome;
 use super::send_queue::{
-    chat_send_target, execute_chat_send_guarded, fail_queued_sends, is_broadcast_list,
-    queued_send_identity, ChatSendQueues,
+    chat_send_target, execute_chat_send_guarded, fail_queued_sends, fail_stranded_sends,
+    is_broadcast_list, queued_send_identity, ChatSendQueues,
 };
 use crate::{BackendCommand, BackendConfig, BackendEvent, EventSink};
 
@@ -1167,9 +1167,7 @@ pub(super) async fn run_async(
     // it either finishes the one in flight or, seeing the
     // closed flag before its next execution, fails what it
     // still holds (see the drain loop and `take_chat`).
-    let stranded_sends =
-        send_queues.lock().unwrap_or_else(std::sync::PoisonError::into_inner).close_and_take_all();
-    fail_queued_sends(&events, stranded_sends);
+    fail_stranded_sends(&events, &send_queues, &mut pending);
 
     // A privacy fetch still in flight belongs to this session: stop
     // it so it cannot emit PrivacyState after the session has ended.

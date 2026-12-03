@@ -92,24 +92,10 @@ impl App {
         }
     }
 
-    /// Every chat's gallery source, flattened into hub
-    /// items in chat order.
-    pub(crate) fn media_hub_items(&self) -> Vec<HubItem> {
-        let mut out = Vec::new();
-        for chat in &self.chatlist.chats {
-            let source = self.media_hub_source(chat);
-            for msg in source {
-                out.push(HubItem { chat_id: chat.id, msg: msg.clone() });
-            }
-        }
-        out
-    }
-
     /// The hub items of one section, filtered by the
     /// search query, newest first (the per-chat gallery's
     /// presentation order, applied to the flattened list).
     pub(crate) fn media_hub_section_items(&self, section: GallerySection) -> Vec<HubItem> {
-        let all = self.media_hub_items();
         // Section membership is decided per message with
         // the per-chat gallery's own derivations, run on
         // the single message: message ids are only unique
@@ -126,12 +112,25 @@ impl App {
                 !core::model::gallery_links(std::slice::from_ref(msg)).is_empty()
             }
         };
-        let query = self.panels.media_hub.query.clone();
-        let mut out: Vec<HubItem> = all
-            .into_iter()
-            .filter(|i| in_section(&i.msg))
-            .filter(|i| !self.panels.media_hub.searching || hub_item_matches(&i.msg, &query))
-            .collect();
+        // Membership and the search match are decided on
+        // references first, and only the messages that pass
+        // are cloned into items: this runs once per drawn
+        // frame, so cloning the whole archive (text-only
+        // messages included) to discard most of it made the
+        // hub's cost scale with the archive, not the section.
+        // The order is the flattened chat order, reversed
+        // below, exactly as before.
+        let searching = self.panels.media_hub.searching;
+        let query = &self.panels.media_hub.query;
+        let mut out = Vec::new();
+        for chat in &self.chatlist.chats {
+            let source = self.media_hub_source(chat);
+            for msg in source {
+                if in_section(msg) && (!searching || hub_item_matches(msg, query)) {
+                    out.push(HubItem { chat_id: chat.id, msg: msg.clone() });
+                }
+            }
+        }
         out.reverse();
         out
     }

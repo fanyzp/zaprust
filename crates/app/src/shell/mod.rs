@@ -22,6 +22,21 @@ pub(crate) use viewer::{video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 const RESTORE_GATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl eframe::App for App {
+    /// The hidden-window entry point: while the window is
+    /// hidden (residing in the tray), eframe runs no egui
+    /// pass, so ui is never called; logic is called
+    /// instead whenever a repaint is requested, which is
+    /// exactly what the tray backends' event handlers do
+    /// when the user picks Open or Quit. Draining the tray
+    /// actions here is what makes a hidden window answer
+    /// its tray at all. Logic also runs before every ui
+    /// call; the drain is idempotent (the frame step finds
+    /// the channel already empty), so running it on both
+    /// paths changes nothing while the window is shown.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.drain_tray_actions(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         // The titlebar and the resize borders come first, so

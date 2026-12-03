@@ -336,6 +336,40 @@ pub(crate) fn decide_close(
 
 #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 impl App {
+    /// Drains the tray actions the user picked (Open,
+    /// Quit) and applies them. Called from the frame step
+    /// every frame, and from App::logic (see shell): while
+    /// the window is hidden, eframe runs no egui pass at
+    /// all, so ui never runs and actions queued by the
+    /// tray-icon backends' handlers would sit in the
+    /// channel forever; logic is the one entry point
+    /// eframe still calls while hidden (on the handlers'
+    /// repaint request), so the drain lives here where
+    /// both paths reach it. The Linux backend's service
+    /// thread acts on its actions directly, so on Linux
+    /// this drains an always-empty channel.
+    pub(crate) fn drain_tray_actions(&mut self, ctx: &egui::Context) {
+        let Some(runtime) = &mut self.services.tray else {
+            return;
+        };
+        for action in runtime.backend.poll_actions() {
+            match action {
+                TrayAction::Open => {
+                    runtime.session.record_show();
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    ctx.request_repaint();
+                }
+                TrayAction::Quit => {
+                    // The shared flag tells the close path
+                    // not to intercept this close into a hide.
+                    self.services.quit_requested.store(true, Ordering::Relaxed);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+    }
+
     /// The shell's per-frame tray step: starts or stops
     /// the backend to match the setting, acts on the tray
     /// actions the user picked, keeps the tray text's
@@ -365,6 +399,7 @@ impl App {
             }
             return;
         }
+        self.drain_tray_actions(ctx);
         // The runtime borrow scopes everything that reads
         // the backend or the session; a close decision made
         // inside it is applied after it ends, because
@@ -373,22 +408,6 @@ impl App {
             let Some(runtime) = &mut self.services.tray else {
                 return;
             };
-            for action in runtime.backend.poll_actions() {
-                match action {
-                    TrayAction::Open => {
-                        runtime.session.record_show();
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                        ctx.request_repaint();
-                    }
-                    TrayAction::Quit => {
-                        // The shared flag tells the close path
-                        // not to intercept this close into a hide.
-                        self.services.quit_requested.store(true, Ordering::Relaxed);
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                }
-            }
             let unread = total_unread(&self.chatlist.chats);
             if unread != self.services.tray_last_unread {
                 self.services.tray_last_unread = unread;
@@ -477,6 +496,11 @@ impl App {
     /// closes behave normally. A native tray for these
     /// platforms is a later round.
     pub(crate) fn tray_frame(&mut self, _ctx: &egui::Context) {}
+
+    /// The tray action drain on platforms with no tray
+    /// backend: no backend queues actions, so there is
+    /// never anything to apply.
+    pub(crate) fn drain_tray_actions(&mut self, _ctx: &egui::Context) {}
 }
 
 #[cfg(test)]

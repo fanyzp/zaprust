@@ -1139,10 +1139,10 @@ pub enum BackendCommand {
         chat_jid: String,
     },
     /// Download a media message's bytes to the downloads folder
-    /// under the app data dir. Answered with `MediaSaved` or an
-    /// `Error` event. View-once media is refused with an `Error`
-    /// event and nothing is written: it is viewed inside the app
-    /// only, never saved to disk.
+    /// under the app data dir. Answered with `MediaSaved` or a
+    /// `MediaDownloadFailed` event. View-once media is refused with
+    /// a `MediaDownloadFailed` event and nothing is written: it is
+    /// viewed inside the app only, never saved to disk.
     DownloadMedia {
         /// Chat JID.
         chat_jid: String,

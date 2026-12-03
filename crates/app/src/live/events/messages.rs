@@ -3,6 +3,7 @@
 use super::*;
 use crate::state::App;
 
+mod download;
 mod landing;
 mod reaction_write;
 
@@ -26,8 +27,7 @@ pub(super) fn try_apply(
             app.apply_message_sent(&chat_jid, &message_id);
         }
         BackendEvent::MessageSendFailed { chat_jid, message_id, failure } => {
-            // The failure binds to the named chat's echo for
-            // the named protocol ID alone (see
+            // The failure binds to the named chat's echo for the named protocol ID alone (see
             // `fail_chat_sending_echo`); sends in flight to
             // other chats are untouched. A failed TEXT echo
             // also gives its body back to that chat's
@@ -35,8 +35,7 @@ pub(super) fn try_apply(
             // exists once the composer has cleared it, but
             // only into an empty draft. The notice wording
             // is the app's own, built from the structured
-            // kind (see `send_failure_message`); the backend
-            // sent no text with this event.
+            // kind (see `send_failure_message`); the backend sent no text with this event.
             if let Some(failed) = app.fail_chat_sending_echo(&chat_jid, &message_id) {
                 if matches!(failed.kind, MessageKind::Text) {
                     app.restore_failed_text_draft(jid_id(&chat_jid), &failed.body);
@@ -1101,6 +1100,9 @@ pub(super) fn try_apply(
             if !deleted {
                 landing::settle_media_saved(app, mid, path);
             }
+        }
+        BackendEvent::MediaDownloadFailed { chat_jid, message_id: pid, message } => {
+            download::apply_failed(app, &chat_jid, &pid, message);
         }
         BackendEvent::PhotoBytes { chat_jid, message_id: pid, bytes } => {
             // The fetched bytes become the message's texture:

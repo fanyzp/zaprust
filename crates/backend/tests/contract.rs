@@ -1087,10 +1087,11 @@ fn create_group_fetch_members_and_download_honesty() {
             document_ref: None,
         })
         .unwrap();
-    let events = collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::Error { .. }));
+    let events =
+        collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::MediaDownloadFailed { .. }));
     assert!(
-        events.iter().any(|e| matches!(e, BackendEvent::Error { message } if message.contains("not available in the demo"))),
-        "test mode answers the download with an honest error, not fake bytes"
+        events.iter().any(|e| matches!(e, BackendEvent::MediaDownloadFailed { message_id, message, .. } if message_id == "fake-photo-1" && message.contains("not available in the demo"))),
+        "test mode answers the download with an honest typed failure, not fake bytes"
     );
 }
 

@@ -69,6 +69,11 @@ jobs:
         run: |
           mkdir -p dist
           cp "${{ matrix.binary }}" "dist/${{ matrix.artifact }}"
+          # Ship the dictionary notice and license texts with
+          # the binary (see crates/app/assets/dicts/NOTICE.md).
+          for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
+            cp "crates/app/assets/dicts/$f" "dist/$f"
+          done
           cd dist && sha256sum "${{ matrix.artifact }}" > "${{ matrix.artifact }}.sha256"
 
       - name: Upload artifact

@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod batch_write;
+
 impl Store {
     /// Inserts or replaces a message row. `flags` is a bitfield of
     /// the `FLAG_*` constants (deleted, starred, pinned states).
@@ -18,26 +20,6 @@ impl Store {
     pub fn upsert_message(&self, msg: &LiveMessage, flags: i64) -> Result<(), StoreError> {
         self.note_revision();
         Self::write_message(&self.conn, msg, flags)?;
-        self.note_write_commit();
-        Ok(())
-    }
-
-    /// Inserts or replaces many message rows in a single
-    /// transaction. A history-sync burst can carry thousands of
-    /// upserts; paying one commit per row made the burst the
-    /// slowest part of linking. Either every row lands or none
-    /// does, matching the all-or-nothing shape callers expect
-    /// from a batch.
-    ///
-    /// # Errors
-    /// [`StoreError`] on SQLite failures.
-    pub fn upsert_messages(&self, msgs: &[(LiveMessage, i64)]) -> Result<(), StoreError> {
-        self.note_revision();
-        let tx = self.conn.unchecked_transaction()?;
-        for (msg, flags) in msgs {
-            Self::write_message(&tx, msg, *flags)?;
-        }
-        tx.commit()?;
         self.note_write_commit();
         Ok(())
     }

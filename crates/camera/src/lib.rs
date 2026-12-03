@@ -1,66 +1,67 @@
-//! Camera capture over Video4Linux2 and Media Foundation, behind a safe API.
+//! Camera capture over Video4Linux2, Media Foundation and AVFoundation.
 //!
 //! This crate exists because the rest of the workspace forbids
 //! unsafe code, and talking to a camera on Linux means ioctls
 //! and mmap. The whole unsafe surface lives here, in one small
 //! audited module: open a device, negotiate YUYV, queue mmap
-//! buffers, and hand out borrowed frames that requeue
-//! themselves on drop. Everything above this crate sees plain
-//! safe Rust.
+//! buffers, and hand out borrowed frames that requeue themselves
+//! on drop. Everything above this crate sees plain safe Rust.
 //!
 //! The ioctl numbers and struct layouts are the fixed kernel
 //! ABI, cross-checked against <linux/videodev2.h> (sizes:
 //! capability 104, format 208, requestbuffers 20, buffer 88)
 //! and pinned by the layout test at the bottom of this file.
-//! The `v4l` crate is deliberately not used: its sys crate
-//! runs bindgen at build time and would require libclang on
-//! every build host, release builds included.
+//! The `v4l` crate is deliberately not used: its sys crate runs
+//! bindgen at build time and would require libclang on every
+//! build host, release builds included.
 //!
 //! Windows has no Video4Linux2, so it runs a Media Foundation
 //! backend behind the same public API instead: devices are
 //! enumerated with MFEnumDeviceSources, frames arrive through
 //! the async source reader's callback into a one-slot queue,
 //! and the reader's video processing stays enabled, so cameras
-//! that natively offer only NV12 or MJPEG are converted to
-//! YUYV by Media Foundation itself. macOS keeps the V4L2 code
-//! as it compiles today (it finds no device node and reports
-//! no camera).
+//! that natively offer only NV12 or MJPEG are converted to YUYV
+//! by Media Foundation itself. macOS runs AVFoundation (macos.rs).
 
+#[cfg(not(target_os = "macos"))]
 use std::time::Duration;
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+mod macos;
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const VIDIOC_QUERYCAP: libc::c_ulong = 0x8068_5600;
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const VIDIOC_S_FMT: libc::c_ulong = 0xc0d0_5605;
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const VIDIOC_REQBUFS: libc::c_ulong = 0xc014_5608;
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const VIDIOC_QUERYBUF: libc::c_ulong = 0xc058_5609;
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const VIDIOC_QBUF: libc::c_ulong = 0xc058_560f;
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const VIDIOC_DQBUF: libc::c_ulong = 0xc058_5611;
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const VIDIOC_STREAMON: libc::c_ulong = 0x4004_5612;
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const VIDIOC_STREAMOFF: libc::c_ulong = 0x4004_5613;
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const V4L2_BUF_TYPE_VIDEO_CAPTURE: u32 = 1;
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const V4L2_MEMORY_MMAP: u32 = 1;
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const V4L2_FIELD_NONE: u32 = 1;
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const V4L2_CAP_VIDEO_CAPTURE: u32 = 0x0000_0001;
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const V4L2_CAP_STREAMING: u32 = 0x0400_0000;
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const FOURCC_YUYV: u32 = 0x5659_5559;
 
 /// `struct v4l2_format` (208 bytes): only the pix fields are
 /// modeled; the rest of the union stays zeroed bytes.
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 #[repr(C)]
 struct V4l2Format {
     typ: u32,
@@ -81,7 +82,7 @@ struct V4l2Format {
 }
 
 /// `struct v4l2_requestbuffers` (20 bytes).
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 #[repr(C)]
 struct V4l2RequestBuffers {
     count: u32,
@@ -92,7 +93,7 @@ struct V4l2RequestBuffers {
 }
 
 /// `struct v4l2_buffer` (88 bytes), mmap flavor.
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 #[repr(C)]
 struct V4l2Buffer {
     index: u32,
@@ -148,23 +149,24 @@ impl Drop for Frame<'_> {
 }
 
 /// One open camera: the negotiated frame shape and the
-/// platform capture state (the device fd and mmap'd buffers
-/// on Linux, the Media Foundation objects on Windows).
+/// platform capture state (fd and mmap'd buffers on Linux,
+/// Media Foundation objects on Windows, AVFoundation on macOS).
 pub struct Camera {
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     fd: libc::c_int,
     width: u32,
     height: u32,
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     buffers: Vec<(*mut libc::c_void, usize)>,
     #[cfg(target_os = "windows")]
     win: WinState,
+    #[cfg(target_os = "macos")]
+    backend: macos::Backend,
 }
 
-// SAFETY: the fd and buffers are only ever touched through
-// &mut self (next_frame borrows exclusively, open/drop are
-// exclusive), so moving the camera between threads cannot
-// race. The capture thread owns it for its whole life.
+// SAFETY: the fd and buffers are only ever touched through &mut self
+// (next_frame borrows exclusively, open/drop are exclusive), so moving
+// the camera between threads cannot race. The capture thread owns it.
 unsafe impl Send for Camera {}
 
 impl Camera {
@@ -181,9 +183,8 @@ impl Camera {
     }
 }
 
-/// The Video4Linux2 implementation (Linux and macOS, where
-/// the code compiles as it does today).
-#[cfg(not(target_os = "windows"))]
+/// The Video4Linux2 implementation (Linux).
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 impl Camera {
     /// Tries /dev/video0 through /dev/video7 in order and
     /// returns the first device that answers as a streaming
@@ -931,7 +932,7 @@ impl Camera {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 impl Drop for Camera {
     fn drop(&mut self) {
         let mut typ = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -992,7 +993,7 @@ impl Drop for Camera {
     }
 }
 
-#[cfg(all(test, not(target_os = "windows")))]
+#[cfg(all(test, not(any(target_os = "windows", target_os = "macos"))))]
 mod tests;
 
 #[cfg(all(test, target_os = "windows"))]

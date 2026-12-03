@@ -21,3 +21,16 @@ libc = "0.2"
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_Foundation"] }
 windows-core = "0.62"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Direct AVFoundation capture (macos.rs): the objc2 family of
+# generated framework bindings, plus the dispatch queue and
+# block helpers the capture delegate and the TCC request use.
+# macOS only: no other platform compiles these.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSDictionary", "NSNotification", "NSNotificationCenter", "NSString", "NSValue"] }
+objc2-av-foundation = { version = "0.3", features = ["AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureSession", "AVCaptureVideoDataOutput", "AVMediaFormat", "block2", "dispatch2", "objc2-core-media"] }
+objc2-core-media = { version = "0.3", features = ["CMFormatDescription", "CMSampleBuffer"] }
+objc2-core-video = { version = "0.3", features = ["CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
+dispatch2 = "0.3"
+block2 = "0.6"

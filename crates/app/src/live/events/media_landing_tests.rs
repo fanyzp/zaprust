@@ -59,3 +59,46 @@ fn rejected_privacy_exception_edit_restores_the_confirmed_list() {
         "a category with no confirmed list reconciles to empty"
     );
 }
+
+/// Regression (PR #146 N10): a video fetch or a media
+/// download that lands after its chat was deleted must not
+/// leave the chat's plaintext on disk. The deletion swept
+/// both folders once, but the detached fetch owns no
+/// cancellation, so its landed file recreated the deleted
+/// chat's file in the video cache (and a download in the
+/// downloads folder) until size eviction happened to reach
+/// it. The landing handlers now re-run the per-message
+/// removal when the chat no longer exists.
+#[test]
+pub(super) fn landed_fetch_for_a_deleted_chat_is_removed_on_arrival() {
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    make_real(&mut app);
+    tx.send(BackendEvent::MessageUpsert(video_message("vid-9", BASE_TS, false, true))).unwrap();
+    drain_all(&mut app, &ctx);
+    let chat_id = jid_id(CHAT_JID);
+    assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "the chat starts present");
+    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned() }).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat is deleted");
+    // The in-flight fetches land after the sweep, writing
+    // the files the way the backend's fetch tasks do.
+    let (download, cache) = seed_media_files(CHAT_JID, "vid-9");
+    assert!(download.exists() && cache.exists(), "the landed files start on disk");
+    tx.send(BackendEvent::VideoReady {
+        chat_jid: CHAT_JID.to_owned(),
+        message_id: "vid-9".to_owned(),
+        path: cache.to_string_lossy().into_owned(),
+    })
+    .unwrap();
+    tx.send(BackendEvent::MediaSaved {
+        chat_jid: CHAT_JID.to_owned(),
+        message_id: "vid-9".to_owned(),
+        path: download.to_string_lossy().into_owned(),
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(!cache.exists(), "the landed video cache file is removed for the deleted chat");
+    assert!(!download.exists(), "the landed download is removed for the deleted chat");
+    let mid = message_id(CHAT_JID, "vid-9");
+    assert!(!app.media.video_files.contains_key(&mid), "no playable file is kept for the chat");
+}

@@ -3,6 +3,8 @@
 use super::*;
 use crate::state::App;
 
+mod landing;
+
 /// Applies one event of this family to the app. Returns the
 /// event back when it belongs to another family; the sets are
 /// disjoint and together cover every `BackendEvent` variant
@@ -1088,15 +1090,8 @@ pub(super) fn try_apply(
             // The download is done: its chip stops spinning.
             let mid = message_id(&chat_jid, &pid);
             app.media.downloads.remove(&mid);
-            // A ZIP export gathering this document settles
-            // its item with the saved file; its notice is
-            // the export's own, not a per-file Saved line.
-            let for_export =
-                app.session.zip_gather.as_ref().is_some_and(|g| g.waiting == Some(mid));
-            if for_export {
-                app.zip_collect_file(mid, ZipKind::Document, std::path::PathBuf::from(&path));
-            } else {
-                app.shell.notice = Some(Notice::info(format!("Saved to {path}")));
+            if !landing::sweep_if_chat_deleted(app, &chat_jid, &pid) {
+                landing::settle_media_saved(app, mid, path);
             }
         }
         BackendEvent::PhotoBytes { chat_jid, message_id: pid, bytes } => {
@@ -1336,13 +1331,8 @@ pub(super) fn try_apply(
             // A regular video's bytes are on disk in the
             // video cache; the path is what the player opens.
             let mid = message_id(&chat_jid, &pid);
-            // A ZIP export waiting on this video settles
-            // with the cache file, whatever the display
-            // fetch state says.
-            app.zip_collect_file(mid, ZipKind::Video, std::path::PathBuf::from(&path));
-            if app.media.video_fetch.get(&mid) == Some(&crate::state::PhotoFetchState::Loading) {
-                app.media.video_fetch.remove(&mid);
-                app.media.video_files.insert(mid, path);
+            if !landing::sweep_if_chat_deleted(app, &chat_jid, &pid) {
+                landing::settle_video_ready(app, mid, path);
             }
         }
         BackendEvent::VideoFetchFailed { chat_jid, message_id: pid, message } => {

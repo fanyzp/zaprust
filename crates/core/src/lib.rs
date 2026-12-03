@@ -20,6 +20,7 @@
 pub mod bidi;
 pub mod crash;
 pub mod credentials;
+pub mod credentials_legacy;
 pub mod debug;
 pub mod error_report;
 pub mod filter;

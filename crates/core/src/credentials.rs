@@ -429,7 +429,7 @@ pub struct KeyringBackend;
 /// after which the next save rewrote the index and orphaned every
 /// previously saved key.
 #[cfg(feature = "keyring-store")]
-trait SlotStore {
+pub(crate) trait SlotStore {
     /// The slot's stored keys: `Ok(Some)` when present, `Ok(None)`
     /// when the backend affirmatively holds no such entry, and
     /// `Err` when the backend could not answer or the stored value
@@ -443,8 +443,8 @@ trait SlotStore {
 
 /// [`SlotStore`] over the OS keyring, under one service name.
 #[cfg(feature = "keyring-store")]
-struct KeyringSlotStore {
-    service: &'static str,
+pub(crate) struct KeyringSlotStore {
+    pub(crate) service: &'static str,
 }
 
 #[cfg(feature = "keyring-store")]
@@ -490,7 +490,7 @@ impl SlotStore for KeyringSlotStore {
 /// let a later save rewrite the index from a partial view and
 /// orphan the slots the read missed.
 #[cfg(feature = "keyring-store")]
-fn load_all_slots(
+pub(crate) fn load_all_slots(
     current: &dyn SlotStore,
 ) -> Result<BTreeMap<String, Vec<String>>, CredentialError> {
     let Some(ids) = current.read_slot("__slots__")? else {
@@ -548,7 +548,10 @@ fn save_all_slots(
 #[cfg(feature = "keyring-store")]
 impl CredentialBackend for KeyringBackend {
     fn load_all(&self) -> Result<BTreeMap<String, Vec<String>>, CredentialError> {
-        load_all_slots(&KeyringSlotStore { service: KEYRING_SERVICE })
+        crate::credentials_legacy::load_all_with_fallback(
+            &KeyringSlotStore { service: KEYRING_SERVICE },
+            &KeyringSlotStore { service: crate::credentials_legacy::LEGACY_KEYRING_SERVICE },
+        )
     }
 
     fn save_all(&self, slots: &BTreeMap<String, Vec<String>>) -> Result<(), CredentialError> {
@@ -633,13 +636,11 @@ impl CredentialStore {
     }
 
     /// Keys for a slot: environment override first
-    /// (`WHATSHEAVEN_CRED_<SLOT>` comma-separated, plus values from a
-    /// `.env.local` the host loaded into the environment), then the
+    /// (`WHATSHEAVEN_CRED_<SLOT>` comma-separated, plus values from a `.env.local` the host loaded into the environment), then the
     /// persisted pool.
     #[must_use]
     pub fn keys_for(&self, slot: &str) -> Vec<String> {
-        let name = env_var_name(slot);
-        let from_env = std::env::var(&name).ok().or_else(|| self.overrides.get(&name).cloned());
+        let from_env = crate::credentials_legacy::env_override(slot, &self.overrides);
         if let Some(raw) = from_env {
             let keys: Vec<String> =
                 raw.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
@@ -715,8 +716,7 @@ impl CredentialStore {
     }
 }
 
-/// The environment variable that overrides a slot, e.g.
-/// `example_api_key` → `WHATSHEAVEN_CRED_EXAMPLE_API_KEY`.
+/// The environment variable that overrides a slot, e.g. `example_api_key` → `WHATSHEAVEN_CRED_EXAMPLE_API_KEY`.
 #[must_use]
 pub(crate) fn env_var_name(slot: &str) -> String {
     let upper: String = slot

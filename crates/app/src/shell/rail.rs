@@ -75,8 +75,15 @@ impl App {
                             // Rail navigation lands on the new
                             // screen's list: in single-pane mode
                             // an open conversation closes back to
-                            // it (the two-pane layout ignores this).
-                            self.shell.conversation_open = false;
+                            // it. The flag is NOT ignored in
+                            // two-pane mode (the layout, the
+                            // router and the conversation
+                            // shortcuts all read it), so it is
+                            // only cleared where closing is the
+                            // meaning: single-pane.
+                            if self.shell.single_pane {
+                                self.shell.conversation_open = false;
+                            }
                             self.chatlist.filter = screen.filter();
                             self.panels.open_community = None;
                             self.panels.community_home_from_overview = false;

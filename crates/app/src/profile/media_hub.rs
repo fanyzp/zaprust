@@ -1149,7 +1149,13 @@ impl App {
         &mut self,
         gallery_actions: super::gallery::GalleryActions,
     ) {
-        self.panels.media_hub.open |= gallery_actions.open_media_hub;
+        if gallery_actions.open_media_hub {
+            // The full open path, not just the flag: in live
+            // mode it pages every chat's archive into the
+            // mirror first, so the hub describes the archive
+            // even when the gallery is the first entry point.
+            self.open_media_hub();
+        }
         if gallery_actions.back {
             self.panels.gallery_section = None;
         }

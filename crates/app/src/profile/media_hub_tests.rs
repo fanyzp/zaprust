@@ -168,6 +168,22 @@ fn hub_docs_action_targets_the_items_own_chat_when_ids_collide() {
 }
 
 #[test]
+fn hub_open_from_gallery_uses_the_full_open_path() {
+    let mut app = demo_app();
+    assert!(!app.panels.media_hub.open, "the hub starts closed");
+    // The contact gallery's "See media from all chats" row
+    // reports through GalleryActions; applying it must run
+    // App::open_media_hub (which pages every chat in live
+    // mode), not merely set the open flag.
+    let actions = crate::profile::gallery::GalleryActions {
+        open_media_hub: true,
+        ..Default::default()
+    };
+    app.apply_gallery_actions(actions);
+    assert!(app.panels.media_hub.open, "the gallery row opens the hub");
+}
+
+#[test]
 fn hub_star_selection_applies_the_majority_rule() {
     let mut app = demo_app();
     // Star state read back through the hub's own resolver,

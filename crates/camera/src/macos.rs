@@ -83,9 +83,11 @@ impl Shared {
     }
 
     /// The negotiated dimensions, or (0, 0) before
-    /// open_first records them (no check then: no frame
-    /// can be delivered before the session runs, and the
-    /// session runs only after the record).
+    /// open_first records them. The delegate drops every
+    /// frame while the record is still (0, 0): a frame
+    /// delivered in the startup window was never checked
+    /// against any shape, so it must not be handed out
+    /// under one.
     fn expected(&self) -> (u32, u32) {
         use std::sync::atomic::Ordering;
         (self.expected_width.load(Ordering::Relaxed), self.expected_height.load(Ordering::Relaxed))
@@ -190,9 +192,10 @@ mod delegate {
                 // so a buffer of any other shape is dropped,
                 // never reinterpreted at the wrong stride.
                 let (want_w, want_h) = self.ivars().shared.expected();
-                if want_w != 0
-                    && (CVPixelBufferGetWidth(image) != want_w as usize
-                        || CVPixelBufferGetHeight(image) != want_h as usize)
+                if want_w == 0
+                    || want_h == 0
+                    || CVPixelBufferGetWidth(image) != want_w as usize
+                    || CVPixelBufferGetHeight(image) != want_h as usize
                 {
                     return;
                 }

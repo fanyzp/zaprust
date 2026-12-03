@@ -83,10 +83,7 @@ impl Shared {
     /// session runs only after the record).
     fn expected(&self) -> (u32, u32) {
         use std::sync::atomic::Ordering;
-        (
-            self.expected_width.load(Ordering::Relaxed),
-            self.expected_height.load(Ordering::Relaxed),
-        )
+        (self.expected_width.load(Ordering::Relaxed), self.expected_height.load(Ordering::Relaxed))
     }
 
     /// Stores one frame. Called from the delegate only.
@@ -285,8 +282,9 @@ pub(crate) struct Backend {
     /// center outlives us in a way the token would not
     /// cover).
     #[allow(dead_code)]
-    error_observer:
-        Option<objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>>,
+    error_observer: Option<
+        objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>,
+    >,
     shared: Arc<Shared>,
     /// The sequence of the last frame next_frame handed
     /// out, so a frame is never delivered twice.
@@ -508,9 +506,8 @@ impl Drop for Backend {
 fn observe_session_errors(
     session: &objc2_av_foundation::AVCaptureSession,
     shared: &Arc<Shared>,
-) -> Option<
-    objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>,
-> {
+) -> Option<objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>>
+{
     use objc2::runtime::AnyObject;
     use objc2_foundation::{NSNotification, NSNotificationCenter};
 
@@ -528,14 +525,12 @@ fn observe_session_errors(
     unsafe {
         let name = objc2_av_foundation::AVCaptureSessionRuntimeErrorNotification;
         let object: &AnyObject = session.as_ref();
-        Some(
-            NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
-                Some(name),
-                Some(object),
-                None,
-                &block,
-            ),
-        )
+        Some(NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(name),
+            Some(object),
+            None,
+            &block,
+        ))
     }
 }
 

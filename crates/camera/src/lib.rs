@@ -404,10 +404,9 @@ struct Shared {
     slot: std::sync::Mutex<Slot>,
     ready: std::sync::Condvar,
     /// Set once by open_first; the callback re-issues ReadSample
-    /// on it after every delivered sample. A mutex, not a
-    /// OnceLock, so a failed open can clear the slot again:
-    /// reader -> callback -> Shared -> reader is otherwise a
-    /// self-sustaining cycle with no external owner.
+    /// on it after every sample. A mutex, not a OnceLock, so a
+    /// failed open can clear the slot: reader -> callback ->
+    /// Shared -> reader is otherwise a self-sustaining cycle.
     reader: std::sync::Mutex<Option<ReaderSlot>>,
 }
 
@@ -522,8 +521,7 @@ impl windows::Win32::Media::MediaFoundation::IMFSourceReaderCallback_Impl for Fr
         let closed = self.shared.slot.lock().map(|slot| slot.closed).unwrap_or(true);
         if !closed {
             // SAFETY: one outstanding ReadSample at a time is
-            // the async reader's contract; only this callback
-            // re-issues it.
+            // the async reader's contract; only this callback re-issues it.
             let sync_failed = self
                 .shared
                 .reader
@@ -575,9 +573,8 @@ const NO_CAMERA: &str = "No camera found on this machine.";
 #[cfg(target_os = "windows")]
 const WOULD_NOT_OPEN: &str = "The camera would not open, or its format is not supported.";
 
-/// Undoes open_first's MFStartup (and, when flagged, its
-/// CoInitializeEx). Only for exits after MFStartup succeeded.
-/// SAFETY: nothing MF is alive at those exits but the startup.
+/// Undoes open_first's MFStartup (and flagged CoInitializeEx);
+/// only for exits after it succeeded. SAFETY: nothing MF lives there.
 #[cfg(target_os = "windows")]
 fn mf_teardown(com_initialized: bool) {
     use windows::Win32::Media::MediaFoundation::MFShutdown;
@@ -677,8 +674,8 @@ impl Camera {
     /// inject the enumeration: an empty list answers the
     /// no-camera sentence on any host, every open failure the
     /// would-not-open sentence. COM and MF are already started
-    /// by the caller; exits tear them down, a successful open
-    /// defers teardown to the camera's Drop.
+    /// by the caller; exits tear them down, success defers to
+    /// the camera's Drop.
     fn open_from_devices(
         devices: Vec<windows::Win32::Media::MediaFoundation::IMFActivate>,
         width: u32,
@@ -802,11 +799,8 @@ impl Camera {
             return Err(());
         }
 
-        let stored = shared
-            .reader
-            .lock()
-            .map(|mut slot| *slot = Some(ReaderSlot(reader.clone())))
-            .is_ok();
+        let stored =
+            shared.reader.lock().map(|mut slot| *slot = Some(ReaderSlot(reader.clone()))).is_ok();
         if !stored {
             // SAFETY: as above.
             unsafe {
@@ -983,7 +977,7 @@ mod windows_tests {
     /// An empty enumeration must answer with the no-camera
     /// sentence, never panic and never block. The list is
     /// injected, so the test holds on camera-equipped hosts
-    /// too; the earlier form called the real open_first.
+    /// too, unlike the earlier real-open_first form.
     #[test]
     fn open_with_an_empty_device_list_reports_no_camera() {
         use windows::Win32::Media::MediaFoundation::{MFStartup, MFSTARTUP_NOSOCKET, MF_VERSION};

@@ -19,7 +19,15 @@ pub(super) fn protect_mute(merged: &mut LiveChat, known: Option<&Chat>) {
     // stored value, exactly as for the timer above.
     if !merged.muted {
         if let Some(known) = known {
-            merged.muted = known.muted;
+            // A timed mute whose end has already passed is
+            // spent: carrying its flag without its end would
+            // read as an indefinite mute that the expiry
+            // pass (which skips rows with no end) never
+            // lifts, so a lapsed mute is carried as unmuted.
+            let now = i64::try_from(unix_now_secs()).unwrap_or(0);
+            let known_until = i64::try_from(known.mute_until).unwrap_or(0);
+            let spent = known.mute_until != 0 && known_until <= now;
+            merged.muted = known.muted && !spent;
         }
     }
     // The mute's end time gets the same protection, and

@@ -110,6 +110,13 @@ zbus = "4"
 # System tray residence (notification area): the tauri-apps
 # tray crate over Shell_NotifyIcon, with its re-exported
 # muda menus. Windows only here: Linux keeps ksni over
-# D-Bus, and macOS joins this same crate family in its own
-# item when its tray lands.
+# D-Bus, and macOS has its own section below.
 tray-icon = "0.27"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# System tray residence (NSStatusItem via AppKit): created
+# lazily on the main thread inside tray_frame. macOS only:
+# the Linux build keeps ksni and never compiles this.
+# default-features = false keeps tray-icon's Linux GTK
+# backend out; the macOS backend needs no extra features.
+tray-icon = { version = "0.27", default-features = false }

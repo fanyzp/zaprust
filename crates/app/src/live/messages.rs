@@ -34,67 +34,65 @@ impl crate::state::App {
         }
     }
 
-    /// Points the chat list row at the mirror's newest
-    /// surviving message (after a removal, expiry, or an
-    /// in-place edit: the new newest message becomes the
-    /// preview, or the preview empties when none survive).
-    /// Writes the row through to the archive so its stored
-    /// preview cannot resurrect a removed or pre-edit body
-    /// on the next start; the row's timestamp is the
-    /// session's recorded one, so the chat keeps its
-    /// list position.
+    /// Points the chat list row at the mirror's newest surviving
+    /// message (after a removal, expiry, or an in-place edit: the new
+    /// newest becomes the preview, or the preview empties when none
+    /// survive). Writes the row through to the archive so its stored
+    /// preview cannot resurrect a removed or pre-edit body on the
+    /// next start; the row's timestamp is the session's recorded
+    /// one, so the chat keeps its list position.
     pub(crate) fn refresh_preview_from_mirror(&mut self, chat_id: u64) {
-        // The newest survivor is judged by stamp, not by
-        // position: inside a batch the vec is in arrival
-        // order, so the last row is not necessarily the
-        // newest message.
+        // The newest survivor is judged by stamp, not by position: inside
+        // a batch the vec is in arrival order, so last is not newest.
         let last = self.session.live.as_ref().and_then(|s| {
             s.messages
                 .get(&chat_id)
                 .and_then(|v| v.iter().max_by_key(|(ts, _)| *ts).map(|(ts, m)| (*ts, m.clone())))
         });
-        // The selection this refresh just computed is the
-        // memoized preview source the upsert judgment reads.
+        // The selection this refresh just computed is the memoized
+        // preview source the upsert judgment reads; the old entry's
+        // JID leg names the sender the composed form was built from.
+        let composed_sender = self.chatlist.preview_sources.get(&chat_id).and_then(|s| s.2.clone());
+        let survivor_sender =
+            last.as_ref().and_then(|(_, m)| self.session.sender_jids.get(&m.id).cloned());
         match &last {
             Some((ts, m)) => {
-                self.chatlist.preview_sources.insert(chat_id, (*ts, m.id));
+                self.chatlist.preview_sources.insert(chat_id, (*ts, m.id, survivor_sender.clone()));
             }
             None => {
                 self.chatlist.preview_sources.remove(&chat_id);
             }
         }
-        // The preview is a search input: a recompute that
-        // actually moves it (or the row's time) is a roster
-        // change, or a search over the removed
-        // message's text would keep matching a ghost.
+        // The preview is a search input: a recompute that actually
+        // moves it (or the row's time) is a roster change, or a
+        // search over the removed message's text would match a ghost.
         let mut roster_changed = false;
         if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
             match &last {
                 Some((ts, m)) => {
-                    // The preview form is one line: every
-                    // other writer flattens (the upsert leg
-                    // and the archive refresh through
-                    // glanceable_text, the backend's chat
-                    // upserts at emission), so this refresh
-                    // flattens the survivor's text too
+                    // The preview form is one line: every other writer
+                    // flattens (the upsert leg and the archive refresh
+                    // through glanceable_text, the backend's chat upserts
+                    // at emission), so this refresh flattens too
                     let new_preview = core::model::flatten_preview(&m.preview_text());
                     let new_time = fmt_time(*ts);
-                    // The snippet anatomy follows the text:
-                    // the survivor's ticks and media label,
-                    // never the removed message's. A tombstone
-                    // contributes no media label: its preview
-                    // is the placeholder alone.
+                    // The snippet anatomy follows the text: the survivor's
+                    // ticks and media label, never the removed message's.
+                    // A tombstone's preview is the placeholder alone.
                     let new_mine = m.is_mine();
                     let new_delivery = if new_mine { m.delivery } else { None };
                     let new_media =
                         if m.deleted { None } else { core::model::PreviewMedia::of(&m.kind) };
-                    // The group prefix names the preview's
-                    // sender and follows the survivor; the
-                    // survivor's bare label carries no "~"
-                    // provenance, so the composed form is
-                    // reconciled against it (see the helper).
+                    // The group prefix names the preview's sender and
+                    // follows the survivor; the survivor's bare label
+                    // carries no "~" provenance (see the helper).
                     let new_sender = if chat.kind == core::model::ChatKind::Group {
-                        preview_sender_for_label(chat.preview_sender.as_deref(), m.sender.clone())
+                        preview_sender_for_label(
+                            chat.preview_sender.as_deref(),
+                            composed_sender.as_deref(),
+                            m.sender.clone(),
+                            survivor_sender.as_deref(),
+                        )
                     } else {
                         chat.preview_sender.clone()
                     };
@@ -137,13 +135,12 @@ impl crate::state::App {
         self.persist_chat_row(chat_id);
     }
 
-    /// Recomputes the chat row's preview from the archive's
-    /// newest surviving message: the fallback for chats the
-    /// mirror holds no row for, whose messages live beyond
-    /// the seed window. A removal, a clear, or an expiry the
-    /// mirror never saw still changed the archive, so the
-    /// row (and its archived copy) must follow the archive's
-    /// newest row instead of naming a message that is gone.
+    /// Recomputes the chat row's preview from the archive's newest
+    /// surviving message: the fallback for chats the mirror holds
+    /// no row for, whose messages live beyond the seed window. A
+    /// removal, a clear, or an expiry the mirror never saw still
+    /// changed the archive, so the row (and its archived copy) must
+    /// follow the archive's newest row, not a message that is gone.
     pub(crate) fn refresh_preview_from_archive(&mut self, chat_id: u64) {
         let newest = self.session.live.as_ref().and_then(|session| {
             let store = session.store.as_ref()?;
@@ -151,9 +148,9 @@ impl crate::state::App {
             store.newest_message(jid).ok().flatten()
         });
         let newest = newest.filter(|(m, _)| m.sender_jid.as_deref() != Some("\u{1}corrupt"));
-        // The mirror holds no row for this chat, so it has
-        // no preview source to memoize.
-        self.chatlist.preview_sources.remove(&chat_id);
+        // The mirror holds no row for this chat, so it has no
+        // preview source to memoize; its JID leg still names its sender.
+        let composed_sender = self.chatlist.preview_sources.remove(&chat_id).and_then(|s| s.2);
         let mut roster_changed = false;
         if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
             let (preview, mine, delivery, media) = match &newest {
@@ -175,9 +172,8 @@ impl crate::state::App {
                     } else {
                         None
                     },
-                    // A tombstone contributes no media label
-                    // either: its preview is the placeholder
-                    // alone, as in the mirror recompute.
+                    // A tombstone contributes no media label either:
+                    // its preview is the placeholder alone.
                     if flags & store::FLAG_DELETED != 0 {
                         None
                     } else {
@@ -186,11 +182,17 @@ impl crate::state::App {
                 ),
                 None => (String::new(), false, None, None),
             };
-            // The group prefix follows the survivor
-            // here too, "~" reconciliation included.
+            // The group prefix follows the survivor here too, "~" included.
             let new_sender = if chat.kind == core::model::ChatKind::Group {
                 let label = newest.as_ref().and_then(|(live, _)| live.sender.clone());
-                preview_sender_for_label(chat.preview_sender.as_deref(), label)
+                let survivor_sender =
+                    newest.as_ref().and_then(|(live, _)| live.sender_jid.as_deref());
+                preview_sender_for_label(
+                    chat.preview_sender.as_deref(),
+                    composed_sender.as_deref(),
+                    label,
+                    survivor_sender,
+                )
             } else {
                 chat.preview_sender.clone()
             };
@@ -733,26 +735,25 @@ impl crate::state::App {
         }
     }
 
-    /// Keeps the preview memo honest when a collapse removes
-    /// the row it names as the preview's source: the entry
-    /// retargets to the surviving row the cold selection would
-    /// pick (the greatest stamp, the last row among ties), or
-    /// goes when no row survives. Without this the entry keeps
-    /// naming the removed echo, and the confirmed row's later
-    /// edits validate against a row that no longer exists, so
-    /// they never move the preview.
+    /// Keeps the preview memo honest when a collapse removes its
+    /// source row: the entry retargets to the surviving row the
+    /// cold selection would pick (greatest stamp, last among
+    /// ties), or goes when none survives. Without this the entry
+    /// keeps naming the removed echo, and the confirmed row's
+    /// later edits validate against a row that no longer exists.
     pub(super) fn retarget_preview_source(
-        preview_sources: &mut std::collections::HashMap<u64, (i64, u64)>,
+        preview_sources: &mut std::collections::HashMap<u64, (i64, u64, Option<String>)>,
+        sender_jids: &std::collections::HashMap<u64, String>,
         chat_id: u64,
         removed_id: u64,
         rows: Option<&Vec<(i64, Message)>>,
     ) {
-        if preview_sources.get(&chat_id).map(|(_, id)| *id) != Some(removed_id) {
+        if preview_sources.get(&chat_id).map(|(_, id, _)| *id) != Some(removed_id) {
             return;
         }
         match rows.and_then(|rows| rows.iter().max_by_key(|(ts, _)| *ts)) {
             Some((ts, msg)) => {
-                preview_sources.insert(chat_id, (*ts, msg.id));
+                preview_sources.insert(chat_id, (*ts, msg.id, sender_jids.get(&msg.id).cloned()));
             }
             None => {
                 preview_sources.remove(&chat_id);
@@ -822,6 +823,7 @@ impl crate::state::App {
         session.rebuild_msg_index(chat_id);
         Self::retarget_preview_source(
             &mut self.chatlist.preview_sources,
+            &self.session.sender_jids,
             chat_id,
             removed_msg.id,
             session.messages.get(&chat_id),
@@ -1091,6 +1093,7 @@ impl crate::state::App {
                             session.rebuild_msg_index(chat_id);
                             Self::retarget_preview_source(
                                 &mut self.chatlist.preview_sources,
+                                &self.session.sender_jids,
                                 chat_id,
                                 removed_msg.id,
                                 session.messages.get(&chat_id),
@@ -1198,28 +1201,26 @@ impl crate::state::App {
             // echo is retired: the index notes are applied
             // after the placement chain, when the entry borrow
             // has ended.
-            // The memoized preview source, maintained across
-            // the placement below: an absent entry is computed
-            // once from the rows the mirror already holds.
+            // The memoized preview source, maintained across the
+            // placement below: an absent entry is computed once.
             if let std::collections::hash_map::Entry::Vacant(slot) =
                 self.chatlist.preview_sources.entry(chat_id)
             {
                 if let Some((ts, m)) = entry.iter().max_by_key(|(ts, _)| *ts) {
-                    slot.insert((*ts, m.id));
+                    slot.insert((*ts, m.id, self.session.sender_jids.get(&m.id).cloned()));
                 }
             }
-            // Rows also arrive by direct append (echoes and
-            // system rows via push_message), which no
-            // placement maintains the memo for: an appended
-            // row stamped at or past the memo's stamp is the
-            // selection (last among ties), so adopt it before
-            // the judgment below reads the memo.
-            let prev_source = match self.chatlist.preview_sources.get(&chat_id).copied() {
-                Some((cts, cid)) => match entry.last() {
+            // Rows also arrive by direct append (echoes and system
+            // rows via push_message), which no placement maintains
+            // the memo for: an appended row stamped at or past the
+            // memo's stamp is the selection (last among ties), so
+            // adopt it before the judgment below reads the memo.
+            let prev_source = match self.chatlist.preview_sources.get(&chat_id).cloned() {
+                Some((cts, cid, cjid)) => match entry.last() {
                     Some((lts, lm)) if *lts > cts || (*lts == cts && lm.id != cid) => {
-                        Some((*lts, lm.id))
+                        Some((*lts, lm.id, self.session.sender_jids.get(&lm.id).cloned()))
                     }
-                    _ => Some((cts, cid)),
+                    _ => Some((cts, cid, cjid)),
                 },
                 None => None,
             };
@@ -1280,55 +1281,51 @@ impl crate::state::App {
                 // oldest by position, not by arrival.
                 session.trim_chat_window(chat_id, None);
             }
-            // The ephemeral index follows the placement:
-            // a retired echo's entry goes, and the
-            // placed message's entry names its new expiry.
+            // The ephemeral index follows the placement: a retired
+            // echo's entry goes, the placed message's names its expiry.
             if let Some((echo_msg_id, echo_expires)) = retired_echo {
                 session.note_ephemeral(chat_id, echo_msg_id, echo_expires, 0);
             }
             session.note_ephemeral(chat_id, msg_id, replaced_expires, placed_expires);
-            // The placed row is the preview's source exactly
-            // when it is the row the shared selection names
-            // after this placement: a newer stamp, or a tied
-            // stamp when the row landed after the old source
-            // (a fresh push appends last; a re-upsert of the
-            // source, or the retirement of the echo that was
-            // the source, keeps the slot).
+            // The placed row is the preview's source exactly when
+            // it is the row the shared selection names after this
+            // placement: a newer stamp, or a tied stamp when the
+            // row landed after the old source (a fresh push appends
+            // last; a re-upsert of the source, or the retirement
+            // of the echo that was the source, keeps the slot).
             let source_after = match prev_source {
-                None => (live.timestamp, msg_id),
-                Some((cts, cid)) => {
+                None => (live.timestamp, msg_id, live.sender_jid.clone()),
+                Some((cts, cid, cjid)) => {
                     if live.timestamp > cts
                         || (live.timestamp == cts
                             && (is_new_push
                                 || cid == msg_id
                                 || retired_echo.is_some_and(|(echo_id, _)| echo_id == cid)))
                     {
-                        (live.timestamp, msg_id)
+                        (live.timestamp, msg_id, live.sender_jid.clone())
                     } else if retired_echo.is_some_and(|(echo_id, _)| echo_id == cid) {
-                        // The retired echo was the source and
-                        // the confirmed row stamps lower: the
-                        // memo must name a living row, so it
-                        // follows the shared selection instead
-                        // of keeping the dead entry.
+                        // The retired echo was the source and the
+                        // confirmed row stamps lower: the memo must
+                        // name a living row, so it follows the shared
+                        // selection instead of keeping the dead entry.
                         // The selection is read here, from the
-                        // post-placement mirror, only on this
-                        // leg: computing it for every placement
-                        // made each upsert scan the chat's whole
-                        // retained vec, and a paged chat retains
-                        // without bound. The stable
-                        // sort keeps tied rows in placement
-                        // order and the trim drains the oldest,
-                        // so the row named here is the row an
-                        // eager scan of the placed entry named.
+                        // post-placement mirror, only on this leg:
+                        // computing it for every placement made each
+                        // upsert scan the chat's whole retained vec,
+                        // and a paged chat retains without bound. The
+                        // stable sort keeps tied rows in placement
+                        // order and the trim drains the oldest.
                         session
                             .messages
                             .get(&chat_id)
                             .and_then(|rows| {
-                                rows.iter().max_by_key(|(ts, _)| *ts).map(|(ts, m)| (*ts, m.id))
+                                rows.iter()
+                                    .max_by_key(|(ts, _)| *ts)
+                                    .map(|(ts, m)| (*ts, m.id, None))
                             })
-                            .unwrap_or((live.timestamp, msg_id))
+                            .unwrap_or((live.timestamp, msg_id, live.sender_jid.clone()))
                     } else {
-                        (cts, cid)
+                        (cts, cid, cjid)
                     }
                 }
             };
@@ -1504,31 +1501,34 @@ impl crate::state::App {
             // edit of a tied message the preview does not
             // name must not steal the preview from the tied
             // message it does name. The selection is the
-            // memoized preview source (maintained at
-            // placement and at every removal refresh), so
-            // the judgment is O(1) even for paged chats
-            // whose mirror holds the whole history; the
-            // scan below is only the cold path for a chat
-            // whose entry was never populated.
-            let preview_fresh =
-                match self.session.live.as_ref().and_then(|s| s.messages.get(&chat_id)) {
-                    Some(msgs) if !msgs.is_empty() => {
-                        let source = match self.chatlist.preview_sources.get(&chat_id) {
-                            Some(s) => *s,
-                            None => {
-                                let s = msgs
-                                    .iter()
-                                    .max_by_key(|(ts, _)| *ts)
-                                    .map(|(ts, m)| (*ts, m.id))
-                                    .unwrap_or((live.timestamp, app_msg_id));
-                                self.chatlist.preview_sources.insert(chat_id, s);
-                                s
-                            }
-                        };
-                        source.0 == live.timestamp && source.1 == app_msg_id
-                    }
-                    _ => prev_activity.is_none_or(|prev| live.timestamp >= prev),
-                };
+            // memoized preview source (maintained at placement
+            // and at every removal refresh), so the judgment
+            // is O(1) even for paged chats whose mirror holds
+            // the whole history; the scan below is only the
+            // cold path for a chat whose entry was never set.
+            let preview_fresh = match self
+                .session
+                .live
+                .as_ref()
+                .and_then(|s| s.messages.get(&chat_id))
+            {
+                Some(msgs) if !msgs.is_empty() => {
+                    let source = match self.chatlist.preview_sources.get(&chat_id) {
+                        Some(s) => s.clone(),
+                        None => {
+                            let s = msgs
+                                .iter()
+                                .max_by_key(|(ts, _)| *ts)
+                                .map(|(ts, m)| (*ts, m.id, None))
+                                .unwrap_or((live.timestamp, app_msg_id, live.sender_jid.clone()));
+                            self.chatlist.preview_sources.insert(chat_id, s.clone());
+                            s
+                        }
+                    };
+                    source.0 == live.timestamp && source.1 == app_msg_id
+                }
+                _ => prev_activity.is_none_or(|prev| live.timestamp >= prev),
+            };
             if preview_fresh {
                 preview_moved = true;
                 // A tombstone's preview is the placeholder

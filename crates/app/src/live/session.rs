@@ -1433,17 +1433,16 @@ impl crate::state::App {
         if let Some(map) = snapshot {
             self.session.event_batch.trimmed_flags = map;
         }
-        // The trim the push may run drains from the front of
-        // the vec, which during a deferred flush is arrival
-        // order, not stamp order: the drained rows can
-        // include the preview memo's source.
-        // Retarget the memo to the surviving selection.
-        if let Some(&(_, source_id)) = self.chatlist.preview_sources.get(&chat_id) {
+        // The trim the push may run drains from the front of the vec, which during
+        // a deferred flush is arrival order, not stamp order: the drained rows can
+        // include the preview memo's source. Retarget it to the surviving selection.
+        if let Some((_, source_id, _)) = self.chatlist.preview_sources.get(&chat_id).cloned() {
             let rows = self.session.live.as_ref().and_then(|s| s.messages.get(&chat_id));
             if rows.is_some_and(|rows| rows.iter().all(|(_, m)| m.id != source_id)) {
                 let rows = rows.cloned();
                 Self::retarget_preview_source(
                     &mut self.chatlist.preview_sources,
+                    &self.session.sender_jids,
                     chat_id,
                     source_id,
                     rows.as_ref(),
@@ -1600,11 +1599,12 @@ impl crate::state::App {
             if let Some((pos, old_id)) = bind {
                 if old_id != mid {
                     session.reindex_message_id(chat_id, pos, old_id, mid);
-                    // The preview memo follows the rename,
-                    // or it names a dead ID.
-                    if let Some((ts, id)) = self.chatlist.preview_sources.get(&chat_id).copied() {
+                    // The preview memo follows the rename, or it names a dead ID.
+                    if let Some((ts, id, jid)) =
+                        self.chatlist.preview_sources.get(&chat_id).cloned()
+                    {
                         if id == old_id {
-                            self.chatlist.preview_sources.insert(chat_id, (ts, mid));
+                            self.chatlist.preview_sources.insert(chat_id, (ts, mid, jid));
                         }
                     }
                 }
@@ -1753,9 +1753,9 @@ impl crate::state::App {
             }
             if let Some((pos, old_id)) = rebind {
                 session.reindex_message_id(chat_id, pos, old_id, mid);
-                if let Some((ts, id)) = self.chatlist.preview_sources.get(&chat_id).copied() {
+                if let Some((ts, id, jid)) = self.chatlist.preview_sources.get(&chat_id).cloned() {
                     if id == old_id {
-                        self.chatlist.preview_sources.insert(chat_id, (ts, mid));
+                        self.chatlist.preview_sources.insert(chat_id, (ts, mid, jid));
                     }
                 }
             }

@@ -3921,7 +3921,7 @@ pub(super) fn a_retired_echo_that_sourced_the_preview_keeps_the_confirmed_rows_e
     drain_all(&mut app, &ctx);
     assert_eq!(
         app.chatlist.preview_sources.get(&chat_id),
-        Some(&(BASE_TS + 220, 9_000_021)),
+        Some(&(BASE_TS + 220, 9_000_021, None)),
         "the memo names the echo before its retirement"
     );
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
@@ -3936,7 +3936,7 @@ pub(super) fn a_retired_echo_that_sourced_the_preview_keeps_the_confirmed_rows_e
     drain_all(&mut app, &ctx);
     assert_eq!(
         app.chatlist.preview_sources.get(&chat_id),
-        Some(&(BASE_TS + 100, confirmed_id)),
+        Some(&(BASE_TS + 100, confirmed_id, None)),
         "the memo follows the confirmed row after the retirement"
     );
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
@@ -4037,7 +4037,7 @@ pub(super) fn a_message_sent_bind_of_the_memo_source_keeps_the_rows_edits_fresh(
     drain_all(&mut app, &ctx);
     assert_eq!(
         app.chatlist.preview_sources.get(&chat_id),
-        Some(&(BASE_TS + 220, 9_000_021)),
+        Some(&(BASE_TS + 220, 9_000_021, None)),
         "the memo names the echo before the bind"
     );
     tx.send(BackendEvent::MessageSent {
@@ -4048,7 +4048,7 @@ pub(super) fn a_message_sent_bind_of_the_memo_source_keeps_the_rows_edits_fresh(
     drain_all(&mut app, &ctx);
     assert_eq!(
         app.chatlist.preview_sources.get(&chat_id),
-        Some(&(BASE_TS + 220, confirmed_id)),
+        Some(&(BASE_TS + 220, confirmed_id, None)),
         "the memo follows the renamed row"
     );
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
@@ -7826,7 +7826,7 @@ pub(super) fn a_duplicate_collapse_of_the_memo_source_keeps_the_confirmed_rows_e
     drain_all(&mut app, &ctx);
     assert_eq!(
         app.chatlist.preview_sources.get(&chat_id),
-        Some(&(BASE_TS + 220, 9_000_021)),
+        Some(&(BASE_TS + 220, 9_000_021, None)),
         "the memo names the echo before the collapse"
     );
 
@@ -7852,7 +7852,7 @@ pub(super) fn a_duplicate_collapse_of_the_memo_source_keeps_the_confirmed_rows_e
     assert_eq!(store_row(&app).preview, "v2", "and the archive preview follows");
     assert_eq!(
         app.chatlist.preview_sources.get(&chat_id),
-        Some(&(BASE_TS + 100, confirmed_id)),
+        Some(&(BASE_TS + 100, confirmed_id, None)),
         "the memo names the surviving row after the collapse"
     );
 
@@ -7913,7 +7913,7 @@ pub(super) fn a_duplicate_collapse_at_a_tied_stamp_keeps_the_confirmed_rows_edit
     assert_eq!(chat.preview, "v2", "the tied collapse keeps the preview fresh");
     assert_eq!(
         app.chatlist.preview_sources.get(&chat_id),
-        Some(&(BASE_TS + 100, confirmed_id)),
+        Some(&(BASE_TS + 100, confirmed_id, None)),
         "the memo names the surviving row after the tied collapse"
     );
 }
@@ -7956,7 +7956,7 @@ pub(super) fn a_receipt_collapse_of_the_memo_source_keeps_the_confirmed_rows_edi
     drain_all(&mut app, &ctx);
     assert_eq!(
         app.chatlist.preview_sources.get(&chat_id),
-        Some(&(BASE_TS + 220, 9_000_021)),
+        Some(&(BASE_TS + 220, 9_000_021, None)),
         "the memo names the echo before the collapse"
     );
 
@@ -7991,7 +7991,7 @@ pub(super) fn a_receipt_collapse_of_the_memo_source_keeps_the_confirmed_rows_edi
     assert_eq!(store_row(&app).preview, "v2", "and the archive preview follows");
     assert_eq!(
         app.chatlist.preview_sources.get(&chat_id),
-        Some(&(BASE_TS + 100, confirmed_id)),
+        Some(&(BASE_TS + 100, confirmed_id, None)),
         "the memo names the surviving row after the collapse"
     );
 }

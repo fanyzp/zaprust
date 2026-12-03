@@ -88,19 +88,31 @@ pub(crate) fn chat_preview_display(chat: &Chat) -> String {
 /// composes the row's sender with the "~" push-name prefix
 /// for a non-contact sender, and the survivor's bare label
 /// does not carry that provenance, so a recompute that took
-/// the label as-is would silently drop the marker. When the
-/// row's current sender is exactly "~" plus the survivor's
-/// label, the composed form stands (the same person, the
-/// same label, the provenance the backend asserted for it);
-/// anything else takes the survivor's label as-is.
+/// the label as-is would silently drop the marker. The
+/// marker is identity-bound, not label-bound: it stands
+/// only when the survivor's sender JID is the very JID the
+/// row's composed sender was built from (the preview source
+/// memo's JID leg), and then it is recomposed over the
+/// survivor's current label, so a push-name change moves
+/// the name and keeps the marker. Any other survivor (a
+/// different sender whose label happens to match, or a
+/// sender whose JID is unknown on either side) takes its
+/// own label as-is: the marker never transfers on a label
+/// collision, and it is never kept on a guess.
 pub(crate) fn preview_sender_for_label(
     current: Option<&str>,
+    current_sender: Option<&str>,
     label: Option<String>,
+    survivor_sender: Option<&str>,
 ) -> Option<String> {
     let label = label?;
     match current {
-        Some(old) if old.strip_prefix('~').is_some_and(|rest| rest == label) => {
-            Some(old.to_owned())
+        Some(old)
+            if old.starts_with('~')
+                && current_sender.is_some()
+                && current_sender == survivor_sender =>
+        {
+            Some(format!("~{label}"))
         }
         _ => Some(label),
     }
@@ -795,12 +807,79 @@ mod preview_sender_tests {
 
     #[test]
     fn refresh_keeps_the_tilde_form_of_the_same_label() {
-        // The survivor is the message the composed preview
-        // sender came from: its bare label must not strip
-        // the "~" the backend asserted for it. If the
-        // reconciliation dropped the marker, this fails.
+        // The survivor's sender JID is the JID the composed
+        // preview sender was built from: its bare label must
+        // not strip the "~" the backend asserted for it. If
+        // the reconciliation dropped the marker, this fails.
         assert_eq!(
-            preview_sender_for_label(Some("~Dani Joest"), Some("Dani Joest".to_owned())),
+            preview_sender_for_label(
+                Some("~Dani Joest"),
+                Some("628111@s.whatsapp.net"),
+                Some("Dani Joest".to_owned()),
+                Some("628111@s.whatsapp.net"),
+            ),
+            Some("~Dani Joest".to_owned())
+        );
+    }
+
+    #[test]
+    fn refresh_does_not_transfer_the_tilde_to_a_saved_contact_with_the_same_label() {
+        // The removed preview sender is a non-contact whose
+        // push name is "En" ("~En"); the survivor is a
+        // DIFFERENT sender, a saved contact whose saved name
+        // is also "En". Names are not unique, so the label
+        // match proves nothing: the marker must not transfer,
+        // or a saved contact would render with "~", the exact
+        // opposite of the rule. The string-equality helper
+        // this replaces returned "~En" here.
+        assert_eq!(
+            preview_sender_for_label(
+                Some("~En"),
+                Some("628222@s.whatsapp.net"),
+                Some("En".to_owned()),
+                Some("628333@s.whatsapp.net"),
+            ),
+            Some("En".to_owned())
+        );
+    }
+
+    #[test]
+    fn refresh_does_not_transfer_the_tilde_to_another_non_contact_with_the_same_label() {
+        // The survivor is another non-contact whose push name
+        // is also "En", under a different JID. Its own
+        // composed form is for the backend to assert from its
+        // own provenance; the refresh has only its bare label
+        // and must take that as-is, never inherit the removed
+        // sender's composed "~En" string on a label collision.
+        // The string-equality helper returned "~En" here.
+        assert_eq!(
+            preview_sender_for_label(
+                Some("~En"),
+                Some("628222@s.whatsapp.net"),
+                Some("En".to_owned()),
+                Some("628444@s.whatsapp.net"),
+            ),
+            Some("En".to_owned())
+        );
+    }
+
+    #[test]
+    fn refresh_keeps_the_tilde_for_the_same_sender_after_a_push_name_change() {
+        // Same sender JID, changed push name: the removed
+        // message carried the newer name ("~Dani J"), the
+        // survivor carries the older label ("Dani Joest").
+        // The marker follows the sender, the name follows the
+        // survivor's current label: the composed form is
+        // recomposed, not preserved as the old string and not
+        // dropped. The string-equality helper dropped the
+        // marker here (exact match failed).
+        assert_eq!(
+            preview_sender_for_label(
+                Some("~Dani J"),
+                Some("628111@s.whatsapp.net"),
+                Some("Dani Joest".to_owned()),
+                Some("628111@s.whatsapp.net"),
+            ),
             Some("~Dani Joest".to_owned())
         );
     }
@@ -812,15 +891,30 @@ mod preview_sender_tests {
         // the old row's marker never transfers to a label it
         // was not composed from.
         assert_eq!(
-            preview_sender_for_label(Some("~Dani Joest"), Some("Saved Sarah".to_owned())),
+            preview_sender_for_label(
+                Some("~Dani Joest"),
+                Some("628111@s.whatsapp.net"),
+                Some("Saved Sarah".to_owned()),
+                Some("628555@s.whatsapp.net"),
+            ),
             Some("Saved Sarah".to_owned())
         );
         assert_eq!(
-            preview_sender_for_label(Some("~Dani Joest"), Some("En".to_owned())),
+            preview_sender_for_label(
+                Some("~Dani Joest"),
+                Some("628111@s.whatsapp.net"),
+                Some("En".to_owned()),
+                Some("628666@s.whatsapp.net"),
+            ),
             Some("En".to_owned())
         );
         assert_eq!(
-            preview_sender_for_label(None, Some("Dani Joest".to_owned())),
+            preview_sender_for_label(
+                None,
+                None,
+                Some("Dani Joest".to_owned()),
+                Some("628111@s.whatsapp.net"),
+            ),
             Some("Dani Joest".to_owned())
         );
     }
@@ -844,6 +938,14 @@ mod preview_sender_tests {
     fn refresh_clears_the_sender_with_the_label() {
         // An own survivor (or no survivor label at all)
         // clears the prefix slot, marker included.
-        assert_eq!(preview_sender_for_label(Some("~Dani Joest"), None), None);
+        assert_eq!(
+            preview_sender_for_label(
+                Some("~Dani Joest"),
+                Some("628111@s.whatsapp.net"),
+                None,
+                Some("628111@s.whatsapp.net"),
+            ),
+            None
+        );
     }
 }

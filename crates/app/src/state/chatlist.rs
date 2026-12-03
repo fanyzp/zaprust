@@ -11,12 +11,16 @@ use core::model::Chat;
 pub(crate) struct ChatListState {
     pub(crate) chats: Vec<Chat>,
     /// The chat list preview's source per chat (newest stamp,
-    /// message id): the selection the removal refresh computes,
-    /// memoized so the per-upsert freshness judgment stays O(1)
-    /// even for paged chats, whose mirror holds the whole
-    /// history. Maintained at placement and at every removal
-    /// refresh; an absent entry is recomputed once by scan.
-    pub(crate) preview_sources: std::collections::HashMap<u64, (i64, u64)>,
+    /// message id, author JID when known): the selection the
+    /// removal refresh computes, memoized so the per-upsert
+    /// freshness judgment stays O(1) even for paged chats,
+    /// whose mirror holds the whole history. Maintained at
+    /// placement and at every removal refresh; an absent entry
+    /// is recomputed once by scan. The JID leg names the
+    /// sender the row's composed preview sender was built
+    /// from, so a refresh keeps the "~" push-name marker only
+    /// for that same sender (see preview_sender_for_label).
+    pub(crate) preview_sources: std::collections::HashMap<u64, (i64, u64, Option<String>)>,
     /// Placeholder returned by `selected()` when the chat list is
     /// empty (live mode before the first chat arrives).
     pub(crate) fallback_chat: Chat,

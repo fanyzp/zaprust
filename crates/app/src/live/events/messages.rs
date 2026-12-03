@@ -211,11 +211,11 @@ pub(super) fn try_apply(
                     if let Some((pos, old_id)) = bound_echo {
                         session.reindex_message_id(chat_id, pos, old_id, mid);
                         if old_id != mid {
-                            if let Some((ts, id)) =
-                                app.chatlist.preview_sources.get(&chat_id).copied()
+                            if let Some((ts, id, jid)) =
+                                app.chatlist.preview_sources.get(&chat_id).cloned()
                             {
                                 if id == old_id {
-                                    app.chatlist.preview_sources.insert(chat_id, (ts, mid));
+                                    app.chatlist.preview_sources.insert(chat_id, (ts, mid, jid));
                                 }
                             }
                         }
@@ -275,11 +275,10 @@ pub(super) fn try_apply(
             // upsert follows a receipt: when the receipt
             // advanced the preview's source message, the
             // row's ticks follow the mirror.
-            // Cold fill the memo the way the upsert's
-            // preview judgment does: an archive
-            // refresh removed it and a paging refill
-            // restored the mirror row without restoring
-            // the memo, so without this the leg never runs.
+            // Cold fill the memo the way the upsert's preview
+            // judgment does: an archive refresh removed it and
+            // a paging refill restored the mirror row without
+            // restoring the memo, so without this it never runs.
             if !app.chatlist.preview_sources.contains_key(&chat_id) {
                 let cold = app
                     .session
@@ -289,11 +288,12 @@ pub(super) fn try_apply(
                     .and_then(|rows| {
                         rows.iter().max_by_key(|(ts, _)| *ts).map(|(ts, m)| (*ts, m.id))
                     });
-                if let Some(source) = cold {
-                    app.chatlist.preview_sources.insert(chat_id, source);
+                if let Some((ts, id)) = cold {
+                    let jid = app.session.sender_jids.get(&id).cloned();
+                    app.chatlist.preview_sources.insert(chat_id, (ts, id, jid));
                 }
             }
-            if let Some((_, source)) = app.chatlist.preview_sources.get(&chat_id).copied() {
+            if let Some((_, source, _)) = app.chatlist.preview_sources.get(&chat_id).cloned() {
                 if message_ids.iter().any(|pid| message_id(&chat_jid, pid) == source) {
                     let delivery = app
                         .session

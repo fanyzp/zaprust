@@ -170,13 +170,13 @@ impl Store {
         };
         let parse_existing = |text: &str| Self::parse_message_data(text, &msg.chat_jid, &msg.id);
         existing_text.as_deref().map(parse_existing).transpose()?; // a corrupt stored payload refuses the rewrite: replaying it as text would silently erase what it held
-        // A fetched poster lands in the archive through
-        // set_video_thumbnail, not through the message mirror
-        // (whose thumbnail field stays empty for a video whose
-        // payload carried none). A later rewrite of the row (a
-        // reaction, an edit) must not erase the poster the fetch
-        // archived: when the incoming message carries no
-        // thumbnail, the stored one survives.
+                                                                   // A fetched poster lands in the archive through
+                                                                   // set_video_thumbnail, not through the message mirror
+                                                                   // (whose thumbnail field stays empty for a video whose
+                                                                   // payload carried none). A later rewrite of the row (a
+                                                                   // reaction, an edit) must not erase the poster the fetch
+                                                                   // archived: when the incoming message carries no
+                                                                   // thumbnail, the stored one survives.
         let preserved_thumbnail = if msg.video_thumbnail.is_none()
             && matches!(
                 msg.kind,

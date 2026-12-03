@@ -121,9 +121,7 @@ fn rename_sender_does_not_rewrite_a_preview_sharing_the_mask() {
     let a = "62811112222@s.whatsapp.net";
     let b = "62899992222@s.whatsapp.net";
     let shared_mask = "+628 ••• 2222";
-    for (chat_jid, sender_jid) in
-        [("120363430176830541@g.us", a), ("120363430176830542@g.us", b)]
-    {
+    for (chat_jid, sender_jid) in [("120363430176830541@g.us", a), ("120363430176830542@g.us", b)] {
         let mut chat = titled_chat(chat_jid, "Group");
         chat.preview_sender = Some(shared_mask.to_owned());
         store.upsert_chat(&chat).unwrap();
@@ -140,8 +138,7 @@ fn rename_sender_does_not_rewrite_a_preview_sharing_the_mask() {
     }
     store.rename_sender(a, "Andi Wijaya").unwrap();
     let chats = store.chats().unwrap();
-    let preview =
-        |jid: &str| chats.iter().find(|c| c.jid == jid).unwrap().preview_sender.clone();
+    let preview = |jid: &str| chats.iter().find(|c| c.jid == jid).unwrap().preview_sender.clone();
     assert_eq!(
         preview("120363430176830541@g.us").as_deref(),
         Some("Andi Wijaya"),

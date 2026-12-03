@@ -27,7 +27,8 @@ use super::super::calls::{
 fn end_call_slots(
     active: &CallActive,
     joining: &CallJoining,
-) -> (Option<whatsapp_rust::voip::CallHandle>, Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) {
+) -> (Option<whatsapp_rust::voip::CallHandle>, Option<std::sync::Arc<std::sync::atomic::AtomicBool>>)
+{
     let (mut handle, taken) = {
         let active_guard = lock_cache(active);
         let mut joining_guard = lock_cache(joining);

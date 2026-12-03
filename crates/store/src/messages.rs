@@ -150,10 +150,9 @@ impl Store {
         // floor, poll and event merges): this write used to run
         // a separate SELECT for the payload and another for the
         // flag word on every row, and a history-sync burst pays
-        // that per message. Each leg below keeps the error
-        // behavior it had when it read the row itself: the
-        // strict legs fail on a corrupt payload, the delivery
-        // leg tolerates it.
+        // that per message. A corrupt stored payload fails
+        // the rewrite before any leg runs (see below), so the
+        // legs can each read the row as they need it.
         let (existing_text, stored_flags) = {
             use rusqlite::OptionalExtension;
             let mut stmt = conn.prepare_cached(
@@ -170,6 +169,7 @@ impl Store {
             }
         };
         let parse_existing = |text: &str| Self::parse_message_data(text, &msg.chat_jid, &msg.id);
+        existing_text.as_deref().map(parse_existing).transpose()?; // a corrupt stored payload refuses the rewrite: replaying it as text would silently erase what it held
         // A fetched poster lands in the archive through
         // set_video_thumbnail, not through the message mirror
         // (whose thumbnail field stays empty for a video whose

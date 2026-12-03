@@ -29,6 +29,36 @@ fn titled_chat(jid: &str, title: &str) -> LiveChat {
     }
 }
 
+/// A rewrite over a row whose stored payload no longer
+/// decodes is refused, whatever kind the rewrite carries:
+/// the row is not replayed as plain text, not overwritten,
+/// and the caller sees the corruption instead of a success.
+#[test]
+fn upsert_refuses_to_rewrite_a_corrupt_payload_row() {
+    let store = Store::open_in_memory().unwrap();
+    let mut msg = scripted_messages()[0].clone();
+    store.upsert_message(&msg, 0).unwrap();
+    store
+        .conn
+        .execute(
+            "UPDATE messages SET data = 'not-json' WHERE chat_jid = ?1 AND id = ?2",
+            params![msg.chat_jid, msg.id],
+        )
+        .unwrap();
+    msg.body = "a rewrite that must not land".to_owned();
+    let err = store.upsert_message(&msg, 0).unwrap_err();
+    assert!(matches!(err, StoreError::CorruptData { .. }), "got {err:?}");
+    let body: String = store
+        .conn
+        .query_row(
+            "SELECT body FROM messages WHERE chat_jid = ?1 AND id = ?2",
+            params![msg.chat_jid, msg.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_ne!(body, "a rewrite that must not land", "the corrupt row is untouched");
+}
+
 /// The view-once caption scrub skips a row it cannot read
 /// instead of aborting: one corrupt payload must not block
 /// the archive open that runs the scrub, and the readable

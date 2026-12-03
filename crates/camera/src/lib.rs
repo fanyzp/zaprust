@@ -575,11 +575,9 @@ const NO_CAMERA: &str = "No camera found on this machine.";
 #[cfg(target_os = "windows")]
 const WOULD_NOT_OPEN: &str = "The camera would not open, or its format is not supported.";
 
-/// Undoes the MFStartup (and, when flagged, the CoInitializeEx)
-/// open_first performed. Only for exits after MFStartup
-/// succeeded; its failure exit uninitializes COM on its own, as
-/// there is no MF to shut down. SAFETY: the caller is an exit
-/// of open_first or its device loop; nothing MF lives there.
+/// Undoes open_first's MFStartup (and, when flagged, its
+/// CoInitializeEx). Only for exits after MFStartup succeeded.
+/// SAFETY: nothing MF is alive at those exits but the startup.
 #[cfg(target_os = "windows")]
 fn mf_teardown(com_initialized: bool) {
     use windows::Win32::Media::MediaFoundation::MFShutdown;
@@ -691,7 +689,6 @@ impl Camera {
             mf_teardown(com_initialized);
             return Err(NO_CAMERA.to_owned());
         }
-
         for device in devices {
             match Self::open_device(device, width, height, com_initialized) {
                 Ok(camera) => return Ok(camera),
@@ -987,10 +984,10 @@ mod windows_tests {
     fn open_with_an_empty_device_list_reports_no_camera() {
         use windows::Win32::Media::MediaFoundation::{MFStartup, MFSTARTUP_NOSOCKET, MF_VERSION};
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
-        // Start COM and MF exactly as open_first does, so the
-        // teardown inside open_from_devices pairs with a real
-        // startup. SAFETY: plain COM/MF initialization on this
-        // (test) thread; open_from_devices undoes it.
+        // Start COM and MF as open_first does, so the teardown
+        // in open_from_devices pairs with a real startup.
+        // SAFETY: plain COM/MF initialization on this thread;
+        // open_from_devices undoes it.
         let com_initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
         let mf_started = unsafe { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) }.is_ok();
         assert!(mf_started, "MFStartup must succeed for the teardown to pair");

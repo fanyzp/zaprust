@@ -594,6 +594,14 @@ impl App {
                 }
             }
             ShortcutAction::SendPtt => {
+                // The chord is consumed whether or not a
+                // recording is active: left in the input, the
+                // same Enter press reaches the composer's
+                // Enter-send and sends whatever is staged
+                // (a photo, a file) when no recorder is up.
+                ctx.input_mut(|i| {
+                    i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter);
+                });
                 if self.media.recorder.is_some() {
                     let mut engaged = false;
                     self.finish_recording(&mut engaged);

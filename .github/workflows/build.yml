@@ -1,6 +1,6 @@
 name: Build
 
-# Builds the release artifacts for Linux and Windows.
+# Builds the release artifacts for Linux, Windows, and macOS.
 #
 # Triggers: pushes to main (build proof only), pushes of
 # version tags (build plus an automatic signed release), and
@@ -11,7 +11,7 @@ name: Build
 # from main and from version tags. Pushes to contributor
 # branches (t3z4/*) never trigger it.
 #
-# The release job stages the five release assets, generates
+# The release job stages the ten release assets, generates
 # SHA256SUMS, signs it with the RELEASE_SIGNING_KEY secret
 # (an Ed25519 key whose public half must match the pubkey
 # pinned in crates/core/src/update.rs, enforced by a guard
@@ -180,6 +180,9 @@ jobs:
 
       - name: Package (exe and installer)
         shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = ' | Select-Object -First 1).Line -replace '.*"(.*)".*', '$1'
           New-Item -ItemType Directory -Force dist, setup | Out-Null
@@ -195,6 +198,32 @@ jobs:
           }
           Copy-Item packaging/windows/whatsheaven.ico setup/whatsheaven.ico
           Copy-Item packaging/windows/whatsheaven.iss setup/whatsheaven.iss
+          # The installer embeds this exe, so it must be signed
+          # before Inno Setup runs. With no Authenticode secrets
+          # configured this logs one line and the build continues
+          # unsigned; with only one of the two secrets set it
+          # fails, because half-configured signing must never
+          # degrade silently to unsigned.
+          if (-not $env:WINDOWS_CERT_PFX_BASE64 -and -not $env:WINDOWS_CERT_PASSWORD) {
+            Write-Host "Authenticode secrets are not configured; the installer will embed an unsigned exe. First launch shows the SmartScreen prompt."
+          } elseif (-not $env:WINDOWS_CERT_PFX_BASE64 -or -not $env:WINDOWS_CERT_PASSWORD) {
+            Write-Error "signing is half-configured: WINDOWS_CERT_PFX_BASE64 and WINDOWS_CERT_PASSWORD must both be set"
+            exit 1
+          } else {
+            $cert = Join-Path $env:RUNNER_TEMP "authenticode.pfx"
+            try {
+              [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+              $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+              if (-not $signtool) { throw "signtool.exe not found on the runner" }
+              & $signtool sign /f $cert /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 setup/whatsheaven.exe
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              & $signtool verify /pa setup/whatsheaven.exe
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              Write-Host "signed: setup/whatsheaven.exe"
+            } finally {
+              Remove-Item $cert -Force -ErrorAction SilentlyContinue
+            }
+          }
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y --no-progress
@@ -202,6 +231,39 @@ jobs:
           & $iscc "/DAppVersion=$version" "/O$PWD\dist" setup/whatsheaven.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem dist
+
+      # Signs the shipped exe and the installer. The staged exe
+      # embedded in the installer was already signed inside the
+      # Package step, before Inno Setup ran.
+      - name: Sign exe and installer (Windows, skipped without an Authenticode secret)
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERT_PFX_BASE64 -and -not $env:WINDOWS_CERT_PASSWORD) {
+            Write-Host "Authenticode secrets are not configured; shipping unsigned Windows binaries. First launch shows the SmartScreen prompt."
+            exit 0
+          }
+          if (-not $env:WINDOWS_CERT_PFX_BASE64 -or -not $env:WINDOWS_CERT_PASSWORD) {
+            Write-Error "signing is half-configured: WINDOWS_CERT_PFX_BASE64 and WINDOWS_CERT_PASSWORD must both be set"
+            exit 1
+          }
+          $cert = Join-Path $env:RUNNER_TEMP "authenticode.pfx"
+          try {
+            [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+            if (-not $signtool) { throw "signtool.exe not found on the runner" }
+            foreach ($file in @("dist/whatsheaven-windows-x86_64.exe", "dist/WhatsHeaven-Setup.exe")) {
+              & $signtool sign /f $cert /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              & $signtool verify /pa $file
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+            Write-Host "signed: dist/whatsheaven-windows-x86_64.exe and dist/WhatsHeaven-Setup.exe"
+          } finally {
+            Remove-Item $cert -Force -ErrorAction SilentlyContinue
+          }
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -212,10 +274,184 @@ jobs:
             dist/WhatsHeaven-Setup.exe
             dist/dict-licenses/*
 
+  macos-arm64:
+    name: macos-arm64
+    # macos-latest is an Apple Silicon (arm64) runner today, which
+    # matches the only macOS asset the updater knows:
+    # asset_name_for in crates/core/src/update.rs maps
+    # ("macos", "aarch64") to whatsheaven-macos-arm64 and returns
+    # None for macos/x86_64. arm64-only is the recorded decision;
+    # an Intel asset would be one no installed app can fetch.
+    runs-on: macos-latest
+    steps:
+      # Same ref expression as the Linux and Windows jobs: a
+      # dispatch checks out the tag by its fully qualified ref,
+      # so a branch that happens to share the tag's name can
+      # never be built in its place. Pushes keep github.ref.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      # Same pre-rename guard as the Linux and Windows jobs:
+      # refuse a checkout whose app crate builds a differently
+      # named binary instead of failing obscurely in packaging.
+      - name: Refuse pre-rename checkouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin_name="$(awk '/^\[\[bin\]\]/{in_bin=1; next} /^\[/{in_bin=0} in_bin && /^name = /{gsub(/"/, "", $3); print $3; exit}' crates/app/Cargo.toml)"
+          if [ -z "$bin_name" ]; then
+            bin_name="$(grep -m1 '^name = ' crates/app/Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
+          fi
+          if [ "$bin_name" != "whatsheaven" ]; then
+            echo "refusing to build this checkout: its app crate builds a binary named '$bin_name', but this workflow packages 'whatsheaven'." >&2
+            echo "Pre-rename tags (such as v1.0.0) are not supported by this workflow; build them with the workflow from their own tag instead." >&2
+            exit 1
+          fi
+          echo "checkout builds the whatsheaven binary"
+
+      # Same set the macos job in ci.yml installs: the bundled C
+      # dependencies (openh264, opusic-sys, SQLCipher via rusqlite)
+      # need cmake and perl on the host.
+      - name: System dependencies
+        run: brew install cmake perl
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release -p app
+
+      - name: Package (binary and .app bundle)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(grep -m1 '^version = ' Cargo.toml | sed 's/.*\"\(.*\)\".*/\1/')"
+          mkdir -p dist
+          # The raw binary is the updater asset. Its name is fixed
+          # by asset_name_for in crates/core/src/update.rs; do not
+          # rename it.
+          install -m 0755 target/release/whatsheaven dist/whatsheaven-macos-arm64
+          # Assemble WhatsHeaven.app from packaging/macos/
+          # (Info.plist with the version substituted, AppIcon.icns
+          # generated from packaging/icon.png).
+          bash packaging/macos/assemble-app.sh \
+            target/release/whatsheaven "$version" build/WhatsHeaven.app
+          ls -la dist build
+
+      # Signing-ready, gated on Apple secrets that do not exist
+      # today. With no secrets set this logs one line and exits 0,
+      # and the release ships unsigned. With some secrets set it
+      # hard-fails: half-configured signing must never degrade
+      # silently to unsigned.
+      - name: Sign and notarize (macOS, skipped without Apple secrets)
+        shell: bash
+        env:
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          app="build/WhatsHeaven.app"
+          if [ -z "${APPLE_CERT_P12_BASE64:-}" ] && [ -z "${APPLE_CERT_PASSWORD:-}" ] \
+             && [ -z "${APPLE_SIGNING_IDENTITY:-}" ] && [ -z "${APPLE_ID:-}" ] \
+             && [ -z "${APPLE_TEAM_ID:-}" ] && [ -z "${APPLE_APP_PASSWORD:-}" ]; then
+            echo "Apple signing secrets are not configured; shipping an unsigned .app and DMG. First launch needs the Gatekeeper bypass (right-click, Open)."
+            exit 0
+          fi
+          # Secrets exist: from here on, anything missing is an
+          # error, not a skip.
+          for v in APPLE_CERT_P12_BASE64 APPLE_CERT_PASSWORD APPLE_SIGNING_IDENTITY \
+                   APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD; do
+            if [ -z "${!v:-}" ]; then
+              echo "signing is half-configured: $v is empty while other Apple secrets are set" >&2
+              exit 1
+            fi
+          done
+          keychain="$RUNNER_TEMP/whatsheaven-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          cert_file="$RUNNER_TEMP/developer-id.p12"
+          trap 'rm -f "$cert_file"; security delete-keychain "$keychain" 2>/dev/null || true' EXIT
+          printf '%s' "$APPLE_CERT_P12_BASE64" | base64 --decode > "$cert_file"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$cert_file" -P "$APPLE_CERT_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: \
+            -k "$keychain_password" "$keychain"
+          # Hardened runtime and a secure timestamp are required
+          # for notarization. --deep signs nested code in place;
+          # today the bundle holds a single binary.
+          codesign --force --deep --options runtime --timestamp \
+            --sign "$APPLE_SIGNING_IDENTITY" "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          # Notarize the app via a zip submission, wait for the
+          # verdict, then staple the ticket to the bundle so first
+          # launch works offline.
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/WhatsHeaven.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/WhatsHeaven.zip" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple "$app"
+          xcrun stapler validate "$app"
+          echo "signed and notarized: $app"
+
+      - name: Package (DMG)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Build the DMG (contains WhatsHeaven.app plus an
+          # /Applications symlink for drag install) after the
+          # signing step, so it wraps the signed and stapled
+          # bundle when Apple secrets exist.
+          bash packaging/macos/make-dmg.sh \
+            build/WhatsHeaven.app "dist/WhatsHeaven-macos-arm64.dmg"
+          ls -la dist
+
+      # The DMG itself is signed and notarized in a second step,
+      # because make-dmg.sh runs after the bundle signing above.
+      - name: Sign and notarize the DMG (skipped without Apple secrets)
+        shell: bash
+        env:
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          dmg="dist/WhatsHeaven-macos-arm64.dmg"
+          if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            echo "Apple signing secrets are not configured; the DMG stays unsigned, matching the bundle."
+            exit 0
+          fi
+          codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg"
+          xcrun notarytool submit "$dmg" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          echo "signed and notarized: $dmg"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: whatsheaven-macos-arm64
+          path: |
+            dist/whatsheaven-macos-arm64
+            dist/WhatsHeaven-macos-arm64.dmg
+
   release:
     name: release
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-    needs: [linux-x86_64, windows-x86_64]
+    needs: [linux-x86_64, windows-x86_64, macos-arm64]
     runs-on: ubuntu-latest
     # Serialize release jobs across runs: the publish step
     # reads the current Latest marker and then creates a
@@ -280,6 +516,12 @@ jobs:
           name: whatsheaven-windows-x86_64
           path: artifacts/windows
 
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: whatsheaven-macos-arm64
+          path: artifacts/macos
+
       - name: Stage assets, sign checksums, publish release
         shell: bash
         env:
@@ -295,7 +537,8 @@ jobs:
           find artifacts -type f -print
           mkdir -p release
           for f in whatsheaven-linux-x86_64 whatsheaven-linux-x86_64.rpm \
-              whatsheaven-windows-x86_64.exe WhatsHeaven-Setup.exe; do
+              whatsheaven-windows-x86_64.exe WhatsHeaven-Setup.exe \
+              whatsheaven-macos-arm64 WhatsHeaven-macos-arm64.dmg; do
             src="$(find artifacts -name "$f" -type f | head -n 1)"
             test -n "$src"
             cp "$src" "release/$f"
@@ -313,7 +556,8 @@ jobs:
           ls -la release
           (cd release && sha256sum install.sh whatsheaven-linux-x86_64 \
             whatsheaven-linux-x86_64.rpm whatsheaven-windows-x86_64.exe \
-            WhatsHeaven-Setup.exe dict-licenses/NOTICE.md \
+            WhatsHeaven-Setup.exe whatsheaven-macos-arm64 \
+            WhatsHeaven-macos-arm64.dmg dict-licenses/NOTICE.md \
             dict-licenses/README-en_US.txt dict-licenses/LICENSE-id_ID \
             > SHA256SUMS)
           cat release/SHA256SUMS
@@ -402,6 +646,7 @@ jobs:
             release/install.sh release/whatsheaven-linux-x86_64 \
             release/whatsheaven-linux-x86_64.rpm \
             release/whatsheaven-windows-x86_64.exe release/WhatsHeaven-Setup.exe \
+            release/whatsheaven-macos-arm64 release/WhatsHeaven-macos-arm64.dmg \
             release/dict-licenses/NOTICE.md \
             release/dict-licenses/README-en_US.txt \
             release/dict-licenses/LICENSE-id_ID \

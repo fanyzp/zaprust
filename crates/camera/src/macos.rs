@@ -44,6 +44,17 @@ struct FrameSlot {
 struct Shared {
     slot: Mutex<FrameSlot>,
     ready: Condvar,
+    /// The negotiated frame dimensions, recorded by
+    /// open_first once the device format is chosen (the
+    /// delegate is created before that choice, so the
+    /// dimensions arrive through here). The delegate
+    /// drops any delivered frame whose buffer does not
+    /// match them exactly: the session preset is never
+    /// set, so a device that delivers a different size
+    /// than the active format reports must not have its
+    /// bytes handed out under the negotiated shape.
+    expected_width: std::sync::atomic::AtomicU32,
+    expected_height: std::sync::atomic::AtomicU32,
 }
 
 impl Shared {
@@ -51,7 +62,31 @@ impl Shared {
         Self {
             slot: Mutex::new(FrameSlot { bytes: Vec::new(), sequence: 0, failed: false }),
             ready: Condvar::new(),
+            expected_width: std::sync::atomic::AtomicU32::new(0),
+            expected_height: std::sync::atomic::AtomicU32::new(0),
         }
+    }
+
+    /// Records the negotiated dimensions the delegate
+    /// must see on every delivered frame. Called once by
+    /// open_first, before the session starts running, so
+    /// no delivered frame can precede the record.
+    fn set_expected(&self, width: u32, height: u32) {
+        use std::sync::atomic::Ordering;
+        self.expected_width.store(width, Ordering::Relaxed);
+        self.expected_height.store(height, Ordering::Relaxed);
+    }
+
+    /// The negotiated dimensions, or (0, 0) before
+    /// open_first records them (no check then: no frame
+    /// can be delivered before the session runs, and the
+    /// session runs only after the record).
+    fn expected(&self) -> (u32, u32) {
+        use std::sync::atomic::Ordering;
+        (
+            self.expected_width.load(Ordering::Relaxed),
+            self.expected_height.load(Ordering::Relaxed),
+        )
     }
 
     /// Stores one frame. Called from the delegate only.
@@ -64,11 +99,11 @@ impl Shared {
     }
 
     /// Records a fatal capture error, which next_frame
-    /// then answers with Failed. The session runtime-error
-    /// observer that calls this is still owed (item record):
-    /// the field, this setter, and the Failed answer land
-    /// together so the contract side is complete.
-    #[allow(dead_code)]
+    /// then answers with Failed. Called by the session
+    /// runtime-error observer open_first registers (see
+    /// observe_session_errors): a dead capture session
+    /// must surface as Failed, not as an endless wait for
+    /// frames that will never come.
     fn fail(&self) {
         let mut slot = self.slot.lock().unwrap_or_else(|poison| poison.into_inner());
         slot.failed = true;
@@ -145,6 +180,18 @@ mod delegate {
                 // the pin must not smuggle another format
                 // into a YUYV-labeled frame.
                 if CVPixelBufferGetPixelFormatType(image) != kCVPixelFormatType_422YpCbCr8_yuvs {
+                    return;
+                }
+                // The delivered size must be the reported
+                // (negotiated) size: the bytes are handed
+                // out under the Camera's width and height,
+                // so a buffer of any other shape is dropped,
+                // never reinterpreted at the wrong stride.
+                let (want_w, want_h) = self.ivars().shared.expected();
+                if want_w != 0
+                    && (CVPixelBufferGetWidth(image) != want_w as usize
+                        || CVPixelBufferGetHeight(image) != want_h as usize)
+                {
                     return;
                 }
                 if let Some(bytes) = copy_yuvs_rows(image) {
@@ -231,6 +278,15 @@ pub(crate) struct Backend {
     output: objc2::rc::Retained<objc2_av_foundation::AVCaptureVideoDataOutput>,
     #[allow(dead_code)]
     delegate: objc2::rc::Retained<delegate::CameraDelegate>,
+    /// The session runtime-error observer's registration
+    /// token: held for exactly the backend's lifetime,
+    /// because dropping it unregisters the observer (and
+    /// Drop also removes it explicitly, in case the
+    /// center outlives us in a way the token would not
+    /// cover).
+    #[allow(dead_code)]
+    error_observer:
+        Option<objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>>,
     shared: Arc<Shared>,
     /// The sequence of the last frame next_frame handed
     /// out, so a frame is never delivered twice.
@@ -326,6 +382,11 @@ impl crate::Camera {
             // V4L2 driver's S_FMT negotiation does.
             select_closest_format(&device, width, height);
             let dimensions = active_format_dimensions(&device);
+            // The delegate validates every delivered frame
+            // against these dimensions; record them before
+            // the session starts running (below), so no
+            // frame can be delivered before the record.
+            shared.set_expected(dimensions.0, dimensions.1);
             session.commitConfiguration();
             session.startRunning();
             if !session.isRunning() {
@@ -337,6 +398,14 @@ impl crate::Camera {
             return Err(WOULD_NOT_OPEN.to_owned());
         }
 
+        // A capture session that dies mid-stream (device
+        // unplugged, media services reset) posts a runtime
+        // error notification and then delivers nothing
+        // ever again. Observe it and record the failure,
+        // so next_frame answers Failed instead of timing
+        // out forever on a dead session.
+        let error_observer = observe_session_errors(&session, &shared);
+
         Ok(Self {
             width: negotiated_w,
             height: negotiated_h,
@@ -345,6 +414,7 @@ impl crate::Camera {
                 input,
                 output,
                 delegate: delegate_obj,
+                error_observer,
                 shared,
                 handed_out: 0,
                 current: Vec::new(),
@@ -410,15 +480,60 @@ impl crate::Camera {
 impl Drop for Backend {
     fn drop(&mut self) {
         // Best effort, in the only safe order: stop the
-        // session, then detach the delegate so no callback
-        // can arrive while the rest tears down. Teardown
-        // must not panic.
+        // session, remove the error observer so no late
+        // notification can touch the slot, then detach the
+        // delegate so no callback can arrive while the
+        // rest tears down. Teardown must not panic.
         unsafe {
             if self.session.isRunning() {
                 self.session.stopRunning();
             }
+            if let Some(observer) = &self.error_observer {
+                objc2_foundation::NSNotificationCenter::defaultCenter()
+                    .removeObserver(observer.as_ref());
+            }
             self.output.setSampleBufferDelegate_queue(None, None);
         }
+    }
+}
+
+/// Registers the session runtime-error observer: any
+/// AVCaptureSessionRuntimeErrorNotification for this
+/// session records the failure on the shared slot.
+/// Returns the registration token the backend must hold
+/// for its lifetime, or None when registration itself
+/// fails (capture then degrades to the pre-observer
+/// behavior: frames simply stop, and next_frame times
+/// out; open must not fail over an observer).
+fn observe_session_errors(
+    session: &objc2_av_foundation::AVCaptureSession,
+    shared: &Arc<Shared>,
+) -> Option<
+    objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>,
+> {
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{NSNotification, NSNotificationCenter};
+
+    let shared = shared.clone();
+    let block = block2::RcBlock::new(move |_notification: *mut NSNotification| {
+        shared.fail();
+    });
+    // SAFETY: the notification name is AVFoundation's
+    // published constant; the observed object is the
+    // session this backend owns; the block captures only
+    // the Arc slot, which the observer token's lifetime
+    // (held by the backend) bounds in practice because
+    // Drop removes the observer before the slot's owner
+    // goes away.
+    unsafe {
+        let name = objc2_av_foundation::AVCaptureSessionRuntimeErrorNotification;
+        let object: &AnyObject = session.as_ref();
+        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(name),
+            Some(object),
+            None,
+            &block,
+        )
     }
 }
 

@@ -83,13 +83,28 @@ pub(super) async fn try_handle_status_privacy(
                                 ),
                             });
                             // Re-assert the kept state,
-                            // like a failed SetPrivacy.
-                            emit_privacy_state_with_status(
+                            // like a failed SetPrivacy. The
+                            // audience half is emitted directly
+                            // from the retained record first:
+                            // restoring it must not depend on a
+                            // second fetch succeeding, or a
+                            // doubly-failing network leaves the
+                            // app holding the rejected (possibly
+                            // empty) list with nothing emitted.
+                            let retained = super::privacy::status_audience_map(
                                 &ctx.client,
-                                &ctx.events,
                                 &ctx.identities,
-                            )
-                            .await;
+                            );
+                            if retained.is_empty() {
+                                emit_privacy_state_with_status(
+                                    &ctx.client,
+                                    &ctx.events,
+                                    &ctx.identities,
+                                )
+                                .await;
+                            } else {
+                                ctx.events.emit(BackendEvent::PrivacyState(retained));
+                            }
                         }
                     }
                 }

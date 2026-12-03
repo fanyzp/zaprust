@@ -27,6 +27,19 @@ pub(super) fn privacy_state_with_status(
     identities: &std::sync::Mutex<super::translate::IdentityBook>,
 ) -> std::collections::BTreeMap<String, String> {
     let mut map = privacy_map(resp);
+    map.extend(status_audience_map(client, identities));
+    map
+}
+
+/// The status-audience keys of a PrivacyState map, built from
+/// the audience the client already retains locally: no fetch
+/// is involved, so this half can be emitted even when a fresh
+/// privacy fetch is failing.
+pub(super) fn status_audience_map(
+    client: &Client,
+    identities: &std::sync::Mutex<super::translate::IdentityBook>,
+) -> std::collections::BTreeMap<String, String> {
+    let mut map = std::collections::BTreeMap::new();
     if let Some(action) = client.status().audience() {
         // The mode's wire values are the proto's
         // StatusDistributionMode numbering: ALLOW_LIST 0,

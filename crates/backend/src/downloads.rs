@@ -40,16 +40,37 @@ pub fn remove_download_for_message(
     chat_jid: &str,
     message_id: &str,
 ) -> bool {
-    let stem = downloaded_media_stem(chat_jid, message_id);
-    // The downloads folder and the video cache share the stem
+    // Files saved before the dash rule changed carry the
+    // legacy stem (dashes in the id kept); both stems are
+    // exact for this one message, so both are swept. The
+    // downloads folder and the video cache share the stem
     // contract: a deleted message takes both its saved
-    // download and its cached playback file. Both folders are
-    // always swept: combining the sweeps with `||` would skip
-    // the cache whenever a download existed.
-    let prefix = format!("{stem}.");
-    remove_downloads_matching(&data_dir.join("downloads"), &prefix, true)
-        + remove_downloads_matching(&data_dir.join("video-cache"), &prefix, true)
-        > 0
+    // download and its cached playback file. Both folders
+    // are always swept: combining the sweeps with `||`
+    // would skip the cache whenever a download existed.
+    let mut removed = 0;
+    for stem in
+        [downloaded_media_stem(chat_jid, message_id), legacy_media_stem(chat_jid, message_id)]
+    {
+        let prefix = format!("{stem}.");
+        removed += remove_downloads_matching(&data_dir.join("downloads"), &prefix, true)
+            + remove_downloads_matching(&data_dir.join("video-cache"), &prefix, true);
+    }
+    removed > 0
+}
+
+/// The pre-upgrade file stem for a message's media: the
+/// same rule as [`downloaded_media_stem`] before dashes in
+/// the message id were folded to underscores. Kept only so
+/// per-message removal can still find files saved under
+/// the old rule; new downloads never use it.
+fn legacy_media_stem(chat_jid: &str, message_id: &str) -> String {
+    let user = chat_jid.split('@').next().unwrap_or(chat_jid);
+    let safe: String = message_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    format!("{user}-{safe}")
 }
 
 /// Removes every downloaded media file belonging to a chat,
@@ -313,6 +334,24 @@ mod tests {
         assert!(
             dir.join("status-fake-OTHER1.jpg").exists(),
             "a longer chat's file is not swept by the shorter prefix"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A file saved before the dash rule changed carries
+    /// the legacy stem; deleting its message still removes
+    /// it, because the per-message removal knows both stems
+    /// exactly.
+    #[test]
+    fn download_removal_for_a_message_takes_its_legacy_named_file() {
+        let root = temp_root("dl-legacy-stem");
+        let dir = root.join("downloads");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("status-fake-status-mike-1.jpg"), b"media").unwrap();
+        assert!(remove_download_for_message(&root, "status@broadcast", "fake-status-mike-1"));
+        assert!(
+            !dir.join("status-fake-status-mike-1.jpg").exists(),
+            "the legacy-named file is gone"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

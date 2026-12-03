@@ -918,6 +918,13 @@ impl Drop for Camera {
             slot.closed = true;
         }
         self.win.shared.ready.notify_all();
+        // Break the reader -> callback -> Shared -> reader cycle
+        // before the COM teardown below: the clone in the shared
+        // slot would otherwise keep the reader and the callback
+        // alive after every open, past MFShutdown.
+        if let Ok(mut slot) = self.win.shared.reader.lock() {
+            *slot = None;
+        }
         if let Some(source) = &self.win.source {
             // SAFETY: the source is owned by this camera and is
             // not used after this call.

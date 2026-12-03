@@ -19,11 +19,20 @@ script falls back to the classic MaterialIcons-Regular.ttf and its
 icons have no "database" glyph, so that variant uses "storage"
 there; the printed map shows exactly what was used.
 
+Verification at the end reopens both output fonts and checks
+them against the renderer's own map in
+crates/ui-kit/src/icons.rs, not just against the table the
+route resolved from. The classic table predates Material
+Symbols, so the classic route fails that check and the build
+stops instead of shipping a font whose glyphs the app cannot
+draw.
+
 Usage: python3 packaging/material-icons.py
 Requires: fonttools (pip install fonttools) and network access.
 """
 
 import io
+import re
 import sys
 import tempfile
 import urllib.request
@@ -34,6 +43,8 @@ OUT_PATH = REPO_ROOT / "crates" / "ui-kit" / "assets" / "fonts" / "material-symb
 OUT_PATH_FILLED = (
     REPO_ROOT / "crates" / "ui-kit" / "assets" / "fonts" / "material-symbols-filled.ttf"
 )
+
+ICONS_RS = REPO_ROOT / "crates" / "ui-kit" / "src" / "icons.rs"
 
 RAW = "https://raw.githubusercontent.com/google/material-design-icons/master"
 ROUNDED_BASE = RAW + "/variablefont/MaterialSymbolsRounded%5BFILL%2CGRAD%2Copsz%2Cwght%5D"
@@ -228,8 +239,41 @@ def build_classic(workdir):
     return [tmp, tmp], resolved, "Material Icons classic (MaterialIcons-Regular.ttf)"
 
 
+def parse_app_codepoints():
+    """Parse the renderer's own variant -> codepoint map.
+
+    The source of truth for what the app draws is the `glyph`
+    function in crates/ui-kit/src/icons.rs; parse its match
+    arms (`Icon::Variant => '\\u{hex}'`) so verification
+    compares the font against the app, not against whichever
+    table the font happened to be built from.
+    """
+    text = ICONS_RS.read_text()
+    fn = re.search(r"pub fn glyph\(icon: Icon\) -> char \{(.*?)\n\}", text, re.S)
+    if fn is None:
+        raise RuntimeError(f"could not find the glyph function in {ICONS_RS}")
+    table = {}
+    for variant, hexcp in re.findall(
+        r"Icon::(\w+) => '\\u\{([0-9a-fA-F]+)\}'", fn.group(1)
+    ):
+        table[variant] = int(hexcp, 16)
+    if not table:
+        raise RuntimeError(f"no glyph entries parsed from {ICONS_RS}")
+    return table
+
+
 def verify(path, resolved):
-    """Reopen the written font and check every codepoint survived."""
+    """Reopen the written font and check every codepoint survived.
+
+    Two maps are checked: the `resolved` map this route built
+    from, and the renderer's own map parsed from
+    crates/ui-kit/src/icons.rs. The second check is the one
+    that matters to the app: a font can contain every
+    codepoint its own source table promised and still lack
+    the ones the app actually draws. That is the classic
+    fallback route, whose table predates Material Symbols;
+    it fails here on purpose instead of passing silently.
+    """
     from fontTools import ttLib
 
     font = ttLib.TTFont(path)
@@ -241,6 +285,16 @@ def verify(path, resolved):
     ]
     if missing:
         raise RuntimeError(f"codepoints missing from output font: {missing}")
+    missing = [
+        f"{variant} U+{cp:04X}"
+        for variant, cp in parse_app_codepoints().items()
+        if cp not in cmap
+    ]
+    if missing:
+        raise RuntimeError(
+            "codepoints from crates/ui-kit/src/icons.rs missing "
+            f"from output font: {missing}"
+        )
 
 
 def main():

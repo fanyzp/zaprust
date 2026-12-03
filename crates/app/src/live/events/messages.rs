@@ -182,11 +182,25 @@ pub(super) fn try_apply(
                             // rows: the index entry has to
                             // follow this bind to the protocol
                             // ID.
+                            // The candidate must be accounted
+                            // for by time as well: a receipt
+                            // cannot confirm a send that had
+                            // not happened when the receipt was
+                            // issued, so an echo newer than the
+                            // receipt is never its target. (A
+                            // receipt for a foreign-device send
+                            // whose upsert has not landed yet
+                            // names a message this session did
+                            // not send at that earlier time, and
+                            // binding it would move this later
+                            // echo onto the wrong message.)
                             let echo_pos = entry
                                 .iter()
                                 .enumerate()
                                 .filter(|(_, row)| {
-                                    row.1.delivery == Some(Delivery::Sending) && row.1.is_mine()
+                                    row.1.delivery == Some(Delivery::Sending)
+                                        && row.1.is_mine()
+                                        && row.0 <= at
                                 })
                                 .min_by_key(|(_, row)| row.0)
                                 .map(|(pos, _)| pos);

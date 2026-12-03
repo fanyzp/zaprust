@@ -417,15 +417,54 @@ pub(super) fn try_apply(
                             queued = true;
                         }
                     }
-                    if !queued {
-                        app.session.event_batch.deferred_writes.push(
-                            DeferredStoreWrite::SetMessageReactions {
-                                chat_jid: chat_jid.clone(),
-                                message_id: pid.clone(),
-                                reactions: counts,
-                                my_reaction: mine,
-                            },
-                        );
+                    if queued {
+                        // The queued row now carries the newest
+                        // summary; an older deferred reaction
+                        // write for the same message must not
+                        // survive to land after it at the flush
+                        // and overwrite it with its stale copy.
+                        app.session.event_batch.deferred_writes.retain(|w| {
+                            !matches!(
+                                w,
+                                DeferredStoreWrite::SetMessageReactions {
+                                    chat_jid: c,
+                                    message_id: m,
+                                    ..
+                                } if *c == chat_jid && *m == pid
+                            )
+                        });
+                    } else {
+                        // No queued row: the deferred write IS
+                        // the pending summary, so a second
+                        // change in the same batch updates it in
+                        // place instead of queueing a second,
+                        // older write behind it.
+                        let mut deferred = false;
+                        for write in &mut app.session.event_batch.deferred_writes {
+                            if let DeferredStoreWrite::SetMessageReactions {
+                                chat_jid: c,
+                                message_id: m,
+                                reactions,
+                                my_reaction,
+                            } = write
+                            {
+                                if *c == chat_jid && *m == pid {
+                                    *reactions = counts.clone();
+                                    *my_reaction = mine.clone();
+                                    deferred = true;
+                                }
+                            }
+                        }
+                        if !deferred {
+                            app.session.event_batch.deferred_writes.push(
+                                DeferredStoreWrite::SetMessageReactions {
+                                    chat_jid: chat_jid.clone(),
+                                    message_id: pid.clone(),
+                                    reactions: counts,
+                                    my_reaction: mine,
+                                },
+                            );
+                        }
                     }
                 } else if let Some(store) = app.session.live.as_ref().and_then(|s| s.store.as_ref())
                 {

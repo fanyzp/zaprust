@@ -161,11 +161,24 @@ impl CallVideo {
             Ok(_) => match setup_rx.recv_timeout(std::time::Duration::from_secs(3)) {
                 Ok(Ok(())) => (true, None, None),
                 Ok(Err(note)) => (false, Some(note), Some(au_tx.clone())),
-                Err(_) => (
-                    false,
-                    Some("The camera did not answer in time.".to_owned()),
-                    Some(au_tx.clone()),
-                ),
+                Err(_) => {
+                    // The setup is abandoned, so the capture
+                    // thread must stand down when its open
+                    // eventually returns: on macOS, open can
+                    // be parked on the camera permission
+                    // prompt long past this deadline, and a
+                    // thread that then started sending would
+                    // transmit video for a call whose state
+                    // says the camera is off. The stop send
+                    // is the same signal shutdown uses; the
+                    // thread checks it right after its open.
+                    let _ = stop_tx.send(());
+                    (
+                        false,
+                        Some("The camera did not answer in time.".to_owned()),
+                        Some(au_tx.clone()),
+                    )
+                }
             },
             Err(_) => (
                 false,
@@ -206,6 +219,16 @@ fn capture_thread(
             return;
         }
     };
+    // The caller may have given up on this setup while
+    // the open was in flight (its handshake deadline is
+    // seconds; a macOS permission prompt can hold the
+    // open far longer) and signalled stop in that case:
+    // stand down instead of reporting a success nobody is
+    // waiting for and sending video into a call whose
+    // state says the camera is off.
+    if stop_rx.try_recv().is_ok() {
+        return;
+    }
     let mut encoder = match make_encoder() {
         Ok(e) => e,
         Err(note) => {

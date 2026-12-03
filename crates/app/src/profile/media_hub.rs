@@ -53,31 +53,12 @@ pub(crate) struct HubItem {
     pub msg: Message,
 }
 
-/// Whether a message matches the hub search query: the
-/// sender's name or the caption (an image or video
-/// caption, a document's file name, or the body for link
-/// carriers), case-insensitively.
-fn hub_item_matches(msg: &Message, query: &str) -> bool {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return true;
-    }
-    let caption = match &msg.kind {
-        MessageKind::Image { caption, .. } | MessageKind::Video { caption, .. } => caption.as_str(),
-        MessageKind::Document { name, .. } => name.as_str(),
-        _ => msg.body.as_str(),
-    };
-    msg.sender.as_deref().is_some_and(|s| s.to_lowercase().contains(&q))
-        || caption.to_lowercase().contains(&q)
-        || msg.body.to_lowercase().contains(&q)
-}
-
-/// The hub item a (chat, message) pair names: message ids
-/// are only unique within a chat, so the pair, never the
-/// bare id, decides the match.
-fn hub_item_by_key(items: &[HubItem], key: (u64, u64)) -> Option<HubItem> {
-    items.iter().find(|i| (i.chat_id, i.msg.id) == key).cloned()
-}
+#[path = "media_hub_helpers.rs"]
+mod helpers;
+pub(crate) use helpers::{
+    empty_illustration, header_text_button, hub_item_by_key, hub_item_matches, search_field_inner,
+    search_field_rect,
+};
 
 impl App {
     /// One chat's hub source: the open conversation for
@@ -113,13 +94,11 @@ impl App {
             }
         };
         // Membership and the search match are decided on
-        // references first, and only the messages that pass
-        // are cloned into items: this runs once per drawn
-        // frame, so cloning the whole archive (text-only
-        // messages included) to discard most of it made the
-        // hub's cost scale with the archive, not the section.
-        // The order is the flattened chat order, reversed
-        // below, exactly as before.
+        // references first, and only passing messages are
+        // cloned into items: this runs once per drawn frame,
+        // so cloning the whole archive to discard most of it
+        // made the cost scale with the archive, not the
+        // section. Order is as before (flattened, reversed).
         let searching = self.panels.media_hub.searching;
         let query = &self.panels.media_hub.query;
         let mut out = Vec::new();
@@ -449,12 +428,10 @@ impl App {
         }
         // The in-flight guard is keyed by the (chat, message)
         // pair: message ids are only unique within a chat, so
-        // a download running for one chat's message must not
-        // silently swallow a request for another chat's
-        // message that happens to share the id. Entries whose
-        // bare id has left the shared download set (the
-        // backend answered, or the session ended) are stale
-        // and fall away here.
+        // one chat's download must not silently swallow a
+        // request for another chat's message sharing the id.
+        // Entries whose bare id has left the shared download
+        // set (the backend answered) are stale and fall away.
         self.panels
             .media_hub
             .downloads_in_flight
@@ -462,12 +439,11 @@ impl App {
         if self.panels.media_hub.downloads_in_flight.contains(&(chat_id, msg_id)) {
             return;
         }
-        // The protocol id and document ref are resolved for
-        // this item's own chat: the JID comes from the pair's
-        // chat, and in a live session the message id itself
-        // is derived from that chat's JID and the protocol id
-        // (see `live::message_id`), so the bare-id lookups
-        // below can only resolve to this chat's message.
+        // The protocol id and document ref resolve for this
+        // item's own chat: the JID comes from the pair's chat,
+        // and in a live session the message id is itself
+        // derived from that JID and the protocol id (see
+        // `live::message_id`).
         if let (Some(jid), Some(pid)) =
             (self.live_jid(chat_id), self.session.protocol_ids.get(&msg_id).cloned())
         {
@@ -512,59 +488,6 @@ impl App {
         self.conversation.highlight_message = Some(item.msg.id);
         self.conversation.highlight_started = None;
     }
-}
-
-/// The empty-state illustration's texture, decoded once
-/// and cached in the context's temp data.
-fn empty_illustration(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let id = egui::Id::unique("media_hub_empty_illustration");
-    ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).or_else(|| {
-        let tex = crate::media::decode_photo(ctx, EMPTY_ILLUSTRATION_BYTES);
-        if let Some(tex) = &tex {
-            ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
-        }
-        tex
-    })
-}
-
-/// The search field's rect inside the hub header. On wide
-/// panels it keeps its place beside the title block (the
-/// fixed 300pt offset); on narrow panels that offset would
-/// eat the whole field, so the field instead starts at the
-/// title block's own left edge and spans the header (the
-/// search state replaces the title block, as in the native
-/// hub). The right edge always leaves room for Cancel.
-fn search_field_rect(header_rect: Rect, panel_w: f32) -> Rect {
-    let left = if panel_w >= 640.0 {
-        header_rect.left() + 300.0
-    } else {
-        header_rect.left() + 20.0
-    };
-    Rect::from_min_max(
-        Pos2::new(left, header_rect.top() + 14.0),
-        Pos2::new(header_rect.right() - 84.0, header_rect.bottom() - 14.0),
-    )
-}
-
-/// The search field's inner rect, where the text edit
-/// lives: the horizontal inset is clamped to the field's
-/// own width, so the usable text width never goes negative
-/// on a narrow field.
-fn search_field_inner(field_rect: Rect) -> Rect {
-    let inset_x = (field_rect.width() / 2.0).min(38.0).max(0.0);
-    field_rect.shrink2(Vec2::new(inset_x, 6.0))
-}
-
-/// A plain text button in the hub header ("Cancel" in the
-/// search and selection states).
-fn header_text_button(ui: &mut egui::Ui, t: Tokens, label: &str) -> bool {
-    let resp = ui
-        .add(
-            egui::Label::new(RichText::new(label).size(14.0).color(rgb(t.text_primary)))
-                .sense(Sense::click()),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    resp.clicked()
 }
 
 /// The select-mode toggle in the header: a rounded square
@@ -1209,10 +1132,7 @@ impl App {
         gallery_actions: super::gallery::GalleryActions,
     ) {
         if gallery_actions.open_media_hub {
-            // The full open path, not just the flag: in live
-            // mode it pages every chat's archive into the
-            // mirror first, so the hub describes the archive
-            // even when the gallery is the first entry point.
+            // The full open path, not just the flag.
             self.open_media_hub();
         }
         if gallery_actions.back {

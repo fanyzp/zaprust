@@ -175,10 +175,8 @@ fn hub_open_from_gallery_uses_the_full_open_path() {
     // reports through GalleryActions; applying it must run
     // App::open_media_hub (which pages every chat in live
     // mode), not merely set the open flag.
-    let actions = crate::profile::gallery::GalleryActions {
-        open_media_hub: true,
-        ..Default::default()
-    };
+    let actions =
+        crate::profile::gallery::GalleryActions { open_media_hub: true, ..Default::default() };
     app.apply_gallery_actions(actions);
     assert!(app.panels.media_hub.open, "the gallery row opens the hub");
 }

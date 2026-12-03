@@ -98,6 +98,16 @@ fn looks_like_font(bytes: &[u8]) -> bool {
     matches!(bytes.get(0..4), Some([0x00, 0x01, 0x00, 0x00] | b"true" | b"OTTO" | b"ttcf"))
 }
 
+/// True when the bytes actually parse as a font skrifa can open:
+/// the signature alone only proves the first four bytes, and a
+/// truncated or corrupt file behind a valid signature would be
+/// registered with egui unchecked and fail (or worse) at glyph
+/// lookup time. Parsing the face here means a bad candidate is
+/// skipped for the next one, exactly like an unreadable file.
+fn parses_as_font(bytes: &[u8]) -> bool {
+    looks_like_font(bytes) && skrifa::FontRef::from_index(bytes, 0).is_ok()
+}
+
 /// Loads the device's color emoji font bytes, or `None` when the
 /// device has none we can use. The known install locations are
 /// tried first (they are unambiguous color fonts), then
@@ -117,7 +127,7 @@ pub fn load_system_color_emoji() -> Option<Vec<u8>> {
             continue;
         }
         match std::fs::read(&path) {
-            Ok(bytes) if looks_like_font(&bytes) => return Some(bytes),
+            Ok(bytes) if parses_as_font(&bytes) => return Some(bytes),
             Ok(_) => {
                 eprintln!(
                     "whatsheaven: {} exists but is not a readable font, ignoring it",
@@ -185,7 +195,7 @@ pub fn poll_lazy_install(ctx: &egui::Context) {
 
 #[cfg(test)]
 mod tests {
-    use super::looks_like_font;
+    use super::{looks_like_font, parses_as_font};
 
     #[test]
     fn font_magic_is_recognized() {
@@ -194,6 +204,19 @@ mod tests {
         assert!(looks_like_font(b"OTTO...."));
         assert!(!looks_like_font(b"not a font"));
         assert!(!looks_like_font(&[0x00, 0x01]));
+    }
+
+    #[test]
+    fn truncated_font_behind_a_valid_signature_is_rejected() {
+        // The signature check alone accepts these; the parse
+        // must not: a four-byte header with no font tables
+        // behind it is exactly the corrupt candidate the
+        // loader has to skip.
+        assert!(looks_like_font(&[0x00, 0x01, 0x00, 0x00]));
+        assert!(!parses_as_font(&[0x00, 0x01, 0x00, 0x00]));
+        assert!(!parses_as_font(b"ttcf"));
+        assert!(!parses_as_font(b"not a font at all"));
+        assert!(!parses_as_font(&[]));
     }
 
     #[cfg(target_os = "linux")]

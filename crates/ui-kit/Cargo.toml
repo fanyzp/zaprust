@@ -15,6 +15,10 @@ workspace = true
 [dependencies]
 core = { path = "../core" }
 egui = { version = "0.37", features = ["default_fonts"] }
+# The same font parser egui's rasterizer uses: a candidate emoji
+# font is parsed before it is registered, never trusted on its
+# four-byte signature alone.
+skrifa = "0.44"
 # UAX #29 grapheme boundaries for the ellipsize helpers in
 # widgets::indicators (the cut must never split a grapheme cluster).
 unicode-segmentation = "1.13"

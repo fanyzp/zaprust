@@ -46,6 +46,18 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Source: "whatsheaven.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "whatsheaven.ico"; DestDir: "{app}"; Flags: ignoreversion
 
+; The pre-rename releases installed whatshaven.exe and
+; whatshaven.ico in {app} and created WhatsHaven shortcuts.
+; They shared this AppId, so an upgrade lands in the same
+; install record, but Inno only removes files the current
+; script installs: delete the old names explicitly or the
+; old shortcut keeps launching the old binary.
+[InstallDelete]
+Type: files; Name: "{app}\whatshaven.exe"
+Type: files; Name: "{app}\whatshaven.ico"
+Type: files; Name: "{userprograms}\WhatsHaven.lnk"
+Type: files; Name: "{userdesktop}\WhatsHaven.lnk"
+
 [Icons]
 Name: "{userprograms}\WhatsHeaven"; Filename: "{app}\whatsheaven.exe"; IconFilename: "{app}\whatsheaven.ico"
 Name: "{userdesktop}\WhatsHeaven"; Filename: "{app}\whatsheaven.exe"; IconFilename: "{app}\whatsheaven.ico"; Tasks: desktopicon

@@ -3,6 +3,9 @@ name: CI
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -17,6 +20,7 @@ jobs:
   # local / pre-push gate: scripts/check-modules.sh --ratchet <base>.
   fences:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -27,6 +31,7 @@ jobs:
   # + release build.
   linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -65,6 +70,7 @@ jobs:
   # own. Check-only, so a regression in those resolves fails loudly.
   feature-matrix:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -99,18 +105,46 @@ jobs:
       - name: Clippy on the standalone resolves (warnings denied)
         run: cargo clippy -p backend -p store --all-targets -- -D warnings
 
-  # Windows and macOS: build + test (warnings not denied here;
-  # Linux above is the strict gate).
+  # Windows: build + test, with the same OpenSSL setup the
+  # release workflow uses, plus fmt and clippy. Clippy runs
+  # with warnings denied but is informational
+  # (continue-on-error) until a control run proves the Windows
+  # tree warning-clean; promotion to a strict gate is deleting
+  # the continue-on-error line on the Clippy step. Tests and
+  # the release build stay strict.
   windows:
     runs-on: windows-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
-      - name: Rust toolchain (stable)
+      # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
+      # the Windows runners carry it in the preinstalled
+      # vcpkg, so install the x64 triplet and point the build
+      # at it instead of adding a system package.
+      - name: OpenSSL (Windows)
+        shell: pwsh
+        run: |
+          vcpkg install openssl:x64-windows
+          $dir = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
+          "OPENSSL_DIR=$dir" >> $env:GITHUB_ENV
+          "OPENSSL_LIB_DIR=$dir\lib" >> $env:GITHUB_ENV
+          "OPENSSL_INCLUDE_DIR=$dir\include" >> $env:GITHUB_ENV
+
+      - name: Rust toolchain (stable + rustfmt + clippy)
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (warnings denied, informational for now)
+        continue-on-error: true
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - name: Tests
         run: cargo test --workspace
@@ -118,19 +152,34 @@ jobs:
       - name: Release build
         run: cargo build --release -p app
 
+  # macOS: build + test, plus fmt and clippy. Clippy is
+  # informational for the same reason as the windows job;
+  # promotion is deleting its continue-on-error line once a
+  # control run proves the macOS tree warning-clean. Tests
+  # and the release build stay strict.
   macos:
     runs-on: macos-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
       - name: System dependencies
         run: brew install cmake perl
 
-      - name: Rust toolchain (stable)
+      - name: Rust toolchain (stable + rustfmt + clippy)
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (warnings denied, informational for now)
+        continue-on-error: true
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - name: Tests
         run: cargo test --workspace
@@ -142,6 +191,7 @@ jobs:
   # change is exercised on the architectures the releases ship.
   linux-arm:
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -167,6 +217,7 @@ jobs:
 
   windows-arm:
     runs-on: windows-11-arm
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 

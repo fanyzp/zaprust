@@ -328,9 +328,21 @@ impl crate::state::App {
         // the drain.
         let mut backend_gone = false;
         if let Some(session) = &self.session.live {
+            // Intake is capped per frame at the same bound the
+            // apply budget uses: a burst larger than the frame
+            // can apply stays in the channel for the next frame
+            // instead of being moved wholesale into the queue,
+            // so the top-up itself can never stall the frame.
+            let mut taken = 0usize;
             loop {
+                if taken >= MAX_EVENTS_PER_FRAME {
+                    break;
+                }
                 match session.channels.events.try_recv() {
-                    Ok(event) => self.session.event_queue.push_back(event),
+                    Ok(event) => {
+                        self.session.event_queue.push_back(event);
+                        taken += 1;
+                    }
                     Err(std::sync::mpsc::TryRecvError::Empty) => break,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                         backend_gone = true;

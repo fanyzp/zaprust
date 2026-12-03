@@ -222,9 +222,13 @@ impl Store {
                 scrubbed_any = true;
             }
         }
-        Self::apply_scrub_previews(&tx, &newest)?;
+        let previews_updated = Self::apply_scrub_previews(&tx, &newest)?;
         tx.commit()?;
-        if scrubbed_any {
+        // The checkpoint is what physically drops the old
+        // page images: a preview-only change (a corrupt
+        // newest row whose caption lived in chats.preview)
+        // needs it just as much as a message rewrite does.
+        if scrubbed_any || previews_updated {
             self.checkpoint_truncate()?;
         }
         self.conn.execute(
@@ -290,16 +294,18 @@ impl Store {
     fn apply_scrub_previews(
         tx: &rusqlite::Transaction,
         newest: &std::collections::HashMap<&str, (i64, &str, bool)>,
-    ) -> Result<(), StoreError> {
+    ) -> Result<bool, StoreError> {
+        let mut updated = false;
         for (chat_jid, (_, _, view_once)) in newest {
             if *view_once {
                 tx.execute(
                     "UPDATE chats SET preview = ?2 WHERE jid = ?1",
                     params![chat_jid, core::model::VIEW_ONCE_PREVIEW],
                 )?;
+                updated = true;
             }
         }
-        Ok(())
+        Ok(updated)
     }
 
     fn scrub_row_data(text: Option<&str>, chat_jid: &str, id: &str) -> Option<MessageData> {

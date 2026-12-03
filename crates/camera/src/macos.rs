@@ -528,11 +528,13 @@ fn observe_session_errors(
     unsafe {
         let name = objc2_av_foundation::AVCaptureSessionRuntimeErrorNotification;
         let object: &AnyObject = session.as_ref();
-        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
-            Some(name),
-            Some(object),
-            None,
-            &block,
+        Some(
+            NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+                Some(name),
+                Some(object),
+                None,
+                &block,
+            ),
         )
     }
 }

@@ -92,7 +92,11 @@ pub(super) fn voice_wave_rect(x: f32, y: f32, inner_w: f32, session: bool, downl
     } else {
         0.0
     };
-    let x1 = x + inner_w - reserve;
+    // The right edge never crosses the left: on a bubble too
+    // narrow for the play disc plus the reserve, the strip is
+    // empty rather than inverted (an inverted rect panics the
+    // playhead clamp in the paint pass).
+    let x1 = (x + inner_w - reserve).max(x + 52.0);
     Rect::from_min_max(Pos2::new(x + 52.0, y + 4.0), Pos2::new(x1, y + 28.0))
 }
 

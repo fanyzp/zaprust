@@ -1239,6 +1239,21 @@ mod tests {
     }
 
     #[test]
+    fn voice_waveform_never_inverts_on_a_narrow_bubble() {
+        // Inner width below the play disc plus the download
+        // reserve: the strip collapses to empty at its left
+        // edge instead of inverting (the paint pass clamps the
+        // playhead into this rect, and an inverted clamp
+        // panics).
+        let wave = voice_wave_rect(10.0, 0.0, 40.0, false, true);
+        assert_eq!(wave.left(), 62.0);
+        assert_eq!(wave.right(), wave.left());
+        assert_eq!(wave.width(), 0.0);
+        // The clamp the paint pass performs is panic-free on it.
+        let _ = 20.0_f32.clamp(wave.left(), wave.right());
+    }
+
+    #[test]
     fn voice_controls_clear_the_chevron_zone() {
         // A plain voice bubble: content origin 9 px in from the
         // bubble's left edge and 8 px below its top, inner width

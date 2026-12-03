@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Info.plist for the WhatsHeaven.app bundle (PLATFORM-100 item 3).
+  Placeholders: @VERSION@ is the workspace version from Cargo.toml
+  (for example 1.0.0), @BUILD@ is the same version for the build
+  string. assemble-app.sh substitutes both with sed, the same
+  placeholder style the RPM spec already uses (@VERSION@, @ARCH@).
+
+  Notes:
+  - CFBundleIdentifier dev.rifan.whatsheaven is reverse DNS of the
+    owner's rifan.dev. The bundle id is part of the app identity
+    for Keychain, notifications, and any future Apple Developer
+    registration. Changing it later breaks Keychain continuity for
+    existing installs.
+  - LSMinimumSystemVersion 11.0 matches the oldest macOS the
+    arm64-only decision can serve (first Apple Silicon machines
+    shipped with macOS 11). UNVERIFIED against the actual build:
+    the bundled C dependencies or a future Rust MSRV may raise
+    the real floor. Verify from the first real runner build
+    (vtool or otool -l) and fix this value to match reality.
+-->
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>WhatsHeaven</string>
+	<key>CFBundleDisplayName</key>
+	<string>WhatsHeaven</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.rifan.whatsheaven</string>
+	<key>CFBundleVersion</key>
+	<string>@BUILD@</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleExecutable</key>
+	<string>whatsheaven</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.social-networking</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>WhatsHeaven uses the camera for video calls.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>WhatsHeaven uses the microphone for voice and video calls and for voice notes.</string>
+</dict>
+</plist>

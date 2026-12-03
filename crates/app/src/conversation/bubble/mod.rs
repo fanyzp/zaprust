@@ -929,7 +929,7 @@ pub(crate) fn message_bubble(
         // are cloned out first.
         let msg_tags = media.tags.clone();
 
-        paint_cards::paint_cards(
+        if let Some(chip) = paint_cards::paint_cards(
             ui,
             painter,
             &frame,
@@ -939,7 +939,9 @@ pub(crate) fn message_bubble(
             y,
             inner_w,
             bubble_color,
-        );
+        ) {
+            action = Some(chip);
+        }
         paint_interactive::paint_interactive(ui, painter, &frame, x, y, inner_w);
         if let Some(seek) = paint_media::paint_media(ui, painter, &frame, media, x, y, inner_w) {
             action = Some(seek);

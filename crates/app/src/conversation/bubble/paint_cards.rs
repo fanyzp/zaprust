@@ -17,7 +17,7 @@ pub(super) fn paint_cards(
     y: f32,
     inner_w: f32,
     bubble_color: Color32,
-) {
+) -> Option<BubbleAction> {
     let msg = frame.msg;
     let t = frame.t;
     let mine = frame.mine;
@@ -25,6 +25,7 @@ pub(super) fn paint_cards(
     let text_color = frame.text_color;
     let secondary = frame.secondary;
     let layout = frame.layout;
+    let mut chip_action: Option<BubbleAction> = None;
     match &msg.kind {
         MessageKind::Document { name, size_bytes, page_count } => {
             // The document card: one inner card inside the
@@ -92,6 +93,13 @@ pub(super) fn paint_cards(
                 let resp = ui
                     .interact(dl, egui::Id::unique(("doc_dl", msg.id)), egui::Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
+                // The chip's own interact consumes the click,
+                // so the bubble-level click pass never sees it:
+                // the download is dispatched from this response
+                // itself, or the chip is a dead control.
+                if resp.clicked() {
+                    chip_action = Some(BubbleAction::Download(msg.id));
+                }
                 // The disc's hover and pressed steps crossfade
                 // through the shared factors like every other
                 // control, instead of snapping between fills.
@@ -199,6 +207,13 @@ pub(super) fn paint_cards(
                 let resp = ui
                     .interact(dl, egui::Id::unique(("doc_dl", msg.id)), egui::Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
+                // The chip's own interact consumes the click,
+                // so the bubble-level click pass never sees it:
+                // the download is dispatched from this response
+                // itself, or the chip is a dead control.
+                if resp.clicked() {
+                    chip_action = Some(BubbleAction::Download(msg.id));
+                }
                 // The disc's hover and pressed steps crossfade
                 // through the shared factors like every other
                 // control, instead of snapping between fills.
@@ -600,4 +615,5 @@ pub(super) fn paint_cards(
         }
         _ => {}
     }
+    chip_action
 }

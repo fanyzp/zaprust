@@ -91,12 +91,11 @@ pub(crate) enum CallControlKind {
     AudioSpeaker,
 }
 
-/// What a failed send's pop means for the displayed
-/// value: a newer send of the same half is still
-/// unsettled, so the failed entry drops without touching
-/// the display (its backup splices into the next entry,
-/// whose own answer decides), or the failed entry was
-/// the last unsettled one, so its backup restores.
+/// What a failed send's pop means for the displayed value:
+/// a newer send of the same half still unsettled drops the
+/// entry without touching the display (its backup splices
+/// into the next entry, whose answer decides); the last
+/// unsettled entry restores.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CallFailOutcome<T> {
     Dropped,
@@ -104,10 +103,9 @@ pub(crate) enum CallFailOutcome<T> {
 }
 
 /// One half of the shared VideoHand entry: the video and
-/// hand toggles register as one kind, but each half
-/// carries its own backup queue and settles on its own
-/// confirmation, so one half's failure or settlement
-/// never touches the other.
+/// hand toggles register as one kind, but each half carries
+/// its own backup queue and settles on its own confirmation,
+/// so one half's failure never touches the other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CallMediaHalf {
     Video,
@@ -139,23 +137,28 @@ pub(crate) struct CallUi {
     pub phase: CallUiPhase,
     pub seconds: u32,
     pub muted: bool,
+    /// The last mute state the backend itself reported.
+    /// A failed send restores this acked state, never a
+    /// queued backup: the display above is optimistic and
+    /// a confirmation can overwrite it mid-chain.
+    pub muted_acked: bool,
     /// One pre-flip muted value per unsettled mute send,
     /// oldest first: the backend answers each send in
-    /// order, so a failure or a confirmation accounts
-    /// for the oldest entry.
+    /// order, so a failure or a confirmation accounts for
+    /// the oldest entry.
     pub mute_queue: Vec<bool>,
     /// The speaker twin of [`CallUi::mute_queue`].
     pub speaker_queue: Vec<bool>,
     pub speaker: bool,
+    /// The speaker twin of [`CallUi::muted_acked`].
+    pub speaker_acked: bool,
     pub reason: Option<String>,
     pub ended_at: Option<std::time::Instant>,
     /// True when this device placed the call. Part of the
-    /// history record the call leaves behind (see
-    /// [`CallUi::history_record`]).
+    /// history record the call leaves behind (see [`CallUi::history_record`]).
     pub outgoing: bool,
-    /// Unix second the call started (the offer arrived, or the
-    /// outgoing ring was confirmed): the history entry's
-    /// timestamp.
+    /// Unix second the call started (the offer arrived, or
+    /// the outgoing ring was confirmed): the history timestamp.
     pub started_at: i64,
     /// The call reached Active at some point: it connected, so
     /// its history entry carries its talk duration and is never
@@ -271,9 +274,11 @@ impl CallUi {
             phase,
             seconds: 0,
             muted: false,
+            muted_acked: false,
             mute_queue: Vec::new(),
             speaker_queue: Vec::new(),
             speaker: false,
+            speaker_acked: false,
             reason: None,
             ended_at: None,
             outgoing: shape.outgoing,
@@ -328,8 +333,7 @@ impl CallUi {
         Some(self.control_pending.remove(index))
     }
 
-    /// Drops the shared VideoHand kind entry once both
-    /// media queues have emptied.
+    /// Drops the shared VideoHand kind entry once both media queues have emptied.
     fn sync_media_pending(&mut self) {
         if self.video_queue.is_empty() && self.hand_queue.is_empty() {
             self.settle_control(CallControlKind::VideoHand);
@@ -339,9 +343,8 @@ impl CallUi {
     /// Pops the oldest unsettled audio send of one half
     /// as failed: the backend answers in send order, so
     /// the failure belongs to that send. A newer send
-    /// still unsettled drops the entry without a restore
-    /// and splices this backup into the next entry; the
-    /// last entry restores its (possibly spliced) backup.
+    /// still unsettled drops the entry and splices this
+    /// backup into the next; the last entry restores.
     pub(crate) fn fail_audio_send(
         &mut self,
         kind: CallControlKind,
@@ -363,9 +366,9 @@ impl CallUi {
 
     /// Settles the oldest unsettled audio send of one
     /// half: a confirmation accounts for one send, in
-    /// send order, and the next entry's backup stands
-    /// as recorded (its pre-send value is the value
-    /// this send confirmed).
+    /// send order. The queue only counts unsettled sends
+    /// for the audio halves; a later failure restores
+    /// the acked state the caller recorded.
     pub(crate) fn settle_audio_send(&mut self, kind: CallControlKind) {
         let queue = match kind {
             CallControlKind::AudioMute => &mut self.mute_queue,
@@ -406,16 +409,16 @@ impl CallUi {
         self.sync_media_pending();
     }
 
-    /// The value the oldest unsettled video send set:
-    /// a CallVideoState settles the video half only
-    /// when it carries this value.
+    /// The value the oldest unsettled video send set: a
+    /// CallVideoState settles the video half only when it
+    /// carries this value.
     pub(crate) fn oldest_video_target(&self) -> Option<bool> {
         self.video_queue.first().map(|backup| !*backup)
     }
 
-    /// The hand twin of [`CallUi::oldest_video_target`]:
-    /// a roster snapshot settles the hand half only
-    /// when its self participant carries this value.
+    /// The hand twin of [`CallUi::oldest_video_target`]: a
+    /// roster snapshot settles the hand half only when its
+    /// self participant carries this value.
     pub(crate) fn oldest_hand_target(&self) -> Option<bool> {
         self.hand_queue.first().map(|backup| !*backup)
     }
@@ -1307,42 +1310,39 @@ impl App {
 
     /// An audio toggle failed: the event names the toggle,
     /// and only that half's oldest unsettled send accounts
-    /// for it, restoring its backup only when it is the
-    /// half's last unsettled send. A half the backend
-    /// already confirmed is never rolled back.
+    /// for it, restoring only when it is the half's last
+    /// unsettled send. The restore lands on the last
+    /// backend-acked state, not the queued backup: a
+    /// confirmation since the send may have overwritten
+    /// the display with a value the backup never chained
+    /// from. A confirmed half is never rolled back.
     pub(crate) fn on_call_audio_failed(&mut self, control: backend::CallAudioControl) {
-        if let Some(call) = &mut self.calls.active {
+        let Some(call) = &mut self.calls.active else { return };
+        let kind = match control {
+            backend::CallAudioControl::Mute => CallControlKind::AudioMute,
+            backend::CallAudioControl::Speaker => CallControlKind::AudioSpeaker,
+        };
+        if let Some(CallFailOutcome::Restore(_)) = call.fail_audio_send(kind) {
             match control {
-                backend::CallAudioControl::Mute => {
-                    if let Some(CallFailOutcome::Restore(muted)) =
-                        call.fail_audio_send(CallControlKind::AudioMute)
-                    {
-                        call.muted = muted;
-                    }
-                }
-                backend::CallAudioControl::Speaker => {
-                    if let Some(CallFailOutcome::Restore(speaker)) =
-                        call.fail_audio_send(CallControlKind::AudioSpeaker)
-                    {
-                        call.speaker = speaker;
-                    }
-                }
+                backend::CallAudioControl::Mute => call.muted = call.muted_acked,
+                backend::CallAudioControl::Speaker => call.speaker = call.speaker_acked,
             }
         }
     }
 
     /// Backend confirms the call's audio state: each carried
-    /// field is authoritative, applied as-is, and settles
-    /// that half's oldest unsettled send whether it matches
-    /// the optimistic value or overrules it.
+    /// field is authoritative, applied as-is, recorded as the
+    /// acked state, and settles the oldest unsettled send.
     pub(crate) fn on_call_audio_state(&mut self, muted: Option<bool>, speaker: Option<bool>) {
         if let Some(call) = &mut self.calls.active {
             if let Some(muted) = muted {
                 call.muted = muted;
+                call.muted_acked = muted;
                 call.settle_audio_send(CallControlKind::AudioMute);
             }
             if let Some(speaker) = speaker {
                 call.speaker = speaker;
+                call.speaker_acked = speaker;
                 call.settle_audio_send(CallControlKind::AudioSpeaker);
             }
         }
@@ -1589,8 +1589,8 @@ fn call_action(
 impl App {
     /// The mute toggle: flips optimistically with a backup,
     /// armed only when the command actually left: the
-    /// backend's CallAudioState confirms it, an error reverts
-    /// it, and a dead channel produces neither.
+    /// backend's CallAudioState confirms it, an error
+    /// reverts it, a dead channel produces neither.
     pub(crate) fn toggle_call_mute(&mut self) {
         let staged =
             self.calls.active.as_ref().map(|call| (!call.muted, (call.muted, call.speaker)));

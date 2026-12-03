@@ -404,8 +404,12 @@ struct Shared {
     slot: std::sync::Mutex<Slot>,
     ready: std::sync::Condvar,
     /// Set once by open_first; the callback re-issues ReadSample on
-    /// it after every delivered sample.
-    reader: std::sync::OnceLock<ReaderSlot>,
+    /// it after every delivered sample. A mutex rather than a
+    /// OnceLock so a failed open can clear the slot again: reader
+    /// -> callback -> Shared -> reader would otherwise be a
+    /// self-sustaining cycle with no external owner once
+    /// open_device returns its error.
+    reader: std::sync::Mutex<Option<ReaderSlot>>,
 }
 
 #[cfg(target_os = "windows")]
@@ -514,19 +518,22 @@ impl windows::Win32::Media::MediaFoundation::IMFSourceReaderCallback_Impl for Fr
         // Ask for the next sample unless teardown has begun.
         let closed = self.shared.slot.lock().map(|slot| slot.closed).unwrap_or(true);
         if !closed {
-            if let Some(reader) = self.shared.reader.get() {
-                // SAFETY: one outstanding ReadSample at a time is
-                // the async reader's contract; this callback is the
-                // only place that re-issues it.
-                unsafe {
-                    let _ = reader.0.ReadSample(
-                        MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
-                        0,
-                        None,
-                        None,
-                        None,
-                        None,
-                    );
+            let reader_guard = self.shared.reader.lock();
+            if let Ok(guard) = &reader_guard {
+                if let Some(reader) = guard.as_ref() {
+                    // SAFETY: one outstanding ReadSample at a time is
+                    // the async reader's contract; this callback is the
+                    // only place that re-issues it.
+                    unsafe {
+                        let _ = reader.0.ReadSample(
+                            MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32,
+                            0,
+                            None,
+                            None,
+                            None,
+                            None,
+                        );
+                    }
                 }
             }
         }
@@ -701,7 +708,7 @@ impl Camera {
         let shared = std::sync::Arc::new(Shared {
             slot: std::sync::Mutex::new(Slot::default()),
             ready: std::sync::Condvar::new(),
-            reader: std::sync::OnceLock::new(),
+            reader: std::sync::Mutex::new(None),
         });
         let callback: IMFSourceReaderCallback = FrameCallback { shared: shared.clone() }.into();
 
@@ -777,12 +784,15 @@ impl Camera {
             return Err(());
         }
 
-        if shared.reader.set(ReaderSlot(reader.clone())).is_err() {
-            // SAFETY: as above.
-            unsafe {
-                let _ = source.Shutdown();
+        match shared.reader.lock() {
+            Ok(mut slot) => *slot = Some(ReaderSlot(reader.clone())),
+            Err(_) => {
+                // SAFETY: as above.
+                unsafe {
+                    let _ = source.Shutdown();
+                }
+                return Err(());
             }
-            return Err(());
         }
         // Kick off the first read; the callback re-issues it from
         // here on.
@@ -794,6 +804,13 @@ impl Camera {
                 .ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, 0, None, None, None, None)
                 .is_err()
             {
+                // Clear the reader slot before returning: with the
+                // reader still in Shared, reader -> callback ->
+                // Shared -> reader is a cycle that keeps itself
+                // alive after this error drops every other owner.
+                if let Ok(mut slot) = shared.reader.lock() {
+                    *slot = None;
+                }
                 let _ = source.Shutdown();
                 return Err(());
             }

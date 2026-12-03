@@ -404,10 +404,10 @@ struct Shared {
     slot: std::sync::Mutex<Slot>,
     ready: std::sync::Condvar,
     /// Set once by open_first; the callback re-issues ReadSample
-    /// on it after every delivered sample. A mutex rather than a
-    /// OnceLock so a failed open can clear the slot again:
-    /// reader -> callback -> Shared -> reader would otherwise be
-    /// a self-sustaining cycle with no external owner.
+    /// on it after every delivered sample. A mutex, not a
+    /// OnceLock, so a failed open can clear the slot again:
+    /// reader -> callback -> Shared -> reader is otherwise a
+    /// self-sustaining cycle with no external owner.
     reader: std::sync::Mutex<Option<ReaderSlot>>,
 }
 
@@ -475,9 +475,8 @@ impl windows::Win32::Media::MediaFoundation::IMFSourceReaderCallback_Impl for Fr
             MF_SOURCE_READERF_ERROR, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
         };
         // A mid-stream media type change is a failure, not a
-        // renegotiation: the camera reports the dimensions
-        // negotiated at open for its whole life, so samples of a
-        // new size would be read at the old dimensions.
+        // renegotiation: dimensions are negotiated once at open,
+        // so new-size samples would be read at the old size.
         let failed = status.is_err()
             || stream_flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0
             || stream_flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0
@@ -522,9 +521,9 @@ impl windows::Win32::Media::MediaFoundation::IMFSourceReaderCallback_Impl for Fr
         // Ask for the next sample unless teardown has begun.
         let closed = self.shared.slot.lock().map(|slot| slot.closed).unwrap_or(true);
         if !closed {
-            // SAFETY: one outstanding ReadSample at a time is the
-            // async reader's contract; this callback is the only
-            // place that re-issues it.
+            // SAFETY: one outstanding ReadSample at a time is
+            // the async reader's contract; only this callback
+            // re-issues it.
             let sync_failed = self
                 .shared
                 .reader
@@ -547,9 +546,8 @@ impl windows::Win32::Media::MediaFoundation::IMFSourceReaderCallback_Impl for Fr
                 .unwrap_or(false);
             if sync_failed {
                 // A synchronous failure means no further callback
-                // will arrive, so record it like the async error
-                // path above; without this, next_frame waits out
-                // its timeouts forever on a dead capture.
+                // arrives, so record it like the async error path
+                // above; else next_frame times out forever.
                 if let Ok(mut slot) = self.shared.slot.lock() {
                     slot.failed = true;
                 }
@@ -578,11 +576,10 @@ const NO_CAMERA: &str = "No camera found on this machine.";
 const WOULD_NOT_OPEN: &str = "The camera would not open, or its format is not supported.";
 
 /// Undoes the MFStartup (and, when flagged, the CoInitializeEx)
-/// that open_first performed. Only for exits after MFStartup
-/// succeeded; the MFStartup failure exit uninitializes COM on
-/// its own because there is no MF to shut down. SAFETY: the
-/// caller is an exit of open_first or of the device loop it
-/// hands off to; nothing MF is alive there except the startup.
+/// open_first performed. Only for exits after MFStartup
+/// succeeded; its failure exit uninitializes COM on its own, as
+/// there is no MF to shut down. SAFETY: the caller is an exit
+/// of open_first or its device loop; nothing MF lives there.
 #[cfg(target_os = "windows")]
 fn mf_teardown(com_initialized: bool) {
     use windows::Win32::Media::MediaFoundation::MFShutdown;
@@ -678,12 +675,12 @@ impl Camera {
         Self::open_from_devices(devices, width, height, com_initialized)
     }
 
-    /// The device half of open_first, split out so the tests can
-    /// inject the enumeration result: an empty list must answer
-    /// the no-camera sentence on any host, and every open failure
-    /// the would-not-open sentence. COM and MF are already
-    /// started by the caller; every exit here tears them down
-    /// again except a successful open (teardown is its Drop).
+    /// The device half of open_first, split out so tests can
+    /// inject the enumeration: an empty list answers the
+    /// no-camera sentence on any host, every open failure the
+    /// would-not-open sentence. COM and MF are already started
+    /// by the caller; exits tear them down, a successful open
+    /// defers teardown to the camera's Drop.
     fn open_from_devices(
         devices: Vec<windows::Win32::Media::MediaFoundation::IMFActivate>,
         width: u32,
@@ -755,9 +752,8 @@ impl Camera {
         // refused, retry with the subtype alone (the V4L2 path
         // likewise accepts the driver's adjusted size, but never
         // a substituted format). If both requests fail the device
-        // is rejected: proceeding would negotiate on whatever
-        // default type the reader already had, which is not
-        // necessarily YUYV.
+        // is rejected: proceeding would use whatever default type
+        // the reader already had, not necessarily YUYV.
         // SAFETY: media type objects are plain COM objects; the
         // subtype is always set to YUY2 by this code, so a success
         // means YUYV output by construction, whatever the camera
@@ -809,8 +805,7 @@ impl Camera {
             return Err(());
         }
 
-        let stored =
-            shared.reader.lock().map(|mut slot| *slot = Some(ReaderSlot(reader.clone())));
+        let stored = shared.reader.lock().map(|mut slot| *slot = Some(ReaderSlot(reader.clone())));
         if stored.is_err() {
             // SAFETY: as above.
             unsafe {
@@ -985,11 +980,9 @@ mod windows_tests {
     use super::*;
 
     /// An empty enumeration must answer with the no-camera
-    /// sentence, never panic and never block. The device list is
-    /// injected, so the test says the same thing on a host with
-    /// a camera attached as on one without; the earlier form
-    /// called the real open_first and failed on any
-    /// camera-equipped CI host.
+    /// sentence, never panic and never block. The list is
+    /// injected, so the test holds on camera-equipped hosts
+    /// too; the earlier form called the real open_first.
     #[test]
     fn open_with_an_empty_device_list_reports_no_camera() {
         use windows::Win32::Media::MediaFoundation::{MFStartup, MFSTARTUP_NOSOCKET, MF_VERSION};

@@ -860,9 +860,12 @@ impl Camera {
     }
 
     /// Waits up to the startup budget for the first frame (or a
-    /// failure) after the first ReadSample; it stays in the slot.
+    /// failure) after the first ReadSample; it stays in the
+    /// slot. The budget is per device and deliberately short:
+    /// the capture caller allows the whole device search about
+    /// three seconds, so a dead device must not eat it all.
     fn wait_first_frame(shared: &Shared) -> Result<(), ()> {
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + Duration::from_millis(750);
         let mut slot = shared.slot.lock().map_err(|_| ())?;
         loop {
             if slot.failed {

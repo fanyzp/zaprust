@@ -94,8 +94,13 @@ impl App {
                         ui.add_space(SP_2);
                         // Profile lives at the very bottom, like a desktop client should.
                         {
+                            // The allocation is the rail button's
+                            // 40 so the bottom cluster keeps the
+                            // rail's rhythm; the disc painted in
+                            // it is the native profile disc,
+                            // measured at 24 points across.
                             let (rect, resp) =
-                                ui.allocate_exact_size(Vec2::splat(38.0), Sense::click());
+                                ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
                             self.shell.profile_anchor = Some(rect.center());
                             // Pointer feedback: a halo wash behind
                             // the disc, crossfading on the shared
@@ -113,7 +118,7 @@ impl App {
                             if press > 0.001 {
                                 ui.painter().circle_filled(
                                     rect.center(),
-                                    21.5,
+                                    15.0,
                                     crate::theme::glass_wash(
                                         t,
                                         t.bg_panel_alt,
@@ -123,7 +128,7 @@ impl App {
                             } else if hov > 0.001 {
                                 ui.painter().circle_filled(
                                     rect.center(),
-                                    21.5,
+                                    15.0,
                                     crate::theme::glass_wash(
                                         t,
                                         t.bg_panel_alt,
@@ -134,7 +139,7 @@ impl App {
                             crate::profile::paint_my_avatar_disc(
                                 ui.painter(),
                                 rect.center(),
-                                19.0,
+                                12.0,
                                 &self.panels.my_profile,
                                 t,
                             );

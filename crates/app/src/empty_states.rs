@@ -74,6 +74,12 @@ pub(crate) enum Pictogram {
     Status,
     Channels,
     Communities,
+    /// The Communities panel's empty-state illustration: the
+    /// pictorial artwork (pale card, pencil, bottle, people
+    /// doodle) extracted from the owner's native reference
+    /// screenshot, the panel background turned into alpha like
+    /// the destination pictograms above.
+    CommunitiesIntro,
 }
 
 impl Pictogram {
@@ -83,6 +89,9 @@ impl Pictogram {
             Self::Status => include_bytes!("../assets/empty-states/status.png"),
             Self::Channels => include_bytes!("../assets/empty-states/channels.png"),
             Self::Communities => include_bytes!("../assets/empty-states/communities.png"),
+            Self::CommunitiesIntro => {
+                include_bytes!("../assets/empty-states/communities-intro.png")
+            }
         }
     }
 
@@ -92,16 +101,18 @@ impl Pictogram {
             Self::Status => "empty-pictogram-status",
             Self::Channels => "empty-pictogram-channels",
             Self::Communities => "empty-pictogram-communities",
+            Self::CommunitiesIntro => "empty-pictogram-communities-intro",
         }
     }
 
     /// The on-screen size in points: the size the pictogram
     /// measures in the native screenshots.
-    fn display_size(self) -> Vec2 {
+    pub(crate) fn display_size(self) -> Vec2 {
         match self {
             Self::Status => Vec2::new(83.0, 78.0),
             Self::Channels => Vec2::new(83.0, 83.0),
             Self::Communities => Vec2::new(96.0, 64.0),
+            Self::CommunitiesIntro => Vec2::new(168.0, 156.0),
         }
     }
 }
@@ -115,13 +126,14 @@ pub(crate) fn pictogram_texture(
     pictogram: Pictogram,
 ) -> Option<egui::TextureId> {
     thread_local! {
-        static CACHE: std::cell::RefCell<[Option<Option<egui::TextureHandle>>; 3]> =
-            const { std::cell::RefCell::new([None, None, None]) };
+        static CACHE: std::cell::RefCell<[Option<Option<egui::TextureHandle>>; 4]> =
+            const { std::cell::RefCell::new([None, None, None, None]) };
     }
     let idx = match pictogram {
         Pictogram::Status => 0,
         Pictogram::Channels => 1,
         Pictogram::Communities => 2,
+        Pictogram::CommunitiesIntro => 3,
     };
     CACHE.with(|cell| {
         let mut slots = cell.borrow_mut();

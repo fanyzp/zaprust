@@ -278,6 +278,10 @@ pub(crate) struct SessionState {
     /// the tag-derived set; after it, the reported set is the
     /// whole truth and unreported communities drop out.
     pub(crate) participating_loaded: bool,
+    /// QA hook (--empty-communities): report no communities at
+    /// all, so screenshots can reach the panel's empty state
+    /// (the demo and fake rosters always carry one).
+    pub(crate) qa_empty_communities: bool,
     /// Whether the participating-communities fetch has been
     /// sent this session (the overview panel sends it once).
     pub(crate) participating_requested: bool,

@@ -229,7 +229,9 @@
 
 # ---- communities overview ----
 "communities.title" = "Communities"
-"communities.empty" = "No communities yet"
+"communities.empty_title" = "Stay connected with communities"
+"communities.empty_body" = "Communities bring members together in topic-based groups and make it easy to receive admin announcements. Any community you join will appear here."
+"communities.see_examples" = "See example communities"
 
 # ---- starred messages ----
 "starred.empty" = "Nothing starred yet. Star a message and it shows up here."
@@ -443,4 +445,4 @@
 "empty.channels_sub" = "Entertainment, sports, news, lifestyle, public figures and more. Follow channels that interest you."
 "empty.channels_explore" = "Explore channels"
 "empty.communities_title" = "Create a community"
-"empty.communities_sub" = "Bring members together in topic-based groups and easily send admin announcements."
+"empty.communities_sub" = "Bring members together in topic-based groups and easily send them admin announcements."

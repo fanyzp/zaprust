@@ -74,9 +74,19 @@ pub fn card_soft(t: Tokens) -> Color32 {
 }
 
 /// The popup fill: floating surfaces (menus, popovers, modals)
-/// sit one elevated step above the panel they float over.
+/// wear the rail tone (`bg_app`). The native app's measured
+/// dark palette puts every floating surface on that rung
+/// (#1D1F1F), the same step the rail rests on, not a step
+/// derived from the panel they float over. The light scheme
+/// keeps the elevated step off its white panel: its floating
+/// surfaces are unmeasured (see `Tokens::native_light`), so
+/// the derivation that already renders them white stands.
 pub fn popup_fill(t: Tokens) -> Color32 {
-    rgb(core::theme::elevated_step(t.bg_panel))
+    if t.is_light() {
+        rgb(core::theme::elevated_step(t.bg_panel))
+    } else {
+        rgb(t.bg_app)
+    }
 }
 
 /// The floating-surface shadow: menus, popovers, modals,
@@ -257,11 +267,10 @@ pub fn glass_wash(_t: Tokens, base: Rgb, alpha: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(base.0, base.1, base.2, alpha)
 }
 
-/// The stacked-panel fill. Its solid base is the
-/// elevated-card step rather than the panel itself: floating
-/// surfaces sit one value step above the panels they float
-/// over, so a menu or popup reads as a layer in its own right
-/// instead of a translucent patch of the panel behind it.
+/// The stacked-panel fill: the popup fill (see
+/// [`popup_fill`]), so a menu or popup reads as a layer in its
+/// own right instead of a translucent patch of the panel
+/// behind it.
 pub fn glass_panel_fill(t: Tokens) -> Color32 {
     popup_fill(t)
 }
@@ -367,7 +376,10 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
     // card and as a soft well on a panel. Derived, no new theme token.
     let field = core::theme::mix(t.bg_panel_alt, t.bg_app, 0.35);
     visuals.panel_fill = shell_fill(t);
-    visuals.window_fill = rgb(t.bg_panel);
+    // Stock egui popups (context menus, tooltips, unfitted
+    // windows) frame through window_fill: they are floating
+    // surfaces, so they wear the popup fill, not the panel.
+    visuals.window_fill = popup_fill(t);
     visuals.extreme_bg_color = rgb(field);
     visuals.faint_bg_color = card_fill(t);
     visuals.override_text_color = Some(rgb(t.text_primary));

@@ -660,8 +660,10 @@ pub fn sender_color(name: &str, t: Tokens) -> Color32 {
 mod tests {
     use super::{
         avatar_initial, avatar_pair, avatar_pair_light, avatar_pair_themed, own_avatar_pair,
+        paint_avatar,
     };
     use core::theme::Tokens;
+    use egui::{Pos2, Shape};
 
     /// The pair a seed yields is stable and the palette holds
     /// eight distinct pairs, so an identity keeps its colors on
@@ -755,5 +757,71 @@ mod tests {
         assert_eq!(avatar_initial("+62 812-5677-7678"), None);
         assert_eq!(avatar_initial("0812 3456"), None);
         assert_eq!(avatar_initial(""), None);
+    }
+
+    /// Paints one placeholder through the real painter and
+    /// collects the frame's shapes: the disc fills and the
+    /// text runs (an initial letter and an icon glyph both
+    /// paint as text runs, with their own strings).
+    fn painted_placeholder(name: &str, group: bool, seed: u8, dark: bool) -> Vec<Shape> {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                paint_avatar(ui.painter(), Pos2::new(60.0, 60.0), 20.0, name, group, seed);
+            });
+        });
+        out.textures_delta.clear();
+        out.shapes.into_iter().map(|clipped| clipped.shape).collect()
+    }
+
+    fn disc_fills(shapes: &[Shape]) -> Vec<egui::Color32> {
+        shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Circle(circle) => Some(circle.fill),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn text_runs(shapes: &[Shape]) -> Vec<String> {
+        shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Text(text) => Some(text.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The painted rule, end to end through the shared
+    /// placeholder: a named identity paints its initial on
+    /// its pair's disc (either theme register), a bare
+    /// number paints the person glyph and never a letter,
+    /// and a group paints the group glyph, never initials.
+    #[test]
+    fn painted_placeholders_follow_the_native_rule() {
+        let seed = 3;
+        let dark = painted_placeholder("Katarina", false, seed, true);
+        assert_eq!(disc_fills(&dark), vec![avatar_pair(seed).disc]);
+        assert!(text_runs(&dark).iter().any(|t| t == "K"));
+        assert!(!text_runs(&dark).iter().any(|t| t == "\u{f0d3}"));
+
+        let light = painted_placeholder("Bima", false, seed, false);
+        assert_eq!(disc_fills(&light), vec![avatar_pair_light(seed).disc]);
+        assert!(text_runs(&light).iter().any(|t| t == "B"));
+
+        let number = painted_placeholder("+62 812-5677-7678", false, seed, true);
+        assert_eq!(disc_fills(&number), vec![avatar_pair(seed).disc]);
+        assert!(text_runs(&number).iter().any(|t| t == "\u{f0d3}"));
+        assert!(!text_runs(&number)
+            .iter()
+            .any(|t| t.chars().count() == 1 && t.chars().next().is_some_and(char::is_alphabetic)));
+
+        let group = painted_placeholder("Lake House Christmas", true, seed, true);
+        assert!(text_runs(&group).iter().any(|t| t == "\u{f233}"));
+        assert!(!text_runs(&group).iter().any(|t| t == "L"));
     }
 }

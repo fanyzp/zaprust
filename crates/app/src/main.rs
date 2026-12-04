@@ -53,6 +53,7 @@ mod chat_list;
 #[path = "panels/communities.rs"]
 mod community;
 mod connect;
+mod connect_passkey;
 mod conversation;
 mod countries;
 mod crash_ui;
@@ -72,6 +73,7 @@ mod markdown;
 mod media;
 mod motion;
 mod notify;
+mod passkey;
 mod player;
 mod portrait;
 mod profile;

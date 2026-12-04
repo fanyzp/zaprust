@@ -11,7 +11,7 @@ name: Build
 # from main and from version tags. Pushes to contributor
 # branches (t3z4/*) never trigger it.
 #
-# The release job stages the ten release assets, generates
+# The release job stages the eleven release assets, generates
 # SHA256SUMS, signs it with the RELEASE_SIGNING_KEY secret
 # (an Ed25519 key whose public half must match the pubkey
 # pinned in crates/core/src/update.rs, enforced by a guard
@@ -73,7 +73,7 @@ jobs:
           sudo apt-get install -y build-essential cmake perl clang \
             libclang-dev libasound2-dev libpipewire-0.3-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libgl1-mesa-dev libgtk-3-dev libopus-dev rpm
+            libgl1-mesa-dev libgtk-3-dev libopus-dev rpm dpkg-dev
 
       - name: Rust toolchain (stable)
         uses: dtolnay/rust-toolchain@stable
@@ -84,7 +84,7 @@ jobs:
       - name: Build
         run: cargo build --release -p app
 
-      - name: Package (binary and RPM)
+      - name: Package (binary, RPM, and .deb)
         shell: bash
         run: |
           set -euo pipefail
@@ -119,6 +119,8 @@ jobs:
           rpmbuild -bb --define "_topdir $PWD/rpmbuild" \
             --target x86_64 "$PWD/rpmbuild/SPECS/whatsheaven.spec"
           cp "$PWD/rpmbuild/RPMS/x86_64/"*.rpm dist/whatsheaven-linux-x86_64.rpm
+          bash packaging/debian/build-deb.sh target/release/whatsheaven \
+            "$version" "dist/whatsheaven_${version}_amd64.deb"
           ls -la dist
 
       - name: Upload artifact
@@ -128,6 +130,7 @@ jobs:
           path: |
             dist/whatsheaven-linux-x86_64
             dist/whatsheaven-linux-x86_64.rpm
+            dist/whatsheaven_*_amd64.deb
             dist/dict-licenses/*
 
   windows-x86_64:
@@ -571,6 +574,7 @@ jobs:
           find artifacts -type f -print
           mkdir -p release
           for f in whatsheaven-linux-x86_64 whatsheaven-linux-x86_64.rpm \
+              "whatsheaven_${TAG#v}_amd64.deb" \
               whatsheaven-windows-x86_64.exe WhatsHeaven-Setup.exe \
               whatsheaven-macos-arm64 WhatsHeaven-macos-arm64.dmg; do
             src="$(find artifacts -name "$f" -type f | head -n 1)"
@@ -589,7 +593,8 @@ jobs:
           cp install.sh release/install.sh
           ls -la release
           (cd release && sha256sum install.sh whatsheaven-linux-x86_64 \
-            whatsheaven-linux-x86_64.rpm whatsheaven-windows-x86_64.exe \
+            whatsheaven-linux-x86_64.rpm "whatsheaven_${TAG#v}_amd64.deb" \
+            whatsheaven-windows-x86_64.exe \
             WhatsHeaven-Setup.exe whatsheaven-macos-arm64 \
             WhatsHeaven-macos-arm64.dmg dict-licenses/NOTICE.md \
             dict-licenses/README-en_US.txt dict-licenses/LICENSE-id_ID \
@@ -679,6 +684,7 @@ jobs:
             --title "$TAG" "${latest_args[@]}" "${notes_args[@]}" \
             release/install.sh release/whatsheaven-linux-x86_64 \
             release/whatsheaven-linux-x86_64.rpm \
+            "release/whatsheaven_${TAG#v}_amd64.deb" \
             release/whatsheaven-windows-x86_64.exe release/WhatsHeaven-Setup.exe \
             release/whatsheaven-macos-arm64 release/WhatsHeaven-macos-arm64.dmg \
             release/dict-licenses/NOTICE.md \

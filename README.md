@@ -41,6 +41,17 @@ install it yourself:
 sudo dnf install ./whatsheaven-linux-x86_64.rpm
 ```
 
+### Linux (Debian and Ubuntu)
+
+Download the `.deb` for the release, for example
+`whatsheaven_1.0.0_amd64.deb`, from
+[Releases](https://github.com/t3z4/whatsheaven/releases) and
+install it yourself:
+
+```sh
+sudo apt install ./whatsheaven_1.0.0_amd64.deb
+```
+
 ### Windows
 
 Download `WhatsHeaven-Setup.exe` from

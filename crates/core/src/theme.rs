@@ -4,8 +4,10 @@
 //!
 //! The built-in Dark and Light schemes are fixed palettes: the
 //! native tables in [`Tokens::native_dark`] and
-//! [`Tokens::native_light`], measured from the native WhatsApp
-//! Windows app (dark) and the family's published light palette.
+//! [`Tokens::native_light`]. The dark table is pixel-measured
+//! from the native WhatsApp Windows app; the light table is
+//! the WDS light block of WhatsApp Web's served stylesheet,
+//! corroborated by the owner's native light screenshots.
 //! There are no other token
 //! sources: the named presets and the custom-theme JSON format
 //! were retired with the theme simplification, and a stored
@@ -318,8 +320,9 @@ pub struct Tokens {
     /// action buttons and the selected list row. Screenshot-
     /// measured only on the native dark scheme (#2E2F2F): no
     /// WDS or classic spec token backs this rung. The light
-    /// value is the family app-sheet tone, UNVERIFIED against
-    /// the Windows app (no native light reference exists yet).
+    /// value is the family app-sheet tone, UNVERIFIED: no spec
+    /// token backs the rung and the native light references
+    /// do not cover the list panel.
     pub bg_search: Rgb,
     /// The empty-state tile rung (the Calls tiles), measured
     /// on the native dark scheme (#262828, owner's Calls
@@ -335,8 +338,9 @@ pub struct Tokens {
     #[serde(default = "default_bg_tile_alt")]
     pub bg_tile_alt: Rgb,
     /// The selected filter chip's resting fill. Measured on
-    /// the native dark scheme (#103529); the light value is
-    /// the family pale green, UNVERIFIED the same way.
+    /// the native dark scheme (#103529, the WDS accent
+    /// deemphasized and selected filter surface); the light
+    /// value is the same tokens' light step (#D9FDD3).
     pub chip_active: Rgb,
     /// Chat area background (flat).
     pub bg_chat: Rgb,
@@ -514,48 +518,54 @@ impl Tokens {
         }
     }
 
-    /// The native light scheme, pinned: the WhatsApp family's
-    /// published light palette (white panels over the #F0F2F5
-    /// app sheet, the #EFEAE2 chat ground, the #D9FDD3 outgoing
-    /// bubble, the #00A884 accent, the #25D366 badge). UNVERIFIED
-    /// against the Windows native app: unlike the dark table
-    /// these values are not pixel-measured from it (no native
-    /// light reference exists yet); they are the family's known
-    /// light values and stay marked as such until a light
-    /// screenshot of the native app measures them. Two values are derived one
-    /// step off the family tones to clear the same WCAG AA
-    /// floors the generated schemes are held to: text_secondary
-    /// darkens #667781 to #5F6B72 (the family tone falls under
-    /// 4.5:1 on the app sheet) and text_faint darkens #8696A0
-    /// to #7A8891 (under 3:1 on the app sheet). Spec delta,
-    /// recorded: the classic light layer carries the
-    /// undarkened #667781 and #8696A0 (`--text-muted`); the
-    /// darkened values stay because the AA floor wins.
+    /// The native light scheme, pinned: the WDS light block
+    /// (`.x15xz1xp`) of the same served WhatsApp Web stylesheet
+    /// the dark table's spec values come from, corroborated by
+    /// pixel samples from the owner's native light conversation
+    /// screenshot (chat ground #F5F1EB, incoming bubble and
+    /// composer pill #FFFFFF, primary text #0A0A0A, composer
+    /// placeholder #666666). The mapping follows the dark
+    /// table's token identities: `bg_app` is the nav-bar rung
+    /// (#F7F5F3, shared with the chat tray), `bg_panel` the
+    /// white default surface, `bg_panel_alt` the composer
+    /// rung (#FFFFFF), `bg_chat` the chat wallpaper (#F5F1EB),
+    /// `chip_active` the selected filter surface (#D9FDD3),
+    /// `accent` the WDS light accent (#1DAA61) and `tick_read`
+    /// the read-content color (#007BFC). Two entries are
+    /// documented composites of alpha spec values: the
+    /// deemphasized content color (black at 60 percent) stands
+    /// as `text_secondary` #666666, its pixel-confirmed value
+    /// on the white composer pill, and the divider line (black
+    /// at 10 percent over the white panel) stands as `border`
+    /// #E6E6E6. `bg_search`, `bg_tile`, `bg_tile_alt` and
+    /// `text_faint` have no WDS counterpart and no native
+    /// light measurement: they keep the family values and
+    /// stay UNVERIFIED.
     #[must_use]
     pub fn native_light() -> Self {
         let badge = Rgb(0x25, 0xD3, 0x66);
         Self {
-            bg_app: Rgb(0xF0, 0xF2, 0xF5),
+            bg_app: Rgb(0xF7, 0xF5, 0xF3),
             bg_panel: Rgb(0xFF, 0xFF, 0xFF),
-            bg_panel_alt: Rgb(0xF0, 0xF2, 0xF5),
+            bg_panel_alt: Rgb(0xFF, 0xFF, 0xFF),
             bg_search: Rgb(0xF0, 0xF2, 0xF5),
             bg_tile: Rgb(0xF0, 0xF2, 0xF5),
             bg_tile_alt: Rgb(0xF0, 0xF2, 0xF5),
             chip_active: Rgb(0xD9, 0xFD, 0xD3),
-            bg_chat: Rgb(0xEF, 0xEA, 0xE2),
-            text_primary: Rgb(0x11, 0x1B, 0x21),
-            text_secondary: Rgb(0x5F, 0x6B, 0x72),
+            bg_chat: Rgb(0xF5, 0xF1, 0xEB),
+            text_primary: Rgb(0x0A, 0x0A, 0x0A),
+            text_secondary: Rgb(0x66, 0x66, 0x66),
             text_faint: Rgb(0x7A, 0x88, 0x91),
-            accent: Rgb(0x00, 0xA8, 0x84),
+            accent: Rgb(0x1D, 0xAA, 0x61),
             bubble_in: Rgb(0xFF, 0xFF, 0xFF),
             bubble_out: Rgb(0xD9, 0xFD, 0xD3),
             badge_bg: badge,
             badge_text: on_color(badge),
-            border: Rgb(0xE9, 0xED, 0xEF),
-            system_chip: Rgb(0xFE, 0xEE, 0xCD),
+            border: Rgb(0xE6, 0xE6, 0xE6),
+            system_chip: Rgb(0xFF, 0xF0, 0xD4),
             doodle: Rgb(0xDC, 0xD4, 0xC6),
             danger: Rgb(0xEA, 0x5A, 0x5A),
-            tick_read: Rgb(0x53, 0xBD, 0xEB),
+            tick_read: Rgb(0x00, 0x7B, 0xFC),
             system_text: Rgb(0x11, 0x1B, 0x21),
             glow: true,
             treatment: Treatment::for_scheme(false),
@@ -1024,19 +1034,25 @@ mod tests {
         }
     }
 
-    /// The native light table: the family's published light
-    /// palette, pinned the same way (see the constructor's note
-    /// on the two derived text tones).
+    /// The native light table: the WDS light block of the
+    /// served WhatsApp Web stylesheet, pinned the same way
+    /// (see the constructor's provenance note).
     #[test]
-    fn native_light_table_is_the_family_palette() {
+    fn native_light_table_is_the_wds_palette() {
         let t = Tokens::native_light();
         assert_eq!(t.bg_panel, Rgb(0xFF, 0xFF, 0xFF));
-        assert_eq!(t.bg_app, Rgb(0xF0, 0xF2, 0xF5));
-        assert_eq!(t.bg_panel_alt, t.bg_app);
-        assert_eq!(t.bg_chat, Rgb(0xEF, 0xEA, 0xE2));
-        assert_eq!(t.accent, Rgb(0x00, 0xA8, 0x84));
+        assert_eq!(t.bg_app, Rgb(0xF7, 0xF5, 0xF3));
+        assert_eq!(t.bg_panel_alt, Rgb(0xFF, 0xFF, 0xFF));
+        assert_eq!(t.bg_chat, Rgb(0xF5, 0xF1, 0xEB));
+        assert_eq!(t.text_primary, Rgb(0x0A, 0x0A, 0x0A));
+        assert_eq!(t.text_secondary, Rgb(0x66, 0x66, 0x66));
+        assert_eq!(t.accent, Rgb(0x1D, 0xAA, 0x61));
+        assert_eq!(t.chip_active, Rgb(0xD9, 0xFD, 0xD3));
         assert_eq!(t.bubble_out, Rgb(0xD9, 0xFD, 0xD3));
         assert_eq!(t.bubble_in, t.bg_panel);
+        assert_eq!(t.border, Rgb(0xE6, 0xE6, 0xE6));
+        assert_eq!(t.system_chip, Rgb(0xFF, 0xF0, 0xD4));
+        assert_eq!(t.tick_read, Rgb(0x00, 0x7B, 0xFC));
     }
 
     #[test]

@@ -537,11 +537,12 @@ impl App {
                 if self.panels.profile_starred {
                     // The starred page takes the dock body over
                     // from the Starred messages row: this chat's
-                    // starred entries only, from the same source
-                    // the info body's counts read.
-                    let source = self.profile_count_source(&chat).to_vec();
-                    let entry = source.iter().find(|c| c.id == chat.id).unwrap_or(&chat);
-                    super::subpages::starred_dock_body(ui, t, entry, &mut subpage_actions);
+                    // starred entries only, read from the same
+                    // message source the info body's counts use
+                    // (the open conversation's working copy).
+                    let mut source = chat.clone();
+                    source.messages = self.profile_count_source(&chat).to_vec();
+                    super::subpages::starred_dock_body(ui, t, &source, &mut subpage_actions);
                     return;
                 }
                 if self.panels.profile_chat_lock {

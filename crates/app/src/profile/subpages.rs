@@ -87,7 +87,7 @@ fn starred_entry_row(ui: &mut egui::Ui, t: Tokens, msg: &core::model::Message) -
     let meta = format!(
         "{}  ·  {}",
         sender,
-        crate::panels::starred::compact_date(msg)
+        crate::starred::compact_date(msg)
     );
     ui.painter().text(
         egui::pos2(rect.left() + 16.0, rect.top() + 12.0),

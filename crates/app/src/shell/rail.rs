@@ -19,7 +19,7 @@ impl App {
     // feature), so it does not ship until it can do its real
     // work. The Meta AI flower sits in the lower set above the
     // media entry, and only while the server offers this
-    // account the bot (see `meta_ai_offered`): no offer, no
+    // account the bot (see `meta_ai_chat_id`): no offer, no
     // entry, never a dead button.
     pub(crate) fn draw_rail(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();

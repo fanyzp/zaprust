@@ -989,12 +989,19 @@ pub(super) fn sticker_message(
 /// the wire's response proto quoting the original
 /// through its context info, the same shape the receive
 /// classifier reads back as a text message carrying the
-/// chosen label.
+/// chosen label. The proto follows the family the answered
+/// message arrived as: a list answer is a list response, a
+/// template answer is a template button reply (which also
+/// names the button's index), a native-flow answer is an
+/// interactive response naming the quick reply and its id,
+/// and a buttons-message answer is a buttons response.
 pub(super) fn outgoing_interactive_response(
     chat_jid: &Jid,
     message_id: &str,
     sender_jid: Option<&str>,
     is_list: bool,
+    flavor: crate::LiveButtonsFlavor,
+    choice_index: u32,
     choice_id: &str,
     choice_text: &str,
 ) -> wa::Message {
@@ -1012,6 +1019,29 @@ pub(super) fn outgoing_interactive_response(
         response.single_select_reply = MessageField::some(reply);
         response.context_info = MessageField::some(context);
         message.list_response_message = MessageField::some(response);
+    } else if flavor == crate::LiveButtonsFlavor::Template {
+        let mut response = wa::message::TemplateButtonReplyMessage::default();
+        response.selected_id = Some(choice_id.to_owned());
+        response.selected_display_text = Some(choice_text.to_owned());
+        response.selected_index = Some(choice_index);
+        response.context_info = MessageField::some(context);
+        message.template_button_reply_message = MessageField::some(response);
+    } else if flavor == crate::LiveButtonsFlavor::Interactive {
+        let mut response = wa::message::InteractiveResponseMessage::default();
+        let mut body = wa::message::interactive_response_message::Body::default();
+        body.text = Some(choice_text.to_owned());
+        response.body = MessageField::some(body);
+        let mut flow = wa::message::interactive_response_message::NativeFlowResponseMessage::default();
+        flow.name = Some("quick_reply".to_owned());
+        flow.params_json =
+            Some(serde_json::json!({ "id": choice_id }).to_string());
+        response.interactive_response_message = Some(
+            wa::__buffa::oneof::message::interactive_response_message::InteractiveResponseMessage::NativeFlowResponseMessage(
+                flow,
+            ),
+        );
+        response.context_info = MessageField::some(context);
+        message.interactive_response_message = MessageField::some(response);
     } else {
         let mut response = wa::message::ButtonsResponseMessage::default();
         response.selected_button_id = Some(choice_id.to_owned());

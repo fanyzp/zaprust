@@ -429,6 +429,8 @@ pub(super) async fn execute_chat_send(
             sender_jid,
             from_me: _,
             is_list,
+            flavor,
+            choice_index,
             choice_id,
             choice_text,
         } => {
@@ -442,6 +444,8 @@ pub(super) async fn execute_chat_send(
                         &message_id,
                         sender_jid.as_deref(),
                         is_list,
+                        flavor,
+                        choice_index,
                         &choice_id,
                         &choice_text,
                     );

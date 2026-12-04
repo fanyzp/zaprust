@@ -1651,6 +1651,62 @@ fn carousel_kind(
     Some(LiveMessageKind::Carousel { body, cards })
 }
 
+/// The kind of an interactive message: a carousel when it
+/// carries one, otherwise the Buttons kind of its native-flow
+/// button set. The body text is recovered by
+/// `structured_text`, which reads the same field. A flow
+/// button whose name this build does not know (a flow opener,
+/// a payment or catalog action) carries no answer or local
+/// action it can offer honestly, so it is skipped, the same
+/// rule the hydrated-template arm applies to unknown button
+/// kinds; when no button survives, the message still renders
+/// its body under the Buttons kind rather than losing the
+/// words. Shop and collection payloads return None and keep
+/// the caller's fallthrough.
+fn interactive_kind(
+    interactive: &whatsapp_rust::prelude::wa::message::InteractiveMessage,
+) -> Option<LiveMessageKind> {
+    use whatsapp_rust::prelude::wa::__buffa::oneof::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    if let Some(kind) = carousel_kind(interactive) {
+        return Some(kind);
+    }
+    let Some(InteractiveOneof::NativeFlowMessage(flow)) = &interactive.interactive_message else {
+        return None;
+    };
+    let buttons = flow
+        .buttons
+        .iter()
+        .filter_map(|button| native_flow_button(button.name.as_deref()?, button.button_params_json.as_deref()?))
+        .collect();
+    Some(LiveMessageKind::Buttons {
+        footer: interactive.footer.as_option().and_then(|f| f.text.clone()).unwrap_or_default(),
+        buttons,
+        flavor: crate::LiveButtonsFlavor::Interactive,
+    })
+}
+
+/// One native-flow button, from its name and its parameter
+/// JSON: a quick reply (answered by id), a URL button (opens
+/// the link), a call button, or a copy-code button. The
+/// parameter shapes are the ones the business platform
+/// emits: `display_text` on all four, then `id`, `url`,
+/// `phone_number`, or `copy_code`. Anything else (an
+/// unparseable payload, a button without a label, a name
+/// this build does not know) yields None.
+fn native_flow_button(name: &str, params_json: &str) -> Option<crate::LiveButton> {
+    let params: serde_json::Value = serde_json::from_str(params_json).ok()?;
+    let text = params.get("display_text")?.as_str().filter(|t| !t.trim().is_empty())?.to_owned();
+    let field = |key: &str| params.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+    let (id, action) = match name {
+        "quick_reply" => (field("id"), None),
+        "cta_url" => (String::new(), Some(crate::LiveButtonAction::Url(field("url")))),
+        "cta_call" => (String::new(), Some(crate::LiveButtonAction::Call(field("phone_number")))),
+        "cta_copy" => (String::new(), Some(crate::LiveButtonAction::CopyCode(field("copy_code")))),
+        _ => return None,
+    };
+    Some(crate::LiveButton { id, text, action })
+}
+
 /// The kind of a template message, when its words can be
 /// recovered truthfully. The hydrated form (the dedicated
 /// field, or the format oneof's hydrated variant) carries the
@@ -1749,6 +1805,7 @@ fn hydrated_template_kind(
     LiveMessageKind::Buttons {
         footer: hydrated.hydrated_footer_text.clone().unwrap_or_default(),
         buttons,
+        flavor: crate::LiveButtonsFlavor::Template,
     }
 }
 
@@ -1887,6 +1944,7 @@ fn classify_unwrapped_deep(
             LiveMessageKind::Buttons {
                 footer: buttons_message.footer_text.clone().unwrap_or_default(),
                 buttons,
+                flavor: crate::LiveButtonsFlavor::Buttons,
             },
             false,
         );
@@ -1921,7 +1979,7 @@ fn classify_unwrapped_deep(
         );
     }
     if let Some(interactive) = msg.interactive_message.as_option() {
-        if let Some(kind) = carousel_kind(interactive) {
+        if let Some(kind) = interactive_kind(interactive) {
             return (kind, false);
         }
     }

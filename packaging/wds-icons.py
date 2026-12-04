@@ -111,16 +111,66 @@ class ContourPen:
         raise RuntimeError("components are not expected in WDS icons")
 
 
-def signed_area(contour):
-    """Shoelace area of the contour's on-curve skeleton (sign only)."""
+def flatten_contour(contour, steps=16):
+    """Sample a contour's segments into a dense point list: the
+    outline a renderer actually fills. The orientation helpers
+    below must judge this outline, never the on-curve skeleton
+    (segment endpoints only): a circle drawn as two arcs has a
+    two-point skeleton, whose shoelace area is zero and whose
+    ray cast is degenerate, so skeleton judging silently skips
+    the reorientation of exactly the nested contours the
+    even-odd conversion exists for (the status centre rings)."""
     pts = []
+    current = None
+    start = None
     for seg in contour:
-        if seg[0] in ("move", "line"):
-            pts.append(seg[1])
+        if seg[0] == "move":
+            current = seg[1]
+            start = seg[1]
+            pts.append(current)
+        elif seg[0] == "line":
+            current = seg[1]
+            pts.append(current)
         elif seg[0] == "curve":
-            pts.append(seg[1][-1])
+            p0 = current
+            p1, p2, p3 = seg[1]
+            for i in range(1, steps + 1):
+                t = i / steps
+                mt = 1 - t
+                pts.append(
+                    (
+                        mt**3 * p0[0]
+                        + 3 * mt * mt * t * p1[0]
+                        + 3 * mt * t * t * p2[0]
+                        + t**3 * p3[0],
+                        mt**3 * p0[1]
+                        + 3 * mt * mt * t * p1[1]
+                        + 3 * mt * t * t * p2[1]
+                        + t**3 * p3[1],
+                    )
+                )
+            current = p3
         elif seg[0] == "qcurve":
-            pts.append(seg[1][-1])
+            p0 = current
+            p1, p2 = seg[1][0], seg[1][-1]
+            for i in range(1, steps + 1):
+                t = i / steps
+                mt = 1 - t
+                pts.append(
+                    (
+                        mt * mt * p0[0] + 2 * mt * t * p1[0] + t * t * p2[0],
+                        mt * mt * p0[1] + 2 * mt * t * p1[1] + t * t * p2[1],
+                    )
+                )
+            current = p2
+        elif seg[0] == "close":
+            current = start
+    return pts
+
+
+def signed_area(contour):
+    """Shoelace area of the contour's flattened outline."""
+    pts = flatten_contour(contour)
     area = 0.0
     for i, (x1, y1) in enumerate(pts):
         x2, y2 = pts[(i + 1) % len(pts)]
@@ -129,15 +179,8 @@ def signed_area(contour):
 
 
 def point_in_contour(pt, contour):
-    """Even-odd ray cast against the contour's on-curve skeleton."""
-    pts = []
-    for seg in contour:
-        if seg[0] in ("move", "line"):
-            pts.append(seg[1])
-        elif seg[0] == "curve":
-            pts.append(seg[1][-1])
-        elif seg[0] == "qcurve":
-            pts.append(seg[1][-1])
+    """Even-odd ray cast against the contour's flattened outline."""
+    pts = flatten_contour(contour)
     x, y = pt
     inside = False
     n = len(pts)

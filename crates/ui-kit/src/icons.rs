@@ -121,6 +121,8 @@ pub enum Icon {
     RemoveCircleOutline,
     Timer,
     ArrowBack,
+    AtSign,
+    AddPhoto,
 }
 
 /// The icon size grid (design standard, icon discipline):
@@ -253,6 +255,8 @@ pub fn glyph(icon: Icon) -> char {
         Icon::RemoveCircleOutline => '\u{f08f}', // remove_circle_outline
         Icon::Timer => '\u{e425}',               // timer
         Icon::ArrowBack => '\u{e5c4}',           // arrow_back
+        Icon::AtSign => '\u{e0e6}',              // alternate_email
+        Icon::AddPhoto => '\u{e439}',            // add_a_photo
     }
 }
 

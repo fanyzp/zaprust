@@ -129,11 +129,12 @@ pub struct MyProfileState {
     /// Where the in-flight live save stands.
     pub save_phase: SavePhase,
     /// A photo picked in live mode, as the file's raw bytes,
-    /// waiting for the next save (converted to a sized JPEG when
-    /// the update is built).
+    /// waiting for the in-place save the pick raises
+    /// (converted to a sized JPEG when the update is built).
     pub picked_photo: Option<Vec<u8>>,
-    /// The user removed the account's photo in the editor; the
-    /// removal is issued with the next save.
+    /// The user removed the account's photo in the editor;
+    /// the removal is issued by the in-place save the
+    /// removal raises.
     pub photo_removed: bool,
 }
 
@@ -371,15 +372,20 @@ pub fn paint_my_avatar_disc(
 pub struct MyProfileIntents {
     /// Close the screen.
     pub close: bool,
-    /// Save was clicked. In demo mode the shell persists the
-    /// buffers; in live mode it issues the pending update.
+    /// A change is ready to persist: a field editor was
+    /// committed, or a photo change must take effect. The
+    /// shell saves in place through the existing save path
+    /// (demo persists the buffers; live issues the pending
+    /// update) and the panel stays open, the native per-field
+    /// rhythm: there is no global save button.
     pub save: bool,
     /// "Change photo" was clicked: the shell opens the file
     /// picker and hands the chosen file's bytes (live) or path
     /// (demo) back into the state.
     pub pick_photo: bool,
     /// "Remove photo" was clicked: the state already reflects
-    /// the removal; it takes effect with the next save.
+    /// the removal; the shell persists it at once through
+    /// the in-place save.
     pub remove_photo: bool,
 }
 
@@ -435,25 +441,56 @@ fn take_focus_request(ui: &mut egui::Ui, field: EditField) -> bool {
     }
 }
 
+/// Opens `field`'s inline editor, remembering the buffer's
+/// current value as the cancel snapshot: the text field
+/// edits the buffer live, so without a snapshot there
+/// would be nothing to restore.
+fn open_editor(ui: &mut egui::Ui, field: EditField, current: &str) {
+    set_editing_field(ui, Some(field));
+    ui.data_mut(|d| {
+        d.insert_persisted(egui::Id::unique("my_profile_snapshot"), current.to_owned())
+    });
+}
+
+/// The cancel snapshot left by [`open_editor`] (empty when
+/// the editor was opened without one, as the test harness
+/// does when it seeds the editing tag directly).
+fn editor_snapshot(ui: &egui::Ui) -> String {
+    ui.data_mut(|d| d.get_persisted::<String>(egui::Id::unique("my_profile_snapshot")))
+        .unwrap_or_default()
+}
+
 /// The "Edit profile" panel body: drawn by the settings
 /// flow into the left panel at the standard list width
 /// (the native S5 layout), replacing the settings panel
 /// list while it is open. Header: a back arrow (the close
 /// intent, which the settings flow answers by returning
-/// to the settings landing) plus the "Edit profile" title.
-/// Under it: the large avatar with its camera badge, then
-/// the native rows in the S5 order (About, Name, reserved
-/// username, Phone). Name and About carry a pencil opening
-/// the field's inline editor; the explicit Save button
-/// applies the buffers through the same save path the old
-/// modal used. The reserved username row is display-only
-/// (no pencil: no username edit path exists in this
-/// client) and is drawn only when the host supplied a
-/// username (`rows.username`): the live account model
-/// carries no username, so a live host passes none and
-/// the row stays absent, while the demo account seed
-/// carries one. The native row's numeric key is not
-/// drawn: no client data backs it. The Phone row is drawn
+/// to the settings landing) plus the "Profile" title.
+/// Under it: the large avatar (the native camera-plus
+/// placeholder disc while the account has no photo), then
+/// the native sections in the S5 order (About, Name,
+/// reserved username, Phone), each a muted section label
+/// over its content row. The About row carries the green
+/// smiley, the thought itself (or the "Share a thought"
+/// prompt while unset) and a pencil, with the muted
+/// duration line under it; Name carries its value and a
+/// pencil; the reserved username row carries the @ icon,
+/// the value and a chevron; Phone carries the phone icon,
+/// the number and its copy button. There is no global
+/// save button: a field's inline editor commits that
+/// field through the same save path the old modal used,
+/// and photo changes save as they are made. The reserved
+/// username row is display-only (no pencil: no username
+/// edit path exists in this client) and is drawn only
+/// when the host supplied a username (`rows.username`):
+/// the live account model carries no username, so a live
+/// host passes none and the row stays absent, while the
+/// demo account seed carries one. The native row's
+/// key-number line under the username is not drawn: no
+/// data anywhere in the client backs it (the backend's
+/// `OwnProfile` read-back carries no username at all, let
+/// alone its key, and the demo seed carries no key), and
+/// the row never fabricates one. The Phone row is drawn
 /// only when the read-back supplied a number
 /// (`rows.phone`); its copy button copies it through the
 /// real clipboard path.
@@ -525,6 +562,15 @@ pub fn draw_my_profile_body(
     intents
 }
 
+/// Vertical space between two profile sections: the
+/// native page separates its sections with air, not with
+/// the hairlines the old stacked rows used.
+const SECTION_GAP: f32 = 26.0;
+
+/// Height of one native content row (leading icon, value,
+/// trailing affordance on one line).
+const ROW_H: f32 = 46.0;
+
 /// The editable form itself, shared by demo and live mode:
 /// the two modes differ only in what a save does and in the
 /// status line (demo saves locally at once; live reports the
@@ -539,11 +585,58 @@ fn draw_editor_form(
 ) {
     let saving = state.save_phase == SavePhase::Saving;
     avatar_block(ui, t, state, mode, saving, intents);
-    ui.add_space(SP_4);
+    ui.add_space(SP_4 + SP_2_5);
     // While a live save is in flight the rows lock: the
     // read-back that resolves it adopts the account values.
     ui.add_enabled_ui(!saving, |ui| {
-        field_block(
+        about_block(ui, t, state, intents);
+        ui.add_space(SECTION_GAP);
+        name_block(ui, t, state, intents);
+        if let Some(username) = rows.username.filter(|name| !name.trim().is_empty()) {
+            ui.add_space(SECTION_GAP);
+            section_label(ui, t, &crate::i18n::t("profile.my_username"));
+            profile_row(
+                ui,
+                t,
+                "username",
+                Some((Icon::AtSign, rgb(t.text_secondary))),
+                username,
+                false,
+                RowTrailing::Chevron,
+            );
+        }
+        if let Some(phone) = rows.phone {
+            ui.add_space(SECTION_GAP);
+            section_label(ui, t, &crate::i18n::t("profile.my_phone"));
+            if profile_row(
+                ui,
+                t,
+                "phone",
+                Some((Icon::Phone, rgb(t.text_secondary))),
+                phone,
+                false,
+                RowTrailing::Copy,
+            ) {
+                ui.ctx().copy_text(phone.to_owned());
+            }
+        }
+    });
+    status_lines(ui, t, state, mode);
+}
+
+/// The About section: the muted label, the smiley row and
+/// the duration line. The row's text is the thought itself,
+/// or the native "Share a thought" prompt while none is
+/// set; the pencil (or the row) opens the inline editor,
+/// which replaces the row and the line while it is open.
+fn about_block(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    state: &mut MyProfileState,
+    intents: &mut MyProfileIntents,
+) {
+    if editing_field(ui) == Some(EditField::About) {
+        editor_block(
             ui,
             t,
             EditField::About,
@@ -551,9 +644,39 @@ fn draw_editor_form(
             Some(&crate::i18n::t("profile.my_about_hint")),
             &crate::i18n::t("profile.my_about_placeholder"),
             &mut state.about,
+            intents,
         );
-        hairline(ui, t);
-        field_block(
+        return;
+    }
+    section_label(ui, t, &crate::i18n::t("profile.my_about"));
+    let current = state.about.clone();
+    let unset = current.trim().is_empty();
+    let shown = if unset { crate::i18n::t("profile.my_about_prompt") } else { current.clone() };
+    if profile_row(
+        ui,
+        t,
+        "about",
+        Some((Icon::Smile, rgb(t.accent))),
+        &shown,
+        unset,
+        RowTrailing::Pencil,
+    ) {
+        open_editor(ui, EditField::About, &current);
+    }
+    ui.add_space(SP_1);
+    sub_line(ui, t, &crate::i18n::t("profile.my_about_duration"));
+}
+
+/// The Name section: the muted label over the value row;
+/// the pencil (or the row) opens the inline editor.
+fn name_block(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    state: &mut MyProfileState,
+    intents: &mut MyProfileIntents,
+) {
+    if editing_field(ui) == Some(EditField::Name) {
+        editor_block(
             ui,
             t,
             EditField::Name,
@@ -561,32 +684,27 @@ fn draw_editor_form(
             Some(&crate::i18n::t("profile.my_name_hint")),
             &crate::i18n::t("profile.my_name_placeholder"),
             &mut state.name,
+            intents,
         );
-        if let Some(username) = rows.username.filter(|name| !name.trim().is_empty()) {
-            hairline(ui, t);
-            value_row(
-                ui,
-                t,
-                &crate::i18n::t("profile.my_username"),
-                username,
-                username,
-                RowTrailing::None,
-            );
-        }
-        if let Some(phone) = rows.phone {
-            hairline(ui, t);
-            if value_row(ui, t, &crate::i18n::t("account_page.phone"), phone, "", RowTrailing::Copy)
-            {
-                ui.ctx().copy_text(phone.to_owned());
-            }
-        }
-    });
-    status_and_save(ui, t, state, mode, saving, intents);
+        return;
+    }
+    section_label(ui, t, &crate::i18n::t("profile.my_name"));
+    let current = state.name.clone();
+    let unset = current.trim().is_empty();
+    let shown = if unset { crate::i18n::t("profile.my_name_placeholder") } else { current.clone() };
+    if profile_row(ui, t, "name", None, &shown, unset, RowTrailing::Pencil) {
+        open_editor(ui, EditField::Name, &current);
+    }
 }
 
-/// The centred avatar with its camera badge: the whole disc
-/// is the change-photo button (the existing pick intent)
-/// and Remove photo stays reachable under the disc.
+/// The centred avatar: the whole disc is the change-photo
+/// button (the existing pick intent) and Remove photo
+/// stays reachable under the disc. With a photo, the disc
+/// shows it under the small camera badge; without one it
+/// shows the native placeholder instead of the silhouette:
+/// the camera-plus glyph on a dark teal disc, in the pair
+/// measured from the native client (disc #092D2F, glyph
+/// #42C7B8, the same pair the new-chat self row uses).
 fn avatar_block(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -598,17 +716,30 @@ fn avatar_block(
     ui.vertical_centered(|ui| {
         let radius = (ui.available_width() / 6.0).clamp(40.0, 80.0);
         let (rect, resp) = ui.allocate_exact_size(Vec2::splat(radius * 2.0), egui::Sense::click());
-        paint_my_avatar(ui.painter(), rect.center(), radius, state, t);
-        let badge_c = rect.center() + Vec2::new(radius * 0.72, radius * 0.72);
-        ui.painter().circle_filled(badge_c, 14.0, rgb(t.accent));
-        crate::icons::draw(
-            ui.painter(),
-            Icon::PhotoCamera,
-            badge_c,
-            crate::icons::SIZE_ROW,
-            rgb(t.on_accent()),
-            rgb(t.accent),
-        );
+        if state.photo_texture.is_some() {
+            paint_my_avatar(ui.painter(), rect.center(), radius, state, t);
+            let badge_c = rect.center() + Vec2::new(radius * 0.72, radius * 0.72);
+            ui.painter().circle_filled(badge_c, 14.0, rgb(t.accent));
+            crate::icons::draw(
+                ui.painter(),
+                Icon::PhotoCamera,
+                badge_c,
+                crate::icons::SIZE_ROW,
+                rgb(t.on_accent()),
+                rgb(t.accent),
+            );
+        } else {
+            let disc = egui::Color32::from_rgb(0x09, 0x2D, 0x2F);
+            ui.painter().circle_filled(rect.center(), radius, disc);
+            crate::icons::draw(
+                ui.painter(),
+                Icon::AddPhoto,
+                rect.center(),
+                radius * 0.95,
+                egui::Color32::from_rgb(0x42, 0xC7, 0xB8),
+                disc,
+            );
+        }
         if !saving
             && resp
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -644,11 +775,34 @@ fn avatar_block(
     });
 }
 
-/// One editable field's block: the native value row at
-/// rest, and the shared text field with its hint while the
-/// pencil has opened the inline editor.
+/// A section's muted label, the native page's section
+/// voice: small, secondary, with a short gap before its
+/// content row.
+fn section_label(ui: &mut egui::Ui, t: Tokens, label: &str) {
+    ui.label(RichText::new(label).size(14.0).color(rgb(t.text_secondary)));
+    ui.add_space(SP_1_5);
+}
+
+/// A section's muted sub-line under its content row,
+/// aligned with the section label (the About duration
+/// line).
+fn sub_line(ui: &mut egui::Ui, t: Tokens, text: &str) {
+    ui.horizontal(|ui| {
+        ui.add_space(12.0);
+        ui.label(RichText::new(text).size(13.0).color(rgb(t.text_secondary)));
+    });
+}
+
+/// One field's inline editor, shown in place of the
+/// field's row while the pencil has it open: the section
+/// label, the shared text field, then the hint and the
+/// commit / cancel pair. Committing (the check, or Enter)
+/// closes the editor and raises the save intent, which
+/// persists exactly this field's change through the
+/// existing save path; cancelling (the cross, or Escape)
+/// restores the snapshot taken when the editor opened.
 #[allow(clippy::too_many_arguments)]
-fn field_block(
+fn editor_block(
     ui: &mut egui::Ui,
     t: Tokens,
     field: EditField,
@@ -656,56 +810,91 @@ fn field_block(
     hint: Option<&str>,
     placeholder: &str,
     buffer: &mut String,
+    intents: &mut MyProfileIntents,
 ) {
-    if editing_field(ui) == Some(field) {
-        ui.label(RichText::new(label).size(12.0).color(rgb(t.text_secondary)));
-        ui.add_space(SP_1);
-        let resp = text_field(ui, t, buffer, placeholder, ui.available_width());
-        if take_focus_request(ui, field) {
-            resp.request_focus();
-        }
+    section_label(ui, t, label);
+    let resp = text_field(ui, t, buffer, placeholder, ui.available_width());
+    if take_focus_request(ui, field) {
+        resp.request_focus();
+    }
+    ui.add_space(SP_1);
+    let mut commit = false;
+    let mut cancel = false;
+    ui.horizontal(|ui| {
         if let Some(hint) = hint {
-            ui.add_space(SP_1);
             ui.label(RichText::new(hint).size(11.0).color(rgb(t.text_secondary)));
         }
-        ui.add_space(SP_1_5);
-    } else {
-        let shown = if buffer.trim().is_empty() { placeholder } else { buffer.as_str() };
-        if value_row(ui, t, label, shown, buffer.as_str(), RowTrailing::Pencil) {
-            set_editing_field(ui, Some(field));
-        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if crate::widgets::icon_button(
+                ui,
+                t,
+                Icon::Check,
+                28.0,
+                &crate::i18n::t("common.save"),
+                None,
+            )
+            .clicked()
+            {
+                commit = true;
+            }
+            if crate::widgets::icon_button(
+                ui,
+                t,
+                Icon::X,
+                28.0,
+                &crate::i18n::t("common.cancel"),
+                None,
+            )
+            .clicked()
+            {
+                cancel = true;
+            }
+        });
+    });
+    let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    if cancel || escape {
+        *buffer = editor_snapshot(ui);
+        set_editing_field(ui, None);
+    } else if commit || enter {
+        set_editing_field(ui, None);
+        intents.save = true;
     }
 }
 
-/// A value row's right-edge action.
+/// A content row's right-edge affordance.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RowTrailing {
-    /// The pencil that opens the field's inline editor.
+    /// The pencil button that opens the field's inline
+    /// editor.
     Pencil,
     /// The copy button (the Phone row).
     Copy,
-    /// No trailing action: a display-only row (the
-    /// reserved username row).
-    None,
+    /// The painted chevron of a navigation row (the
+    /// reserved username row): part of the native anatomy,
+    /// with no destination page behind it in this client.
+    Chevron,
 }
 
-/// One native profile row: the small label over the value,
-/// with the trailing action at the right edge. Returns true
-/// when the row's action fired: the pencil (or the row
-/// itself) for an editable row, the copy button for a copy
-/// row. Painted like the settings rows: hover and press are
-/// the eased washes over the panel fill.
-fn value_row(
+/// One native profile content row: an optional leading
+/// icon, the value on one line, and the trailing
+/// affordance at the right edge. Returns true when the
+/// row's action fired: the pencil or copy button, or the
+/// row itself on an editable (pencil) row. Painted like
+/// the settings rows: hover and press are the eased
+/// washes over the panel fill.
+fn profile_row(
     ui: &mut egui::Ui,
     t: Tokens,
-    label: &str,
+    id_label: &str,
+    leading: Option<(Icon, egui::Color32)>,
     value: &str,
-    raw: &str,
+    value_muted: bool,
     trailing: RowTrailing,
 ) -> bool {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 48.0), egui::Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("my_profile_row", label), response.hovered());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW_H), egui::Sense::click());
+    let hov = crate::anim::hover_factor(ui, ("my_profile_row", id_label), response.hovered());
     if hov > 0.001 {
         ui.painter().rect_filled(
             rect,
@@ -715,7 +904,7 @@ fn value_row(
     }
     let press = crate::anim::press_factor(
         ui,
-        ("my_profile_row", label),
+        ("my_profile_row", id_label),
         response.is_pointer_button_down_on(),
     );
     if press > 0.001 {
@@ -725,71 +914,73 @@ fn value_row(
             crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
         );
     }
-    let left = rect.left() + 12.0;
-    ui.painter().text(
-        egui::Pos2::new(left, rect.top() + 13.0),
-        egui::Align2::LEFT_CENTER,
-        label,
-        egui::FontId::proportional(12.0),
-        rgb(t.text_secondary),
-    );
-    let value_color = if raw.trim().is_empty() { t.text_secondary } else { t.text_primary };
+    let cy = rect.center().y;
+    let mut text_x = rect.left() + 12.0;
+    if let Some((icon, color)) = leading {
+        crate::icons::draw(
+            ui.painter(),
+            icon,
+            egui::Pos2::new(rect.left() + 23.0, cy),
+            22.0,
+            color,
+            rgb(t.bg_panel),
+        );
+        text_x = rect.left() + 48.0;
+    }
+    let value_color = if value_muted { t.text_secondary } else { t.text_primary };
     let shown = crate::widgets::ellipsize(
         ui,
         value,
-        egui::FontId::proportional(15.0),
-        (width - 64.0).max(80.0),
+        egui::FontId::proportional(16.0),
+        (width - (text_x - rect.left()) - 52.0).max(80.0),
     );
     ui.painter().text(
-        egui::Pos2::new(left, rect.top() + 33.0),
+        egui::Pos2::new(text_x, cy),
         egui::Align2::LEFT_CENTER,
         shown,
-        egui::FontId::proportional(15.0),
+        egui::FontId::proportional(16.0),
         rgb(value_color),
     );
-    let trailing_icon = match trailing {
-        RowTrailing::Pencil => Some((Icon::Edit, crate::i18n::t("common.edit"))),
-        RowTrailing::Copy => Some((Icon::Copy, crate::i18n::t("crash.copy"))),
-        RowTrailing::None => None,
-    };
     let mut action = false;
-    if let Some((icon, tip)) = trailing_icon {
-        let slot = egui::Rect::from_min_size(
-            egui::Pos2::new(rect.right() - 40.0, rect.center().y - 14.0),
-            Vec2::splat(28.0),
-        );
-        ui.scope_builder(egui::UiBuilder::new().max_rect(slot), |ui| {
-            if crate::widgets::icon_button(ui, t, icon, 28.0, &tip, None).clicked() {
-                action = true;
-            }
-        });
+    match trailing {
+        RowTrailing::Pencil | RowTrailing::Copy => {
+            let (icon, tip) = match trailing {
+                RowTrailing::Pencil => (Icon::Edit, crate::i18n::t("common.edit")),
+                _ => (Icon::Copy, crate::i18n::t("crash.copy")),
+            };
+            let slot = egui::Rect::from_min_size(
+                egui::Pos2::new(rect.right() - 40.0, cy - 14.0),
+                Vec2::splat(28.0),
+            );
+            ui.scope_builder(egui::UiBuilder::new().max_rect(slot), |ui| {
+                if crate::widgets::icon_button(ui, t, icon, 28.0, &tip, None).clicked() {
+                    action = true;
+                }
+            });
+        }
+        RowTrailing::Chevron => {
+            crate::icons::draw(
+                ui.painter(),
+                Icon::ChevronRight,
+                egui::Pos2::new(rect.right() - 22.0, cy),
+                20.0,
+                rgb(t.text_secondary),
+                rgb(t.bg_panel),
+            );
+        }
     }
     // A click anywhere on an editable row opens its editor,
-    // like the pencil; a copy row's body is inert.
+    // like the pencil; the other rows' bodies are inert.
     let row_clicked = response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
     action || (trailing == RowTrailing::Pencil && row_clicked)
 }
 
-/// The hairline between profile rows.
-fn hairline(ui: &mut egui::Ui, t: Tokens) {
-    let rect = ui.available_rect_before_wrap();
-    let y = rect.top();
-    ui.painter().hline(rect.x_range(), y, Stroke::new(1.0_f32, rgb(t.border)));
-    ui.add_space(1.0);
-}
-
-/// The form's tail: the photo error, the live save's status
-/// line, and the Save button with the modal's exact enable
-/// rules (demo always; live only with a pending change and
-/// a non-empty name; never while saving).
-fn status_and_save(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    state: &mut MyProfileState,
-    mode: MyProfileMode,
-    saving: bool,
-    intents: &mut MyProfileIntents,
-) {
+/// The form's tail: the photo error and the live save's
+/// status line. There is no save button: field editors
+/// commit per field and photo changes save as they are
+/// made, so all that remains to show is progress and
+/// failure.
+fn status_lines(ui: &mut egui::Ui, t: Tokens, state: &mut MyProfileState, mode: MyProfileMode) {
     if state.photo_error {
         ui.add_space(SP_1_5);
         ui.label(
@@ -814,19 +1005,6 @@ fn status_and_save(
             SavePhase::Idle => {}
         }
     }
-    ui.add_space(SP_4);
-    let save_enabled = match mode {
-        MyProfileMode::Demo => true,
-        MyProfileMode::Live => !saving && state.live_dirty() && !state.name.trim().is_empty(),
-        MyProfileMode::NotLinked => false,
-    };
-    ui.horizontal(|ui| {
-        if button_enabled(ui, t, &crate::i18n::t("profile.my_save"), Btn::Primary, save_enabled)
-            .clicked()
-        {
-            intents.save = true;
-        }
-    });
 }
 
 #[cfg(test)]

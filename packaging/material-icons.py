@@ -147,6 +147,8 @@ WANTED = [
     ("RemoveCircleOutline", ["remove_circle_outline"]),
     ("Timer", ["timer"]),
     ("ArrowBack", ["arrow_back"]),
+    ("AtSign", ["alternate_email"]),
+    ("AddPhoto", ["add_a_photo"]),
 ]
 
 # Variable font axes pinned for the Rounded route; the two

@@ -324,20 +324,21 @@ impl crate::state::App {
         }
     }
 
-    /// Applies a Save click in the My Profile editor. Demo mode
-    /// persists the buffers locally, as it always has. Live mode
-    /// builds the pending update (exactly the fields that differ
-    /// from the account read-back), marks the save in flight, and
-    /// sends it; the outcome arrives as the backend's re-read or
-    /// its failure event, applied by [`App::apply_own_profile`]
-    /// and [`App::apply_own_profile_save_failed`]. A save with no
-    /// changes just closes the panel.
-    pub(crate) fn save_my_profile(&mut self) {
+    /// The panel's save, the per-field rhythm the native
+    /// page uses: a committed field editor (or a photo
+    /// change) persists at once and the panel stays open.
+    /// Demo mode persists the buffers locally, as it always
+    /// has. Live mode builds the pending update (exactly
+    /// the fields that differ from the account read-back),
+    /// marks the save in flight, and sends it; the outcome
+    /// arrives as the backend's re-read or its failure
+    /// event, applied by [`App::apply_own_profile`] and
+    /// [`App::apply_own_profile_save_failed`]. A commit
+    /// with no changes sends nothing.
+    pub(crate) fn save_my_profile_in_place(&mut self) {
         match self.my_profile_mode() {
             crate::profile::MyProfileMode::Demo => {
                 self.persist_settings();
-                self.shell.notice = Some(Notice::info(crate::i18n::t("profile.my_saved")));
-                self.panels.my_profile_open = false;
             }
             crate::profile::MyProfileMode::Live => match self.panels.my_profile.pending_update() {
                 Ok(Some(update)) => {
@@ -350,9 +351,7 @@ impl crate::state::App {
                         self.panels.my_profile.save_phase = crate::profile::SavePhase::Saving;
                     }
                 }
-                Ok(None) => {
-                    self.panels.my_profile_open = false;
-                }
+                Ok(None) => {}
                 Err(message) => {
                     self.shell.notice = Some(Notice::error(message));
                 }

@@ -20,7 +20,7 @@ pub(super) fn stale_own_profile_read_does_not_complete_a_failed_save() {
     // deliberately withheld until after the save fails.
     app.open_my_profile();
     app.panels.my_profile.name = "Rejected Name".to_owned();
-    app.save_my_profile();
+    app.save_my_profile_in_place();
     assert_eq!(app.panels.my_profile.save_phase, crate::profile::SavePhase::Saving);
     tx.send(BackendEvent::OwnProfileSaveFailed {
         message: "Profile change failed: connection lost.".to_owned(),

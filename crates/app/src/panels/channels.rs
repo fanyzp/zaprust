@@ -315,79 +315,96 @@ impl App {
             }
             let meta = self.channel_meta_for(chat.id);
             resp.context_menu(|ui| {
-                ui.set_min_width(200.0);
-                if crate::widgets::menu_item_icon(
-                    ui,
-                    t,
-                    Some(crate::icons::Icon::Chat),
-                    &crate::i18n::t("channels.open"),
-                    None,
-                )
-                .clicked()
-                {
-                    row_pick = Some((chat.id, ChannelPick::Open));
-                    ui.close();
-                }
-                if crate::widgets::menu_item_icon(
-                    ui,
-                    t,
-                    Some(crate::icons::Icon::Info),
-                    &crate::i18n::t("channels.info"),
-                    None,
-                )
-                .clicked()
-                {
-                    row_pick = Some((chat.id, ChannelPick::Info));
-                    ui.close();
-                }
-                if live {
-                    let muted = meta.as_ref().is_some_and(|m| m.muted);
-                    let mute_label = if muted {
-                        crate::i18n::t("channels.unmute")
-                    } else {
-                        crate::i18n::t("channels.mute")
-                    };
-                    if crate::widgets::menu_item_icon(
-                        ui,
-                        t,
-                        Some(if muted {
-                            crate::icons::Icon::Bell
-                        } else {
-                            crate::icons::Icon::BellOff
-                        }),
-                        &mute_label,
-                        None,
-                    )
-                    .clicked()
-                    {
-                        row_pick = Some((chat.id, ChannelPick::Mute(!muted)));
-                        ui.close();
-                    }
-                    // The owner cannot
-                    // unfollow their own
-                    // channel; everyone
-                    // else confirms first
-                    // (section 24).
-                    let role = meta.as_ref().map(|m| m.role);
-                    if role != Some(backend::LiveChannelRole::Owner)
-                        && role.is_some()
-                        && crate::widgets::menu_item_danger(
-                            ui,
-                            t,
-                            crate::icons::Icon::Delete,
-                            &crate::i18n::t("channels.unfollow"),
-                        )
-                        .clicked()
-                    {
-                        row_pick = Some((chat.id, ChannelPick::Unfollow));
-                        ui.close();
-                    }
+                if let Some(pick) = channel_row_menu(ui, t, live, meta.as_ref()) {
+                    row_pick = Some((chat.id, pick));
                 }
             });
         }
         (clicked, row_pick)
     }
 
+}
+
+/// A followed channel row's context menu (Open, Channel
+/// info, and in live mode the mute toggle and unfollow),
+/// shared by the panel and the portrait section through
+/// `App::channels_row_list`. Returns the pick, if any.
+fn channel_row_menu(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    live: bool,
+    meta: Option<&backend::LiveChannel>,
+) -> Option<ChannelPick> {
+    ui.set_min_width(200.0);
+    let mut pick = None;
+    if crate::widgets::menu_item_icon(
+        ui,
+        t,
+        Some(crate::icons::Icon::Chat),
+        &crate::i18n::t("channels.open"),
+        None,
+    )
+    .clicked()
+    {
+        pick = Some(ChannelPick::Open);
+        ui.close();
+    }
+    if crate::widgets::menu_item_icon(
+        ui,
+        t,
+        Some(crate::icons::Icon::Info),
+        &crate::i18n::t("channels.info"),
+        None,
+    )
+    .clicked()
+    {
+        pick = Some(ChannelPick::Info);
+        ui.close();
+    }
+    if live {
+        let muted = meta.is_some_and(|m| m.muted);
+        let mute_label = if muted {
+            crate::i18n::t("channels.unmute")
+        } else {
+            crate::i18n::t("channels.mute")
+        };
+        if crate::widgets::menu_item_icon(
+            ui,
+            t,
+            Some(if muted {
+                crate::icons::Icon::Bell
+            } else {
+                crate::icons::Icon::BellOff
+            }),
+            &mute_label,
+            None,
+        )
+        .clicked()
+        {
+            pick = Some(ChannelPick::Mute(!muted));
+            ui.close();
+        }
+        // The owner cannot unfollow their own channel;
+        // everyone else confirms first (section 24).
+        let role = meta.map(|m| m.role);
+        if role != Some(backend::LiveChannelRole::Owner)
+            && role.is_some()
+            && crate::widgets::menu_item_danger(
+                ui,
+                t,
+                crate::icons::Icon::Delete,
+                &crate::i18n::t("channels.unfollow"),
+            )
+            .clicked()
+        {
+            pick = Some(ChannelPick::Unfollow);
+            ui.close();
+        }
+    }
+    pick
+}
+
+impl App {
     /// Applies a followed row's click and context-menu pick:
     /// the selection, the info dock, the mute toggle and
     /// the unfollow confirmation, shared by the panel and

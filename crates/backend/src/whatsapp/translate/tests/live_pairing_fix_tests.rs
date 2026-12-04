@@ -1490,7 +1490,8 @@ fn hydrated_template_becomes_buttons_with_button_actions() {
 fn native_flow_interactive_keeps_its_buttons() {
     use whatsapp_rust::prelude::wa::__buffa::oneof::message::interactive_message::InteractiveMessage as InteractiveOneof;
     let flow_button = |name: &str, params: serde_json::Value| {
-        let mut button = wa::message::interactive_message::NativeFlowButton::default();
+        let mut button =
+            wa::message::interactive_message::native_flow_message::NativeFlowButton::default();
         button.name = Some(name.to_owned());
         button.button_params_json = Some(params.to_string());
         button
@@ -1518,7 +1519,7 @@ fn native_flow_interactive_keeps_its_buttons() {
     let mut footer = wa::message::interactive_message::Footer::default();
     footer.text = Some("IM3 Official".to_owned());
     interactive.footer = MessageField::some(footer);
-    interactive.interactive_message = Some(InteractiveOneof::NativeFlowMessage(flow));
+    interactive.interactive_message = Some(InteractiveOneof::NativeFlowMessage(Box::new(flow)));
     let mut msg = wa::Message::default();
     msg.interactive_message = MessageField::some(interactive);
 

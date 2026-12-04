@@ -261,7 +261,7 @@ pub(crate) fn dock_member_row_labeled(
             let center = egui::pos2(r.left() + DOCK_ICON_X, r.center().y);
             match photo {
                 Some(tex) => crate::widgets::paint_photo_avatar(ui.painter(), center, 15.0, tex),
-                None => crate::widgets::paint_avatar(ui.painter(), center, 15.0, false, seed),
+                None => crate::widgets::paint_person_avatar(ui.painter(), center, 15.0, name, seed),
             }
             // The text column's budget: the row
             // width minus the avatar reserve, the layout

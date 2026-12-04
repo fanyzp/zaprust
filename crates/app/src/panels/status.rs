@@ -577,11 +577,11 @@ impl App {
                 egui::Stroke::new(2.0, rgb(t.accent)),
             );
         }
-        crate::widgets::paint_avatar(
+        crate::widgets::paint_person_avatar(
             painter,
             avatar_center,
             crate::widgets::AVATAR_R,
-            false,
+            &row.name,
             (crate::live::jid_id(&row.author_jid) & 0xff) as u8,
         );
         let text_left = lrow.text_left();
@@ -2137,6 +2137,14 @@ impl App {
                 // post's age, and the close control.
                 let avatar_center =
                     Pos2::new(header_rect.left() + 20.0, header_rect.center().y + 4.0);
+                let name = if viewer.mine {
+                    crate::i18n::t("updates.my_status")
+                } else {
+                    status
+                        .author_name
+                        .clone()
+                        .unwrap_or_else(|| crate::live::fallback_person_label(&status.author_jid))
+                };
                 if viewer.mine {
                     crate::profile::paint_my_avatar_disc(
                         &painter,
@@ -2146,22 +2154,14 @@ impl App {
                         self.tokens(),
                     );
                 } else {
-                    crate::widgets::paint_avatar(
+                    crate::widgets::paint_person_avatar(
                         &painter,
                         avatar_center,
                         18.0,
-                        false,
+                        &name,
                         (crate::live::jid_id(&status.author_jid) & 0xff) as u8,
                     );
                 }
-                let name = if viewer.mine {
-                    crate::i18n::t("updates.my_status")
-                } else {
-                    status
-                        .author_name
-                        .clone()
-                        .unwrap_or_else(|| crate::live::fallback_person_label(&status.author_jid))
-                };
                 painter.text(
                     Pos2::new(header_rect.left() + 48.0, header_rect.center().y - 4.0),
                     Align2::LEFT_CENTER,

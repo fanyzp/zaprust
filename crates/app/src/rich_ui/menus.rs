@@ -2254,11 +2254,11 @@ fn new_chat_contact_row(
     if let Some(tex) = photo {
         crate::widgets::paint_photo_avatar(ui.painter(), row.avatar_center(), 25.0, tex);
     } else {
-        crate::widgets::paint_avatar(
+        crate::widgets::paint_person_avatar(
             ui.painter(),
             row.avatar_center(),
             25.0,
-            false,
+            &contact.name,
             new_chat_seed(&contact.name, &contact.phone),
         );
     }

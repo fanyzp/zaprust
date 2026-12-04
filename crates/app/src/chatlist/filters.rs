@@ -396,6 +396,7 @@ impl App {
                                 ui.painter(),
                                 center,
                                 20.0,
+                                title,
                                 *group,
                                 (*id % 251) as u8,
                             );
@@ -488,6 +489,7 @@ impl App {
                                 ui.painter(),
                                 arect.center(),
                                 20.0,
+                                title,
                                 *group,
                                 (*id % 251) as u8,
                             );

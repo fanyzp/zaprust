@@ -500,8 +500,24 @@ impl App {
     /// The centered boundary notice at the end of the
     /// results: the search has reached the oldest stored
     /// message, and older history lives on the phone. The
-    /// date is that oldest message's day.
+    /// date is that oldest message's day. The claim is
+    /// only made once the session knows the archive start
+    /// was reached: in live mode the chat must stand paged
+    /// to its start, otherwise the oldest LOADED message
+    /// is not necessarily the oldest stored one and the
+    /// notice would send the user to their phone for
+    /// history the archive actually holds. In demo mode
+    /// the mirror is the whole store by construction.
     fn draw_boundary_notice(&self, ui: &mut egui::Ui, t: Tokens, today: i64) {
+        let reached_start = !self.session.live_mode
+            || self
+                .session
+                .live
+                .as_ref()
+                .is_some_and(|s| s.paged_to_start.contains(&self.chatlist.selected_chat));
+        if !reached_start {
+            return;
+        }
         let Some(oldest) = self
             .conversation
             .conversation

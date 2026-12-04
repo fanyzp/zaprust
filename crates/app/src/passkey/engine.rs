@@ -83,9 +83,7 @@ fn normalized_options_json(raw: &str) -> String {
         let unpadded = challenge.trim_end_matches('=').to_owned();
         value["challenge"] = serde_json::Value::String(unpadded);
     }
-    if let Some(credentials) =
-        value.get_mut("allowCredentials").and_then(|c| c.as_array_mut())
-    {
+    if let Some(credentials) = value.get_mut("allowCredentials").and_then(|c| c.as_array_mut()) {
         for credential in credentials {
             if let Some(id) = credential.get_mut("id").and_then(|i| i.as_str()) {
                 let unpadded = id.trim_end_matches('=').to_owned();

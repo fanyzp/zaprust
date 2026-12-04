@@ -100,11 +100,24 @@ fn remove_contact_drops_a_lid_keyed_saved_entry() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    let chat_id = app.chatlist.chats.iter().find(|c| c.title == "Saved Sarah").unwrap().id;
+    let chat_id = *app
+        .session
+        .live
+        .as_ref()
+        .unwrap()
+        .jids
+        .iter()
+        .find(|(_, jid)| *jid == SAVED_JID)
+        .map(|(id, _)| id)
+        .unwrap();
     assert!(
         crate::profile::remove_contact::is_saved_contact(&app, chat_id),
         "control: the LID-keyed contact stands saved"
     );
+    // The harness's drain leaves unrelated fixture
+    // commands queued; only what the confirm sends
+    // counts from here.
+    while cmd_rx.try_recv().is_ok() {}
     crate::profile::remove_contact::remove_contact_confirmed(&mut app, chat_id);
     let sent: Vec<BackendCommand> = std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
     assert!(
@@ -112,7 +125,8 @@ fn remove_contact_drops_a_lid_keyed_saved_entry() {
             c,
             BackendCommand::RemoveContact { phone, request_id: 1 } if phone == "6281111111111"
         )),
-        "the removal names the phone number: {sent:?}"
+        "the removal names the phone number: {sent:?} (notice: {:?})",
+        app.shell.notice.as_ref().map(|n| n.text.clone())
     );
     tx.send(BackendEvent::ContactRemoved { phone: "6281111111111".to_owned(), request_id: 1 })
         .unwrap();

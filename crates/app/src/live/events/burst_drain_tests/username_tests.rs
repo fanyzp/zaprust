@@ -258,3 +258,40 @@ fn stale_username_success_after_reopen_opens_nothing_and_frees_the_slot() {
         "the current lookup's success opens its chat"
     );
 }
+
+/// A username failure outcome that lands after the picker
+/// closed still releases the in-flight slot it names: the
+/// worker has finished, so the next lookup may start.
+#[test]
+fn username_failure_after_close_releases_the_in_flight_slot() {
+    let (mut app, tx, ctx, cmd_rx) = live_app();
+    app.panels.new_chat.open = true;
+    crate::live::actions::username_lookup::start_username_lookup(
+        &mut app,
+        "@emma.wilson".to_owned(),
+        false,
+    );
+    let _ = cmd_rx.try_recv();
+    app.close_new_chat();
+    tx.send(BackendEvent::UsernameNotFound {
+        username: "@emma.wilson".to_owned(),
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(
+        app.session.username_lookup_in_flight.is_none(),
+        "the finished lookup frees its slot"
+    );
+    app.panels.new_chat.open = true;
+    crate::live::actions::username_lookup::start_username_lookup(
+        &mut app,
+        "@sarah.miller".to_owned(),
+        false,
+    );
+    match cmd_rx.try_recv() {
+        Ok(BackendCommand::LookupUsername { username, .. }) => {
+            assert_eq!(username, "@sarah.miller");
+        }
+        other => panic!("expected a LookupUsername, got {other:?}"),
+    }
+}

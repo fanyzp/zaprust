@@ -126,6 +126,9 @@ impl App {
                 format!("DefaultDisappearingTimerChanged: {duration_secs}s"),
                 None,
             ),
+            BackendEvent::LinkPreviewsChanged { enabled } => {
+                ("message", format!("LinkPreviewsChanged: enabled={enabled}"), None)
+            }
             BackendEvent::MuteChanged { chat_jid, muted, .. } => {
                 ("message", format!("MuteChanged in {chat_jid}: muted={muted}"), None)
             }

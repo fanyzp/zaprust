@@ -818,6 +818,18 @@ impl App {
         if self.session.qa_empty_communities {
             return Vec::new();
         }
+        self.communities_real()
+    }
+
+    /// The communities as they actually are, without the QA
+    /// empty override above. Identity-bearing readers go
+    /// through here, so a screenshot session cannot corrupt
+    /// them: the create flow's ID allocation (a max over the
+    /// overridden empty list mints the same ID for every
+    /// creation in the session) and avatar classification (a
+    /// community JID read as a group, whose miss then caches
+    /// as a day-long negative, past the session).
+    pub(crate) fn communities_real(&self) -> Vec<Community> {
         if !self.session.live_mode {
             let mut all = demo_communities();
             all.extend(self.session.session_communities.iter().cloned());
@@ -1325,10 +1337,23 @@ impl App {
         // Illustration, heading, paragraph, link, with the gaps
         // the native block keeps between them.
         let block_h = size.y + 24.0 + 26.0 + 8.0 + body_h + 16.0 + link_galley.size().y;
+        // Paint from the allocated rect, never from the
+        // viewport: anchored to the clip rect, the block
+        // re-centres on the visible region every frame, so
+        // when the viewport is shorter than the block its
+        // lower half paints below the fold and scrolling
+        // (which moves the viewport, and the paint with it)
+        // never reveals it. When the block fits, a spacer
+        // above the allocation keeps the native centring.
         let viewport = ui.clip_rect();
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), block_h), Sense::hover());
-        let cx = viewport.center().x;
-        let mut y = (viewport.center().y - block_h / 2.0).max(viewport.top());
+        let centre_pad = (viewport.height() - block_h) / 2.0;
+        if centre_pad > 0.0 {
+            ui.add_space(centre_pad);
+        }
+        let (rect, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), block_h), Sense::hover());
+        let cx = rect.center().x;
+        let mut y = rect.top();
         let img_rect = egui::Rect::from_min_size(Pos2::new(cx - size.x / 2.0, y), size);
         crate::empty_states::paint_pictogram(
             ui,
@@ -1770,7 +1795,7 @@ impl App {
     /// local id.
     fn add_session_community(&mut self, name: String, announcement_chat_id: u64) {
         let avatar_seed = name.bytes().fold(0u8, u8::wrapping_add);
-        let id = self.communities().iter().map(|c| c.id).max().unwrap_or(0) + 1;
+        let id = self.communities_real().iter().map(|c| c.id).max().unwrap_or(0) + 1;
         self.session.session_announcements.push(Chat {
             id: announcement_chat_id,
             kind: ChatKind::Group,

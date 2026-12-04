@@ -573,6 +573,8 @@ statefield ShellState shortcuts_open
 statefield ShellState shortcuts_page_seen
 statefield ShellState single_pane
 statefield ShellState theme_choice
+statefield ShellState theme_dialog_open
+statefield ShellState theme_dialog_pick
 statefield ShellState theme_fade_from
 statefield ShellState theme_fade_start
 statefield ShellState theme_fade_target

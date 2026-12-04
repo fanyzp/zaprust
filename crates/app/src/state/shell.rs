@@ -58,6 +58,15 @@ pub(crate) struct ShellState {
     /// visit: the page raises the modal once per visit, and
     /// showing any other page ends the visit.
     pub(crate) shortcuts_page_seen: bool,
+    /// The Theme chooser modal is standing (opened from the
+    /// Settings Chats row or the Appearance page row; the
+    /// native client offers this choice as a popup dialog,
+    /// not a page).
+    pub(crate) theme_dialog_open: bool,
+    /// The Theme dialog's staged pick: the radios move this,
+    /// OK commits it into `theme_choice`, and Cancel, Escape
+    /// and the dim discard it.
+    pub(crate) theme_dialog_pick: ThemeId,
     /// The cumulative frame number of the most recent
     /// settings paint. A settings paint that does not
     /// directly follow the previous one is a reopen (the

@@ -56,6 +56,8 @@ pub enum Icon {
     Help,
     Info,
     Check,
+    Block,
+    CheckCircle,
     ChevronLeft,
     ChevronRight,
     Sparkles,
@@ -190,6 +192,8 @@ pub fn glyph(icon: Icon) -> char {
         Icon::Help => '\u{e8fd}',                // help
         Icon::Info => '\u{e88e}',                // info
         Icon::Check => '\u{e668}',               // check
+        Icon::Block => '\u{f08c}',               // block
+        Icon::CheckCircle => '\u{f0be}',         // check_circle
         Icon::ChevronLeft => '\u{e5cb}',         // chevron_left
         Icon::ChevronRight => '\u{e5cc}',        // chevron_right
         Icon::Sparkles => '\u{e65f}',            // auto_awesome

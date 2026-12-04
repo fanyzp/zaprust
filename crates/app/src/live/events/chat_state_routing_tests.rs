@@ -20,6 +20,20 @@ pub(super) fn live_app() -> (
 ) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
+    // The fixture builds against a throwaway data home,
+    // never the machine's real profile (the shell fixtures'
+    // hermetic-home pattern): App::new loads the persisted
+    // settings from the data dir, so the machine's real
+    // settings.json would seed this harness's controls (the
+    // default timer, the composer drafts) with whatever that
+    // profile holds. A settings file an earlier test in this
+    // process persisted into the throwaway home is dropped
+    // first, so every harness app starts from the built-in
+    // defaults.
+    let temp_home = std::env::temp_dir().join("whatsheaven-chat-state-routing-test-home");
+    let _ = std::fs::create_dir_all(&temp_home);
+    let _ = std::fs::remove_file(temp_home.join("settings.json"));
+    backend::set_data_dir_override(Some(temp_home));
     let mut app = App::new(Args::parse(), &ctx);
     // App::new starts a real live session against this
     // machine's data dir (Args defaults to live), and that

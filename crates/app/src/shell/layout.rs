@@ -130,7 +130,12 @@ impl App {
             _ => {}
         }
         let now = ctx.input(|i| i.time);
-        let p = crate::motion::Anim::drive(&mut self.shell.anim.screen_fade, ctx, now);
+        let p = crate::motion::Anim::drive_with(
+            &mut self.shell.anim.screen_fade,
+            ctx,
+            now,
+            crate::motion::ease_wa_signature,
+        );
         if p < 1.0 {
             let t = self.tokens();
             let alpha = ((1.0 - p) * 220.0) as u8;

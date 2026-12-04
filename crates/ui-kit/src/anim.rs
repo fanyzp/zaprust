@@ -124,6 +124,27 @@ pub fn press_factor(
     bool_factor(ui, Id::unique(("anim_press", key)), pressed, dur::PRESS)
 }
 
+/// The pressed factor on WDS's own press motion: the PRESS span
+/// eased on the WDS press curve cubic-bezier(.2, 0, 0, 1)
+/// instead of the shared ease-out. For the press SCALE
+/// specifically (the wash keeps press_factor): WDS animates a
+/// pressed control's transform on this curve toward its press
+/// scale token. Scaled by the frame's Motion setting exactly
+/// like bool_factor (Off snaps to the resting value).
+pub fn press_scale_factor(
+    ui: &egui::Ui,
+    key: impl std::hash::Hash + std::fmt::Debug,
+    pressed: bool,
+) -> f32 {
+    let id = Id::unique(("anim_press_scale", key));
+    let scaled = (current_motion(ui).duration(f64::from(dur::PRESS) * 1000.0) / 1000.0) as f32;
+    if scaled <= 0.0 {
+        return if pressed { 1.0 } else { 0.0 };
+    }
+    ui.ctx()
+        .animate_bool_with_time_and_easing(id, pressed, scaled, crate::motion::ease_wa_press_fn())
+}
+
 /// Eased factor for a switch thumb's slide between its on and
 /// off resting states, on the motion system's SWITCH duration:
 /// Reduced shortens the slide and Off snaps it, like every other
@@ -308,12 +329,16 @@ pub fn message_entrance(
     (0.15 + 0.85 * p, (1.0 - p) * crate::motion::MESSAGE_RISE_PX)
 }
 
-/// Scale for a count badge: 1.0 at rest, swelling to about 1.3
-/// mid-pop. The pop restarts on the frame `value` changes; the
-/// first sight of a badge never pops. Time based (the same
-/// pattern as `motion::Anim`) because a pop is a pulse, not a
-/// transition toward a new resting value. Requests a repaint
-/// only while the pop is running.
+/// Scale for a count badge, shaped on WA Web's own badge pop
+/// keyframe (x195q88q-B in the vendored stylesheet): the badge
+/// dips to .94, swells through 1.04 at the 60% mark, and
+/// settles at 1. (The keyframe's span is not in the vendored
+/// component chunks, so the run keeps the POP duration; only
+/// the shape is WA's.) The pop restarts on the frame `value`
+/// changes; the first sight of a badge never pops. Time based
+/// (the same pattern as `motion::Anim`) because a pop is a
+/// pulse, not a transition toward a new resting value.
+/// Requests a repaint only while the pop is running.
 pub fn pop_scale(ui: &egui::Ui, key: impl std::hash::Hash + std::fmt::Debug, value: u32) -> f32 {
     let id = Id::unique(("anim_pop", key));
     let now = ui.input(|i| i.time);
@@ -343,7 +368,20 @@ pub fn pop_scale(ui: &egui::Ui, key: impl std::hash::Hash + std::fmt::Debug, val
         return 1.0;
     }
     ui.ctx().request_repaint_after(Duration::from_millis(16));
-    1.0 + 0.30 * bump(p)
+    badge_pop_shape(p)
+}
+
+/// WA Web's badge pop keyframe as a pure shape: .94 at 0, 1.04
+/// at .6, 1 at 1, linear between the stops (CSS applies the
+/// animation's timing function across the whole run; the stops
+/// and values are the sourced part).
+fn badge_pop_shape(p: f32) -> f32 {
+    let p = p.clamp(0.0, 1.0);
+    if p < 0.6 {
+        0.94 + (1.04 - 0.94) * (p / 0.6)
+    } else {
+        1.04 - 0.04 * ((p - 0.6) / 0.4)
+    }
 }
 
 /// The activation pop's parameters at a Motion setting, as
@@ -883,6 +921,17 @@ mod tests {
         assert!((bump(0.5) - 1.0).abs() < 1e-6);
         assert!(bump(1.0).abs() < 1e-4);
         assert!(bump(0.25) > 0.0 && bump(0.25) < 1.0);
+    }
+
+    #[test]
+    fn badge_pop_shape_hits_the_wa_keyframe_stops() {
+        assert!((badge_pop_shape(0.0) - 0.94).abs() < 1e-6, "dips to .94 at 0");
+        assert!((badge_pop_shape(0.6) - 1.04).abs() < 1e-6, "peaks 1.04 at .6");
+        assert!((badge_pop_shape(1.0) - 1.0).abs() < 1e-6, "settles at 1");
+        assert!(badge_pop_shape(0.3) > 0.94 && badge_pop_shape(0.3) < 1.04);
+        assert!(badge_pop_shape(0.8) > 1.0 && badge_pop_shape(0.8) < 1.04);
+        assert_eq!(badge_pop_shape(-1.0), badge_pop_shape(0.0), "clamped below");
+        assert_eq!(badge_pop_shape(2.0), 1.0, "clamped above");
     }
 
     #[test]

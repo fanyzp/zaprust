@@ -66,7 +66,7 @@ pub fn scripted_discoverable_channel() -> LiveChannel {
         verified: false,
         role: crate::LiveChannelRole::Guest,
         muted: false,
-            follower_muted: false,
+        follower_muted: false,
         invite_code: Some(FAKE_DISCOVERABLE_INVITE.to_owned()),
         created_at: 1_685_000_000,
     }
@@ -307,7 +307,7 @@ pub(super) fn try_handle_channels(
                     verified: false,
                     role: crate::LiveChannelRole::Owner,
                     muted: false,
-            follower_muted: false,
+                    follower_muted: false,
                     invite_code: None,
                     created_at: 1_700_000_400,
                 };

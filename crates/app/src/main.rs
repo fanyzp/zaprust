@@ -246,6 +246,14 @@ fn acquire_instance_lock_in(dir: &std::path::Path) -> LockOutcome {
 
 fn main() -> eframe::Result {
     install_panic_hook();
+    // macOS delivers registered-scheme URLs as Apple Events,
+    // never in argv, and neither winit nor eframe receives
+    // them: register the NSAppleEventManager handler before
+    // the event loop starts, so a link that cold-launches the
+    // app is queued for the first link poll instead of being
+    // dropped with the launch.
+    #[cfg(target_os = "macos")]
+    macos_url::install_url_handler();
     #[cfg(unix)]
     harden_data_dir();
     // Arguments are parsed before the instance lock is taken:

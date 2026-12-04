@@ -16,17 +16,21 @@
 //!   dialog; it never sends, joins, or changes a setting by
 //!   itself.
 //!
-//! Delivery: the OS launches a second process with the URL as
-//! one argv element. `Args::parse` captures the raw token
-//! ([`capture_arg`]); when the instance lock is already held,
-//! that process validates the link and, only if valid, writes
-//! the raw text as one file into the `link-inbox` directory in
-//! the data dir (atomic temp file plus rename). The running app
-//! drains the inbox from its per-frame worker poll
-//! ([`poll_link_inbox`]), re-validates every file (same-user
-//! input is not trusted input), and applies the action. A cold
-//! start carries its link on the app state until the live
-//! session can act on it.
+//! Delivery: on Linux and Windows the OS launches a second
+//! process with the URL as one argv element. `Args::parse`
+//! captures the raw token ([`capture_arg`]); when the instance
+//! lock is already held, that process validates the link and,
+//! only if valid, writes the raw text as one file into the
+//! `link-inbox` directory in the data dir (atomic temp file
+//! plus rename). The running app drains the inbox from its
+//! per-frame worker poll ([`poll_link_inbox`]), re-validates
+//! every file (same-user input is not trusted input), and
+//! applies the action. A cold start carries its link on the
+//! app state until the live session can act on it. On macOS
+//! the OS sends the URL as an Apple Event instead (cold launch
+//! and running app alike); the `macos-url` crate's
+//! `NSAppleEventManager` handler queues the raw text, and the
+//! same poll drains that queue through the same validation.
 
 use crate::state::{App, Notice, Screen};
 
@@ -386,6 +390,13 @@ fn apply_join_group(app: &mut App, ctx: &egui::Context, raw: &str, code: &str) {
 /// second processes left behind.
 pub(crate) fn poll_link_inbox(app: &mut App, ctx: &egui::Context) {
     if let Some(raw) = app.services.pending_link.take() {
+        apply_raw(app, ctx, &raw);
+    }
+    // macOS URLs arrive as Apple Events, not argv: the
+    // macos-url handler queues them, and they join the same
+    // validated pipeline here.
+    #[cfg(target_os = "macos")]
+    for raw in macos_url::take_urls() {
         apply_raw(app, ctx, &raw);
     }
     for raw in drain_inbox(&backend::data_dir()) {

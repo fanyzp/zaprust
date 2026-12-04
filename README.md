@@ -7,7 +7,7 @@
 
 <p align="center">A modern WhatsApp client, crafted in Rust.</p>
 
-![Chats](docs/assets/whatshaven-chats.png)
+![Chats](docs/assets/whatshaven-chats.jpg)
 
 ## Features
 

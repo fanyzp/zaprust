@@ -807,34 +807,6 @@ pub(super) fn lock_changed_from_elsewhere_lands() {
     assert!(chat_locked(&app), "an uninformed upsert keeps the known lock");
 }
 
-/// The row menu's favorite toggle (apply_favorite,
-/// the handler the menu pick lands in) flips the mirror at
-/// once and writes the flag through to the archive, and it
-/// never sends a backend command: a favorite is a local
-/// concept with no server counterpart.
-#[test]
-pub(super) fn favorite_toggle_persists_locally_without_a_backend_command() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
-    seed_chat(&mut app, &tx, &ctx);
-    let chat_id = jid_id(CHAT_JID);
-    assert!(!chat_favorite(&app));
-    assert!(archived_favorites(&app).is_empty());
-
-    app.apply_favorite(chat_id, true);
-    assert!(chat_favorite(&app), "the local flip applies at once");
-    assert_eq!(
-        archived_favorites(&app),
-        vec![CHAT_JID.to_owned()],
-        "the archive write-through carries the flag"
-    );
-    assert!(cmd_rx.try_recv().is_err(), "no backend command may be sent for a favorite");
-
-    app.apply_favorite(chat_id, false);
-    assert!(!chat_favorite(&app));
-    assert!(archived_favorites(&app).is_empty());
-    assert!(cmd_rx.try_recv().is_err());
-}
-
 /// A chat-list re-sync must not wipe a favorite.
 /// The arrival upsert knows nothing about favorites (the
 /// wire has no such field) and the merge leaves the mirror

@@ -1450,6 +1450,43 @@ fn group_picture_set_and_remove_show_in_fetch_avatar() {
 }
 
 #[test]
+fn meta_ai_bot_picture_flows_through_fetch_avatar() {
+    // The bot is a server contact like any other: in the demo
+    // world its JID answers the plain avatar fetch with the
+    // same fixture picture every other identity gets, so the
+    // app's avatar pipeline can carry the bot's picture to
+    // every surface exactly as it carries a contact's.
+    let ch = start(FakeBackend::demo());
+    linked(&ch);
+    ch.commands
+        .send(BackendCommand::FetchAvatar { jid: FAKE_META_AI_JID.to_owned(), community: false })
+        .unwrap();
+    // The demo script plays its own scheduled events on the
+    // same channel, so collect until the fetch's answer lands
+    // instead of expecting it to be the very next event.
+    let events = collect_until(
+        &ch,
+        &|e| matches!(e, BackendEvent::AvatarBytes { jid, .. } if jid == FAKE_META_AI_JID),
+    );
+    let answer = events
+        .iter()
+        .find(|e| matches!(e, BackendEvent::AvatarBytes { jid, .. } if jid == FAKE_META_AI_JID))
+        .expect("the bot's fetch must be answered");
+    match answer {
+        BackendEvent::AvatarBytes { bytes, picture_id, .. } => {
+            assert_eq!(
+                *bytes,
+                fixture_png(FAKE_META_AI_JID),
+                "the bot gets its own seeded picture"
+            );
+            assert_eq!(picture_id.as_deref(), Some("fake-picture"));
+        }
+        other => panic!("expected the bot's picture bytes, got {other:?}"),
+    }
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
+#[test]
 fn lookup_resolves_the_directory_and_refuses_the_rest() {
     let ch = start(FakeBackend::auto());
     linked(&ch);

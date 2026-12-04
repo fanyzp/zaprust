@@ -1261,8 +1261,7 @@ pub(crate) fn write_zip_export(
     Ok(path)
 }
 
-/// The conversation header avatar (AI chats get the sparkles
-/// avatar). Returns true when clicked (opens the profile panel).
+/// The conversation header avatar. Returns true when clicked (opens the profile panel).
 fn header_avatar(
     ui: &mut egui::Ui,
     chat: &core::model::Chat,

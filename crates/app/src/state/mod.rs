@@ -2501,6 +2501,8 @@ impl App {
                     viewed: std::collections::HashSet::new(),
                     status_muted: std::collections::HashSet::new(),
                     muted_expanded: false,
+                    portrait_search_open: false,
+                    portrait_search: String::new(),
                     status_privacy_mode: "contacts".to_owned(),
                     status_privacy_list: Vec::new(),
                     status_privacy_synced: false,

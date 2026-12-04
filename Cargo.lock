@@ -549,6 +549,7 @@ dependencies = [
  "openh264",
  "qrcode",
  "serde",
+ "serde_json",
  "store",
  "tokio",
  "tracing",

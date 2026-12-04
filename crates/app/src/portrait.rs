@@ -139,6 +139,175 @@ impl App {
         self.panels.open_community = None;
         self.panels.community_home_from_overview = false;
         self.panels.community_origin = None;
+        if screen != Screen::Updates {
+            // The Updates search is a state of that surface:
+            // leaving the tab closes it, like the phone
+            // client's search, so it never greets the user
+            // stale on return.
+            self.panels.updates.portrait_search_open = false;
+            self.panels.updates.portrait_search.clear();
+        }
+    }
+
+    /// The portrait Updates surface: the phone client's
+    /// anatomy. The surface's own header rides at the top
+    /// (the Pembaruan title with the search icon and the
+    /// kebab, or the search state with its back arrow and
+    /// the one search field), then the Status card row and
+    /// the Channels section in one scroll under it, both
+    /// filtered by that one search. The desktop panels'
+    /// headers never appear here. The channel create and
+    /// find pages, while open, replace the surface whole,
+    /// the way they replace the channels panel. The scroll
+    /// carries the bottom bar's inset at its foot, so the
+    /// last channel row can scroll clear of the bar.
+    pub(crate) fn draw_updates_portrait(&mut self, root: &mut egui::Ui) {
+        self.channels_request_list();
+        if self.panels.channel_create_open {
+            self.draw_channel_create_page(root);
+            return;
+        }
+        if self.panels.channel_find_page_open {
+            self.draw_channel_find_page(root);
+            return;
+        }
+        let t = self.tokens();
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(rgb(t.bg_panel))
+                    .inner_margin(egui::Margin::symmetric(16, 10)),
+            )
+            .show(root, |ui| {
+                self.updates_portrait_header(ui);
+                ui.add_space(crate::theme::SP_3);
+                let query = self.panels.updates.portrait_search.clone();
+                crate::widgets::show_scroll_area(
+                    ui,
+                    "updates_combined",
+                    egui::ScrollArea::vertical().auto_shrink([false, false]),
+                    |ui| {
+                        self.updates_status_section_portrait(ui, &query);
+                        ui.add_space(crate::theme::SP_4);
+                        self.channels_section(ui, &query);
+                        ui.add_space(self.nav_scroll_inset());
+                    },
+                );
+            });
+    }
+
+    /// The portrait Updates header: the title bar (the
+    /// surface title, the search icon, and the kebab with
+    /// Status privacy, the desktop header's one honest
+    /// item) or, while the surface search is open, the
+    /// search bar: a back arrow and the one field that
+    /// filters both sections. Creation lives on the Add
+    /// status card and the compose FAB, not here.
+    fn updates_portrait_header(&mut self, ui: &mut egui::Ui) {
+        let t = self.tokens();
+        if self.panels.updates.portrait_search_open {
+            ui.horizontal(|ui| {
+                if crate::widgets::icon_button(
+                    ui,
+                    t,
+                    crate::icons::Icon::ArrowBack,
+                    32.0,
+                    &crate::i18n::t("common.back"),
+                    None,
+                )
+                .clicked()
+                {
+                    self.panels.updates.portrait_search_open = false;
+                    self.panels.updates.portrait_search.clear();
+                }
+                ui.add_space(crate::theme::SP_1);
+                crate::widgets::search_pill(
+                    ui,
+                    t,
+                    egui::Id::unique("updates_portrait_search"),
+                    &crate::i18n::t("updates.search_hint"),
+                    &mut self.panels.updates.portrait_search,
+                );
+            });
+            if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.panels.updates.portrait_search_open = false;
+                self.panels.updates.portrait_search.clear();
+            }
+            return;
+        }
+        let mut privacy = false;
+        ui.horizontal(|ui| {
+            crate::widgets::panel_title(ui, t, &crate::i18n::t("updates.surface_title"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let kebab = crate::widgets::panel_kebab(
+                    ui,
+                    t,
+                    &crate::i18n::t("conversation.more_options"),
+                );
+                egui::Popup::menu(&kebab)
+                    .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
+                    .width(220.0)
+                    .show(|ui| {
+                        if crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::Lock),
+                            &crate::i18n::t("updates.status_privacy"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            privacy = true;
+                            ui.close();
+                        }
+                    });
+                crate::anim::stock_popup_enter(
+                    ui.ctx(),
+                    egui::Popup::default_response_id(&kebab),
+                    kebab.rect.center(),
+                );
+                ui.add_space(crate::theme::SP_1);
+                if crate::widgets::icon_button(
+                    ui,
+                    t,
+                    crate::icons::Icon::Search,
+                    32.0,
+                    &crate::i18n::t("updates.search"),
+                    None,
+                )
+                .clicked()
+                {
+                    self.panels.updates.portrait_search_open = true;
+                    ui.ctx().memory_mut(|m| {
+                        m.request_focus(egui::Id::unique("updates_portrait_search"));
+                    });
+                }
+            });
+        });
+        if privacy {
+            // Status privacy lives on the Settings privacy
+            // page: land there, not on the Settings root
+            // (the desktop header kebab's own route).
+            self.shell.screen = Screen::Settings;
+            self.settings.settings_tab = "Privacy & Security";
+            self.shell.settings_page_open = true;
+            self.shell.settings_dest_open = true;
+            self.shell.conversation_open = false;
+        }
+    }
+
+    /// Whether the Updates compose FAB floats over the
+    /// portrait Updates surface: the phone client carries
+    /// a compose action on Updates; ours floats where the
+    /// other tabs' FABs float, and yields to the surface's
+    /// own pages and its search state.
+    pub(crate) fn portrait_updates_fab_visible(&self) -> bool {
+        self.shell.portrait
+            && !self.content_visible()
+            && self.shell.screen == Screen::Updates
+            && !self.panels.channel_create_open
+            && !self.panels.channel_find_page_open
+            && !self.panels.updates.portrait_search_open
     }
 
     /// The bottom navigation bar: four tabs in the phone order
@@ -317,6 +486,49 @@ impl App {
             self.calls.picker_search.clear();
             self.calls.picker_open = true;
         }
+    }
+
+    /// The Updates compose floating action button: the
+    /// phone client's compose action on Updates, in the
+    /// one FAB shape and float the other tabs use. It opens
+    /// the status create menu (Photos & videos, Text), the
+    /// Add status card's own menu, anchored to the button.
+    pub(crate) fn draw_updates_fab(&mut self, root: &mut egui::Ui) {
+        let t = self.tokens();
+        let motion = self.settings.motion;
+        let size = FAB_SIZE;
+        let rect = fab_rect(root.ctx().content_rect(), size);
+        let mut media = false;
+        let mut composer = false;
+        egui::Area::new(egui::Id::unique("portrait_updates_fab"))
+            .fixed_pos(rect.min)
+            .order(egui::Order::Foreground)
+            .show(root.ctx(), |ui| {
+                let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+                let fill = fab_fill_animated(ui, t, "portrait_updates_fab", &resp);
+                let pop = crate::anim::activation_pop(
+                    ui,
+                    "portrait_updates_fab",
+                    false,
+                    resp.clicked(),
+                    motion,
+                );
+                let body = Rect::from_center_size(r.center(), r.size() * pop);
+                paint_fab(ui.painter(), t, body, fill);
+                crate::icons::draw(
+                    ui.painter(),
+                    crate::icons::Icon::Edit,
+                    r.center(),
+                    26.0 * pop,
+                    rgb(t.on_accent()),
+                    fill,
+                );
+                let resp = resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(crate::i18n::t("updates.composer_title"));
+                crate::updates::status_create_menu(ui, t, &resp, &mut media, &mut composer);
+            });
+        self.open_status_create(media, composer);
     }
 }
 

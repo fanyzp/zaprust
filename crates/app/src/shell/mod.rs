@@ -202,6 +202,9 @@ impl eframe::App for App {
             if self.portrait_calls_fab_visible() {
                 self.draw_calls_fab(ui);
             }
+            if self.portrait_updates_fab_visible() {
+                self.draw_updates_fab(ui);
+            }
         } else if self.shell.screen == Screen::Updates {
             self.draw_updates(ui);
         } else if self.shell.screen == Screen::Settings {

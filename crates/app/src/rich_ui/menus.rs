@@ -1897,6 +1897,22 @@ MenuChoice::ListPick { .. } => {
         t: core::theme::Tokens,
         start: &mut bool,
     ) {
+        // The whole step scrolls: input, subtitle, and the
+        // four keypad rows together are taller than the
+        // minimum window height, so without a scroll area the
+        // last row is painted past the panel and no pointer
+        // can reach it.
+        egui::ScrollArea::vertical().id_salt("new_chat_dialpad").show(ui, |ui| {
+            self.new_chat_dialpad_content(ui, t, start);
+        });
+    }
+
+    fn new_chat_dialpad_content(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        start: &mut bool,
+    ) {
         // The number input: a rounded field with the green
         // outline, the native dialpad construction.
         let width = ui.available_width();

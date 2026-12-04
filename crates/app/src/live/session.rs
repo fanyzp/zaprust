@@ -997,8 +997,7 @@ impl crate::state::App {
             });
             #[cfg(not(test))]
             let injected_failure = false;
-            let send_failed =
-                injected_failure || session.channels.commands.send(cmd).is_err();
+            let send_failed = injected_failure || session.channels.commands.send(cmd).is_err();
             if send_failed {
                 tracing::warn!("backend command could not be dispatched (worker gone)");
                 let text = crate::i18n::t("notice.dispatch_failed");

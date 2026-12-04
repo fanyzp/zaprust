@@ -230,12 +230,8 @@ fn draw_participant_list(app: &mut crate::state::App, ui: &mut egui::Ui, t: core
                 ui.label(RichText::new(key.to_string()).size(13.0).color(rgb(t.text_secondary)));
                 ui.add_space(SP_1);
             }
-            let selected = app
-                .panels
-                .groups
-                .create_participants
-                .iter()
-                .any(|c| same_participant(c, contact));
+            let selected =
+                app.panels.groups.create_participants.iter().any(|c| same_participant(c, contact));
             if contact_row(ui, t, contact, *photo, selected) {
                 toggle_participant(app, contact);
             }
@@ -451,7 +447,6 @@ fn action_button(ui: &mut egui::Ui, t: core::theme::Tokens, icon: crate::icons::
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
-
 /// The group-info page's content: the photo circle, the
 /// subject field, and the picked participants as rows.
 /// Drawn inside the page's scroll area (see draw_info_page).
@@ -475,18 +470,11 @@ fn draw_info_content(app: &mut crate::state::App, ui: &mut egui::Ui, t: core::th
         );
     });
     ui.add_space(SP_3);
-    subject_field(
-        ui,
-        t,
-        &mut app.panels.groups.create_name,
-        &crate::i18n::t("groups.name_label"),
-    );
+    subject_field(ui, t, &mut app.panels.groups.create_name, &crate::i18n::t("groups.name_label"));
     if !app.session.live_mode {
         ui.add_space(SP_1);
         ui.label(
-            RichText::new(crate::i18n::t("groups.demo_note"))
-                .size(10.0)
-                .color(rgb(t.text_faint)),
+            RichText::new(crate::i18n::t("groups.demo_note")).size(10.0).color(rgb(t.text_faint)),
         );
     }
     if let Some(error) = &app.panels.groups.create_error {
@@ -508,10 +496,8 @@ fn draw_info_content(app: &mut crate::state::App, ui: &mut egui::Ui, t: core::th
         // (Cloned out of the app first: the photo
         // resolver needs the app mutably.)
         let picked = app.panels.groups.create_participants.clone();
-        let photos: Vec<Option<egui::TextureId>> = picked
-            .iter()
-            .map(|contact| app.new_chat_contact_photo(ui.ctx(), contact))
-            .collect();
+        let photos: Vec<Option<egui::TextureId>> =
+            picked.iter().map(|contact| app.new_chat_contact_photo(ui.ctx(), contact)).collect();
         for (contact, photo) in picked.iter().zip(photos.iter()) {
             ui.add_space(SP_1);
             participant_row(ui, t, contact, *photo);

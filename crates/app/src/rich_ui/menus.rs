@@ -1581,12 +1581,7 @@ MenuChoice::ListPick { .. } => {
                             );
                         }
                         crate::state::NewChatStep::GroupInfo => {
-                            super::group_create::draw_info_page(
-                                this,
-                                ui,
-                                t,
-                                &mut group_create,
-                            );
+                            super::group_create::draw_info_page(this, ui, t, &mut group_create);
                         }
                     }
                 });
@@ -1631,12 +1626,9 @@ MenuChoice::ListPick { .. } => {
         // consume it.
         if matches!(
             step,
-            crate::state::NewChatStep::GroupParticipants
-                | crate::state::NewChatStep::GroupInfo
+            crate::state::NewChatStep::GroupParticipants | crate::state::NewChatStep::GroupInfo
         ) {
-            super::group_create::apply_panel_actions(
-                self, step, back, group_next, group_create,
-            );
+            super::group_create::apply_panel_actions(self, step, back, group_next, group_create);
             back = false;
         }
         new_chat::apply_new_chat_outcomes(

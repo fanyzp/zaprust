@@ -335,8 +335,7 @@ impl App {
                             0.55
                         } else {
                             let step = hash.bytes().map(u32::from).sum::<u32>() % 10;
-                            0.25 + 0.60
-                                * crate::motion::glimmer_factor(now, -0.1 * f64::from(step))
+                            0.25 + 0.60 * crate::motion::glimmer_factor(now, -0.1 * f64::from(step))
                         };
                         let base = rgb(t.bg_panel_alt);
                         ui.painter().rect_filled(

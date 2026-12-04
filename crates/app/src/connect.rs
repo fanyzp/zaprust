@@ -1,5 +1,6 @@
-//! Connect flow (layout "C, centered minimal")
-//! and the account switcher (layout "B, command modal").
+//! Connect flow, in the WA Web link page's shell (the shell's
+//! painters live in `connect_shell`), and the account
+//! switcher (layout "B, command modal").
 //! The QR area is gated by
 //! [`crate::live::ConnectQr`]: only a current server-issued
 //! payload is ever painted as a code; every other state (demo,
@@ -14,133 +15,105 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Stroke, Vec2,
 };
 
-/// Connect layout constants (layout C, centered minimal): the screen is one centered column, and its widths come from this
-/// table, not from per-call literals, so the card, the stepper, the status slot, and the pairing fields can never drift out
-/// of alignment with each other. The centered column's width; the card, stepper, and status
-/// slot all span exactly it.
-pub(crate) const COL_W: f32 = 360.0;
-/// The wide card's width at desktop widths: instructions on the
-/// left, the QR or pairing code on the right, in one card.
-pub(crate) const WIDE_W: f32 = 720.0;
-/// The instruction pane's width inside the wide card; the code
-/// pane takes what remains after the card margins and the gap.
-const WIDE_STEPS_W: f32 = 296.0;
-/// The screen's one outer margin: the same 16 step as the list inset token (design standard, section 7). The header
-/// row, the card column, and the footer all respect it, so nothing sits in the raw window corners.
+/// The connect screen's content column in the WA Web shell
+/// is the card itself (see `connect_shell`), and the banner
+/// column (`crash_ui`) tracks that column, so both widths
+/// below name the card's capped width: the wide value is
+/// the cap, and the narrow value is the same cap, which the
+/// caller window-caps. Kept under their existing names so
+/// the banner code's one geometry source stays this file.
+pub(crate) const COL_W: f32 = crate::connect_shell::CARD_MAX;
+/// See `COL_W`.
+pub(crate) const WIDE_W: f32 = crate::connect_shell::CARD_MAX;
+/// The margin the banner column's wide test leaves around
+/// the card; the card itself is window-capped by
+/// `connect_shell::card_width`.
 const PAGE_MARGIN: f32 = 16.0;
 
-/// Whether a window of this width gets the wide two-part connect card. Below it the screen keeps the single centered
-/// column, which is the only arrangement a portrait or narrow window can hold without crushing either part. The threshold
-/// is the card's own width plus the page margin on both sides: below it the wide card would overhang the window and squeeze
-/// the QR slot under its spec size.
+/// Whether the window is wide enough for the card to sit
+/// at its full capped width.
 pub(crate) fn connect_wide(width: f32) -> bool {
     width >= WIDE_W + 2.0 * PAGE_MARGIN
 }
 /// The QR slot's edge: a square that holds the plate, its 10pt
 /// margin, the quiet zone, and the code (see `qr_layout`).
-pub(crate) const QR_SLOT: f32 = 248.0;
+pub(crate) const QR_SLOT: f32 = 264.0;
 /// The pairing form's width: the country selector, the number
-/// field, and the primary button all span exactly it.
-pub(crate) const FIELD_W: f32 = 258.0;
+/// field, and the picker all span exactly it (the shell's
+/// form width, one source for both modules).
+pub(crate) const FIELD_W: f32 = crate::connect_shell::FORM_W;
 
 impl App {
-    /// Full-window connect screen (layout "C, centered minimal"): a slim topbar carrying a real Cancel
-    /// button (no brand row; the window chrome carries the brand), then the link flow. At
-    /// desktop widths the flow is one wide card, instructions on the left and the QR (or pairing entry) on the right; at
-    /// narrower widths it is ONE centered column: the glass card, a horizontal 3-step stepper that doubles as the reserved
-    /// state slot, the status line, and the pairing-mode switch as a real secondary button. Every link state renders in
-    /// the same arrangement, so the layout never shifts while pairing progresses.
+    /// Full-window connect screen: the WA Web link page's
+    /// shell (see `connect_shell`): the brand row over the
+    /// cream wash, one white card holding the link flow, the
+    /// footer lines under the card. The shell is light in both
+    /// app themes (WA Web serves this page light), so the
+    /// frame's visuals are set to the native light set here;
+    /// the shell reapplies the app visuals next frame.
+    ///
+    /// The screen is a gate, not a place with an exit: while
+    /// no session is linked there is no cancel, skip or back
+    /// on it (the screen-switching chords are gated in
+    /// `shortcuts.rs` as well), because native has no way into
+    /// the chats before connecting. The one top-right action,
+    /// Back, exists only while a linked session views its
+    /// connection state here through the account menu's
+    /// Connection row; leaving a status view is not a pairing
+    /// bypass. Demo and QA reach their seeded states through
+    /// the CLI entry points (`--demo`, `--live
+    /// --fake-backend`), never through this screen.
     pub(crate) fn draw_connect(&mut self, root: &mut egui::Ui) {
-        let t = self.tokens();
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
-            root,
-            |ui| {
+        let t = Tokens::native_light();
+        crate::theme::apply_visuals(root.ctx(), t);
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(rgb(crate::connect_shell::WASH)))
+            .show(root, |ui| {
                 let area = ui.max_rect();
-                let painter = ui.painter().clone();
-                let bar = egui::Rect::from_min_size(area.min, Vec2::new(area.width(), 46.0));
-                // No divider under the bar: the bar and the body
-                // share the app ground, and a flat surface is
-                // separated by geometry and spacing, not a line
-                // (design standard, hairline discipline).
-                // No brand row in the bar either: the window
-                // chrome above this screen already carries the
-                // app icon and name, and a screen does not repeat
-                // the brand the chrome shows (design standard,
-                // brand discipline). The brand mark's in-app home
-                // is the About page.
-                // Cancel is the house button, not bare text, so
-                // the way out of the flow reads as an action with
-                // the same affordance as every other button.
+                let bar = egui::Rect::from_min_size(area.min, Vec2::new(area.width(), 64.0));
                 let mut bar_ui = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(bar)
-                        .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
                 );
-                bar_ui.add_space(PAGE_MARGIN);
-                if crate::widgets::button(
-                    &mut bar_ui,
-                    t,
-                    &crate::i18n::t("connect.cancel"),
-                    crate::widgets::Btn::Secondary,
-                )
-                .clicked()
-                {
-                    self.shell.screen = Screen::Chats;
+                bar_ui.add_space(28.0);
+                crate::connect_shell::brand_row(&mut bar_ui);
+                if self.stepper_complete() {
+                    let mut back_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(bar)
+                            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+                    );
+                    back_ui.add_space(28.0);
+                    if crate::widgets::button(
+                        &mut back_ui,
+                        t,
+                        &crate::i18n::t("common.back"),
+                        crate::widgets::Btn::Secondary,
+                    )
+                    .clicked()
+                    {
+                        self.shell.screen = Screen::Chats;
+                    }
                 }
-                let footer = egui::Rect::from_min_size(
-                    Pos2::new(area.left(), area.bottom() - 38.0),
-                    Vec2::new(area.width(), 38.0),
-                );
-                // No line above the footer either, for the
-                // same reason: the strip's geometry and the
-                // faint disclaimer text delimit it. The
-                // disclaimer centers on the screen's axis,
-                // because the whole screen is one centered
-                // column and a line parked in a corner would
-                // sit off that axis.
-                // The disclaimer wraps inside the page margins:
-                // a longer translation on a narrow window takes
-                // a second line (the strip holds two) instead of
-                // running off the screen edges. The laid-out block
-                // centers on the screen's axis, like the single
-                // line did.
-                let disclaimer = crate::i18n::t("connect.disclaimer");
-                let galley = painter.layout(
-                    disclaimer,
-                    FontId::proportional(12.0),
-                    rgb(t.text_faint),
-                    footer.width() - PAGE_MARGIN * 2.0,
-                );
-                painter.galley(
-                    Pos2::new(
-                        footer.center().x - galley.size().x / 2.0,
-                        footer.center().y - galley.size().y / 2.0,
-                    ),
-                    galley,
-                    rgb(t.text_faint),
-                );
-                // The centered column. Its height is estimated
-                // per mode only to center it vertically in the
-                // body; the content itself flows.
+                // The column's height is estimated per mode
+                // only to place it on the page; the content
+                // itself flows, inside a scroll area so the
+                // minimum window still reaches every control.
                 let body = egui::Rect::from_min_max(
                     Pos2::new(area.left(), bar.bottom()),
-                    Pos2::new(area.right(), footer.top()),
+                    Pos2::new(area.right(), area.bottom()),
                 );
-                let wide = connect_wide(area.width());
-                let content_h = if wide {
-                    360.0
-                } else {
-                    match self.session.pair_mode {
-                        PairMode::Qr => 560.0,
-                        PairMode::Code => 540.0,
-                    }
-                } + if self.shell.crash_report.is_some() { 128.0 } else { 0.0 }
-                    + if self.session.live_start_error.is_some() { 96.0 } else { 0.0 };
-                let top_pad = ((body.height() - content_h) * 0.5).clamp(0.0, 200.0);
-                let col_w = if wide { WIDE_W } else { COL_W.min(area.width()) };
+                let card_w = crate::connect_shell::card_width(area.width());
+                let content_h = match self.session.pair_mode {
+                    PairMode::Qr if crate::connect_shell::two_column(card_w) => 580.0,
+                    PairMode::Qr => 920.0,
+                    PairMode::Code => 640.0,
+                } + if self.shell.crash_report.is_some() { 128.0 } else { 0.0 };
+                let top_pad = ((body.height() - content_h) * 0.30).clamp(0.0, 140.0);
                 let col_rect = egui::Rect::from_min_size(
-                    Pos2::new(area.center().x - col_w / 2.0, body.top() + top_pad),
-                    Vec2::new(col_w, body.height() - top_pad),
+                    Pos2::new(area.center().x - card_w / 2.0, body.top() + top_pad),
+                    Vec2::new(card_w, body.height() - top_pad),
                 );
                 let mut col = ui.new_child(
                     egui::UiBuilder::new()
@@ -150,23 +123,17 @@ impl App {
                 egui::ScrollArea::vertical()
                     .max_height(col_rect.height())
                     .auto_shrink([false, false])
-                    .show(&mut col, |ui| {
-                        self.connect_column(ui, t, col_w, wide);
-                    });
-            },
-        );
+                    .show(&mut col, |ui| self.connect_body(ui, t, card_w));
+            });
     }
 
-    /// The connect screen's centered column: the crash
-    /// banner, the glass card, the stepper and status line,
-    /// and the pairing-mode switch. Drawn inside the
-    /// screen's scroll area: at the minimum
-    /// window the column is taller than the body, and every
-    /// control in it must stay reachable.
-    fn connect_column(&mut self, col: &mut egui::Ui, t: Tokens, col_w: f32, wide: bool) {
-        // No brand mark in the column: the top bar
-        // already carries it, and one brand per screen is
-        // enough (a second one here only duplicated it).
+    /// The connect screen's centred column under the brand
+    /// row: the crash banner when one is parked, the white
+    /// card, and the footer lines. Drawn inside the screen's
+    /// scroll area: at the minimum window the column is taller
+    /// than the body, and every control in it must stay
+    /// reachable.
+    fn connect_body(&mut self, col: &mut egui::Ui, t: Tokens, card_w: f32) {
         // The crash banner renders IN FLOW at the top of
         // the column on this screen: as a fixed overlay it
         // painted over the connect header and collided
@@ -175,82 +142,152 @@ impl App {
         // overlay; the banner content is shared
         // (crash_ui::draw_crash_banner).
         if self.shell.crash_report.is_some() {
-            self.draw_crash_banner(&mut *col, col_w);
+            self.draw_crash_banner(&mut *col, card_w);
             col.add_space(SP_4);
         }
-        // The steps both arrangements show, named by the
-        // pairing path the user is on.
-        let steps: &[String] = &match self.session.pair_mode {
-            PairMode::Qr => vec![
-                crate::i18n::t("connect.step_open_whatsapp"),
-                crate::i18n::t("connect.step_linked_devices"),
-                crate::i18n::t("connect.step_scan_code"),
-            ],
-            PairMode::Code => vec![
-                crate::i18n::t("connect.step_open_whatsapp"),
-                crate::i18n::t("connect.step_linked_devices"),
-                crate::i18n::t("connect.step_enter_code"),
-            ],
-        };
-        let complete = self.stepper_complete();
-        // The glass card: the one elevated surface on
-        // this screen, holding the QR or the pairing
-        // entry, so the code is what the eye lands on.
-        // Wide, it also holds the instructions on its
-        // left; narrow, they sit under it as the stepper
-        // and status line.
-        let card = crate::theme::glass_text_frame(t, crate::theme::RADIUS_PANEL)
-            .inner_margin(Margin::symmetric(20, 18))
+        // The one card: white, the native radius, a soft
+        // shadow on the wash. It holds the whole link flow;
+        // nothing else on the page is a surface.
+        let card = egui::Frame::new()
+            .fill(rgb(crate::connect_shell::CARD))
+            .corner_radius(egui::CornerRadius::same(crate::connect_shell::CARD_RADIUS))
+            .shadow(egui::Shadow {
+                offset: [0, 2],
+                blur: 16,
+                spread: 0,
+                color: Color32::from_rgba_unmultiplied(17, 27, 33, 20),
+            })
+            .inner_margin(Margin::symmetric(
+                crate::connect_shell::CARD_PAD_X as i8,
+                crate::connect_shell::CARD_PAD_Y as i8,
+            ))
             .show(&mut *col, |ui| {
-                ui.set_width(col_w - 40.0);
-                if wide {
-                    ui.horizontal_top(|ui| {
-                        ui.vertical(|ui| {
-                            ui.set_width(WIDE_STEPS_W);
-                            ui.label(
-                                RichText::new(crate::i18n::t("connect.title"))
-                                    .font(crate::theme::semibold(15.0)),
-                            );
-                            ui.add_space(SP_3_5);
-                            steps_column(ui, t, steps, complete);
-                            ui.add_space(SP_3_5);
-                            self.connect_status_line(ui, t, WIDE_STEPS_W);
+                ui.set_width(card_w - 2.0 * crate::connect_shell::CARD_PAD_X);
+                match self.session.pair_mode {
+                    PairMode::Qr => self.connect_qr_card(ui, t, card_w),
+                    PairMode::Code => {
+                        ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                            self.connect_card_main(ui, t);
                         });
-                        ui.add_space(SP_6);
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(col_w - 40.0 - WIDE_STEPS_W - 24.0, 300.0),
-                            egui::Layout::top_down(egui::Align::Center),
-                            |ui| self.connect_card_main(ui, t),
-                        );
-                    });
-                } else {
-                    ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                        self.connect_card_main(ui, t)
-                    });
+                        ui.add_space(SP_3_5);
+                        self.connect_status_line(ui, t, FIELD_W);
+                    }
                 }
             });
-        // The country picker takes its width from this
-        // card, so it remembers the rect for next frame.
+        // The country picker anchors to the selector, and
+        // the card rect is its fallback anchor, so it is
+        // remembered each frame.
         self.session.connect_card_rect = Some(card.response.rect);
-        col.add_space(SP_4_5);
-        if !wide {
-            // The stepper doubles as the state slot: the
-            // status line under it names the current
-            // state, all in reserved space.
-            steps_stepper(&mut *col, t, steps, complete);
-            col.add_space(SP_2);
-            self.connect_status_line(&mut *col, t, col_w);
-            col.add_space(SP_3_5);
+        col.add_space(SP_6);
+        crate::connect_shell::footer(&mut *col);
+    }
+
+    /// The card's QR layout, the native page's own: heading,
+    /// step list and status line on the left, the code (or
+    /// its state panel) on the right, the help link under the
+    /// steps, and the mode switch at the card's bottom right.
+    /// A card too narrow for two columns stacks the same
+    /// parts in one column. Two states own the whole card
+    /// instead: the passkey gate (it replaces the flow until
+    /// it resolves) and a failed live start (its panel sizes
+    /// by its wrapped reason).
+    fn connect_qr_card(&mut self, ui: &mut egui::Ui, t: Tokens, card_w: f32) {
+        if self.session.live.as_ref().and_then(|s| s.passkey.clone()).is_some() {
+            ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                self.connect_card_main(ui, t);
+            });
+            return;
         }
-        // The other pairing path, as a real secondary
-        // button under the status line.
-        let (label, target) = match self.session.pair_mode {
-            PairMode::Qr => (crate::i18n::t("connect.link_with_number"), PairMode::Code),
-            PairMode::Code => (crate::i18n::t("connect.link_with_qr"), PairMode::Qr),
-        };
-        if crate::widgets::button(&mut *col, t, &label, crate::widgets::Btn::Secondary).clicked() {
-            self.session.pair_mode = target;
+        if matches!(self.connect_qr(), crate::live::ConnectQr::StartFailed(_)) {
+            ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                self.connect_card_main(ui, t);
+            });
+        } else {
+            let steps = [
+                crate::i18n::t("connect.step_scan_camera"),
+                crate::i18n::t("connect.step_tap_link"),
+                crate::i18n::t("connect.step_scan_again"),
+            ];
+            let complete = self.stepper_complete();
+            let title = RichText::new(crate::i18n::t("connect.title"))
+                .font(FontId::proportional(30.0))
+                .color(rgb(crate::connect_shell::INK));
+            if crate::connect_shell::two_column(card_w) {
+                let left_w = card_w - 2.0 * crate::connect_shell::CARD_PAD_X - QR_SLOT - 48.0;
+                let inner_w = card_w - 2.0 * crate::connect_shell::CARD_PAD_X;
+                let (row_rect, _) =
+                    ui.allocate_exact_size(Vec2::new(inner_w, 304.0), Sense::hover());
+                let left_rect = egui::Rect::from_min_size(row_rect.min, Vec2::new(left_w, 304.0));
+                let mut left = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(left_rect)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                left.label(title);
+                left.add_space(26.0);
+                crate::connect_shell::steps(&mut left, &steps, complete);
+                left.add_space(16.0);
+                self.connect_status_line(&mut left, t, left_w);
+                left.add_space(12.0);
+                self.connect_help_link(&mut left);
+                let qr_rect = egui::Rect::from_min_size(
+                    Pos2::new(row_rect.left() + left_w + 48.0, row_rect.top()),
+                    Vec2::new(QR_SLOT, QR_SLOT + 34.0),
+                );
+                let mut qr_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(qr_rect)
+                        .layout(egui::Layout::top_down(egui::Align::Center)),
+                );
+                self.connect_card_main(&mut qr_ui, t);
+            } else {
+                ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                    ui.label(title);
+                });
+                ui.add_space(22.0);
+                crate::connect_shell::steps(ui, &steps, complete);
+                ui.add_space(14.0);
+                let inner_w = ui.available_width();
+                self.connect_status_line(ui, t, inner_w);
+                ui.add_space(16.0);
+                ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                    self.connect_card_main(ui, t);
+                });
+                ui.add_space(14.0);
+                self.connect_help_link(ui);
+            }
+        }
+        ui.add_space(24.0);
+        // The switch row gets an explicit height: a
+        // right-to-left layout child would otherwise claim
+        // the frame's remaining height and centre the link
+        // in it, ballooning the card.
+        let inner_w = card_w - 2.0 * crate::connect_shell::CARD_PAD_X;
+        let (row_rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 23.0), Sense::hover());
+        let mut row = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(row_rect)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        if crate::connect_shell::link(
+            &mut row,
+            &crate::i18n::t("connect.link_with_number"),
+            Some(Icon::ChevronRight),
+        )
+        .clicked()
+        {
+            self.session.pair_mode = PairMode::Code;
             self.session.country_picker_open = false;
+        }
+    }
+
+    /// The native page's help link under the steps. It opens
+    /// WhatsApp's help centre in the browser, the same
+    /// destination the privacy settings' help row opens.
+    fn connect_help_link(&mut self, ui: &mut egui::Ui) {
+        let label = format!("{} \u{2197}", crate::i18n::t("connect.need_help"));
+        if crate::connect_shell::link(ui, &label, None).clicked() {
+            let _ = open::that("https://faq.whatsapp.com");
         }
     }
 
@@ -320,12 +357,12 @@ impl App {
         }
     }
 
-    /// The status line under the stepper: a fixed-height slot,
-    /// so waiting, confirming, linked and error states swap in
-    /// place without moving anything around them. The slot is
+    /// The status line: a fixed-height slot, so waiting,
+    /// confirming, linked and error states swap in place
+    /// without moving anything around them. The slot is
     /// fixed-width for the same reason, and its labels
     /// truncate to the slot instead of overflowing it: a long
-    /// line once ran past the wide card's steps pane and slid
+    /// line once ran past the card's steps pane and slid
     /// under the QR plate.
     fn connect_status_line(&mut self, ui: &mut egui::Ui, t: Tokens, width: f32) {
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::hover());
@@ -569,19 +606,16 @@ impl App {
     fn connect_code_panel(&mut self, ui: &mut egui::Ui, t: Tokens) {
         // A failed live start owns the whole card: the demo code
         // path below must never present itself as the real flow
-        // to a user whose live start just failed.
+        // to a user whose live start just failed. A logged-out
+        // device owns the card the same way: there is no
+        // session to pair against until a fresh link starts.
+        // Either way the mode switch below still renders, as
+        // it did when it sat under the old card.
         if let Some(message) = self.session.live_start_error.clone() {
             self.connect_start_failed_panel(ui, t, &message);
-            return;
-        }
-        // A logged-out device owns the card the same way: there
-        // is no session to pair against until a fresh link starts.
-        if self.session.logged_out && self.session.live.is_none() {
+        } else if self.session.logged_out && self.session.live.is_none() {
             self.connect_logged_out_panel(ui, t);
-            return;
-        }
-        ui.add_space(SP_1_5);
-        if self.session.pair_code_shown {
+        } else if self.session.pair_code_shown {
             ui.label(
                 RichText::new(crate::i18n::t("connect.enter_code_on_phone")).size(15.0).strong(),
             );
@@ -621,49 +655,45 @@ impl App {
                 ui.label(RichText::new(caption).size(10.0).color(rgb(t.text_faint)));
             }
         } else {
+            // The native page's form header: the heading and
+            // its one instruction line, centred over the form.
             ui.label(
-                RichText::new(crate::i18n::t("connect.enter_phone_number")).size(15.0).strong(),
+                RichText::new(crate::i18n::t("connect.enter_phone_number"))
+                    .font(FontId::proportional(27.0))
+                    .color(rgb(crate::connect_shell::INK)),
             );
-            ui.add_space(SP_2_5);
+            ui.add_space(SP_2);
+            ui.label(
+                RichText::new(crate::i18n::t("connect.phone_subtitle"))
+                    .size(14.5)
+                    .color(rgb(crate::connect_shell::INK_SECONDARY)),
+            );
+            ui.add_space(SP_4_5);
             let country = crate::countries::by_iso(&self.session.pair_country_iso)
                 .unwrap_or_else(|| crate::countries::default_country());
-            // The country selector: the selected country's flag,
-            // name, and dial code over a chevron. Opens the
-            // searchable country picker.
-            if self.country_selector(ui, t, country) {
+            // The country selector: the selected country's flag
+            // and name over a chevron, in the native pill.
+            // Opens the searchable country picker.
+            if self.country_selector(ui, country) {
                 self.session.country_picker_open = !self.session.country_picker_open;
                 if self.session.country_picker_open {
                     self.session.country_search.clear();
                 }
             }
-            ui.add_space(SP_2);
+            ui.add_space(SP_2_5);
             // The number field: the selected dial code as a fixed
             // prefix slot inside the field, the national number
             // after it. Every edit recomposes `pair_phone`, the
             // full international number the request consumes.
-            let changed = self.phone_number_field(ui, t, country);
+            let changed = self.phone_number_field(ui, country);
             if changed {
                 self.session.pair_phone =
                     crate::countries::compose_number(country.dial, &self.session.pair_national);
             }
-            ui.add_space(SP_3);
-            // The shared primary button, stretched across the
-            // form width (the same width as the fields above) by
-            // a cross-justified layout.
-            let bresp = ui
-                .allocate_ui_with_layout(
-                    Vec2::new(FIELD_W, 32.0),
-                    egui::Layout::top_down(egui::Align::Min).with_cross_justify(true),
-                    |ui| {
-                        crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("connect.get_pairing_code"),
-                            crate::widgets::Btn::Primary,
-                        )
-                    },
-                )
-                .inner;
+            ui.add_space(SP_4);
+            // The native page's green pill, sized to its label.
+            let bresp =
+                crate::connect_shell::primary_button(ui, &crate::i18n::t("connect.get_pairing_code"));
             if bresp.clicked() {
                 if self.session.pair_national.chars().any(|c| c.is_ascii_digit()) {
                     // The shown latch arms only for a code
@@ -684,99 +714,121 @@ impl App {
                 }
             }
         }
-        self.draw_country_picker(ui.ctx());
+        // The way back to the QR path: the native page's
+        // underlined switch link, centred under the form (and
+        // under the code tiles once a code is shown).
+        ui.add_space(SP_4_5);
+        ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+            if crate::connect_shell::link(
+                ui,
+                &crate::i18n::t("connect.link_with_qr"),
+                Some(Icon::ChevronRight),
+            )
+            .clicked()
+            {
+                self.session.pair_mode = PairMode::Qr;
+                self.session.country_picker_open = false;
+            }
+        });
+        self.draw_country_picker(ui.ctx(), t);
     }
 
-    /// The country selector row over the number field: flag,
-    /// country name, dial code, chevron, at the form width and
-    /// the shared field height. Returns whether it was clicked.
+    /// The country selector over the number field: the
+    /// native page's pill (flag and country name over a
+    /// chevron; the dial code lives in the number field,
+    /// not here). Returns whether it was clicked.
     fn country_selector(
         &mut self,
         ui: &mut egui::Ui,
-        t: Tokens,
         country: &'static crate::countries::Country,
     ) -> bool {
-        let (rect, resp) = ui.allocate_exact_size(Vec2::new(FIELD_W, 40.0), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(FIELD_W, 52.0), Sense::click());
         // The picker anchors to this rect (see
         // draw_country_picker), so it is remembered each frame.
         self.session.country_anchor = Some(rect);
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         let painter = ui.painter();
-        painter.rect_filled(rect, CornerRadius::same(8), crate::widgets::field_fill(t));
-        if resp.hovered() {
-            painter.rect_stroke(
-                rect,
-                CornerRadius::same(8),
-                Stroke::new(1.0_f32, rgb(t.border)),
-                egui::StrokeKind::Inside,
-            );
-        }
+        painter.rect_filled(rect, CornerRadius::same(26), rgb(crate::connect_shell::CARD));
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(26),
+            Stroke::new(
+                1.0_f32,
+                rgb(if resp.hovered() {
+                    crate::connect_shell::INK_FAINT
+                } else {
+                    crate::connect_shell::HAIRLINE
+                }),
+            ),
+            egui::StrokeKind::Inside,
+        );
         painter.text(
-            Pos2::new(rect.left() + 10.0, rect.center().y),
+            Pos2::new(rect.left() + 18.0, rect.center().y),
             Align2::LEFT_CENTER,
             crate::countries::flag_emoji(country.iso),
-            FontId::proportional(19.0),
-            rgb(t.text_primary),
+            FontId::proportional(20.0),
+            rgb(crate::connect_shell::INK),
         );
-        // The name truncates before the dial code, the
-        // picker's own rule: at the fixed field width the
-        // longest names otherwise paint across the dial,
-        // the chevron, and the field's edge.
-        let dial_text = format!("+{}", country.dial);
-        let dial_w = painter
-            .layout_no_wrap(dial_text.clone(), FontId::proportional(12.0), rgb(t.text_secondary))
-            .size()
-            .x;
-        let name_max_w = (rect.right() - 34.0 - dial_w - 8.0 - (rect.left() + 46.0)).max(0.0);
+        // The name truncates before the chevron: at the
+        // fixed form width the longest names otherwise paint
+        // across it and the pill's edge.
+        let name_max_w = (rect.right() - 48.0 - (rect.left() + 54.0)).max(0.0);
         let name_galley =
-            country_name_galley(painter, country.name, name_max_w, rgb(t.text_primary));
+            country_name_galley(painter, country.name, name_max_w, rgb(crate::connect_shell::INK));
         painter.galley(
-            Pos2::new(rect.left() + 46.0, rect.center().y - name_galley.size().y / 2.0),
+            Pos2::new(rect.left() + 54.0, rect.center().y - name_galley.size().y / 2.0),
             name_galley,
-            rgb(t.text_primary),
-        );
-        painter.text(
-            Pos2::new(rect.right() - 34.0, rect.center().y),
-            Align2::RIGHT_CENTER,
-            dial_text,
-            FontId::proportional(12.0),
-            rgb(t.text_secondary),
+            rgb(crate::connect_shell::INK),
         );
         draw_icon(
             painter,
             Icon::ChevronDown,
-            Pos2::new(rect.right() - 18.0, rect.center().y),
+            Pos2::new(rect.right() - 24.0, rect.center().y),
             crate::icons::SIZE_MENU,
-            rgb(t.text_secondary),
-            rgb(t.bg_panel_alt),
+            rgb(crate::connect_shell::INK_SECONDARY),
+            rgb(crate::connect_shell::CARD),
         );
         resp.clicked()
     }
 
-    /// The number field under the selector: a fixed prefix slot
-    /// showing the selected dial code, then the national number
-    /// editor. Painted on an exact rect (like the stepper and
-    /// the code tiles) so the field is the form width at every
-    /// window size and for every dial code length. Returns
-    /// whether the national number changed.
+    /// The number field under the selector: the native
+    /// page's pill with the selected dial code as a fixed
+    /// prefix slot inside it, the national number editor
+    /// after it. Painted on an exact rect (like the code
+    /// tiles) so the field is the form width at every window
+    /// size; the editor starts after the prefix's measured
+    /// width, so every dial code length leaves it room.
+    /// Returns whether the national number changed.
     fn phone_number_field(
         &mut self,
         ui: &mut egui::Ui,
-        t: Tokens,
         country: &'static crate::countries::Country,
     ) -> bool {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(FIELD_W, 40.0), Sense::hover());
-        ui.painter().rect_filled(rect, CornerRadius::same(8), crate::widgets::field_fill(t));
-        ui.painter().text(
-            Pos2::new(rect.left() + 10.0, rect.center().y),
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(FIELD_W, 52.0), Sense::hover());
+        let painter = ui.painter();
+        painter.rect_filled(rect, CornerRadius::same(26), rgb(crate::connect_shell::CARD));
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(26),
+            Stroke::new(1.0_f32, rgb(crate::connect_shell::HAIRLINE)),
+            egui::StrokeKind::Inside,
+        );
+        let prefix = format!("+{}", country.dial);
+        let prefix_font = FontId::proportional(15.5);
+        let prefix_w = painter
+            .layout_no_wrap(prefix.clone(), prefix_font.clone(), rgb(crate::connect_shell::INK))
+            .size()
+            .x;
+        painter.text(
+            Pos2::new(rect.left() + 18.0, rect.center().y),
             Align2::LEFT_CENTER,
-            format!("+{}", country.dial),
-            FontId::proportional(15.0),
-            rgb(t.text_secondary),
+            prefix,
+            prefix_font,
+            rgb(crate::connect_shell::INK_SECONDARY),
         );
         let edit_rect = egui::Rect::from_min_max(
-            Pos2::new(rect.left() + 56.0, rect.top()),
-            Pos2::new(rect.right() - 6.0, rect.bottom()),
+            Pos2::new(rect.left() + 30.0 + prefix_w, rect.top()),
+            Pos2::new(rect.right() - 12.0, rect.bottom()),
         );
         let mut slot = ui.new_child(
             egui::UiBuilder::new()
@@ -786,14 +838,16 @@ impl App {
         let resp = slot.add(
             egui::TextEdit::singleline(&mut self.session.pair_national)
                 .frame(egui::Frame::NONE)
+                .font(FontId::proportional(15.5))
+                .text_color(rgb(crate::connect_shell::INK))
                 .hint_text("812 3456 7890")
                 .desired_width(edit_rect.width()),
         );
         if resp.has_focus() {
             ui.painter().rect_stroke(
                 rect,
-                CornerRadius::same(8),
-                Stroke::new(1.5_f32, rgb(t.accent)),
+                CornerRadius::same(26),
+                Stroke::new(1.5_f32, rgb(crate::connect_shell::BUTTON_GREEN)),
                 egui::StrokeKind::Inside,
             );
         }
@@ -803,12 +857,12 @@ impl App {
     /// The country picker popup: a search field over the full
     /// country list (flag, name, dial code per row), anchored to
     /// the country selector: it drops from the selector's bottom
-    /// edge at the connect card's width, so it opens where the
-    /// control that summoned it sits instead of floating over
-    /// the card header. Closes on a selection, on Escape, or on
-    /// a click outside it (a click that opened it this frame
-    /// does not count).
-    fn draw_country_picker(&mut self, ctx: &egui::Context) {
+    /// edge at the form's width, aligned with the selector, so
+    /// it opens where the control that summoned it sits instead
+    /// of floating over the card header. Closes on a selection,
+    /// on Escape, or on a click outside it (a click that opened
+    /// it this frame does not count).
+    fn draw_country_picker(&mut self, ctx: &egui::Context, t: Tokens) {
         // Whether the picker was already open when this frame
         // began: the click that opens it lands outside the
         // popup by construction and must not close it again in
@@ -836,7 +890,6 @@ impl App {
             return;
         };
         let exiting = !self.session.country_picker_open;
-        let t = self.tokens();
         let area = ctx.content_rect();
         let rect =
             country_picker_rect(area, self.session.connect_card_rect, self.session.country_anchor);
@@ -1269,133 +1322,6 @@ impl App {
     }
 }
 
-/// What one step's disc shows: its number, or a check once the
-/// flow has actually passed it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum StepMark {
-    Number,
-    Check,
-}
-
-/// The marks for the connect steps. The steps are actions on
-/// the user's phone, which this screen cannot observe one by
-/// one, so while pairing is in progress every step is numbered
-/// and none is checked: a check would claim progress the flow
-/// has not seen. Only a linked session, which proves the whole
-/// sequence happened, turns all three into checks.
-fn step_marks(complete: bool) -> [StepMark; 3] {
-    if complete {
-        [StepMark::Check; 3]
-    } else {
-        [StepMark::Number; 3]
-    }
-}
-
-/// Paints one step disc: a check on the accent when the step is
-/// done, its number on a quiet disc while it is not.
-fn paint_step_disc(painter: &egui::Painter, t: Tokens, center: Pos2, index: usize, mark: StepMark) {
-    match mark {
-        StepMark::Check => {
-            painter.circle_filled(center, 10.5, rgb(t.accent));
-            draw_icon(
-                painter,
-                Icon::Check,
-                center,
-                crate::icons::SIZE_BADGE,
-                rgb(t.bg_app),
-                rgb(t.accent),
-            );
-        }
-        StepMark::Number => {
-            painter.circle_filled(center, 10.5, rgb(t.bg_panel_alt));
-            painter.circle_stroke(center, 10.5, Stroke::new(1.0_f32, rgb(t.border)));
-            painter.text(
-                center,
-                Align2::CENTER_CENTER,
-                format!("{}", index + 1),
-                FontId::proportional(12.0),
-                rgb(t.text_secondary),
-            );
-        }
-    }
-}
-
-/// Horizontal stepper for the centered connect layout: one
-/// cell per step (disc over a short label), hairline connectors
-/// at disc height.
-fn steps_stepper(ui: &mut egui::Ui, t: Tokens, items: &[String], complete: bool) {
-    let marks = step_marks(complete);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::hover());
-    let painter = ui.painter();
-    let cell_w = rect.width() / items.len() as f32;
-    let cy = rect.top() + 11.0;
-    for (i, _) in items.iter().enumerate() {
-        if i > 0 {
-            let from = Pos2::new(rect.left() + cell_w * (i as f32 - 0.5) + 14.0, cy);
-            let to = Pos2::new(rect.left() + cell_w * (i as f32 + 0.5) - 14.0, cy);
-            // A connector inside one flat surface takes the
-            // softened form; only a completed sequence earns the
-            // full accent.
-            let bc = rgb(t.border);
-            let col = if complete {
-                rgb(t.accent)
-            } else {
-                Color32::from_rgba_unmultiplied(bc.r(), bc.g(), bc.b(), 100)
-            };
-            painter.line_segment([from, to], Stroke::new(1.0_f32, col));
-        }
-    }
-    for (i, text) in items.iter().enumerate() {
-        let center = Pos2::new(rect.left() + cell_w * (i as f32 + 0.5), cy);
-        paint_step_disc(painter, t, center, i, marks[i]);
-        painter.text(
-            Pos2::new(center.x, rect.top() + 36.0),
-            Align2::CENTER_CENTER,
-            text.as_str(),
-            FontId::proportional(10.0),
-            rgb(t.text_secondary),
-        );
-    }
-}
-
-/// Vertical step list for the wide card's instruction pane: the
-/// same discs and marks as the horizontal stepper, one row per
-/// step, hairline connectors at disc height between rows.
-fn steps_column(ui: &mut egui::Ui, t: Tokens, items: &[String], complete: bool) {
-    let marks = step_marks(complete);
-    let row_h = 34.0;
-    let (rect, _) =
-        ui.allocate_exact_size(Vec2::new(WIDE_STEPS_W, row_h * items.len() as f32), Sense::hover());
-    let painter = ui.painter();
-    let cx = rect.left() + 11.0;
-    for (i, _) in items.iter().enumerate() {
-        if i > 0 {
-            let from = Pos2::new(cx, rect.top() + row_h * (i as f32 - 0.5) + 14.0);
-            let to = Pos2::new(cx, rect.top() + row_h * (i as f32 + 0.5) - 14.0);
-            // Same softened connector as the horizontal stepper:
-            // one flat surface, so no full-contrast line.
-            let bc = rgb(t.border);
-            let col = if complete {
-                rgb(t.accent)
-            } else {
-                Color32::from_rgba_unmultiplied(bc.r(), bc.g(), bc.b(), 100)
-            };
-            painter.line_segment([from, to], Stroke::new(1.0_f32, col));
-        }
-    }
-    for (i, text) in items.iter().enumerate() {
-        let center = Pos2::new(cx, rect.top() + row_h * (i as f32 + 0.5));
-        paint_step_disc(painter, t, center, i, marks[i]);
-        painter.text(
-            Pos2::new(rect.left() + 30.0, center.y),
-            Align2::LEFT_CENTER,
-            text.as_str(),
-            FontId::proportional(12.0),
-            rgb(t.text_secondary),
-        );
-    }
-}
-
 /// The locale key for the connect screen's waiting line, when
 /// the flow is in a waiting state: one human sentence that
 /// guides the user while the code they need is being prepared.
@@ -1486,13 +1412,14 @@ pub(crate) fn pair_code_tiles(code: Option<&str>) -> [Option<char>; 8] {
     tiles
 }
 
-/// The country picker's rect: the connect card's width, its
-/// left edge aligned with the card, dropping 6pt below the
-/// country selector. The anchor rects are the previous frame's
-/// (the picker is drawn from inside the card, before this
-/// frame's card rect exists); before any frame has supplied
-/// them it falls back to the column width centred in the
-/// window, under the top bar. The rect is clamped on screen.
+/// The country picker's rect: the form's width, its left edge
+/// aligned with the country selector, dropping 6pt below it.
+/// The anchor rects are the previous frame's (the picker is
+/// drawn from inside the card, before this frame's card rect
+/// exists); before any frame has supplied them it falls back
+/// to the card's left edge, then to the form width centred in
+/// the window, under the top bar. The rect is clamped on
+/// screen.
 /// A country name laid out on one line in the picker's
 /// and the selector's shared slot, truncated with an
 /// ellipsis to `max_w`: a long name must end before the
@@ -1519,10 +1446,11 @@ fn country_picker_rect(
     card: Option<egui::Rect>,
     selector: Option<egui::Rect>,
 ) -> egui::Rect {
-    let width = card.map_or(COL_W, |r| r.width()).min((area.width() - 16.0).max(0.0));
+    let width = FIELD_W.min((area.width() - 16.0).max(0.0));
     let size = Vec2::new(width, 352.0);
     let (left, top) = match (card, selector) {
-        (Some(card), Some(selector)) => (card.left(), selector.bottom() + 6.0),
+        (_, Some(selector)) => (selector.left(), selector.bottom() + 6.0),
+        (Some(card), None) => (card.left(), area.top() + 110.0),
         _ => (area.center().x - size.x / 2.0, area.top() + 110.0),
     };
     let top = top.min(area.bottom() - size.y - 8.0).max(area.top() + 8.0);
@@ -1566,7 +1494,7 @@ pub(crate) fn draw_qr_matrix(
 ) {
     painter.rect_filled(rect, crate::theme::RADIUS_SMALL, Color32::WHITE);
     let (inner, cell) = qr_layout(rect, matrix.size);
-    let black = Color32::from_rgb(0x11, 0x1B, 0x21);
+    let black = rgb(crate::connect_shell::QR_INK);
     for y in 0..matrix.size {
         for x in 0..matrix.size {
             if matrix.dark(x, y) {
@@ -1582,6 +1510,11 @@ pub(crate) fn draw_qr_matrix(
             }
         }
     }
+    // The native code carries the WA glyph at its centre, on
+    // a white disc that clears the modules under it (the
+    // centre modules are error-correction surplus; the code
+    // still scans, as it does on the native page).
+    crate::connect_shell::paint_qr_center(painter, rect);
 }
 
 #[cfg(test)]
@@ -1622,22 +1555,10 @@ mod qr_layout_tests {
 
 #[cfg(test)]
 mod connect_flow_tests {
-    use super::{
-        connect_wide, country_name_galley, country_picker_rect, pair_code_tiles, step_marks,
-        waiting_line_key, StepMark, FIELD_W,
-    };
+    use super::{country_name_galley, country_picker_rect, pair_code_tiles, waiting_line_key, FIELD_W};
     use crate::live::LinkStatus;
     use crate::state::PairMode;
     use egui::{Pos2, Rect, Vec2};
-
-    #[test]
-    fn steps_are_numbered_until_the_flow_actually_links() {
-        // In progress, no step may wear a check: the steps happen
-        // on the phone, where this screen cannot see them.
-        assert_eq!(step_marks(false), [StepMark::Number; 3]);
-        // A linked session proves the whole sequence happened.
-        assert_eq!(step_marks(true), [StepMark::Check; 3]);
-    }
 
     #[test]
     fn waiting_line_is_one_human_sentence_per_mode() {
@@ -1687,26 +1608,29 @@ mod connect_flow_tests {
     }
 
     #[test]
-    fn picker_drops_from_the_selector_at_the_card_width() {
+    fn picker_drops_from_the_selector_at_the_form_width() {
         let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 900.0));
-        let card = Rect::from_min_size(Pos2::new(360.0, 200.0), Vec2::new(720.0, 400.0));
-        let selector = Rect::from_min_size(Pos2::new(400.0, 300.0), Vec2::new(258.0, 40.0));
+        let card = Rect::from_min_size(Pos2::new(190.0, 200.0), Vec2::new(1060.0, 400.0));
+        let selector = Rect::from_min_size(Pos2::new(520.0, 300.0), Vec2::new(FIELD_W, 52.0));
         let rect = country_picker_rect(area, Some(card), Some(selector));
-        assert_eq!(rect.left(), card.left());
-        assert_eq!(rect.width(), card.width());
+        // The picker wears the form's width and the selector's
+        // left edge, not the card's: it belongs to the field
+        // that summoned it.
+        assert_eq!(rect.left(), selector.left());
+        assert_eq!(rect.width(), FIELD_W);
         assert_eq!(rect.top(), selector.bottom() + 6.0);
         // Without anchor rects it still lands on screen at the
-        // column width, centred under the top bar.
+        // form width, centred under the top bar.
         let fallback = country_picker_rect(area, None, None);
-        assert_eq!(fallback.width(), super::COL_W);
+        assert_eq!(fallback.width(), FIELD_W);
         assert!(area.contains_rect(fallback));
     }
 
     #[test]
     fn picker_stays_on_screen_at_the_minimum_window() {
         let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(320.0, 480.0));
-        let card = Rect::from_min_size(Pos2::new(-20.0, 60.0), Vec2::new(super::COL_W, 400.0));
-        let selector = Rect::from_min_size(Pos2::new(20.0, 100.0), Vec2::new(258.0, 40.0));
+        let card = Rect::from_min_size(Pos2::new(-20.0, 60.0), Vec2::new(360.0, 400.0));
+        let selector = Rect::from_min_size(Pos2::new(20.0, 100.0), Vec2::new(280.0, 52.0));
         let rect = country_picker_rect(area, Some(card), Some(selector));
         assert_eq!(rect.width(), 304.0);
         assert!(area.contains_rect(rect));
@@ -1715,30 +1639,14 @@ mod connect_flow_tests {
         assert!(area.contains_rect(fallback));
     }
 
-    #[test]
-    fn wide_card_only_at_desktop_widths() {
-        // The graded portrait and narrow sizes keep the column.
-        assert!(!connect_wide(360.0));
-        assert!(!connect_wide(390.0));
-        assert!(!connect_wide(600.0));
-        // The wide card plus its page margins must fit: a window
-        // narrower than that keeps the column even past 700pt.
-        assert!(!connect_wide(700.0));
-        assert!(!connect_wide(751.0));
-        assert!(connect_wide(752.0));
-        // Desktop sizes take the two-part card.
-        assert!(connect_wide(1180.0));
-        assert!(connect_wide(1440.0));
-    }
-
-    /// The selector's name slot ends before its dial
-    /// code: a name whose natural width fits the budget
-    /// its dial leaves paints whole, and a name that
-    /// exceeds it (the longest in the table, Saint
-    /// Vincent and the Grenadines, measures 236 px
-    /// against a 157 px budget) truncates inside the
-    /// budget with the ellipsis mark, so no name can
-    /// paint across the dial. Widths and marks are read
+    /// The selector's name slot ends before its chevron:
+    /// at the form width every name in the table paints
+    /// whole (the longest, Saint Vincent and the
+    /// Grenadines, measures 236 px against the slot's
+    /// 298 px), and the truncation machinery still guards
+    /// the slot: a name wider than a budget ends inside
+    /// it with the ellipsis mark, so no name can paint
+    /// across the chevron. Widths and marks are read
     /// from the laid-out rows, not the job's source
     /// text, which layout never rewrites.
     #[test]
@@ -1754,28 +1662,10 @@ mod connect_flow_tests {
             egui::Order::Background,
             egui::Id::unique("country_selector_test"),
         ));
-        let budget_for = |dial: &str| {
-            let dial_w = painter
-                .layout_no_wrap(
-                    format!("+{dial}"),
-                    egui::FontId::proportional(12.0),
-                    egui::Color32::WHITE,
-                )
-                .size()
-                .x;
-            FIELD_W - 46.0 - (34.0 + dial_w) - 8.0
-        };
-        let mut truncated = 0;
+        // The selector's slot: the form width minus the
+        // flag's offset (54) and the chevron's zone (48).
+        let budget = FIELD_W - 54.0 - 48.0;
         for c in crate::countries::COUNTRIES.iter() {
-            let budget = budget_for(c.dial);
-            let natural = painter
-                .layout_no_wrap(
-                    c.name.to_owned(),
-                    egui::FontId::proportional(15.0),
-                    egui::Color32::WHITE,
-                )
-                .size()
-                .x;
             let galley = country_name_galley(&painter, c.name, budget, egui::Color32::WHITE);
             assert!(
                 galley.size().x <= budget + 0.5,
@@ -1784,17 +1674,21 @@ mod connect_flow_tests {
                 galley.size().x
             );
             let row_text = galley.rows.first().map(|r| r.text()).unwrap_or_default();
-            if natural <= budget + 0.5 {
-                assert_eq!(row_text, c.name, "{} fits its budget and paints whole", c.name);
-            } else {
-                truncated += 1;
-                assert!(
-                    row_text.ends_with('\u{2026}'),
-                    "{} exceeds its budget and truncates with the mark",
-                    c.name
-                );
-            }
+            assert_eq!(row_text, c.name, "{} fits its budget and paints whole", c.name);
         }
-        assert!(truncated > 0, "the longest names exercise the truncation");
+        // The guard itself: the longest name in a narrow
+        // budget truncates inside it with the mark.
+        let longest = crate::countries::COUNTRIES
+            .iter()
+            .max_by_key(|c| c.name.len())
+            .expect("the country table is not empty");
+        let narrow = country_name_galley(&painter, longest.name, 120.0, egui::Color32::WHITE);
+        assert!(narrow.size().x <= 120.5, "a truncated name stays inside its budget");
+        let row_text = narrow.rows.first().map(|r| r.text()).unwrap_or_default();
+        assert!(
+            row_text.ends_with('\u{2026}'),
+            "{} exceeds its budget and truncates with the mark",
+            longest.name
+        );
     }
 }

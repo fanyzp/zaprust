@@ -224,23 +224,61 @@ impl App {
     }
 
     /// The portrait Updates surface's Channels section: the
-    /// panel's rows and discovery block rendered inline in
-    /// the combined surface's scroll (see
-    /// `draw_updates_portrait`), without the panel's own
-    /// scaffolding or scroll area.
-    pub(crate) fn channels_section(&mut self, ui: &mut egui::Ui) {
+    /// section title, then the panel's rows and discovery
+    /// block rendered inline in the combined surface's
+    /// scroll (see `draw_updates_portrait`), without the
+    /// panel's own scaffolding or scroll area. `query` is
+    /// the surface's one search text: it filters the
+    /// followed rows by title, and while it is non-empty
+    /// the discovery block gives way to the matching
+    /// suggestions (the only directory data the client
+    /// carries), so the one field searches the whole
+    /// section.
+    pub(crate) fn channels_section(&mut self, ui: &mut egui::Ui, query: &str) {
         let t = self.tokens();
+        ui.label(
+            RichText::new(crate::i18n::t("nav.channels"))
+                .font(crate::theme::semibold(19.0))
+                .color(rgb(t.text_primary)),
+        );
+        ui.add_space(SP_2);
+        let query = query.trim().to_lowercase();
         let rows: Vec<Chat> = self
             .chatlist
             .chats
             .iter()
             .filter(|c| c.kind == ChatKind::Channel && !c.archived)
+            .filter(|c| query.is_empty() || c.title.to_lowercase().contains(&query))
             .cloned()
             .collect();
         let (clicked, row_pick) = self.channels_row_list(ui, &rows);
         self.apply_channel_row_pick(clicked, row_pick);
-        let (follow_jid, explore_more, create_new) = self.channels_discovery_block(ui, t);
-        self.apply_channel_discovery_outcome(follow_jid, explore_more, create_new);
+        if query.is_empty() {
+            let (follow_jid, explore_more, create_new) = self.channels_discovery_block(ui, t);
+            self.apply_channel_discovery_outcome(follow_jid, explore_more, create_new);
+        } else if let Some(jid) = self.channels_search_suggestions(ui, &query) {
+            self.send_backend(BackendCommand::FollowChannel { jid });
+        }
+    }
+
+    /// The portrait search's channel results beyond the
+    /// followed rows: the session's known suggestions
+    /// whose name matches the query, drawn with the
+    /// discovery block's own suggestion row. Returns the
+    /// JID whose Follow was clicked.
+    fn channels_search_suggestions(&mut self, ui: &mut egui::Ui, query: &str) -> Option<String> {
+        let suggestions: Vec<backend::LiveChannel> = self
+            .channel_suggestions()
+            .into_iter()
+            .filter(|s| s.name.to_lowercase().contains(query))
+            .collect();
+        let mut follow = None;
+        for suggestion in &suggestions {
+            if self.draw_channel_suggestion_row(ui, suggestion) {
+                follow = Some(suggestion.jid.clone());
+            }
+        }
+        follow
     }
 
     /// The followed rows themselves: the shared chat row
@@ -661,7 +699,7 @@ impl App {
     /// matches no known channel offers the invite lookup
     /// for that text instead (the app's real discovery
     /// mechanism: the backend has no directory feed).
-    fn draw_channel_find_page(&mut self, root: &mut egui::Ui) {
+    pub(crate) fn draw_channel_find_page(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         if self.panels.channel_find_loading {
             let stale = self

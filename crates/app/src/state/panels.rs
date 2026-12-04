@@ -347,6 +347,13 @@ pub(crate) struct UpdatesState {
     /// themselves appear only once it is used. Session-only,
     /// like the mute mirror beside it.
     pub(crate) muted_expanded: bool,
+    /// The portrait Updates surface's one search: whether it
+    /// is open, and its text. The search filters both sections
+    /// of the combined portrait surface (status authors and
+    /// channels), the way the phone client's Updates search
+    /// does. Session-only, like the rest of this state.
+    pub(crate) portrait_search_open: bool,
+    pub(crate) portrait_search: String,
     /// My status privacy audience mode: `contacts`, `except`
     /// or `share_with`, adopted from the account's synced
     /// status-privacy record (see `App::apply_privacy_state`)

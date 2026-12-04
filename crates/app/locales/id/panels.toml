@@ -6,8 +6,12 @@
 # WhatsApp's Indonesian (Bagikan status, Temukan saluran,
 # Buat komunitas).
 
+"updates.surface_title" = "Pembaruan"
 "updates.empty" = "Belum ada pembaruan status"
 "updates.add_prompt" = "Klik untuk membuat pembaruan status"
+"updates.search_hint" = "Cari..."
+"updates.search" = "Cari"
+"updates.add_status" = "Tambah status"
 "updates.privacy_pill" = "Privasi"
 "updates.menu_photos_videos" = "Foto & Video"
 "updates.menu_text" = "Teks"

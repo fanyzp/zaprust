@@ -5,8 +5,12 @@
 
 # ---- updates (status) ----
 "updates.title" = "Status"
+"updates.surface_title" = "Updates"
+"updates.search_hint" = "Search..."
+"updates.search" = "Search"
 "updates.empty" = "No status updates yet"
 "updates.my_status" = "My status"
+"updates.add_status" = "Add status"
 "updates.add_prompt" = "Tap to add a status update"
 "updates.recent" = "Recent updates"
 "updates.composer_title" = "New status"

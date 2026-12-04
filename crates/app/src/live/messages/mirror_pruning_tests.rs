@@ -14,7 +14,15 @@ pub(super) fn live_app() -> (
 ) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    // The fixture builds against a throwaway data home,
+    // never the machine's real profile, and through the
+    // no-live test constructor: this harness installs its
+    // own session below, so App::new must not start a real
+    // backend first (the shell fixtures' pattern).
+    let temp_home = std::env::temp_dir().join("whatsheaven-mirror-pruning-test-home");
+    let _ = std::fs::create_dir_all(&temp_home);
+    backend::set_data_dir_override(Some(temp_home));
+    let mut app = App::new(Args::for_test(), &ctx);
     let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<BackendCommand>();
     let (evt_tx, evt_rx) = std::sync::mpsc::channel::<BackendEvent>();
     app.session.live = Some(LiveSession {

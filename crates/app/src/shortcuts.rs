@@ -471,8 +471,8 @@ impl App {
     /// chord may leave it. Native has no way into the chats
     /// before connecting, and the connect screen paints no
     /// exit either (see `draw_connect`); the chords that
-    /// switch screens (FocusSearch, OpenSettings) must not
-    /// become the back door. A linked session viewing its
+    /// switch screens (FocusSearch, OpenSettings, NewGroup)
+    /// must not become the back door. A linked session viewing its
     /// connection state is already in, and its chords behave
     /// as usual.
     fn connect_gate_holds(&self) -> bool {
@@ -503,7 +503,9 @@ impl App {
         if self.connect_gate_holds()
             && matches!(
                 action,
-                ShortcutAction::FocusSearch | ShortcutAction::OpenSettings
+                ShortcutAction::FocusSearch
+                    | ShortcutAction::OpenSettings
+                    | ShortcutAction::NewGroup
             )
         {
             return;

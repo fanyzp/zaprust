@@ -2248,6 +2248,58 @@ mod qr_gate_tests {
         app.sweep_qr_expiry();
         assert!(app.session.live.as_ref().unwrap().qr.is_some());
     }
+
+    /// Runs one frame whose only input is the
+    /// Ctrl+Alt+Shift+N new-group chord.
+    fn press_new_group_chord(app: &mut App, ctx: &egui::Context) {
+        let chord = egui::Modifiers {
+            command: true,
+            ctrl: true,
+            alt: true,
+            shift: true,
+            ..Default::default()
+        };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            events: vec![
+                egui::Event::ModifiersChanged(chord),
+                egui::Event::Key {
+                    key: egui::Key::N,
+                    physical_key: Some(egui::Key::N),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: chord,
+                },
+            ],
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.handle_shortcuts(ctx));
+        out.textures_delta.clear();
+    }
+
+    /// The New Group chord switches screens (it lands on
+    /// Chats to open the flow), so while the connect gate
+    /// holds it must not fire: on the Connect screen,
+    /// unpaired, it would be a back door off the link flow,
+    /// the same bypass the gate holds FocusSearch and
+    /// OpenSettings for. Once linked, the same chord on the
+    /// same screen behaves as usual.
+    #[test]
+    pub(super) fn new_group_chord_is_held_by_the_connect_gate_until_linked() {
+        let (mut app, ctx) = app();
+        app.shell.screen = crate::state::Screen::Connect;
+        press_new_group_chord(&mut app, &ctx);
+        assert_eq!(app.shell.screen, crate::state::Screen::Connect);
+        assert!(!app.panels.new_chat.open);
+        app.session.live = Some(session(LinkStatus::Linked, false));
+        press_new_group_chord(&mut app, &ctx);
+        assert_eq!(app.shell.screen, crate::state::Screen::Chats);
+        assert!(app.panels.new_chat.open);
+        assert_eq!(app.panels.new_chat.step, crate::state::NewChatStep::GroupParticipants);
+    }
 }
 
 #[cfg(test)]

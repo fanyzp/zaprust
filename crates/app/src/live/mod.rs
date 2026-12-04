@@ -3291,7 +3291,9 @@ mod day_label_tests {
     /// The stored-label contract: the canonical form keeps
     /// the English tokens the sort and parse code matches,
     /// and the display form paints exactly what fmt_day says
-    /// (the app ships English only, so display is identity).
+    /// (in tests the active locale is English, so display is
+    /// identity there; a localized build re-renders the
+    /// words and month names through the locale).
     #[test]
     fn canonical_labels_ignore_locale_and_display_matches_fmt_day() {
         let now = crate::state::now_unix() as i64;

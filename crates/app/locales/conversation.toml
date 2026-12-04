@@ -98,6 +98,7 @@
 "conversation.mute_1_week" = "Mute for 1 week"
 "conversation.mute_always" = "Mute always"
 "conversation.mark_unread" = "Mark as unread"
+"conversation.mark_read" = "Mark as read"
 "chat.clear_title" = "Clear chat"
 "chat.clear_body" = "Clear all messages in {name}? This cannot be undone."
 "chat.clear_confirm" = "Clear"

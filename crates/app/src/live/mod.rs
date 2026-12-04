@@ -14,6 +14,7 @@ mod favorites;
 mod media;
 mod messages;
 mod profile;
+pub(crate) mod readmarks;
 #[cfg(test)]
 mod replay;
 mod restriction;

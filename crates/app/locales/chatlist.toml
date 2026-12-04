@@ -12,6 +12,7 @@
 "chats.connection_stopped" = "Connection stopped."
 "chats.account_banned" = "This account is temporarily banned."
 "chats.new_group" = "New group"
+"chats.mark_all_read" = "Mark all as read"
 "chats.new_chat" = "New chat"
 "chats.new_chat_title" = "New chat"
 "chats.checking_number" = "Checking the number..."

@@ -767,7 +767,7 @@ pub(crate) enum CodeError {
 
 /// A destructive action parked for the house confirmation
 /// modal. The surface that asked (a dock row, a kebab menu)
-/// A choice the message context menu defers to a small dialog
+/// A choice a menu defers to a small dialog
 /// of its own, the way the official client follows its Delete
 /// and Pin rows with a choice sheet instead of a submenu: the
 /// menu closes, the dialog names the options, and picking one
@@ -788,6 +788,13 @@ pub(crate) enum MenuChoice {
     /// intent is fixed to pinning, and the chat is bound the
     /// same way as the delete choice.
     PinDuration { msg_id: u64, chat_id: u64 },
+    /// Mute this chat: the dialog offers the three durations
+    /// the wire carries (8 hours, 1 week, always), performed
+    /// by `apply_mute_for`. The chat id is the roster id, not
+    /// a per-chat message id, so a pick applies to the named
+    /// chat even if the selection moved while the dialog was
+    /// parked.
+    MuteDuration { chat_id: u64 },
 }
 
 /// stores one of these in `App::ui_confirm`; the modal names

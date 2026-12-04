@@ -57,10 +57,11 @@ fn ease_out(t: f32) -> f32 {
     crate::motion::ease_out_cubic(f64::from(t)) as f32
 }
 
-/// Ease-out circ, the house curve for menus and popovers (see
-/// `motion::ease_out_circ`).
-fn ease_out_circ(t: f32) -> f32 {
-    crate::motion::ease_out_circ(f64::from(t)) as f32
+/// WA Web's signature easing shaped for the phase machines
+/// below (see `motion::ease_wa_signature`): the curve WA runs
+/// its menus, popovers, modals and panel transitions on.
+fn ease_wa(t: f32) -> f32 {
+    crate::motion::ease_wa_signature(f64::from(t)) as f32
 }
 
 /// The pop bump curve: 0 at both ends, 1 at the midpoint, so a
@@ -481,7 +482,7 @@ struct PopupAnim {
 /// - closed and never opened (or fully exited): `None`, draw
 ///   nothing;
 /// - opening: progress runs 0 to 1 over the popup fade duration
-///   on the house circ curve;
+///   on WA Web's signature easing;
 /// - open: `Some(1.0)`;
 /// - closing: progress runs from wherever it was back to 0 over
 ///   the shorter exit duration, then `None`.
@@ -561,11 +562,11 @@ fn phase_run(
             PopupPhase::Open => 1.0,
             PopupPhase::Entering => {
                 let x = ((now - a.start) / enter).clamp(0.0, 1.0) as f32;
-                a.from + (1.0 - a.from) * ease_out_circ(x)
+                a.from + (1.0 - a.from) * ease_wa(x)
             }
             PopupPhase::Exiting => {
                 let x = ((now - a.start) / exit).clamp(0.0, 1.0) as f32;
-                a.from * (1.0 - ease_out_circ(x))
+                a.from * (1.0 - ease_wa(x))
             }
         }
     };
@@ -620,16 +621,16 @@ fn phase_run(
 }
 
 /// Applies the scale half of a popup entrance to an Area drawn
-/// this frame: its layer is scaled from 0.95 to 1.0 around
-/// `anchor` (the trigger the popup belongs to), so the popup
-/// reads as growing out of what opened it. Opacity is the
-/// caller's half (`ui.set_opacity` inside the Area). A finished
-/// run (p = 1) touches nothing.
+/// this frame: its layer is scaled from POPUP_SCALE (0.95, WA
+/// Web's popover keyframe) to 1.0 around `anchor` (the trigger
+/// the popup belongs to), so the popup reads as growing out of
+/// what opened it. Opacity is the caller's half (`ui.set_opacity`
+/// inside the Area). A finished run (p = 1) touches nothing.
 pub fn popup_transform(ctx: &egui::Context, area_id: Id, anchor: Pos2, p: f32) {
     if p >= 0.999 {
         return;
     }
-    let s = 0.95 + 0.05 * p;
+    let s = crate::motion::POPUP_SCALE + (1.0 - crate::motion::POPUP_SCALE) * p;
     let layer = egui::LayerId::new(egui::Order::Foreground, area_id);
     ctx.transform_layer_shapes(
         layer,
@@ -660,15 +661,15 @@ pub fn modal_transform(ctx: &egui::Context, area_id: Id, anchor: Pos2, p: f32) {
     );
 }
 
-/// Applies the menu entrance: the popup scale half plus the
-/// canonical 6 px rise, so a menu fades and slides up into
-/// place at 180 ms. Pair with [`popup_phase`]; a finished run
+/// Applies the menu entrance: WA Web's menu keyframe treatment
+/// (fade, rise 8 px, scale from MENU_SCALE 0.96 to 1) over the
+/// popup FADE span. Pair with [`popup_phase`]; a finished run
 /// (p = 1) touches nothing.
 pub fn menu_transform(ctx: &egui::Context, area_id: Id, anchor: Pos2, p: f32) {
     if p >= 0.999 {
         return;
     }
-    let s = 0.95 + 0.05 * p;
+    let s = crate::motion::MENU_SCALE + (1.0 - crate::motion::MENU_SCALE) * p;
     let layer = egui::LayerId::new(egui::Order::Foreground, area_id);
     ctx.transform_layer_shapes(
         layer,

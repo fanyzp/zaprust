@@ -987,6 +987,11 @@ impl crate::state::App {
         // member-label Save for good, Save being the only
         // dispatch that could ever clear it.
         self.conversation.pending_group_info.clear();
+        // A username lookup task of the ended session can
+        // still finish into the void: its in-flight slot
+        // goes with the session, or it would refuse every
+        // lookup of the next session forever.
+        self.session.username_lookup_in_flight = None;
         self.panels.groups.member_label_pending = None;
         // The self-read adoption ledger is this session's
         // memory: the next session re-seeds its badges from the

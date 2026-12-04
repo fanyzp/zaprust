@@ -42,7 +42,15 @@ fn apply_lookup_resolved(app: &mut App, chat: backend::LiveChat, alt_jid: Option
     } else if let Some(phone) = app.calls.dial.checking.clone() {
         if lookup_matches(&phone, &chat, alt_jid.as_deref()) {
             app.apply_call_dial_resolved(chat, alt_jid);
+        } else {
+            // No standing check answers this success: if a
+            // username lookup is in flight, this is its
+            // stale answer landing after the dialog closed;
+            // free the slot so a later lookup can start.
+            app.session.username_lookup_in_flight = None;
         }
+    } else {
+        app.session.username_lookup_in_flight = None;
     }
 }
 

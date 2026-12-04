@@ -25,7 +25,8 @@ pub(crate) struct ShellState {
     /// conversation take turns instead of sharing the width.
     pub(crate) single_pane: bool,
     /// The current frame's layout mode is the portrait one
-    /// (single-pane territory and taller than wide): the rail
+    /// (single-pane territory at a phone-shaped aspect, 9:16
+    /// class): the rail
     /// gives way to the bottom navigation bar and the screens
     /// follow the native phone arrangement (see portrait.rs).
     /// Refreshed by the shell alongside `single_pane`, which

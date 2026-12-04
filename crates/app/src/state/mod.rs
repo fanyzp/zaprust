@@ -613,7 +613,8 @@ impl Screen {
 /// breakpoint there is no honest room for both content panes,
 /// so the shell goes single-pane: the list and the conversation
 /// take turns full-width, like a phone app. A single-pane
-/// window that is also portrait-shaped (taller than wide) goes
+/// window that is also phone-shaped (9:16 class, see
+/// [`PORTRAIT_MIN_ASPECT`]) goes
 /// one step further, to the native phone arrangement: no rail,
 /// a bottom navigation bar, and full-screen pages (see
 /// portrait.rs).
@@ -665,14 +666,26 @@ pub(crate) const CHAT_MIN_WIDTH: f32 = 550.0;
 /// shell switches to single-pane instead.
 pub(crate) const SINGLE_PANE_BREAKPOINT: f32 = RAIL_WIDTH + LIST_PANEL_WIDTH + CHAT_MIN_WIDTH;
 
+/// The phone-shape gate for the portrait mode: the height
+/// must clear the width by this factor before the window
+/// counts as a phone (the owner's ruling, 4 Dec 2026: the
+/// bottom bar belongs to 9:16-class windows only; a square
+/// window or an ordinary rectangle, portrait or landscape,
+/// keeps the rail). 9:16 itself is 1.78; the 1.6 cutoff is
+/// the engineering choice that admits the graded phone
+/// sizes (480x800 is 1.67) while excluding the milder
+/// portrait rectangles (3:2 is 1.5, 4:3 is 1.33).
+pub(crate) const PORTRAIT_MIN_ASPECT: f32 = 1.6;
+
 /// The layout mode for a window of `width` by `height`: the
 /// pure decision the shell re-evaluates every frame. Portrait
-/// is strictly taller-than-wide; a square window is not
-/// portrait and keeps the single-pane shell.
+/// is the phone shape only (see [`PORTRAIT_MIN_ASPECT`]); a
+/// square window, and any milder rectangle, keeps the
+/// single-pane shell with its rail.
 pub(crate) fn layout_mode_for_size(width: f32, height: f32) -> LayoutMode {
     if width >= SINGLE_PANE_BREAKPOINT {
         LayoutMode::TwoPane
-    } else if height > width {
+    } else if height >= width * PORTRAIT_MIN_ASPECT {
         LayoutMode::Portrait
     } else {
         LayoutMode::SinglePane
@@ -4450,11 +4463,14 @@ mod tests {
     /// two-pane, and the two-pane switch happens exactly at the
     /// breakpoint, which is the layout's own constants added up
     /// (rail + list panel + the narrowest honest conversation
-    /// column). Portrait is strictly taller-than-wide: a square
-    /// window is not portrait.
+    /// column). Portrait is the phone shape only: the height
+    /// must clear the width by the aspect gate, so a square
+    /// window, and any milder rectangle, is not portrait.
     #[test]
     fn layout_mode_switches_at_the_breakpoint() {
-        use super::{layout_mode_for_size, LayoutMode, SINGLE_PANE_BREAKPOINT};
+        use super::{
+            layout_mode_for_size, LayoutMode, PORTRAIT_MIN_ASPECT, SINGLE_PANE_BREAKPOINT,
+        };
         // The breakpoint is the width budget's floor: rail +
         // list at its fixed width + conversation at its minimum.
         assert_eq!(SINGLE_PANE_BREAKPOINT, 76.0 + 532.0 + 550.0);
@@ -4468,10 +4484,26 @@ mod tests {
         for (w, h) in [(1180.0, 820.0), (1440.0, 900.0)] {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::TwoPane, "{w}x{h}");
         }
-        // The portrait boundary: equal sides are not portrait,
-        // one point taller is.
+        // The owner's matrix (4 Dec 2026): the bar belongs to
+        // phone-shaped windows only. The two phone shapes go
+        // portrait; the square, the 4:3 landscape and the
+        // milder landscape rectangle stay single-pane (rail,
+        // no bar), and so does a mild portrait rectangle
+        // (4:3 stood up, 1.33) under the gate.
+        for (w, h) in [(480.0, 800.0), (720.0, 1280.0)] {
+            assert_eq!(layout_mode_for_size(w, h), LayoutMode::Portrait, "{w}x{h}");
+        }
+        for (w, h) in [(800.0, 800.0), (1024.0, 768.0), (900.0, 700.0), (768.0, 1024.0)] {
+            assert_eq!(layout_mode_for_size(w, h), LayoutMode::SinglePane, "{w}x{h}");
+        }
+        // The portrait boundary is the aspect gate itself:
+        // exactly at it the window is a phone, one point
+        // shorter it is not, and equal sides never are.
+        assert_eq!(PORTRAIT_MIN_ASPECT, 1.6);
+        assert_eq!(layout_mode_for_size(500.0, 800.0), LayoutMode::Portrait);
+        assert_eq!(layout_mode_for_size(500.0, 799.0), LayoutMode::SinglePane);
         assert_eq!(layout_mode_for_size(500.0, 500.0), LayoutMode::SinglePane);
-        assert_eq!(layout_mode_for_size(500.0, 501.0), LayoutMode::Portrait);
+        assert_eq!(layout_mode_for_size(500.0, 501.0), LayoutMode::SinglePane);
         // The two-pane switch happens exactly at the breakpoint
         // (a landscape height, so only the width decides).
         assert_eq!(
@@ -4591,8 +4623,10 @@ mod tests {
     /// the tab screens and hides under full-screen content and
     /// on the non-tab pages (Settings here); the FAB floats
     /// only over the chat list, and only in portrait. The bar
-    /// serves every single-pane window, landscape ones
-    /// included; a two-pane window never shows it. The Updates
+    /// serves the phone shape alone: a single-pane window
+    /// under the aspect gate (landscape or a mild rectangle)
+    /// keeps its rail and never shows it; a two-pane window
+    /// never shows it either. The Updates
     /// screen parses from both of its QA flag names.
     #[test]
     fn portrait_chrome_follows_the_screen() {
@@ -4611,12 +4645,12 @@ mod tests {
         app.shell.conversation_open = true;
         assert!(!app.bottom_nav_visible(), "an open conversation hides the bar");
         assert!(!app.portrait_fab_visible());
-        // A landscape single-pane window (no portrait flag)
-        // gets the bar on its tab screens too; the FAB stays
-        // portrait-only.
+        // A single-pane window under the aspect gate (no
+        // portrait flag) keeps its rail: no bar on its tab
+        // screens, and no FAB either.
         app.shell.portrait = false;
         app.shell.conversation_open = false;
-        assert!(app.bottom_nav_visible());
+        assert!(!app.bottom_nav_visible());
         assert!(!app.portrait_fab_visible());
         app.shell.conversation_open = true;
         assert!(!app.bottom_nav_visible(), "an open conversation hides the bar");

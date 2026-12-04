@@ -21,7 +21,9 @@ use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, Sense, Vec2};
 /// outside the body. A view-once message shows only its
 /// placeholder: starring one must not pin its caption into
 /// this list, where it would outlive the sealed payload.
-fn snippet(msg: &Message) -> String {
+/// Shared with the info dock's starred page, so both starred
+/// surfaces redact by the same rule.
+pub(crate) fn snippet(msg: &Message) -> String {
     if msg.deleted && !msg.deleted_by_sender {
         return "This message was deleted".to_owned();
     }

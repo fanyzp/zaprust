@@ -8,7 +8,6 @@
 use super::dock::{dock_prose, dock_separator, dock_toggle_row};
 use crate::icons::Icon;
 use crate::theme::{rgb, SP_2, SP_3, SP_SECTION, TEXT_BODY};
-use core::model::Chat;
 use core::theme::Tokens;
 use eframe::egui::{self, RichText};
 
@@ -29,14 +28,10 @@ pub(super) struct DockSubpageActions {
 pub(super) fn starred_dock_body(
     ui: &mut egui::Ui,
     t: Tokens,
-    source: &Chat,
+    messages: &[core::model::Message],
     actions: &mut DockSubpageActions,
 ) {
-    let entries: Vec<&core::model::Message> =
-        core::filter::starred_messages(std::slice::from_ref(source))
-            .into_iter()
-            .map(|(_, _, msg)| msg)
-            .collect();
+    let entries: Vec<&core::model::Message> = core::filter::starred_in_messages(messages);
     if entries.is_empty() {
         ui.add_space(SP_SECTION);
         dock_prose(ui, |ui| {
@@ -92,8 +87,12 @@ fn starred_entry_row(ui: &mut egui::Ui, t: Tokens, msg: &core::model::Message) -
         egui::FontId::proportional(11.5),
         rgb(t.text_secondary),
     );
+    // The row's text is the global Starred panel's snippet,
+    // not the raw body: a deleted or view-once message keeps
+    // its surviving body in the field, and painting it here
+    // would undo the redaction the panel applies.
     let mut job = egui::text::LayoutJob::single_section(
-        msg.body.clone(),
+        crate::starred::snippet(msg),
         egui::TextFormat {
             font_id: crate::theme::medium(TEXT_BODY),
             color: rgb(t.text_primary),

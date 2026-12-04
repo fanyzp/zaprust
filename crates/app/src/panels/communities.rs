@@ -4,16 +4,21 @@
 //! Announcements section, the groups the user is in, and the
 //! other groups of the community they can still join.
 //!
-//! Integration: the shell keeps the open community in
-//! `App::open_community`; the Communities overview panel (the
-//! rail's Communities entry) sets it, and the shell then draws
-//! [`App::draw_community_home`] (below) in the content area
-//! instead of the conversation. That method resolves the
-//! community, its announcement chat and its group chats: demo
-//! mode uses `core::model::demo_communities()`, live mode
-//! groups the group chats carrying a `community` name tag.
-//! Communities never appear as rows in the chat list; the
-//! overview panel is the only door to a community home.
+//! Integration: the Communities overview panel (the rail's
+//! Communities entry) renders every community inline in the
+//! list, the native construction: a header row, the
+//! announcement chat row, the subgroup rows (truncated under
+//! a See all link that expands them in place). No click in
+//! the panel ever leaves the list; the rows open their chats
+//! in the content area like any chat-list row. The home
+//! screen below survives only for the `--community` QA hook
+//! (screenshots reach it without a click): the hook sets
+//! `App::open_community`, and the shell then draws
+//! [`App::draw_community_home`] in the content area instead
+//! of the conversation. Resolution is shared: demo mode uses
+//! `core::model::demo_communities()`, live mode groups the
+//! group chats carrying a `community` name tag. Communities
+//! never appear as rows in the chat list.
 //!
 //! The announcement group is NOT a chat-list entry. In demo mode
 //! it lives outside `demo_chats()` for good: opening it loads it
@@ -96,6 +101,22 @@ pub struct CommunityIntents {
     pub remove_member: Option<(String, String)>,
     /// Deactivate the community (the caller confirms first).
     pub deactivate: bool,
+}
+
+/// How many of a community's groups the Communities panel
+/// shows before the See all link: the native list shows the
+/// announcement chat and the first two groups, with the rest
+/// one click away in place.
+const INLINE_GROUP_PREVIEW: usize = 2;
+
+/// One community's inline rows in the Communities panel: the
+/// resolved announcement chat (absent when it cannot be
+/// resolved) and the groups the user is in, with the group
+/// rows' photos keyed by chat id.
+struct InlineRows {
+    announcement: Option<Chat>,
+    groups: Vec<Chat>,
+    photos: std::collections::HashMap<u64, egui::TextureId>,
 }
 
 /// The live data behind the community home's member and
@@ -1200,12 +1221,66 @@ impl App {
         }
     }
 
-    /// The Communities overview: one row per community, opening
-    /// its home. A LEFT panel (the owner's left-panel rule:
-    /// secondary lists never take the full screen); the home
-    /// opens in the content area beside it, and the home's back
-    /// affordance returns the content area to the conversation
-    /// while this panel stays.
+    /// Resolves a community's announcement chat the way the
+    /// community home does: the chat store first (live mode's
+    /// stand-in is a real listed group), then the detached
+    /// slot (the demo announcement once it has been opened),
+    /// then the session store (a created community's
+    /// announcement), then the demo data itself. It never
+    /// resolves by joining the chat list.
+    pub(crate) fn community_announcement(&self, community: &Community) -> Option<Chat> {
+        self.chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == community.announcement_chat_id)
+            .cloned()
+            .or_else(|| {
+                self.conversation
+                    .detached_chat
+                    .as_ref()
+                    .filter(|c| c.id == community.announcement_chat_id)
+                    .cloned()
+            })
+            .or_else(|| {
+                self.session
+                    .session_announcements
+                    .iter()
+                    .find(|c| c.id == community.announcement_chat_id)
+                    .cloned()
+            })
+            .or_else(|| {
+                (!self.session.live_mode
+                    && community.announcement_chat_id == demo_announcement_chat().id)
+                    .then(demo_announcement_chat)
+            })
+    }
+
+    /// The community's groups the user is in, resolved from
+    /// the chat store in the community's own order: the listed
+    /// groups plus any other groups joined this session.
+    pub(crate) fn community_your_groups(&self, community: &Community) -> Vec<Chat> {
+        let mut your_ids: Vec<u64> = community.group_chat_ids.clone();
+        for id in &community.other_group_ids {
+            if self.panels.joined_community_groups.contains(id) && !your_ids.contains(id) {
+                your_ids.push(*id);
+            }
+        }
+        your_ids
+            .iter()
+            .filter_map(|id| self.chatlist.chats.iter().find(|c| c.id == *id).cloned())
+            .collect()
+    }
+
+    /// The Communities overview: every community rendered
+    /// inline in the list, the native construction. A LEFT
+    /// panel (the owner's left-panel rule: secondary lists
+    /// never take the full screen). Each community is a header
+    /// row followed by its announcement chat row and its
+    /// group rows; the groups truncate to the first few under
+    /// a See all link that expands the rest in place (the
+    /// header row toggles the same expansion). The rows open
+    /// their chats in the content area; no click here opens a
+    /// separate community page in the content area.
     pub(crate) fn draw_communities_panel(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         // The demo photo is demo-only; live rows resolve each
@@ -1240,7 +1315,23 @@ impl App {
                 row_photos.push((community.id, tex));
             }
         }
-        let mut open: Option<u64> = None;
+        // The inline rows' data, resolved before the panel
+        // paints (the paint pass borrows the rows while the
+        // resolvers need the app): each community's
+        // announcement chat and its joined groups, plus the
+        // group rows' photos through the shared funnel.
+        let photo_ctx = root.ctx().clone();
+        let mut inline: Vec<InlineRows> = Vec::new();
+        for community in &communities {
+            let announcement = self.community_announcement(community);
+            let groups = self.community_your_groups(community);
+            let row_chats: Vec<&Chat> = groups.iter().collect();
+            let photos = self.community_group_photos(&photo_ctx, &row_chats);
+            inline.push(InlineRows { announcement, groups, photos });
+        }
+        let mut open_chat: Option<u64> = None;
+        let mut toggle: Option<u64> = None;
+        let mut expand: Option<u64> = None;
         let mut create_new = false;
         let panel = self
             .list_panel(root)
@@ -1347,7 +1438,7 @@ impl App {
                                     .color(rgb(t.text_secondary)),
                             );
                         }
-                        for community in &communities {
+                        for (community, rows) in communities.iter().zip(inline.iter()) {
                             let total =
                                 community.group_chat_ids.len() + community.other_group_ids.len();
                             let (rect, resp) = ui.allocate_exact_size(
@@ -1398,7 +1489,7 @@ impl App {
                                 }
                             }
                             let text_left = thumb.right() + 12.0;
-                            let name_budget = (rect.right() - 40.0 - text_left).max(0.0);
+                            let name_budget = (rect.right() - 16.0 - text_left).max(0.0);
                             let name_text = crate::widgets::ellipsize(
                                 ui,
                                 &community.name,
@@ -1423,16 +1514,91 @@ impl App {
                                 FontId::proportional(12.0),
                                 rgb(t.text_faint),
                             );
-                            crate::icons::draw(
-                                ui.painter(),
-                                crate::icons::Icon::ChevronRight,
-                                Pos2::new(rect.right() - 18.0, rect.center().y),
-                                crate::icons::SIZE_CONTROL,
-                                rgb(t.text_faint),
-                                rgb(t.bg_panel),
-                            );
+                            // The header row no longer navigates:
+                            // it toggles this community's inline
+                            // expansion, the native list's only
+                            // gesture for it. No chevron rides
+                            // here anymore.
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                open = Some(community.id);
+                                toggle = Some(community.id);
+                            }
+                            // The inline expansion: the
+                            // announcement chat row first (the
+                            // shared chat row with the megaphone
+                            // avatar override, the community
+                            // home's own construction), then the
+                            // community's groups as shared chat
+                            // rows, truncated to the first few
+                            // under a See all link. The rows open
+                            // their chats; nothing here leaves
+                            // the list.
+                            if let Some(announcement) = &rows.announcement {
+                                if crate::chat_list::chat_row(
+                                    ui,
+                                    announcement,
+                                    &announcement.title,
+                                    false,
+                                    t,
+                                    None,
+                                    Some(crate::icons::Icon::Megaphone),
+                                    None,
+                                    false,
+                                    &[],
+                                    false,
+                                    None,
+                                )
+                                .clicked()
+                                {
+                                    open_chat = Some(announcement.id);
+                                }
+                            }
+                            let expanded = self.panels.communities_expanded.contains(&community.id);
+                            let visible = if expanded {
+                                rows.groups.len()
+                            } else {
+                                rows.groups.len().min(INLINE_GROUP_PREVIEW)
+                            };
+                            for group in rows.groups.iter().take(visible) {
+                                if crate::chat_list::chat_row(
+                                    ui,
+                                    group,
+                                    &group.title,
+                                    false,
+                                    t,
+                                    None,
+                                    None,
+                                    rows.photos.get(&group.id).copied(),
+                                    false,
+                                    &[],
+                                    false,
+                                    None,
+                                )
+                                .clicked()
+                                {
+                                    open_chat = Some(group.id);
+                                }
+                            }
+                            if !expanded && rows.groups.len() > visible {
+                                // See all: accent text on the
+                                // rows' name column, expanding
+                                // this community in place.
+                                let (rect, resp) = ui.allocate_exact_size(
+                                    Vec2::new(ui.available_width(), 36.0),
+                                    Sense::click(),
+                                );
+                                ui.painter().text(
+                                    Pos2::new(
+                                        rect.left() + crate::chat_list::TEXT_X,
+                                        rect.center().y,
+                                    ),
+                                    egui::Align2::LEFT_CENTER,
+                                    crate::i18n::t("community.see_all"),
+                                    FontId::proportional(14.5),
+                                    rgb(t.accent),
+                                );
+                                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                    expand = Some(community.id);
+                                }
                             }
                         }
                     },
@@ -1443,13 +1609,18 @@ impl App {
             self.panels.community_create_open = true;
         }
         self.draw_create_community_dialog(root.ctx());
-        if let Some(id) = open {
-            // The panel stays; the home opens in the content
-            // area and its back affordance returns the content
-            // area to the conversation (the from-overview branch
-            // in draw_community_home).
-            self.panels.community_home_from_overview = true;
-            self.panels.open_community = Some(id);
+        if let Some(id) = toggle {
+            if !self.panels.communities_expanded.remove(&id) {
+                self.panels.communities_expanded.insert(id);
+            }
+        }
+        if let Some(id) = expand {
+            self.panels.communities_expanded.insert(id);
+        }
+        if let Some(id) = open_chat {
+            // The panel stays; the chat opens in the content
+            // area like any chat picked from a list.
+            self.open_community_chat(id);
         }
     }
 

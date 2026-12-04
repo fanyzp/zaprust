@@ -326,9 +326,12 @@ impl App {
                     None => tile_add(ui, t, |ui| {
                         // The pack tiles' skeleton language: a
                         // resting placeholder while the bytes
-                        // are on their way.
+                        // are on their way. It senses hover
+                        // only: a click on a tile whose bytes
+                        // have not landed has nothing to send,
+                        // so the tile must not promise one.
                         let (rect, resp) =
-                            ui.allocate_exact_size(Vec2::new(52.0, 52.0), egui::Sense::click());
+                            ui.allocate_exact_size(Vec2::new(52.0, 52.0), egui::Sense::hover());
                         ui.painter().rect_filled(rect, CornerRadius::same(8), rgb(t.bg_panel_alt));
                         ui.painter().text(
                             rect.center(),

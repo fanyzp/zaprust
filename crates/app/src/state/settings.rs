@@ -17,8 +17,8 @@ pub(crate) struct SettingsState {
     pub(crate) settings_highlight: Option<crate::settings::SettingHighlight>,
     /// The user's font-size preference (Settings, Appearance):
     /// a percent of the designed UI size, persisted in
-    /// settings.json. The shell composes it with the layout
-    /// mode's automatic density factor (see
+    /// settings.json. The shell applies it as the render
+    /// zoom, the only scale on the designed size (see
     /// [`effective_pixels_per_point`]).
     pub(crate) zoom_percent: u32,
     pub(crate) enter_sends: bool,

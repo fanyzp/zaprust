@@ -20,7 +20,9 @@ mod panels;
 pub(crate) use chatlist::ChatListState;
 pub(crate) use conversation::ConversationState;
 pub(crate) use panels::PanelState;
-pub(crate) use panels::{dock_overlays, GallerySection, MediaHubState, DOCK_WIDTH};
+pub(crate) use panels::{
+    dock_overlays, ChannelFindFilter, GallerySection, MediaHubState, DOCK_WIDTH,
+};
 pub(crate) use panels::{
     insert_decode_negative, upsert_status, StagedStatusMedia, StatusEntry, StatusViewer,
     UpdatesState,
@@ -2529,9 +2531,11 @@ impl App {
                 gallery_section: None,
                 media_hub: MediaHubState::default(),
                 community_origin: None,
-                channel_find_open: false,
-                channel_search: String::new(),
-                channel_find_text: String::new(),
+                channel_find_page_open: false,
+                channel_find_query: String::new(),
+                channel_find_filter: crate::state::ChannelFindFilter::Explore,
+                channel_find_loading: false,
+                channel_find_opened_at: None,
                 channel_found: None,
                 channel_panel_notice: None,
                 channel_create_open: false,

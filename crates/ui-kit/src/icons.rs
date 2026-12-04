@@ -270,7 +270,7 @@ pub fn glyph(icon: Icon) -> char {
         // MetaAi and Verified never reach this font either:
         // draw() routes them to the WDS fonts (see wds_glyph).
         Icon::MetaAi => '\u{e65f}',              // auto_awesome (WDS in draw)
-        Icon::Verified => '\u{e8e8}',            // verified (WDS in draw)
+        Icon::Verified => '\u{ef76}',            // verified (WDS in draw)
     }
 }
 

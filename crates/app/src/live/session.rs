@@ -23,6 +23,41 @@ pub(crate) fn note_window_visibility(visible: bool) {
     WINDOW_VISIBLE.store(visible, std::sync::atomic::Ordering::Relaxed);
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Test-only dispatch failure injection for
+    /// [`crate::state::App::send_backend_outcome`]: when armed
+    /// with `Some(n)`, the n-th next backend send on this
+    /// thread (counting from 0) reports failure without the
+    /// command reaching the channel, exactly as a send on a
+    /// channel whose receiver is gone does. This is the one
+    /// deterministic way to fail a later send of a
+    /// multi-dispatch operation: the command channel is a
+    /// plain std mpsc channel, so from outside an operation
+    /// nothing can drop the receiver between two back-to-back
+    /// sends on the operation's own thread (the previous
+    /// construction raced a spinning consumer against a 1
+    /// microsecond window and could not be produced on a
+    /// loaded machine in 200 attempts). The failure is
+    /// injected at the send itself and then flows through
+    /// the real error path (warn log, dispatch-failed
+    /// notice, false return); the operation under test and
+    /// its outcome gating stay fully production. Thread
+    /// local, so parallel tests never consume each other's
+    /// armed failure, and compiled out of release builds.
+    pub(crate) static FAIL_BACKEND_SEND_AFTER: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Arms the test-only dispatch failure injection (see
+/// `FAIL_BACKEND_SEND_AFTER`): the send that follows
+/// `successes` further successful sends on this thread
+/// fails as if the backend worker were gone.
+#[cfg(test)]
+pub(crate) fn fail_backend_send_after(successes: usize) {
+    FAIL_BACKEND_SEND_AFTER.with(|slot| slot.set(Some(successes)));
+}
+
 impl crate::state::App {
     /// Start fresh after an unlock failure: the recovery the
     /// connect screen's failed-start panel offers once the user
@@ -948,7 +983,23 @@ impl crate::state::App {
             // is logged with the command's name and surfaced
             // once per burst (the notice is only replaced when
             // it is not already this one).
-            if session.channels.commands.send(cmd).is_err() {
+            #[cfg(test)]
+            let injected_failure = FAIL_BACKEND_SEND_AFTER.with(|slot| match slot.get() {
+                Some(0) => {
+                    slot.set(None);
+                    true
+                }
+                Some(n) => {
+                    slot.set(Some(n - 1));
+                    false
+                }
+                None => false,
+            });
+            #[cfg(not(test))]
+            let injected_failure = false;
+            let send_failed =
+                injected_failure || session.channels.commands.send(cmd).is_err();
+            if send_failed {
                 tracing::warn!("backend command could not be dispatched (worker gone)");
                 let text = crate::i18n::t("notice.dispatch_failed");
                 if self.shell.notice.as_ref().map(|n| n.text.as_str()) != Some(text.as_str()) {

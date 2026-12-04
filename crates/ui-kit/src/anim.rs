@@ -641,22 +641,26 @@ pub fn popup_transform(ctx: &egui::Context, area_id: Id, anchor: Pos2, p: f32) {
     );
 }
 
-/// Applies the scale half of a modal entrance to an Area drawn
-/// this frame: its layer is scaled from MODAL_SCALE (0.96) to
-/// 1.0 around `anchor`, so the modal reads as settling into
-/// place. Pair with [`modal_phase`]; a finished run (p = 1)
-/// touches nothing.
-pub fn modal_transform(ctx: &egui::Context, area_id: Id, anchor: Pos2, p: f32) {
+/// Applies the rise half of a modal entrance to an Area drawn
+/// this frame: its layer is translated down by MODAL_RISE_PX
+/// (20 px) at p = 0 and rises to rest at p = 1, WA Web's modal
+/// keyframe treatment (fade plus a 20 px rise, no scale). The
+/// caller's opacity half (`ui.set_opacity` inside the Area)
+/// runs on the same progress, and the backdrop dim follows it
+/// too, so card and dim move as one family. Pair with
+/// [`modal_phase`]; a finished run (p = 1) touches nothing. The
+/// `anchor` argument is kept for signature parity with the
+/// other transforms; a pure translation does not need it.
+pub fn modal_transform(ctx: &egui::Context, area_id: Id, _anchor: Pos2, p: f32) {
     if p >= 0.999 {
         return;
     }
-    let s = crate::motion::MODAL_SCALE + (1.0 - crate::motion::MODAL_SCALE) * p;
     let layer = egui::LayerId::new(egui::Order::Foreground, area_id);
     ctx.transform_layer_shapes(
         layer,
         egui::emath::TSTransform {
-            translation: Vec2::new(anchor.x * (1.0 - s), anchor.y * (1.0 - s)),
-            scaling: s,
+            translation: Vec2::new(0.0, (1.0 - p) * crate::motion::MODAL_RISE_PX),
+            scaling: 1.0,
         },
     );
 }

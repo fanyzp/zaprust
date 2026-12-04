@@ -147,9 +147,10 @@ impl App {
     /// client's own construction. The bar is a foreground
     /// overlay: it reserves no strip, so the screens render
     /// full-height underneath it and the tab screens carry
-    /// the scroll inset that clears it. Its fill is the rail's
-    /// surface token, the surface the two-pane rail wears;
-    /// the value step against the panel ground is its edge.
+    /// the scroll inset that clears it. Its fill is the phone
+    /// bar's own surface token, the mobile client's measured
+    /// bar tone; the value step against the panel ground is
+    /// its edge.
     pub(crate) fn draw_bottom_nav(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let motion = self.settings.motion;
@@ -362,7 +363,8 @@ struct BottomTab<'a> {
 /// One bottom navigation tab, painted inside its slot of the
 /// bottom bar: the icon on the native selected tint pill
 /// while selected (the chip_active fill, with the glyph in
-/// the on-tint tone the selected filter chip uses), the
+/// the bar's selected glyph tone, sampled from the owner's
+/// mobile reference), the
 /// label under it (semibold while selected), an unread
 /// count pill at the icon's top right in the chat row
 /// badge's language, or the unviewed dot where the tab's
@@ -404,7 +406,9 @@ fn bottom_tab(
         // The selected pill: the native selected tint, the
         // chip_active token the selected filter chip rests on
         // (measured on the native dark scheme), with the glyph
-        // in the chip's on-tint tone. The glyph background
+        // in the bar's own selected glyph tone, sampled from
+        // the owner's mobile reference (the pale green the
+        // phone bar's active tab wears). The glyph background
         // follows the same fill so knocked-out details open
         // onto the pill the user sees.
         glyph_bg = rgb(t.chip_active);
@@ -443,7 +447,7 @@ fn bottom_tab(
         }
     }
     let color = if selected {
-        rgb(core::theme::mix(t.accent, t.text_primary, 0.3))
+        rgb(t.nav_selected_glyph)
     } else {
         rgb(t.text_secondary)
     };

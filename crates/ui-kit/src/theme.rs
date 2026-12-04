@@ -275,13 +275,13 @@ pub fn glass_panel_fill(t: Tokens) -> Color32 {
     popup_fill(t)
 }
 
-/// The portrait bottom bar's fill: the rail's surface token
-/// (bg_app), the ladder rung the rail and the right side rest
-/// on, one step above the panel ground the bar floats over.
-/// The bar is the rail's portrait form, so it wears the rail's
-/// surface, not the card rung the stacked panels use.
+/// The portrait bottom bar's fill: the phone bar's own
+/// surface token (bg_nav_bar), the mobile client's measured
+/// bar tone in both schemes, not the rail's rung: the bar is
+/// a phone surface, so it wears the phone's surface, one step
+/// below the panel ground in the dark scheme.
 pub fn glass_bar_fill(t: Tokens) -> Color32 {
-    rgb(t.bg_app)
+    rgb(t.bg_nav_bar)
 }
 
 /// The one horizontal inset for left list panels (Chats and its

@@ -338,6 +338,28 @@ pub struct Tokens {
     /// the native dark scheme (#103529); the light value is
     /// the family pale green, UNVERIFIED the same way.
     pub chip_active: Rgb,
+    /// The phone bottom bar's fill: the mobile client's own
+    /// surface, not the rail's rung. The dark value is
+    /// pixel-sampled from the owner's native mobile reference
+    /// (the bar zone's dominant tone #0B1014, a near-black
+    /// step below the panel ground); the light value is the
+    /// mobile light bar's white (the family's surface-default).
+    /// Documents written before this token existed fall back
+    /// to the measured dark value (see `default_bg_nav_bar`).
+    #[serde(default = "default_bg_nav_bar")]
+    pub bg_nav_bar: Rgb,
+    /// The selected tab's glyph tone on the phone bottom bar,
+    /// resting on the `chip_active` pill. The dark value is
+    /// the pale green sampled from the same mobile reference
+    /// (#D9FDD3, the tone the light scheme's chip wears as
+    /// its fill); the light value pins the on-tint tone the
+    /// selected glyph computes from the family table (the
+    /// accent mixed 0.3 toward the ink), so light rendering
+    /// does not move. Documents written before this token
+    /// existed fall back to the measured dark value (see
+    /// `default_nav_selected_glyph`).
+    #[serde(default = "default_nav_selected_glyph")]
+    pub nav_selected_glyph: Rgb,
     /// Chat area background (flat).
     pub bg_chat: Rgb,
     /// Primary text.
@@ -406,6 +428,18 @@ fn default_bg_tile_alt() -> Rgb {
     Rgb(0x34, 0x36, 0x36)
 }
 
+/// The serde default for [`Tokens::bg_nav_bar`]: the
+/// measured mobile dark bar tone.
+fn default_bg_nav_bar() -> Rgb {
+    Rgb(0x0B, 0x10, 0x14)
+}
+
+/// The serde default for [`Tokens::nav_selected_glyph`]:
+/// the pale green sampled from the owner's mobile reference.
+fn default_nav_selected_glyph() -> Rgb {
+    Rgb(0xD9, 0xFD, 0xD3)
+}
+
 impl Tokens {
     /// Blends this token set toward `other` by `p` (0 = self,
     /// 1 = other), field by field: the theme crossfade's
@@ -422,6 +456,8 @@ impl Tokens {
             bg_tile: m(self.bg_tile, other.bg_tile),
             bg_tile_alt: m(self.bg_tile_alt, other.bg_tile_alt),
             chip_active: m(self.chip_active, other.chip_active),
+            bg_nav_bar: m(self.bg_nav_bar, other.bg_nav_bar),
+            nav_selected_glyph: m(self.nav_selected_glyph, other.nav_selected_glyph),
             bg_chat: m(self.bg_chat, other.bg_chat),
             text_primary: m(self.text_primary, other.text_primary),
             text_secondary: m(self.text_secondary, other.text_secondary),
@@ -490,6 +526,8 @@ impl Tokens {
             bg_tile: Rgb(0x26, 0x28, 0x28),
             bg_tile_alt: Rgb(0x34, 0x36, 0x36),
             chip_active: Rgb(0x10, 0x35, 0x29),
+            bg_nav_bar: Rgb(0x0B, 0x10, 0x14),
+            nav_selected_glyph: Rgb(0xD9, 0xFD, 0xD3),
             bg_chat: Rgb(0x16, 0x17, 0x17),
             text_primary: Rgb(0xED, 0xED, 0xED),
             text_secondary: Rgb(0xA3, 0xA3, 0xA3),
@@ -542,6 +580,8 @@ impl Tokens {
             bg_tile: Rgb(0xF0, 0xF2, 0xF5),
             bg_tile_alt: Rgb(0xF0, 0xF2, 0xF5),
             chip_active: Rgb(0xD9, 0xFD, 0xD3),
+            bg_nav_bar: Rgb(0xFF, 0xFF, 0xFF),
+            nav_selected_glyph: Rgb(0x05, 0x7E, 0x66),
             bg_chat: Rgb(0xEF, 0xEA, 0xE2),
             text_primary: Rgb(0x11, 0x1B, 0x21),
             text_secondary: Rgb(0x5F, 0x6B, 0x72),
@@ -599,6 +639,8 @@ impl Tokens {
             bg_tile: map(self.bg_tile),
             bg_tile_alt: map(self.bg_tile_alt),
             chip_active: map(self.chip_active),
+            bg_nav_bar: map(self.bg_nav_bar),
+            nav_selected_glyph: map(self.nav_selected_glyph),
             bg_chat: map(self.bg_chat),
             text_primary: map(self.text_primary),
             text_secondary: map(self.text_secondary),
@@ -1005,6 +1047,12 @@ mod tests {
         assert_eq!(t.bg_tile, Rgb(0x26, 0x28, 0x28));
         assert_eq!(t.bg_tile_alt, Rgb(0x34, 0x36, 0x36));
         assert_eq!(t.chip_active, Rgb(0x10, 0x35, 0x29));
+        // The phone bar's own surface and its selected glyph,
+        // sampled from the owner's native mobile reference:
+        // the bar rests at #0B1014, below the panel ground,
+        // and the selected glyph wears the pale green.
+        assert_eq!(t.bg_nav_bar, Rgb(0x0B, 0x10, 0x14));
+        assert_eq!(t.nav_selected_glyph, Rgb(0xD9, 0xFD, 0xD3));
         let (panel, app, alt) = (
             relative_luminance(t.bg_panel),
             relative_luminance(t.bg_app),
@@ -1037,6 +1085,11 @@ mod tests {
         assert_eq!(t.accent, Rgb(0x00, 0xA8, 0x84));
         assert_eq!(t.bubble_out, Rgb(0xD9, 0xFD, 0xD3));
         assert_eq!(t.bubble_in, t.bg_panel);
+        // The phone bar in light is the family's white, and
+        // its selected glyph pins today's computed on-tint
+        // tone (the accent mixed 0.3 toward the ink).
+        assert_eq!(t.bg_nav_bar, Rgb(0xFF, 0xFF, 0xFF));
+        assert_eq!(t.nav_selected_glyph, Rgb(0x05, 0x7E, 0x66));
     }
 
     #[test]

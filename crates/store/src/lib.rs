@@ -1625,6 +1625,82 @@ mod tests {
         store.clear_video_ref(&msg.chat_jid, "no-such-id").unwrap();
     }
 
+    /// A rewrite of a message whose translation carries no
+    /// re-download reference (a history re-sync whose media
+    /// payload is incomplete, a receipt-driven re-upsert) must
+    /// not erase the reference the original payload archived:
+    /// the stored reference is the only copy, and losing it
+    /// strands the media in every later session with "no stored
+    /// download reference". A rewrite that does carry a
+    /// reference (a re-delivered payload) replaces the stored
+    /// one, and the view-once spend still drops it.
+    #[test]
+    fn media_refs_survive_a_rewrite_that_carries_none() {
+        let store = Store::open_in_memory().unwrap();
+        let mut msg = scripted_messages()[0].clone();
+        msg.video_ref = Some(video_reference());
+        msg.poster_ref = Some(poster_reference());
+        msg.photo_ref = Some(backend::PhotoRef {
+            direct_path: "/v/t62.7118-24/photo.enc".to_owned(),
+            media_key: vec![7u8; 32],
+            file_sha256: vec![8u8; 32],
+            file_enc_sha256: vec![9u8; 32],
+            file_length: 123_456,
+        });
+        store.upsert_message(&msg, 0).unwrap();
+
+        // The rewrite: the same message, no references at all.
+        let mut rewrite = msg.clone();
+        rewrite.video_ref = None;
+        rewrite.poster_ref = None;
+        rewrite.photo_ref = None;
+        store.upsert_message(&rewrite, 0).unwrap();
+        let rows = store.messages(&msg.chat_jid).unwrap();
+        assert_eq!(rows[0].0.video_ref, Some(video_reference()));
+        assert_eq!(rows[0].0.poster_ref, Some(poster_reference()));
+        assert!(rows[0].0.photo_ref.is_some());
+
+        // A rewrite carrying a reference replaces the stored one.
+        let mut refreshed = video_reference();
+        refreshed.direct_path = "/v/t62.7118-24/video-2.enc".to_owned();
+        let mut rewrite = msg.clone();
+        rewrite.video_ref = Some(refreshed.clone());
+        store.upsert_message(&rewrite, 0).unwrap();
+        let rows = store.messages(&msg.chat_jid).unwrap();
+        assert_eq!(rows[0].0.video_ref, Some(refreshed));
+
+        // The view-once spend still drops what preservation kept.
+        store.clear_video_ref(&msg.chat_jid, &msg.id).unwrap();
+        let rows = store.messages(&msg.chat_jid).unwrap();
+        assert_eq!(rows[0].0.video_ref, None);
+        assert_eq!(rows[0].0.poster_ref, None);
+    }
+
+    /// The restart boundary, end to end at the store: a video
+    /// archived with its re-download reference and rewritten
+    /// once by an upsert that carries none still resolves its
+    /// reference after the store is dropped and reopened from
+    /// disk, which is exactly what the next session's archive
+    /// seed reads.
+    #[test]
+    fn media_ref_resolves_after_a_reopen() {
+        let path = temp_db_path("media-ref-reopen");
+        let chat_jid = scripted_messages()[0].chat_jid.clone();
+        {
+            let store = Store::open(&path, &[1u8; 32]).unwrap();
+            let mut msg = scripted_messages()[0].clone();
+            msg.video_ref = Some(video_reference());
+            store.upsert_message(&msg, 0).unwrap();
+            let mut rewrite = msg.clone();
+            rewrite.video_ref = None;
+            store.upsert_message(&rewrite, 0).unwrap();
+        }
+        let store = Store::open(&path, &[1u8; 32]).unwrap();
+        let rows = store.messages(&chat_jid).unwrap();
+        assert_eq!(rows[0].0.video_ref, Some(video_reference()));
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
     /// A document's reference, name, page count and thumbnail
     /// round-trip with the message, as do the GIF flag, the
     /// sticker's animation state and frame, and a location's

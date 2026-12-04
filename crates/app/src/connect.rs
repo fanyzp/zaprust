@@ -22,9 +22,9 @@ use eframe::egui::{
 /// the cap, and the narrow value is the same cap, which the
 /// caller window-caps. Kept under their existing names so
 /// the banner code's one geometry source stays this file.
-pub(crate) const COL_W: f32 = crate::connect_shell::CARD_MAX;
+pub(crate) const COL_W: f32 = crate::connect_shell::CARD_MAX_W;
 /// See `COL_W`.
-pub(crate) const WIDE_W: f32 = crate::connect_shell::CARD_MAX;
+pub(crate) const WIDE_W: f32 = crate::connect_shell::CARD_MAX_W;
 /// The margin the banner column's wide test leaves around
 /// the card; the card itself is window-capped by
 /// `connect_shell::card_width`.

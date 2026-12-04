@@ -372,10 +372,8 @@ pub(super) fn try_handle_channels(
             }
         }
         BackendCommand::WatchChannel { .. } => {
-            // Counters in test mode arrive through the
-            // history fetch; the watch arms nothing and
-            // answers nothing, exactly the live
-            // contract's fire-and-forget shape.
+            // Counters in test mode arrive through the history fetch; the watch arms nothing and
+            // answers nothing, exactly the live contract's fire-and-forget shape.
         }
         BackendCommand::ReactToChannelUpdate { jid, server_id, emoji } => {
             let key = ctx
@@ -472,12 +470,9 @@ pub(super) fn try_handle_channels(
                         options: poll_options, my_votes, ..
                     } = &mut msg.kind
                     {
-                        // The server record moves
-                        // with my ballot: tallies gain
-                        // and lose my vote as the
-                        // selection changes, like the
-                        // real backend's next history
-                        // fetch reports.
+                        // The server record moves with my ballot: tallies gain
+                        // and lose my vote as the selection changes, like the
+                        // real backend's next history fetch reports.
                         let new_votes: Vec<usize> = poll_options
                             .iter()
                             .enumerate()

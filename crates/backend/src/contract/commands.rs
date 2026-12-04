@@ -890,6 +890,36 @@ pub enum BackendCommand {
         /// Community (parent group) JID.
         community_jid: String,
     },
+    /// Fetch the communities this account participates in, from
+    /// the server rather than from local roster state. Answered
+    /// with a [`BackendEvent::ParticipatingCommunities`] event;
+    /// the reported set replaces the app's locally derived set.
+    /// Failures surface as an `Error` event.
+    FetchParticipatingCommunities,
+    /// Fetch one community's subgroups from the server. Answered
+    /// with a [`BackendEvent::CommunitySubgroups`] event, plus a
+    /// [`BackendEvent::ChatCommunity`] event per subgroup. Failures surface as an `Error` event.
+    FetchCommunitySubgroups {
+        /// Community (parent group) JID.
+        community_jid: String,
+    },
+    /// Join one of a community's linked subgroups. Answered with
+    /// a [`BackendEvent::CommunitySubgroupJoined`] event carrying
+    /// the joined group's roster entry, or with a
+    /// [`BackendEvent::CommunitySubgroupJoinApprovalRequired`]
+    /// event when the join needs membership approval. Failures surface as an `Error` event.
+    JoinCommunitySubgroup {
+        /// Community (parent group) JID.
+        community_jid: String,
+        /// Subgroup JID to join.
+        subgroup_jid: String,
+    },
+    /// Fetch the participants across all of a community's linked groups. Answered with a
+    /// [`BackendEvent::CommunityLinkedParticipants`] event. Failures surface as an `Error` event.
+    FetchCommunityLinkedParticipants {
+        /// Community (parent group) JID.
+        community_jid: String,
+    },
     /// Create a group with the given name and participant JIDs (or
     /// bare phone numbers, which the backend normalises).
     CreateGroup {
@@ -931,8 +961,7 @@ pub enum BackendCommand {
         chat_jid: String,
     },
     /// Set or clear this account's own member label in a group. An empty label clears it. Answered
-    /// with [`BackendEvent::MemberLabelSet`], or
-    /// [`BackendEvent::MemberLabelFailed`] when the send
+    /// with [`BackendEvent::MemberLabelSet`], or [`BackendEvent::MemberLabelFailed`] when the send
     /// failed.
     SetOwnMemberLabel {
         /// Group JID.
@@ -943,25 +972,21 @@ pub enum BackendCommand {
     /// Report one message to the group's own admins.
     /// This is not a spam report to WhatsApp. Answered with
     /// [`BackendEvent::MessageReportedToAdmins`], or
-    /// [`BackendEvent::ReportToAdminsFailed`] when the report
-    /// did not go out.
+    /// [`BackendEvent::ReportToAdminsFailed`] when the report did not go out.
     ReportMessageToAdmins {
         /// Group JID.
         chat_jid: String,
         /// Protocol id of the message to report.
         message_id: String,
     },
-    /// Fetch the messages reported to a group's admins
-    /// (the admin side). Answered with a
-    /// [`BackendEvent::ReportedMessages`] event, or
-    /// [`BackendEvent::ReportedMessagesFailed`].
+    /// Fetch the messages reported to a group's admins (the admin side). Answered with a
+    /// [`BackendEvent::ReportedMessages`] event, or [`BackendEvent::ReportedMessagesFailed`].
     FetchReportedMessages {
         /// Group JID.
         chat_jid: String,
     },
     /// Answer a received buttons or list message by naming
-    /// the chosen button or row. The answer rides
-    /// the wire's response proto quoting the original
+    /// the chosen button or row. The answer rides the wire's response proto quoting the original
     /// message; locally it echoes as a text message carrying
     /// the chosen label, which is also how answers from other
     /// clients arrive. Confirmed by `MessageSent`; a failure
@@ -969,11 +994,9 @@ pub enum BackendCommand {
     SendInteractiveResponse {
         /// Chat JID.
         chat_jid: String,
-        /// Caller-minted protocol ID for this answer's own
-        /// stanza, with the same contract as
+        /// Caller-minted protocol ID for this answer's own stanza, with the same contract as
         /// [`BackendCommand::SendText`]'s. Distinct from
-        /// `message_id` below, which names the message being
-        /// answered.
+        /// `message_id` below, which names the message being answered.
         send_id: Option<String>,
         /// Protocol id of the message being answered.
         message_id: String,
@@ -1004,8 +1027,7 @@ pub enum BackendCommand {
         chat_jid: String,
     },
     /// Fetch a group's invite link, optionally resetting it first
-    /// (a reset invalidates the previous link). Answered with a
-    /// `GroupInviteLink` event.
+    /// (a reset invalidates the previous link). Answered with a `GroupInviteLink` event.
     FetchGroupInviteLink {
         /// Group JID.
         chat_jid: String,
@@ -1049,8 +1071,7 @@ pub enum BackendCommand {
     /// is sent to the server, the flag only decides whether the
     /// send path fetches the page and attaches the preview the
     /// sender's client is expected to generate. The app re-sends
-    /// the persisted value whenever a session starts, so a fresh
-    /// backend run never has to guess it.
+    /// the persisted value whenever a session starts, so a fresh backend run never has to guess it.
     SetLinkPreviews {
         /// True to generate previews, false to send plain text.
         enabled: bool,
@@ -1072,8 +1093,7 @@ pub enum BackendCommand {
         locked: bool,
     },
     /// Set who can add members to a group (the official
-    /// client's group permissions row). Answered with a
-    /// `GroupPermissionsState` event.
+    /// client's group permissions row). Answered with a `GroupPermissionsState` event.
     SetGroupMemberAddMode {
         /// Group JID.
         chat_jid: String,
@@ -1081,8 +1101,7 @@ pub enum BackendCommand {
         admins_only: bool,
     },
     /// Set who can share a group's invite link (the official
-    /// client's group permissions row). Answered with a
-    /// `GroupPermissionsState` event.
+    /// client's group permissions row). Answered with a `GroupPermissionsState` event.
     SetGroupMemberLinkMode {
         /// Group JID.
         chat_jid: String,
@@ -1098,8 +1117,7 @@ pub enum BackendCommand {
         restrict: bool,
     },
     /// Set whether members can send messages to the group's
-    /// admins for review (the official client's Send for admin
-    /// review setting). Answered with a
+    /// admins for review (the official client's Send for admin review setting). Answered with a
     /// `GroupPermissionsState` event.
     SetGroupAllowAdminReports {
         /// Group JID.
@@ -1151,8 +1169,7 @@ pub enum BackendCommand {
         /// Archived re-download reference of a document, when
         /// the caller has one. Used when the message is no
         /// longer in the session's protocol cache (a document
-        /// received before this session); without either source
-        /// the download fails.
+        /// received before this session); without either source the download fails.
         document_ref: Option<DocumentRef>,
     },
     /// Fetch a photo message's bytes for display. Answered with
@@ -1177,8 +1194,7 @@ pub enum BackendCommand {
     /// leaves a copy of the note behind. When the message is no
     /// longer in the session's protocol cache (a note from before
     /// this session), the caller passes the archived [`VoiceRef`]
-    /// it stored with the message; without either source the
-    /// fetch fails.
+    /// it stored with the message; without either source the fetch fails.
     FetchVoice {
         /// Chat JID.
         chat_jid: String,
@@ -1201,8 +1217,7 @@ pub enum BackendCommand {
     /// from; the live backend also checks the cached payload
     /// itself. When the message is no longer in the session's
     /// protocol cache, the caller passes the archived
-    /// [`VideoRef`] it stored with the message; without either
-    /// source the fetch fails.
+    /// [`VideoRef`] it stored with the message; without either source the fetch fails.
     FetchVideo {
         /// Chat JID.
         chat_jid: String,
@@ -1218,8 +1233,7 @@ pub enum BackendCommand {
     /// travel in memory only. When the message is no longer in
     /// the session's protocol cache (a sticker from before this
     /// session), the caller passes the archived [`StickerRef`] it
-    /// stored with the message; without either source the fetch
-    /// fails.
+    /// stored with the message; without either source the fetch fails.
     FetchSticker {
         /// Chat JID.
         chat_jid: String,
@@ -1250,8 +1264,7 @@ pub enum BackendCommand {
     /// carried no embedded thumbnail, so the tile can present
     /// the video's own frame. When the message is no longer in
     /// the session's protocol cache, the caller passes the
-    /// archived [`PosterRef`] it stored with the message;
-    /// without either source the fetch fails.
+    /// archived [`PosterRef`] it stored with the message; without either source the fetch fails.
     FetchVideoPoster {
         /// Chat JID.
         chat_jid: String,
@@ -1276,8 +1289,7 @@ pub enum BackendCommand {
         /// Group target every other @g.us uses.
         community: bool,
     },
-    /// Ask for one identity's certified business name (the
-    /// usync business query). Answered with
+    /// Ask for one identity's certified business name (the usync business query). Answered with
     /// [`BackendEvent::VerifiedNameResult`]; a transport
     /// failure emits nothing, so the caller may ask again.
     FetchVerifiedName {
@@ -1305,10 +1317,8 @@ pub enum BackendCommand {
     /// as ordinary history message upserts for the chat,
     /// followed by one [`BackendEvent::HistoryPageFetched`]
     /// saying how many landed and whether the phone's history
-    /// is exhausted; a request the phone never answers is
-    /// closed by the backend's own watchdog as
-    /// [`BackendEvent::HistoryFetchFailed`]. Fire-and-forget:
-    /// no event answers the command itself.
+    /// is exhausted; a request the phone never answers is closed by the backend's own watchdog as
+    /// [`BackendEvent::HistoryFetchFailed`]. Fire-and-forget: no event answers the command itself.
     FetchOlderMessages {
         /// Chat JID.
         chat_jid: String,
@@ -1327,8 +1337,7 @@ pub enum BackendCommand {
     /// success and [`BackendEvent::GroupPictureFailed`] on
     /// failure: the protocol has no typed not-admin error, so a
     /// server refusal and a transport failure are worded
-    /// differently in the failure message and neither is ever
-    /// silent.
+    /// differently in the failure message and neither is ever silent.
     SetGroupPicture {
         /// Group JID.
         chat_jid: String,
@@ -1343,8 +1352,7 @@ pub enum BackendCommand {
     /// one of [`BackendEvent::ContactResolved`] (the number is
     /// on WhatsApp and the chat is ready to open),
     /// [`BackendEvent::ContactNotFound`] (the number is not on
-    /// WhatsApp: an answer, not an error), or
-    /// [`BackendEvent::ContactLookupFailed`] (the lookup
+    /// WhatsApp: an answer, not an error), or [`BackendEvent::ContactLookupFailed`] (the lookup
     /// itself failed; never reported as "not on WhatsApp").
     LookupContact {
         /// The phone number as typed.
@@ -1352,8 +1360,7 @@ pub enum BackendCommand {
     },
     /// Save a contact under a name (the new-contact form's
     /// Save action): writes the contact app-state mutation
-    /// the official clients write, so the name syncs to the
-    /// user's other linked devices and, when
+    /// the official clients write, so the name syncs to the user's other linked devices and, when
     /// `save_on_primary` is set, lands in the phone's own
     /// address book. `full_name` and `first_name` are sent
     /// verbatim, exactly as the form collected them (the
@@ -1362,10 +1369,8 @@ pub enum BackendCommand {
     /// [`BackendCommand::LookupContact`]. `request_id` is the
     /// caller's per-session save counter, echoed in the
     /// outcome so a late answer to an abandoned save cannot
-    /// be mistaken for a newer save of the same number.
-    /// Answered with exactly one of
-    /// [`BackendEvent::ContactSaved`] or
-    /// [`BackendEvent::ContactSaveFailed`].
+    /// be mistaken for a newer save of the same number. Answered with exactly one of
+    /// [`BackendEvent::ContactSaved`] or [`BackendEvent::ContactSaveFailed`].
     SaveContact {
         /// The phone number as typed.
         phone: String,
@@ -1382,8 +1387,7 @@ pub enum BackendCommand {
     },
     /// Clear a chat's messages (the chat itself stays in the
     /// list). Destructive: the app confirms first, then applies
-    /// the clearing locally at once, the same adoption the
-    /// inbound clear path performs.
+    /// the clearing locally at once, the same adoption the inbound clear path performs.
     ClearChat {
         /// Chat JID.
         chat_jid: String,
@@ -1392,8 +1396,7 @@ pub enum BackendCommand {
     },
     /// Delete a chat entirely: its messages and its row in the
     /// list. Destructive: the app confirms first, then applies
-    /// the deletion locally at once, the same adoption the
-    /// inbound delete path performs.
+    /// the deletion locally at once, the same adoption the inbound delete path performs.
     DeleteChat {
         /// Chat JID.
         chat_jid: String,
@@ -1414,15 +1417,13 @@ pub enum BackendCommand {
     /// receipts and is not gated by the read-receipts privacy
     /// toggle, which governs ticks shown to other people, not
     /// state shared between the user's own devices. The app
-    /// sends it when a chat is read, alongside any receipts the
-    /// toggle allows.
+    /// sends it when a chat is read, alongside any receipts the toggle allows.
     MarkChatRead {
         /// Chat JID.
         chat_jid: String,
     },
     /// Send a contact card to a chat: the person's display name
-    /// and phone number, carried as a vCard the receiving side
-    /// renders as a contact card.
+    /// and phone number, carried as a vCard the receiving side renders as a contact card.
     SendContact {
         /// Chat JID.
         chat_jid: String,
@@ -1441,8 +1442,7 @@ pub enum BackendCommand {
     /// Report one message as spam. The report names exactly the
     /// message the user picked (its protocol ID, its sender and
     /// its timestamp from the archive); the backend files it
-    /// through the protocol's spam-report call and answers
-    /// [`BackendEvent::SpamReported`] or
+    /// through the protocol's spam-report call and answers [`BackendEvent::SpamReported`] or
     /// [`BackendEvent::SpamReportFailed`]. Reporting neither
     /// blocks the sender nor deletes the message: those are
     /// separate actions with their own commands.

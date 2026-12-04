@@ -62,6 +62,13 @@ partitions land.
 | `app.zip_gather` | `app.session.zip_gather` |
 | `app.zip_export_rx` | `app.session.zip_export_rx` |
 | `app.session_communities` | `app.session.session_communities` |
+| `app.participating_communities` | `app.session.participating_communities` |
+| `app.participating_loaded` | `app.session.participating_loaded` |
+| `app.participating_requested` | `app.session.participating_requested` |
+| `app.community_subgroups` | `app.session.community_subgroups` |
+| `app.community_query_requested` | `app.session.community_query_requested` |
+| `app.community_other_chats` | `app.session.community_other_chats` |
+| `app.community_linked_members` | `app.session.community_linked_members` |
 | `app.chat_parents` | `app.session.chat_parents` |
 | `app.session_announcements` | `app.session.session_announcements` |
 | `app.pending_notifications` | `app.session.pending_notifications` |

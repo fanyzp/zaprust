@@ -183,6 +183,17 @@ pub const FAKE_COMMUNITY_JID: &str = "10000000004@g.us";
 /// link picker's candidate in demo and tests.
 pub const FAKE_UNLINKED_GROUP_JID: &str = "10000000009@g.us";
 
+/// JID of the scripted community subgroup the account has not
+/// joined: it lives outside the scripted roster (the community
+/// query side reports it) until a join lands it there.
+pub const FAKE_COMMUNITY_OTHER_GROUP_JID: &str = "10000000010@g.us";
+/// Title of the scripted not-yet-joined community subgroup.
+pub const FAKE_COMMUNITY_OTHER_GROUP_TITLE: &str = "Book Club (live demo)";
+/// JID of the scripted community subgroup whose join always
+/// requires membership approval, so the approval-pending path
+/// is exercisable in tests.
+pub const FAKE_COMMUNITY_APPROVAL_GROUP_JID: &str = "10000000011@g.us";
+
 /// The deterministic fake backend. See the module docs.
 #[derive(Debug, Clone)]
 pub struct FakeBackend {
@@ -458,6 +469,10 @@ fn dispatch(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Option<ArmFlow> {
         Err(c) => c,
     };
     let cmd = match group_permissions::try_handle_group_permission_setters(ctx, cmd) {
+        Ok(f) => return Some(f),
+        Err(c) => c,
+    };
+    let cmd = match community::try_handle_community_query(ctx, cmd) {
         Ok(f) => return Some(f),
         Err(c) => c,
     };

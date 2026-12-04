@@ -541,24 +541,29 @@ pub fn draw_my_profile_body(
         );
     });
     ui.add_space(SP_4);
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match mode {
-        MyProfileMode::NotLinked => {
-            ui.label(
-                RichText::new(crate::i18n::t("profile.my_not_linked"))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
-            );
-        }
-        MyProfileMode::Live if state.account.is_none() => {
-            crate::widgets::loading_row(
-                ui,
-                &crate::i18n::t("profile.my_loading"),
-                14.0,
-                t.text_secondary,
-            );
-        }
-        _ => draw_editor_form(ui, t, state, mode, rows, &mut intents),
-    });
+    crate::widgets::show_scroll_area_at_panel_edge(
+        ui,
+        "my_profile_editor",
+        egui::ScrollArea::vertical().auto_shrink([false, false]),
+        |ui| match mode {
+            MyProfileMode::NotLinked => {
+                ui.label(
+                    RichText::new(crate::i18n::t("profile.my_not_linked"))
+                        .size(12.0)
+                        .color(rgb(t.text_secondary)),
+                );
+            }
+            MyProfileMode::Live if state.account.is_none() => {
+                crate::widgets::loading_row(
+                    ui,
+                    &crate::i18n::t("profile.my_loading"),
+                    14.0,
+                    t.text_secondary,
+                );
+            }
+            _ => draw_editor_form(ui, t, state, mode, rows, &mut intents),
+        },
+    );
     intents
 }
 

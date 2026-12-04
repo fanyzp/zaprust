@@ -495,7 +495,7 @@ impl App {
                 // painted range is laid out, at the chat list's
                 // shared row height, instead of every row on
                 // every frame.
-                crate::widgets::show_scroll_rows(
+                crate::widgets::show_scroll_rows_at_panel_edge(
                     ui,
                     "starred_list",
                     egui::ScrollArea::vertical().auto_shrink([false, false]),

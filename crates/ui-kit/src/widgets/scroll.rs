@@ -115,6 +115,88 @@ pub fn show_scroll_rows<R>(
     })
 }
 
+/// The panel-edge counterpart of [`show_scroll_area`], for
+/// the left list panels. A panel frame insets its content
+/// by [`crate::theme::LIST_PANEL_INSET_X`] on both sides,
+/// and a floating scroll bar anchors to its scroll area's
+/// outer rect, so inside the inset frame the bar floats
+/// one inset short of the panel's right edge: a bright
+/// full-height strip hanging in the panel's margin, which
+/// reads as a drag grip on the seam. This variant widens
+/// the area's ui by the inset on the right, so the bar
+/// lands flush on the panel edge like the native client's,
+/// and hands the inset back to the contents as a right
+/// margin, so the rows keep exactly the geometry the plain
+/// variant gives them. Only the bar moves.
+pub fn show_scroll_area_at_panel_edge<R>(
+    ui: &mut egui::Ui,
+    salt: &str,
+    area: egui::ScrollArea,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    show_at_panel_edge(ui, |ui| show_scroll_area(ui, salt, area, |ui| inset_right(ui, contents)))
+}
+
+/// The panel-edge counterpart of [`show_scroll_rows`];
+/// see [`show_scroll_area_at_panel_edge`].
+pub fn show_scroll_rows_at_panel_edge<R>(
+    ui: &mut egui::Ui,
+    salt: &str,
+    area: egui::ScrollArea,
+    row_height: f32,
+    total_rows: usize,
+    contents: impl FnOnce(&mut egui::Ui, std::ops::Range<usize>) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    show_at_panel_edge(ui, |ui| {
+        show_scroll_rows(ui, salt, area, row_height, total_rows, |ui, range| {
+            inset_right(ui, |ui| contents(ui, range))
+        })
+    })
+}
+
+/// The panel-edge counterpart of
+/// [`show_scroll_rows_variable`]; see
+/// [`show_scroll_area_at_panel_edge`].
+pub fn show_scroll_rows_variable_at_panel_edge<R>(
+    ui: &mut egui::Ui,
+    salt: &str,
+    area: egui::ScrollArea,
+    row_heights: &[f32],
+    contents: impl FnOnce(&mut egui::Ui, std::ops::Range<usize>) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    show_at_panel_edge(ui, |ui| {
+        show_scroll_rows_variable(ui, salt, area, row_heights, |ui, range| {
+            inset_right(ui, |ui| contents(ui, range))
+        })
+    })
+}
+
+/// Runs `show` in a child ui widened on the right by the
+/// list inset, so a scroll area shown inside reaches the
+/// hosting panel's right edge; the scope hands the child's
+/// height back to the parent's layout as usual.
+fn show_at_panel_edge<R>(
+    ui: &mut egui::Ui,
+    show: impl FnOnce(&mut egui::Ui) -> egui::scroll_area::ScrollAreaOutput<R>,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let mut wide = ui.available_rect_before_wrap();
+    wide.max.x += f32::from(crate::theme::LIST_PANEL_INSET_X);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(wide), |ui| show(ui)).inner
+}
+
+/// The contents-side half of the panel-edge widening: the
+/// list inset as a right margin, so content shown in the
+/// widened area keeps its inset from the panel edge.
+fn inset_right<R>(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::Frame::new()
+        .inner_margin(egui::Margin {
+            right: crate::theme::LIST_PANEL_INSET_X,
+            ..Default::default()
+        })
+        .show(ui, contents)
+        .inner
+}
+
 fn show_boosted<R>(
     ui: &mut egui::Ui,
     id: egui::Id,

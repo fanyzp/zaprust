@@ -12,7 +12,16 @@ use crate::state::App;
 /// so a late outcome for a replaced input is ignored.
 pub(crate) fn start_username_lookup(app: &mut App, username: String, with_key: bool) {
     let username = username.trim().to_owned();
-    if username.is_empty() || app.panels.new_chat.username_checking.is_some() {
+    if username.is_empty()
+        || app.panels.new_chat.username_checking.is_some()
+        || app.session.username_lookup_in_flight.is_some()
+    {
+        // One username lookup at a time, session-wide: the
+        // success event carries no input back, so a second
+        // lookup starting while the first task may still
+        // finish would make its answer unidentifiable. The
+        // in-flight slot clears when the running lookup's
+        // own outcome lands.
         return;
     }
     app.panels.new_chat.username_not_found = None;
@@ -34,6 +43,7 @@ pub(crate) fn start_username_lookup(app: &mut App, username: String, with_key: b
         username: username.clone(),
         username_key,
     }) {
+        app.session.username_lookup_in_flight = Some(username.clone());
         app.panels.new_chat.username_checking = Some(username);
     }
 }

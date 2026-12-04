@@ -2509,6 +2509,7 @@ impl App {
                 contact_about_requested: std::collections::HashSet::new(),
                 contact_info: std::collections::HashMap::new(),
                 contact_info_requested: std::collections::HashSet::new(),
+                username_lookup_in_flight: None,
                 privacy_exception_lists: std::collections::BTreeMap::new(),
                 privacy_exceptions_open: None,
                 protocol_ids: std::collections::HashMap::new(),

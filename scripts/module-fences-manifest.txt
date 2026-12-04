@@ -465,6 +465,7 @@ statefield SessionState synced_recent_sticker_removals
 statefield SessionState synced_sticker_favorites
 statefield SessionState typing_names
 statefield SessionState unread_live
+statefield SessionState username_lookup_in_flight
 statefield SessionState zip_export_rx
 statefield SessionState zip_gather
 bigfn crates/app/src/live/events/chat_state_routing_tests.rs a_crash_releases_every_in_flight_snapshot_and_latch 103

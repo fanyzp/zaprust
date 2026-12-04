@@ -48,6 +48,7 @@ pub(super) fn apply_username_not_found(app: &mut App, username: String) {
     // Only the dialog's own outstanding username
     // check moves, like the number outcomes.
     if app.panels.new_chat.username_checking.as_deref() == Some(username.as_str()) {
+        app.session.username_lookup_in_flight = None;
         app.panels.new_chat.username_checking = None;
         app.panels.new_chat.username_not_found = Some(username);
         app.panels.new_chat.username_error = None;
@@ -62,6 +63,7 @@ pub(super) fn apply_username_key_required(
     server_username: Option<String>,
 ) {
     if app.panels.new_chat.username_checking.as_deref() == Some(username.as_str()) {
+        app.session.username_lookup_in_flight = None;
         app.panels.new_chat.username_checking = None;
         app.panels.new_chat.username_key_required = Some(server_username.unwrap_or(username));
         app.panels.new_chat.username_error = None;
@@ -71,6 +73,7 @@ pub(super) fn apply_username_key_required(
 /// A username lookup itself failed.
 pub(super) fn apply_username_lookup_failed(app: &mut App, username: String, message: String) {
     if app.panels.new_chat.username_checking.as_deref() == Some(username.as_str()) {
+        app.session.username_lookup_in_flight = None;
         app.panels.new_chat.username_checking = None;
         app.panels.new_chat.username_error = Some(message);
     }

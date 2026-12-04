@@ -84,11 +84,7 @@ fn starred_entry_row(ui: &mut egui::Ui, t: Tokens, msg: &core::model::Message) -
         );
     }
     let sender = msg.sender.clone().unwrap_or_else(|| crate::i18n::t("profile.you"));
-    let meta = format!(
-        "{}  ·  {}",
-        sender,
-        crate::starred::compact_date(msg)
-    );
+    let meta = format!("{}  ·  {}", sender, crate::starred::compact_date(msg));
     ui.painter().text(
         egui::pos2(rect.left() + 16.0, rect.top() + 12.0),
         egui::Align2::LEFT_CENTER,
@@ -109,7 +105,11 @@ fn starred_entry_row(ui: &mut egui::Ui, t: Tokens, msg: &core::model::Message) -
         (width - 32.0).max(0.0),
     );
     let galley = ui.painter().layout_job(job);
-    ui.painter().galley(egui::pos2(rect.left() + 16.0, rect.top() + 24.0), galley, rgb(t.text_primary));
+    ui.painter().galley(
+        egui::pos2(rect.left() + 16.0, rect.top() + 24.0),
+        galley,
+        rgb(t.text_primary),
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 

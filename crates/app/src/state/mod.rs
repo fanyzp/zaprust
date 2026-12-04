@@ -482,8 +482,14 @@ impl Args {
                     args.verify = true;
                     args.profile = true;
                 }
-                "--dock-starred" => { args.dock_starred = true; args.profile = true; }
-                "--chat-lock" => { args.chat_lock = true; args.profile = true; }
+                "--dock-starred" => {
+                    args.dock_starred = true;
+                    args.profile = true;
+                }
+                "--chat-lock" => {
+                    args.chat_lock = true;
+                    args.profile = true;
+                }
                 "--catalog" => {
                     args.catalog = true;
                     args.profile = true;

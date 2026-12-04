@@ -19,6 +19,15 @@ fn apply_lookup_resolved(app: &mut App, chat: backend::LiveChat, alt_jid: Option
         let outstanding = app.panels.new_chat.checking.clone();
         if outstanding.is_some_and(|phone| lookup_matches(&phone, &chat, alt_jid.as_deref())) {
             app.apply_contact_resolved(chat, alt_jid);
+        } else if app.panels.new_chat.username_checking.is_some() {
+            // A username lookup's success carries no input
+            // back (the event names only the resolved chat),
+            // so it is correlated the way the username
+            // failure outcomes are: it answers only while
+            // the dialog's username check is outstanding.
+            // A success with no check in flight, for either
+            // input kind, is stale and opens nothing.
+            app.apply_contact_resolved(chat, alt_jid);
         }
     } else if let Some(phone) = app.calls.dial.checking.clone() {
         if lookup_matches(&phone, &chat, alt_jid.as_deref()) {

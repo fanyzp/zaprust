@@ -184,6 +184,13 @@ pub enum MessageKind {
         footer: String,
         /// The buttons, in wire order.
         buttons: Vec<MsgButton>,
+        /// Which wire family the message arrived as. The
+        /// answer proto differs per family, so the flavor
+        /// travels with the message to the send path.
+        /// Defaulted so data written before the field
+        /// existed still reads back.
+        #[serde(default)]
+        flavor: ButtonsFlavor,
     },
     /// An interactive list message: sections of pickable
     /// rows under a title. The message body carries the
@@ -243,6 +250,25 @@ pub enum MessageKind {
     Unavailable,
     /// A centred system notice (encryption notice, member joined, …).
     System,
+}
+
+/// Which wire family a [`MessageKind::Buttons`] message
+/// arrived as. A quick-reply answer is a different proto per
+/// family (a buttons response, a template button reply, an
+/// interactive response), so the send path must know which
+/// family it is answering; the rendering is the same for all
+/// three.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ButtonsFlavor {
+    /// A `buttonsMessage`: answered with a buttons response.
+    #[default]
+    Buttons,
+    /// A hydrated template message: answered with a template
+    /// button reply (which also names the button's index).
+    Template,
+    /// An `interactiveMessage` carrying a native-flow button
+    /// set: answered with an interactive response.
+    Interactive,
 }
 
 /// What activating a [`MsgButton`] does when it is more than

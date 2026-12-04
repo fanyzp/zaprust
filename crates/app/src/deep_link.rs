@@ -349,9 +349,22 @@ fn apply_open_chat(app: &mut App, ctx: &egui::Context, raw: &str, jid: &str) {
             Some(Notice::info("That chat sits in the locked folder; unlock the folder first."));
         return;
     }
-    app.shell.screen = Screen::Chats;
+    app.shell.screen = chat_link_screen(locked);
     app.select_chat_now(chat_id);
     raise_window(ctx);
+}
+
+/// The screen a followed chat link lands on. A locked chat
+/// opens on the Locked screen: the shell re-locks the folder
+/// gate on any frame spent on another screen, which would
+/// close the just-opened conversation in the same frame it
+/// opened. An unlocked chat opens on Chats as usual.
+fn chat_link_screen(locked: bool) -> Screen {
+    if locked {
+        Screen::Locked
+    } else {
+        Screen::Chats
+    }
 }
 
 fn apply_join_group(app: &mut App, ctx: &egui::Context, raw: &str, code: &str) {
@@ -502,6 +515,12 @@ mod tests {
             Some("whatshaven://join/AbC123xYz9876543210qWe"),
             "the first link wins"
         );
+    }
+
+    #[test]
+    fn chat_links_land_locked_chats_on_the_locked_screen() {
+        assert_eq!(chat_link_screen(true), Screen::Locked);
+        assert_eq!(chat_link_screen(false), Screen::Chats);
     }
 
     #[test]

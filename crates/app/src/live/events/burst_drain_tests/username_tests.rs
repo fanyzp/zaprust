@@ -299,3 +299,47 @@ fn username_failure_after_close_releases_the_in_flight_slot() {
     }
     assert_eq!(lookup.as_deref(), Some("@sarah.miller"));
 }
+
+/// Entering the new-group flow abandons a pending username
+/// lookup: its late success must not open the found chat,
+/// close the panel, or erase the group draft started in
+/// the meantime.
+#[test]
+fn username_success_after_starting_a_new_group_keeps_the_group_draft() {
+    let (mut app, tx, ctx, cmd_rx) = live_app();
+    app.panels.new_chat.open = true;
+    crate::live::actions::username_lookup::start_username_lookup(
+        &mut app,
+        "@emma.wilson".to_owned(),
+        false,
+    );
+    let _ = cmd_rx.try_recv();
+    crate::rich_ui::group_create::start_new_group(&mut app);
+    assert!(
+        app.panels.new_chat.username_checking.is_none(),
+        "starting a group abandons the pending username lookup"
+    );
+    app.panels.groups.create_name = "Family".to_owned();
+    tx.send(BackendEvent::ContactResolved {
+        chat: resolved_dm("10000000007@s.whatsapp.net", "Emma Wilson", false),
+        alt_jid: None,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_ne!(
+        app.chatlist.selected_chat,
+        jid_id("10000000007@s.whatsapp.net"),
+        "the abandoned lookup's success opens nothing"
+    );
+    assert!(app.panels.new_chat.open, "the panel stays open for the group flow");
+    assert_eq!(
+        app.panels.new_chat.step,
+        crate::state::NewChatStep::GroupParticipants,
+        "the panel stays on the participant picker"
+    );
+    assert_eq!(
+        app.panels.groups.create_name, "Family",
+        "the group draft survives the late lookup outcome"
+    );
+    assert!(app.session.username_lookup_in_flight.is_none(), "the slot is free again");
+}

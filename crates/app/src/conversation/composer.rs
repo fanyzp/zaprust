@@ -194,7 +194,6 @@ impl App {
             || self.conversation.forward_from.is_some()
             || self.session.code_prompt.is_some()
             || self.conversation.photo_editor.is_some()
-            || self.panels.groups.create_open
             || self.panels.new_chat.open
         {
             Some(ComposerFocusBlock::Modal)

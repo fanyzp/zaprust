@@ -471,8 +471,8 @@ impl App {
     /// chord may leave it. Native has no way into the chats
     /// before connecting, and the connect screen paints no
     /// exit either (see `draw_connect`); the chords that
-    /// switch screens (FocusSearch, OpenSettings) must not
-    /// become the back door. A linked session viewing its
+    /// switch screens (FocusSearch, OpenSettings, NewGroup)
+    /// must not become the back door. A linked session viewing its
     /// connection state is already in, and its chords behave
     /// as usual.
     fn connect_gate_holds(&self) -> bool {
@@ -503,7 +503,9 @@ impl App {
         if self.connect_gate_holds()
             && matches!(
                 action,
-                ShortcutAction::FocusSearch | ShortcutAction::OpenSettings
+                ShortcutAction::FocusSearch
+                    | ShortcutAction::OpenSettings
+                    | ShortcutAction::NewGroup
             )
         {
             return;
@@ -513,7 +515,21 @@ impl App {
                 self.panels.new_chat.open = true;
             }
             ShortcutAction::NewGroup => {
-                self.panels.groups.create_open = true;
+                // The flow lives in the new-chat panel on the
+                // Chats screen: land there first, the same way
+                // FocusSearch lands on Chats for its list-zone
+                // target, or the flow opens hidden behind
+                // another screen (Calls, Settings).
+                self.shell.screen = crate::state::Screen::Chats;
+                crate::rich_ui::group_create::start_new_group(self);
+                // The flow lives in the list zone: in
+                // single-pane an open conversation covers that
+                // zone, so close it or the flow opens out of
+                // sight (the FocusSearch landing below does the
+                // same for its list-zone target).
+                if self.shell.single_pane {
+                    self.shell.conversation_open = false;
+                }
             }
             ShortcutAction::NextChat => self.step_chat(1),
             ShortcutAction::PrevChat => self.step_chat(-1),
@@ -528,7 +544,6 @@ impl App {
                     && !self.panels.profile_open
                     && !self.panels.my_profile_open
                     && !self.panels.new_chat.open
-                    && !self.panels.groups.create_open
                     && self.media.viewing_photo.is_none()
                     && self.panels.business.label_picker.is_none()
                 {
@@ -915,5 +930,45 @@ mod tests {
             app.session.blocked_chats.contains(&dm),
             "the chord blocks the open conversation's contact"
         );
+    }
+
+    /// The New Group chord fired while another screen is
+    /// active lands on Chats, where the new-chat panel
+    /// lives, instead of opening the flow hidden behind
+    /// that screen.
+    #[test]
+    fn new_group_chord_from_calls_lands_on_chats_with_the_flow_open() {
+        let ctx = egui::Context::default();
+        let mut app = handler_app(&ctx);
+        app.shell.screen = crate::state::Screen::Calls;
+        let chord = egui::Modifiers {
+            command: true,
+            ctrl: true,
+            alt: true,
+            shift: true,
+            ..Default::default()
+        };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            events: vec![
+                egui::Event::ModifiersChanged(chord),
+                egui::Event::Key {
+                    key: egui::Key::N,
+                    physical_key: Some(egui::Key::N),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: chord,
+                },
+            ],
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.handle_shortcuts(ctx));
+        out.textures_delta.clear();
+        assert_eq!(app.shell.screen, crate::state::Screen::Chats);
+        assert!(app.panels.new_chat.open);
+        assert_eq!(app.panels.new_chat.step, crate::state::NewChatStep::GroupParticipants);
     }
 }

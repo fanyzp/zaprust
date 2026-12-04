@@ -1302,8 +1302,6 @@ pub(crate) struct GroupsState {
     /// The reported-list fetch failure for the open dock, in
     /// user words: (chat id, message).
     pub(crate) reported_error: Option<(u64, String)>,
-    /// Create-group dialog state: open flag + form buffers.
-    pub(crate) create_open: bool,
     /// A live CreateGroup command is in flight: set at send,
     /// cleared by the answering group upsert (which speaks the
     /// Info outcome) or by the failure that replaces the Busy
@@ -1312,14 +1310,28 @@ pub(crate) struct GroupsState {
     pub(crate) create_error: Option<String>,
     /// Create-group form: the group name.
     pub(crate) create_name: String,
-    /// Create-group form: comma-separated participant addresses.
-    pub(crate) create_members: String,
+    /// Create-group form: the participants picked on the
+    /// participant-picker page, in pick order. The create
+    /// sends each one's phone number (the backend also
+    /// accepts JIDs); a picked contact with no known number
+    /// (demo rosters carry none) sends its display name,
+    /// which is all the old free-text field ever carried in
+    /// demo mode.
+    pub(crate) create_participants: Vec<NewChatContact>,
+    /// Create-group form: the participant picker's own
+    /// search text (separate from the new-chat picker's, so
+    /// the two pages never fight over one buffer).
+    pub(crate) create_search: String,
 }
 
 /// Which step of the unified new-chat popup is showing: the
 /// contact picker (search, the New group and Add contact
-/// actions, the self-chat entry, the contact list) or the
-/// new-contact form the Add contact action opens.
+/// actions, the self-chat entry, the contact list), the
+/// new-contact form the Add contact action opens, the dialpad,
+/// or the two pages of the new-group flow the New group action
+/// opens (the participant picker, then the group-info page),
+/// which live in the panel like every other step so the flow
+/// works with no conversation open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NewChatStep {
     /// The contact picker.
@@ -1328,6 +1340,12 @@ pub(crate) enum NewChatStep {
     ContactForm,
     /// The phone-number dialpad.
     Dialpad,
+    /// New group, page one: pick the participants from the
+    /// contact list (checkbox rows, search, selected chips).
+    GroupParticipants,
+    /// New group, page two: the group photo and name, then
+    /// create.
+    GroupInfo,
 }
 
 /// One row of the new-chat popup's contact list: a person the
@@ -1356,6 +1374,13 @@ pub(crate) struct NewChatContact {
     pub(crate) username: String,
     /// The roster chat to select on click, when one exists.
     pub(crate) chat_id: Option<u64>,
+    /// The person's own JID (a phone JID or an @lid), when a
+    /// source reported one. Group creation addresses a
+    /// participant by this when no phone number is known: the
+    /// backend parses JIDs, where a display name would fail
+    /// the whole create. Empty for a demo roster entry, which
+    /// has no address but its name.
+    pub(crate) jid: String,
 }
 
 /// A cross-message text selection: the anchor and
@@ -2675,12 +2700,12 @@ impl App {
                     reported: None,
                     reported_requested: std::collections::HashSet::new(),
                     reported_error: None,
-                    create_open: false,
                     create_error: None,
                     create_pending: false,
                     participant_add_awaiting: None,
                     create_name: String::new(),
-                    create_members: String::new(),
+                    create_participants: Vec::new(),
+                    create_search: String::new(),
                 },
                 new_chat: NewChatState::new(&args),
                 business: BusinessState::new(),
@@ -4318,7 +4343,6 @@ mod tests {
         let mut app = demo_app();
         app.settings.default_ephemeral_secs = 86_400;
         app.panels.groups.create_name = "Timer Test Group".to_owned();
-        app.panels.groups.create_members = String::new();
         assert!(app.do_create_group());
         let created = app.chatlist.chats.iter().find(|c| c.title == "Timer Test Group").unwrap();
         assert_eq!(created.ephemeral_secs, 86_400, "the new group starts with the default timer");

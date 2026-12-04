@@ -203,10 +203,10 @@ impl App {
             match pick {
                 kebab::KebabPick::None => {}
                 kebab::KebabPick::NewGroup => {
-                    // The same flag the New Chat
-                    // picker's New group row sets: one
+                    // The same flow the New Chat
+                    // picker's New group row opens: one
                     // entry point, one flow behind it.
-                    self.panels.groups.create_open = true;
+                    crate::rich_ui::group_create::start_new_group(self);
                 }
                 kebab::KebabPick::Starred => {
                     self.shell.screen = crate::state::Screen::Starred;

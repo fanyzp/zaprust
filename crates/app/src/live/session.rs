@@ -1294,6 +1294,14 @@ impl crate::state::App {
         self.calls.invite_open = false;
         self.panels.my_profile.forget_account();
         self.panels.my_profile_open = false;
+        // The new-chat panel goes with the session too: its
+        // group draft carries contact snapshots copied from
+        // the ended account's roster, so a panel left open
+        // would present (and could submit) the previous
+        // account's picks under the next account that links
+        // in this instance. Closing it returns the flow to
+        // its pristine picker state and empties the draft.
+        self.close_new_chat();
         // The lock code goes with the session: it is the
         // documented recovery for a forgotten code (log out to
         // unlink), and a fresh link starts without one. The
@@ -2248,6 +2256,58 @@ mod qr_gate_tests {
         app.sweep_qr_expiry();
         assert!(app.session.live.as_ref().unwrap().qr.is_some());
     }
+
+    /// Runs one frame whose only input is the
+    /// Ctrl+Alt+Shift+N new-group chord.
+    fn press_new_group_chord(app: &mut App, ctx: &egui::Context) {
+        let chord = egui::Modifiers {
+            command: true,
+            ctrl: true,
+            alt: true,
+            shift: true,
+            ..Default::default()
+        };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            events: vec![
+                egui::Event::ModifiersChanged(chord),
+                egui::Event::Key {
+                    key: egui::Key::N,
+                    physical_key: Some(egui::Key::N),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: chord,
+                },
+            ],
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.handle_shortcuts(ctx));
+        out.textures_delta.clear();
+    }
+
+    /// The New Group chord switches screens (it lands on
+    /// Chats to open the flow), so while the connect gate
+    /// holds it must not fire: on the Connect screen,
+    /// unpaired, it would be a back door off the link flow,
+    /// the same bypass the gate holds FocusSearch and
+    /// OpenSettings for. Once linked, the same chord on the
+    /// same screen behaves as usual.
+    #[test]
+    pub(super) fn new_group_chord_is_held_by_the_connect_gate_until_linked() {
+        let (mut app, ctx) = app();
+        app.shell.screen = crate::state::Screen::Connect;
+        press_new_group_chord(&mut app, &ctx);
+        assert_eq!(app.shell.screen, crate::state::Screen::Connect);
+        assert!(!app.panels.new_chat.open);
+        app.session.live = Some(session(LinkStatus::Linked, false));
+        press_new_group_chord(&mut app, &ctx);
+        assert_eq!(app.shell.screen, crate::state::Screen::Chats);
+        assert!(app.panels.new_chat.open);
+        assert_eq!(app.panels.new_chat.step, crate::state::NewChatStep::GroupParticipants);
+    }
 }
 
 #[cfg(test)]
@@ -2701,6 +2761,48 @@ mod logout_tests {
             matches!(app.connect_qr(), ConnectQr::LoggedOut),
             "the connect gate shows the logged-out state, not the demo panel"
         );
+    }
+
+    /// A logout tears the new-chat panel down with the
+    /// session: the panel may be open on the new-group flow
+    /// with a draft built from the ended account's roster
+    /// (picked participants and their contact snapshots, the
+    /// group name, the picker search), and none of it may
+    /// survive into the next account that links in this
+    /// instance, which would otherwise see the previous
+    /// account's picks and could submit their addresses
+    /// under its own session.
+    #[test]
+    pub(super) fn logout_clears_the_new_chat_panel_and_group_draft() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        crate::rich_ui::group_create::start_new_group(&mut app);
+        app.panels.groups.create_participants.push(crate::state::NewChatContact {
+            name: "Sender".to_owned(),
+            phone: "6281234567890".to_owned(),
+            username: String::new(),
+            chat_id: Some(1),
+            jid: CHAT_JID.to_owned(),
+        });
+        app.panels.groups.create_name = "Draft group".to_owned();
+        app.panels.groups.create_search = "sen".to_owned();
+        app.panels.groups.create_error = Some("stale error".to_owned());
+        app.panels.new_chat.step = crate::state::NewChatStep::GroupInfo;
+        app.panels.new_chat.search = "sen".to_owned();
+        app.log_out();
+        let _ = sent_commands(&cmd_rx);
+        tx.send(BackendEvent::LoggedOut).unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(app.session.live.is_none(), "the session is dropped");
+        assert!(!app.panels.new_chat.open, "the panel is closed");
+        assert_eq!(app.panels.new_chat.step, crate::state::NewChatStep::Picker);
+        assert!(
+            app.panels.groups.create_participants.is_empty(),
+            "no picked participant survives the logout"
+        );
+        assert!(app.panels.groups.create_name.is_empty());
+        assert!(app.panels.groups.create_search.is_empty());
+        assert!(app.panels.groups.create_error.is_none());
+        assert!(app.panels.new_chat.search.is_empty());
     }
 
     /// The real backend reports a deregistration failure AFTER

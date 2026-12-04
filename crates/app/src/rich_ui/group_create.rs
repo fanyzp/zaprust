@@ -32,7 +32,8 @@ pub(crate) fn reset_group_draft(app: &mut crate::state::App) {
 /// participant picker, inside the new-chat panel: the panel
 /// is shell-drawn, so the flow works with no conversation
 /// open. Every entry (the picker's New group row, the New
-/// group shortcut) starts from a fresh draft.
+/// group shortcut, the chat list kebab) starts from a fresh
+/// draft.
 pub(crate) fn start_new_group(app: &mut crate::state::App) {
     reset_group_draft(app);
     // The group flow takes over the shared new-chat state:

@@ -1,6 +1,5 @@
 //! Profile and identity event handlers: own and business profiles, contacts, presence, avatars, labels, quick replies.
 
-use super::sync::orphaned_forms;
 use super::*;
 use crate::state::App;
 

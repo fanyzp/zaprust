@@ -678,6 +678,7 @@ pub(super) async fn try_handle_channels(
 /// picture, ownership transfer, admin demotion, follower
 /// mute), split out of `try_handle_channels` so each
 /// handler stays within the function fence.
+#[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_channel_admin(
     ctx: &mut super::session::SessionCtx<'_>,
     cmd: BackendCommand,

@@ -166,7 +166,7 @@ pub fn scripted_channel_history() -> Vec<LiveMessage> {
 /// their own module (fake/channel_admin.rs); it answers
 /// true when the command was one of its kinds.
 fn try_handle_channel_admin(ctx: &mut FakeCtx<'_>, cmd: &BackendCommand) -> bool {
-    super::channel_admin::handle_channel_admin_command(
+    super::channel_admin::handle_channel_admin_commands(
         cmd,
         &mut ctx.channel_state,
         &ctx.events,

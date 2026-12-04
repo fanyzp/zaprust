@@ -411,6 +411,7 @@ impl App {
         // in the rebuilt view, on the next frame.
         let mut search_local = self.panels.starred_search.clone();
         let mut open: Option<(u64, u64)> = None;
+        let mut unstar: Option<(u64, u64)> = None;
         let mut back = false;
         let panel = self
             .list_panel(root)
@@ -627,6 +628,28 @@ impl App {
                                 rgb(t.bg_panel),
                             );
 
+                            // The row's own menu: unstar, the
+                            // one management action this panel
+                            // owes its rows (the message menu
+                            // and the media hub already carry
+                            // it). Without it a star could be
+                            // removed only by hunting the
+                            // message down in its conversation.
+                            row.response.context_menu(|ui| {
+                                ui.set_min_width(180.0);
+                                if crate::widgets::menu_item_icon(
+                                    ui,
+                                    t,
+                                    Some(crate::icons::Icon::Star),
+                                    &crate::i18n::t("menu.unstar"),
+                                    None,
+                                )
+                                .clicked()
+                                {
+                                    unstar = Some((*chat_id, msg.id));
+                                    ui.close();
+                                }
+                            });
                             if row
                                 .response
                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -646,6 +669,9 @@ impl App {
         if back {
             self.shell.screen = Screen::Chats;
             self.chatlist.filter = ChatFilter::All;
+        }
+        if let Some((chat_id, msg_id)) = unstar {
+            self.media_hub_toggle_star(chat_id, msg_id);
         }
         if let Some((id, msg_id)) = open {
             // Switching chats: write the working copy back first
@@ -817,5 +843,97 @@ mod tests {
         assert_eq!(parse_full_date("1 January 2027"), Some((2027, 1, 1)));
         assert_eq!(parse_full_date("Today"), None);
         assert_eq!(parse_full_date("14 Nov 2026"), None);
+    }
+
+    /// One headless frame of the starred panel at a fixed
+    /// screen size.
+    fn run_panel(
+        app: &mut crate::state::App,
+        ctx: &egui::Context,
+        frame: &mut u32,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        *frame += 1;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(f64::from(*frame) * 0.05),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("starred_panel_test_root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.draw_starred_panel(&mut root);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    fn painted_rect(out: &egui::FullOutput, needle: &str) -> Option<egui::Rect> {
+        out.shapes.iter().find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text.contains(needle) => {
+                Some(clipped.shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+    }
+
+    fn press(
+        app: &mut crate::state::App,
+        ctx: &egui::Context,
+        frame: &mut u32,
+        pos: egui::Pos2,
+        button: egui::PointerButton,
+    ) {
+        run_panel(app, ctx, frame, vec![egui::Event::PointerMoved(pos)]);
+        let event = |pressed: bool| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run_panel(app, ctx, frame, vec![event(true)]);
+        run_panel(app, ctx, frame, vec![event(false)]);
+    }
+
+    /// The row menu's Unstar removes the star for real: the
+    /// regression test for the panel that could only open
+    /// its rows, never manage them, so a star could be
+    /// removed only by hunting the message down in its
+    /// conversation.
+    #[test]
+    fn row_menu_unstar_removes_the_star() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = demo_app(&ctx);
+        assert_eq!(app.starred_view().entries.len(), 3, "the demo seed stars three messages");
+        let mut frame = 0;
+        let mut out = run_panel(&mut app, &ctx, &mut frame, Vec::new());
+        for _ in 0..3 {
+            out = run_panel(&mut app, &ctx, &mut frame, Vec::new());
+        }
+        let row = painted_rect(&out, "Sarah Miller").expect("Sarah's starred row paints");
+        press(&mut app, &ctx, &mut frame, row.center(), egui::PointerButton::Secondary);
+        let mut out = run_panel(&mut app, &ctx, &mut frame, Vec::new());
+        out = run_panel(&mut app, &ctx, &mut frame, Vec::new());
+        let unstar = painted_rect(&out, "Unstar").expect("the row menu offers Unstar");
+        press(&mut app, &ctx, &mut frame, unstar.center(), egui::PointerButton::Primary);
+        run_panel(&mut app, &ctx, &mut frame, Vec::new());
+        let view = app.starred_view();
+        assert_eq!(view.entries.len(), 2, "the unstarred row leaves the panel");
+        assert!(
+            view.entries.iter().all(|(_, _, msg)| msg.id != 2003),
+            "Sarah's message is the one that left"
+        );
+        drop(view);
+        let sarah = app.chatlist.chats.iter().find(|c| c.title == "Sarah Miller").unwrap();
+        assert!(
+            !sarah.messages.iter().find(|m| m.id == 2003).unwrap().starred,
+            "the star flag itself is cleared in the chat store"
+        );
     }
 }

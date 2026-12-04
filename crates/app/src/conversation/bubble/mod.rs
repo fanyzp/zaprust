@@ -16,6 +16,7 @@ use eframe::egui::{
     self, Align, Color32, CornerRadius, FontId, Layout, Pos2, Rect, Sense, Stroke, Vec2,
 };
 
+mod avatar;
 #[cfg(test)]
 mod clamp_tests;
 mod click;
@@ -939,15 +940,7 @@ pub(crate) fn message_bubble(
         // the way WhatsApp anchors the sender's avatar.
         if layout.show_avatar && !mine {
             let center = Pos2::new(alloc.left() + 14.0, rect.bottom() - 14.0);
-            match (msg.sender.as_deref(), media.sender_photo) {
-                (Some(_), Some(tex)) => {
-                    crate::widgets::paint_photo_avatar(painter, center, 13.0, tex)
-                }
-                (Some(name), None) => {
-                    crate::widgets::paint_avatar(painter, center, 13.0, false, sender_seed(name))
-                }
-                (None, _) => crate::widgets::paint_avatar(painter, center, 13.0, false, 0),
-            }
+            avatar::paint_sender_avatar(painter, center, msg.sender.as_deref(), media.sender_photo);
         }
 
         let x = rect.left() + pad_x;

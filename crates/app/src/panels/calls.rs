@@ -248,7 +248,7 @@ fn draw_call_row(
             );
         }
         None => {
-            crate::widgets::paint_avatar(
+            crate::widgets::paint_avatar_unnamed(
                 painter,
                 avatar_center,
                 crate::chat_list::AVATAR_R,

@@ -689,8 +689,8 @@ impl App {
                                     // paints it. The rest keep
                                     // the same no-photo avatar
                                     // the chat list paints for
-                                    // this chat (the silhouette
-                                    // in the identity's tint pair,
+                                    // this chat (the initial in
+                                    // the identity's tint pair,
                                     // the group tile for groups).
                                     if let Some(tex) = photo {
                                         crate::widgets::paint_photo_avatar(
@@ -699,20 +699,13 @@ impl App {
                                             13.0,
                                             *tex,
                                         );
-                                    } else if *group {
-                                        crate::widgets::paint_avatar(
-                                            ui.painter(),
-                                            center,
-                                            13.0,
-                                            true,
-                                            *seed,
-                                        );
                                     } else {
                                         crate::widgets::paint_avatar(
                                             ui.painter(),
                                             center,
                                             13.0,
-                                            false,
+                                            display_title,
+                                            *group,
                                             *seed,
                                         );
                                     }

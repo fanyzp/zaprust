@@ -150,11 +150,11 @@ impl App {
                                     );
                                 }
                                 None => {
-                                    crate::widgets::paint_avatar(
+                                    crate::widgets::paint_person_avatar(
                                         ui.painter(),
                                         rect.center(),
                                         20.0,
-                                        false,
+                                        title,
                                         (*id % 251) as u8,
                                     );
                                 }

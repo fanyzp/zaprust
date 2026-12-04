@@ -5,24 +5,35 @@ use crate::theme::rgb;
 use core::theme::{Rgb, Tokens};
 use egui::{self, Color32, CornerRadius, FontId, Pos2, Stroke, Vec2};
 
-/// A WhatsApp default-avatar tint pair: a dark tinted disc and
-/// the brighter silhouette tone laid over it, one hue family.
-/// WhatsApp never paints initials for a contact without a photo;
-/// it paints this silhouette pair, the pair chosen per identity.
-/// The pink (dark maroon disc), salmon (dark brown disc) and
-/// mint (dark teal disc) pairs are sampled from the owner's
-/// WhatsApp; the remaining pairs extend the same register (dark
-/// desaturated disc, bright muted glyph) to hues the samples do
-/// not reach.
+/// A WhatsApp default-avatar tint pair: a tinted disc and the
+/// deeper (dark theme: brighter) tone of the mark laid over it,
+/// one hue family. What the mark is follows the native rule the
+/// owner's current WhatsApp builds show: a photo-less identity
+/// with a display name paints the name's initial letter in the
+/// pair's glyph tone; a bare number (no name to take a letter
+/// from) paints the person silhouette in the same tone. The
+/// pair is chosen per identity by seed.
+/// The dark pairs are sampled from the owner's WhatsApp; the
+/// light pairs for the pink, salmon, purple and blue slots are
+/// pixel-sampled from the owner's native light chat list
+/// (disc #FFDAE7 / glyph #D42A66, #FEE2D8 / #C4532D,
+/// #E8E0FF / #5E47DE, #D2E8FE / #0063CB); the remaining light
+/// slots extend the same register (pale pastel disc, deep
+/// saturated glyph) to hues the sample does not reach and are
+/// UNVERIFIED, as is the seed-to-pair assignment itself:
+/// native's exact per-identity assignment rule is not sourced,
+/// only the palette register and the letter/silhouette rule
+/// are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AvatarPair {
     pub disc: Color32,
     pub glyph: Color32,
 }
 
-/// The tint pair for an identity seed. The seed already derives
-/// deterministically from the identity (see `Chat::avatar_seed`),
-/// so a contact keeps its pair across surfaces and sessions.
+/// The dark tint pair for an identity seed. The seed already
+/// derives deterministically from the identity (see
+/// `Chat::avatar_seed`), so a contact keeps its pair across
+/// surfaces and sessions.
 pub fn avatar_pair(seed: u8) -> AvatarPair {
     const PALETTE: [AvatarPair; 8] = [
         AvatarPair {
@@ -61,6 +72,127 @@ pub fn avatar_pair(seed: u8) -> AvatarPair {
     PALETTE[(seed as usize) % PALETTE.len()]
 }
 
+/// The light tint pair for an identity seed: the same hue
+/// families in the same slot order as [`avatar_pair`], in the
+/// light register (pale pastel disc, deep saturated glyph).
+/// Slots 0, 1, 3 and 4 are pixel-sampled from the owner's
+/// native light chat list; slots 2, 5, 6 and 7 extend the
+/// sampled register and are UNVERIFIED.
+pub fn avatar_pair_light(seed: u8) -> AvatarPair {
+    const PALETTE: [AvatarPair; 8] = [
+        AvatarPair {
+            disc: Color32::from_rgb(0xFF, 0xDA, 0xE7),
+            glyph: Color32::from_rgb(0xD4, 0x2A, 0x66),
+        },
+        AvatarPair {
+            disc: Color32::from_rgb(0xFE, 0xE2, 0xD8),
+            glyph: Color32::from_rgb(0xC4, 0x53, 0x2D),
+        },
+        AvatarPair {
+            disc: Color32::from_rgb(0xD8, 0xF3, 0xE5),
+            glyph: Color32::from_rgb(0x0E, 0x7A, 0x52),
+        },
+        AvatarPair {
+            disc: Color32::from_rgb(0xE8, 0xE0, 0xFF),
+            glyph: Color32::from_rgb(0x5E, 0x47, 0xDE),
+        },
+        AvatarPair {
+            disc: Color32::from_rgb(0xD2, 0xE8, 0xFE),
+            glyph: Color32::from_rgb(0x00, 0x63, 0xCB),
+        },
+        AvatarPair {
+            disc: Color32::from_rgb(0xDF, 0xF2, 0xCC),
+            glyph: Color32::from_rgb(0x55, 0x8B, 0x0F),
+        },
+        AvatarPair {
+            disc: Color32::from_rgb(0xFC, 0xEF, 0xC7),
+            glyph: Color32::from_rgb(0x9C, 0x7A, 0x08),
+        },
+        AvatarPair {
+            disc: Color32::from_rgb(0xD0, 0xF0, 0xF4),
+            glyph: Color32::from_rgb(0x0E, 0x7C, 0x96),
+        },
+    ];
+    PALETTE[(seed as usize) % PALETTE.len()]
+}
+
+/// The tint pair for an identity under the active theme: the
+/// light register on a light theme, the dark register
+/// otherwise, the hue slot identical either way so an identity
+/// keeps its hue family across themes.
+pub fn avatar_pair_themed(seed: u8, t: Tokens) -> AvatarPair {
+    if t.is_light() {
+        avatar_pair_light(seed)
+    } else {
+        avatar_pair(seed)
+    }
+}
+
+/// The tint pair for an identity under the theme the painter's
+/// context currently carries: the app applies its resolved
+/// tokens to the egui visuals every frame (see
+/// `apply_visuals`), so the visuals' dark-mode flag is the
+/// painted theme's own luminance, read where the paint happens
+/// instead of threading the tokens through every call site.
+fn painter_pair(painter: &egui::Painter, seed: u8) -> AvatarPair {
+    if painter.ctx().global_style().visuals.dark_mode {
+        avatar_pair(seed)
+    } else {
+        avatar_pair_light(seed)
+    }
+}
+
+/// The initial a photo-less identity paints: the first letter
+/// of the display name, uppercased, the letter native takes.
+/// `None` when the name carries no leading letter (a bare
+/// phone number above all): those identities paint the person
+/// silhouette instead, as native's own number rows do. One
+/// native sample showed a letter over a number-titled row,
+/// evidently taken from push-name data the row title does not
+/// carry; where a surface's name is that number, the
+/// silhouette is what the data honestly supports.
+pub fn avatar_initial(name: &str) -> Option<char> {
+    let first = name.trim_start().chars().next()?;
+    first.is_alphabetic().then(|| first.to_uppercase().next().unwrap_or(first))
+}
+
+/// Paints one photo-less identity's mark on a filled disc of
+/// its pair: the initial letter when the name yields one, the
+/// person silhouette otherwise. The letter's cap height is
+/// about 0.59 of the radius, the proportion measured on the
+/// owner's native samples; the silhouette spans about half
+/// the disc, the proportion WhatsApp's own fallback uses.
+fn paint_identity_mark(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    pair: AvatarPair,
+    name: &str,
+) {
+    painter.circle_filled(center, radius, pair.disc);
+    match avatar_initial(name) {
+        Some(initial) => {
+            painter.text(
+                center,
+                egui::Align2::CENTER_CENTER,
+                initial.to_string(),
+                crate::theme::medium(radius * 0.85),
+                pair.glyph,
+            );
+        }
+        None => {
+            crate::icons::draw(
+                painter,
+                crate::icons::Icon::Person,
+                center,
+                radius * 1.1,
+                pair.glyph,
+                pair.disc,
+            );
+        }
+    }
+}
+
 /// The own account's default-avatar pair: neutral grays, a light
 /// gray silhouette on a slate disc, sampled from the owner's
 /// WhatsApp settings home. WhatsApp gives the signed-in account
@@ -90,25 +222,49 @@ pub fn avatar_color(seed: u8) -> Color32 {
     PALETTE[(seed as usize) % PALETTE.len()]
 }
 
-/// Paints the default avatar centred at `center`: the person
-/// silhouette in the identity's tint pair, or the group
-/// treatment for a group. The glyph spans about half the disc,
-/// the proportion WhatsApp's own fallback uses.
-pub fn paint_avatar(painter: &egui::Painter, center: Pos2, radius: f32, group: bool, seed: u8) {
+/// Paints the default avatar centred at `center`: the
+/// identity's initial letter (or the person silhouette for a
+/// name with no leading letter) in the identity's themed tint
+/// pair, or the group treatment for a group.
+pub fn paint_avatar(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    name: &str,
+    group: bool,
+    seed: u8,
+) {
     if group {
         paint_group_avatar(painter, center, radius, seed);
     } else {
-        let pair = avatar_pair(seed);
-        painter.circle_filled(center, radius, pair.disc);
-        crate::icons::draw(
-            painter,
-            crate::icons::Icon::Person,
-            center,
-            radius * 1.1,
-            pair.glyph,
-            pair.disc,
-        );
+        paint_identity_mark(painter, center, radius, painter_pair(painter, seed), name);
     }
+}
+
+/// The person case of [`paint_avatar`]: a one-to-one identity
+/// with a display name, never a group.
+pub fn paint_person_avatar(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    name: &str,
+    seed: u8,
+) {
+    paint_identity_mark(painter, center, radius, painter_pair(painter, seed), name);
+}
+
+/// The no-name case of [`paint_avatar`]: the identity has no
+/// display name to take an initial from (a call or row whose
+/// chat is not loaded), so it paints the silhouette, or the
+/// group treatment for a group.
+pub fn paint_avatar_unnamed(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    group: bool,
+    seed: u8,
+) {
+    paint_avatar(painter, center, radius, "", group, seed);
 }
 
 /// The own account's default avatar: the person silhouette in
@@ -146,7 +302,7 @@ pub fn paint_own_avatar_new_chat(painter: &egui::Painter, center: Pos2, radius: 
 /// footprint the surfaces allocate, the way WhatsApp's tile
 /// sits inside its row's avatar slot.
 pub fn paint_group_avatar(painter: &egui::Painter, center: Pos2, radius: f32, seed: u8) {
-    let pair = avatar_pair(seed);
+    let pair = painter_pair(painter, seed);
     let side = radius * 1.9;
     let corner = side * 0.22;
     // The stacked edge: two gray squares behind the tile, each
@@ -281,7 +437,7 @@ fn paint_chat_avatar_photo_as(
     } else if own_account {
         paint_own_avatar(painter, center, radius);
     } else {
-        paint_avatar(painter, center, radius, false, chat.avatar_seed);
+        paint_avatar(painter, center, radius, &chat.title, false, chat.avatar_seed);
     }
 }
 
@@ -376,7 +532,7 @@ pub fn paint_community_composite(
                 .paint_at(ui, square);
         }
         None => {
-            let pair = avatar_pair(community_seed);
+            let pair = painter_pair(painter, community_seed);
             painter.rect_filled(square, CornerRadius::same(corner.round() as u8), pair.disc);
             // The glyph in the square's exposed upper-left
             // area: offset up and left from the square's
@@ -406,7 +562,7 @@ pub fn paint_community_composite(
     match group_photo {
         Some(tex) => paint_photo_avatar(painter, circle_center, circle_r, tex),
         None => {
-            let pair = avatar_pair(group_chat.avatar_seed);
+            let pair = painter_pair(painter, group_chat.avatar_seed);
             painter.circle_filled(circle_center, circle_r, pair.disc);
             crate::icons::draw(
                 painter,
@@ -502,7 +658,10 @@ pub fn sender_color(name: &str, t: Tokens) -> Color32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{avatar_pair, own_avatar_pair};
+    use super::{
+        avatar_initial, avatar_pair, avatar_pair_light, avatar_pair_themed, own_avatar_pair,
+    };
+    use core::theme::Tokens;
 
     /// The pair a seed yields is stable and the palette holds
     /// eight distinct pairs, so an identity keeps its colors on
@@ -548,5 +707,53 @@ mod tests {
         for seed in 0..8u8 {
             assert_ne!(own, avatar_pair(seed));
         }
+    }
+
+    /// The light palette mirrors the dark one's shape: eight
+    /// stable, distinct pairs, in the inverted register (the
+    /// glyph is darker than the pastel disc, so the letter
+    /// reads on its tint).
+    #[test]
+    fn light_pairs_are_deterministic_distinct_and_darker_glyphed() {
+        fn luminance(c: egui::Color32) -> u32 {
+            u32::from(c.r()) * 299 + u32::from(c.g()) * 587 + u32::from(c.b()) * 114
+        }
+        let mut pairs = Vec::new();
+        for seed in 0..8u8 {
+            assert_eq!(avatar_pair_light(seed), avatar_pair_light(seed));
+            assert_eq!(avatar_pair_light(seed), avatar_pair_light(seed + 8));
+            let pair = avatar_pair_light(seed);
+            assert!(luminance(pair.glyph) < luminance(pair.disc), "seed {seed}");
+            pairs.push(pair);
+        }
+        for (i, a) in pairs.iter().enumerate() {
+            for b in &pairs[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
+    }
+
+    /// The themed accessor switches register with the theme
+    /// and never changes the slot: dark tokens yield the dark
+    /// pair, light tokens the light pair, seed by seed.
+    #[test]
+    fn themed_pairs_follow_the_theme() {
+        for seed in 0..8u8 {
+            assert_eq!(avatar_pair_themed(seed, Tokens::dark()), avatar_pair(seed));
+            assert_eq!(avatar_pair_themed(seed, Tokens::light()), avatar_pair_light(seed));
+        }
+    }
+
+    /// The initial rule: a name yields its first letter
+    /// uppercased; a bare number, an empty name and a
+    /// digit-led name yield none (the silhouette's cases).
+    #[test]
+    fn initials_come_from_names_not_numbers() {
+        assert_eq!(avatar_initial("Ismeya - AH"), Some('I'));
+        assert_eq!(avatar_initial("juan - IF'26"), Some('J'));
+        assert_eq!(avatar_initial("  B"), Some('B'));
+        assert_eq!(avatar_initial("+62 812-5677-7678"), None);
+        assert_eq!(avatar_initial("0812 3456"), None);
+        assert_eq!(avatar_initial(""), None);
     }
 }

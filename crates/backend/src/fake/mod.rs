@@ -709,7 +709,7 @@ impl Backend for FakeBackend {
             // The recording chat state and own presence are
             // logged before the dispatch (see
             // `log_presence_command`); their match arm is a no-op.
-            log_presence_command(&cmd, &command_log);
+            log_presence_command(&cmd, &ctx.command_log);
             match cmd {
                 BackendCommand::ConnectQr => {
                     // A new flow retires any passkey stage a

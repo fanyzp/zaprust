@@ -275,7 +275,7 @@ pub fn glass_panel_fill(t: Tokens) -> Color32 {
     popup_fill(t)
 }
 
-/// The portrait pill bar's fill: the rail's surface token
+/// The portrait bottom bar's fill: the rail's surface token
 /// (bg_app), the ladder rung the rail and the right side rest
 /// on, one step above the panel ground the bar floats over.
 /// The bar is the rail's portrait form, so it wears the rail's

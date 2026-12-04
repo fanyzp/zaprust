@@ -173,15 +173,29 @@ pub fn show_scroll_rows_variable_at_panel_edge<R>(
 
 /// Runs `show` in a child ui widened on the right by the
 /// list inset, so a scroll area shown inside reaches the
-/// hosting panel's right edge; the scope hands the child's
-/// height back to the parent's layout as usual.
+/// hosting panel's right edge; the child's height is handed
+/// back to the parent's layout as usual. The hand-back
+/// advances the parent's cursor after a rect with the
+/// child's height but the ORIGINAL right edge: advancing
+/// after the widened rect (what a scope does) hands the
+/// widened edge to every sibling that follows, so a second
+/// panel-edge area in the same panel would inset from the
+/// panel edge itself and its rows would run one inset too
+/// wide. The widening is this area's alone.
 fn show_at_panel_edge<R>(
     ui: &mut egui::Ui,
     show: impl FnOnce(&mut egui::Ui) -> egui::scroll_area::ScrollAreaOutput<R>,
 ) -> egui::scroll_area::ScrollAreaOutput<R> {
-    let mut wide = ui.available_rect_before_wrap();
+    let avail = ui.available_rect_before_wrap();
+    let mut wide = avail;
     wide.max.x += f32::from(crate::theme::LIST_PANEL_INSET_X);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(wide), |ui| show(ui)).inner
+    let mut child =
+        ui.new_child(egui::UiBuilder::new().max_rect(wide).layout(*ui.layout()));
+    let out = show(&mut child);
+    let mut placed = child.min_rect();
+    placed.max.x = avail.max.x;
+    ui.advance_cursor_after_rect(placed);
+    out
 }
 
 /// The contents-side half of the panel-edge widening: the

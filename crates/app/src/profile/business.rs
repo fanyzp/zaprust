@@ -164,7 +164,8 @@ pub(super) fn business_identity_lines(
     ui.add_space(SP_2);
     ui.vertical_centered(|ui| {
         ui.horizontal(|ui| {
-            if identity_circle_button(ui, t, Icon::PersonAdd, "business.add", "business_add_circle") {
+            if identity_circle_button(ui, t, Icon::PersonAdd, "business.add", "business_add_circle")
+            {
                 actions.add = true;
             }
             ui.add_space(SP_4);
@@ -198,11 +199,8 @@ fn identity_circle_button(
     let center = egui::pos2(rect.center().x, rect.top() + 26.0);
     let base = t.bg_panel_alt;
     let hov = crate::anim::hover_factor(ui, (anim_id,), resp.hovered());
-    let fill = if hov > 0.001 {
-        core::theme::mix(base, core::theme::hover_step(base), hov)
-    } else {
-        base
-    };
+    let fill =
+        if hov > 0.001 { core::theme::mix(base, core::theme::hover_step(base), hov) } else { base };
     ui.painter().circle_filled(center, 26.0, rgb(fill));
     crate::icons::draw(ui.painter(), icon, center, 22.0, rgb(t.text_primary), rgb(fill));
     ui.painter().text(

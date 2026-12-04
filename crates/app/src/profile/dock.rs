@@ -831,30 +831,14 @@ pub(super) fn info_bottom_rows(
             "name",
             &contact.name,
         );
-        if dock_info_row(
-            ui,
-            t,
-            Some((Icon::Cancel, t.danger)),
-            &block_label,
-            None,
-            None,
-            t.danger,
-        )
-        .clicked()
+        if dock_info_row(ui, t, Some((Icon::Cancel, t.danger)), &block_label, None, None, t.danger)
+            .clicked()
         {
             intents.toggle_block = true;
         }
         let report_label = crate::i18n::tf("profile.report_named", "name", &contact.name);
-        if dock_info_row(
-            ui,
-            t,
-            Some((Icon::Shield, t.danger)),
-            &report_label,
-            None,
-            None,
-            t.danger,
-        )
-        .clicked()
+        if dock_info_row(ui, t, Some((Icon::Shield, t.danger)), &report_label, None, None, t.danger)
+            .clicked()
         {
             intents.report = true;
         }

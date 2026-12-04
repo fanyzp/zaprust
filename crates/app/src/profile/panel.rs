@@ -344,8 +344,7 @@ impl App {
                         .filter(|c| c.kind == core::model::ChatKind::Group)
                         .filter_map(|c| {
                             let rows = self.panels.groups.live_members.get(&c.id)?;
-                            let names: Vec<&str> =
-                                rows.iter().map(|r| r.label.as_str()).collect();
+                            let names: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
                             rows.iter().any(|r| r.address == number).then(|| {
                                 (c.id, c.title.clone(), c.community.clone(), names.join(", "))
                             })

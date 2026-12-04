@@ -37,8 +37,7 @@ pub(crate) struct CommonGroup {
 pub(super) fn search_action_row(ui: &mut egui::Ui, t: Tokens, intents: &mut ProfileIntents) {
     ui.add_space(SP_2);
     ui.vertical_centered(|ui| {
-        let (rect, resp) =
-            ui.allocate_exact_size(egui::vec2(64.0, 76.0), egui::Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(64.0, 76.0), egui::Sense::click());
         let disc = egui::Rect::from_center_size(
             egui::pos2(rect.center().x, rect.top() + 26.0),
             egui::vec2(52.0, 52.0),

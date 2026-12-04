@@ -461,6 +461,20 @@ impl crate::state::App {
         }
     }
 
+    /// Adopts a link-previews preference app-state sync
+    /// reported (changed on another device, or the account
+    /// state from a full sync): the reported value wins over
+    /// the persisted toggle and is persisted in turn. The
+    /// synced marker is set to the adopted value, so adopting
+    /// never sends the value back to the backend.
+    pub(super) fn apply_link_previews_changed(&mut self, enabled: bool) {
+        self.settings.link_previews_synced = Some(enabled);
+        if self.session.live_mode && enabled != self.settings.link_previews {
+            self.settings.link_previews = enabled;
+            self.persist_settings();
+        }
+    }
+
     /// Persists the blocked-chat set to its home, the encrypted
     /// archive store. (In the plaintext settings file it would
     /// sit as FNV-1a hashes of phone-number JIDs, reversible by

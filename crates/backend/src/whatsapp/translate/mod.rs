@@ -99,14 +99,10 @@ pub(super) fn translate_event(
             }
         }
         Event::DisappearingModeChanged(change) => {
-            // Group timer changes arrive as notifications (direct
-            // chats come through the protocol-message path in
-            // translate_special instead). The same notification
-            // carries the account-wide default timer when it comes
-            // from our own JID (an account_sync change made on
-            // another device, the phone included); that is not a
-            // per-chat change and must not land on a chat keyed by
-            // our own JID.
+            // Group timer changes arrive as notifications (direct chats come through the protocol-message path in
+            // translate_special instead). The same notification carries the account-wide default timer when it comes
+            // from our own JID (an account_sync change made on another device, the phone included); that is not a
+            // per-chat change and must not land on a chat keyed by our own JID.
             let from = change.from.to_string();
             if own_jids.iter().any(|own| own == &from) {
                 sink.emit(BackendEvent::DefaultDisappearingTimerChanged {
@@ -119,11 +115,17 @@ pub(super) fn translate_event(
                 });
             }
         }
+        Event::DisableLinkPreviewsUpdate(update) => {
+            // App-state sync reporting the account's link preview preference: previews disabled on another
+            // device, or the state as a full sync delivers it.
+            // The library resolves the flag before dispatching, so the inversion here is exact. This is the only
+            // wire path that knows the setting; a change set from this client goes out as a command and applies
+            // locally at once.
+            sink.emit(BackendEvent::LinkPreviewsChanged { enabled: !update.previews_disabled });
+        }
         Event::MuteUpdate(update) => {
-            // App-state sync reporting the account's mute state
-            // for one chat: a mute or unmute from another device,
-            // or the state as a full sync delivers it. This is
-            // the only wire path that knows mute; message arrivals
+            // App-state sync reporting the account's mute state for one chat: a mute or unmute from another device,
+            // or the state as a full sync delivers it. This is the only wire path that knows mute; message arrivals
             // do not carry it.
             sink.emit(BackendEvent::MuteChanged {
                 chat_jid: update.jid.to_string(),
@@ -132,14 +134,10 @@ pub(super) fn translate_event(
             });
         }
         Event::UserStatusMuteUpdate(update) => {
-            // App-state sync reporting the account's status
-            // mute state for one author: a mute or unmute from
-            // another device, or the state as a full sync
-            // delivers it. The library resolves the action's
-            // muted flag before dispatching, so the state read
-            // is exact. This is the only wire path that knows
-            // status mute; a mute set from this client goes out
-            // as a command and applies locally at once.
+            // App-state sync reporting the account's status mute state for one author: a mute or unmute from
+            // another device, or the state as a full sync delivers it. The library resolves the action's
+            // muted flag before dispatching, so the state read is exact. This is the only wire path that knows
+            // status mute; a mute set from this client goes out as a command and applies locally at once.
             sink.emit(BackendEvent::StatusMuteChanged {
                 author_jid: update.jid.to_string(),
                 muted: update.muted,
@@ -1111,6 +1109,9 @@ mod creation_upsert_tests;
 #[cfg(test)]
 #[path = "tests/embedded_link_preview_tests.rs"]
 mod embedded_link_preview_tests;
+#[cfg(test)]
+#[path = "tests/link_previews_translate_tests.rs"]
+mod link_previews_translate_tests;
 #[cfg(test)]
 #[path = "tests/live_pairing_fix_tests.rs"]
 mod live_pairing_fix_tests;

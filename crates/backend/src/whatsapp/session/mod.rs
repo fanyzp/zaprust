@@ -219,8 +219,7 @@ pub(super) async fn run_async(
     // Startup failures return Err instead of emitting an Error event and returning quietly: a quiet
     // return looks like a clean exit to the supervisor, which then never restarts and never closes
     // the command channel, leaving live mode silently dead. An Err is treated like a crash (see
-    // `Backend::run`), so the failure gets the restart, and its text reaches the user as the
-    // Crashed summary.
+    // `Backend::run`), so the failure gets the restart, and its text reaches the user as the Crashed summary.
     if let Err(e) = std::fs::create_dir_all(config.account_dir()) {
         return Err(format!("Could not create the account data folder: {e}"));
     }
@@ -232,23 +231,19 @@ pub(super) async fn run_async(
     // never queue behind a write, and memory-mapped reads. The store
     // defaults are tuned for many small per-session stores instead.
     // Device 1 is the account this database has always held.
-    // The session store is encrypted at rest: the
-    // library's connection init hook exists for exactly this, it
+    // The session store is encrypted at rest: the library's connection init hook exists for exactly this, it
     // runs `PRAGMA key` before any other statement on every pooled
     // connection, and the schema read proves the key before the
     // store's own setup proceeds. The tree links a SQLCipher build
     // of SQLite, so the pragma actually encrypts; the plaintext
-    // database of an older build is converted by the app before
-    // this runs (see `store::encrypt_file_in_place`).
-    // The same hook switches on secure_delete, so protocol
-    // state the library deletes (consumed
+    // database of an older build is converted by the app before this runs (see `store::encrypt_file_in_place`).
+    // The same hook switches on secure_delete, so protocol state the library deletes (consumed
     // prekeys, replaced sessions) is zeroed as its pages are
     // freed instead of lingering in the file. That is as far as
     // this repo's control reaches: the library owns the pooled
     // connections' lifecycle, so no VACUUM or checkpoint can be
     // driven from here. The proportionate measure is the pragma:
-    // this store holds device keys and protocol state only,
-    // never message bodies (those live in the archive, whose
+    // this store holds device keys and protocol state only, never message bodies (those live in the archive, whose
     // store does reclaim; see the store crate).
     let key_hex = {
         use std::fmt::Write;
@@ -285,13 +280,11 @@ pub(super) async fn run_async(
     )));
     let cache_for_messages = proto_cache.clone();
     // Prepared group history shares kept for a retry:
-    // the library's retry token is opaque and session-bound,
-    // so it lives here and never crosses the contract.
+    // the library's retry token is opaque and session-bound, so it lives here and never crosses the contract.
     let history_retries = super::groups::new_history_retries();
     // Media-retry addressing for every message this session translates (live
     // and history): when a media download fails, the retry flow asks the
-    // author's device to re-upload, and it needs the author's identity,
-    // which the archive does not store.
+    // author's device to re-upload, and it needs the author's identity, which the archive does not store.
     let retry_targets: super::util::RetryTargets = std::sync::Arc::new(std::sync::Mutex::new((
         std::collections::HashMap::new(),
         std::collections::VecDeque::new(),
@@ -313,8 +306,7 @@ pub(super) async fn run_async(
     let call_incoming_events = call_incoming.clone();
     #[cfg(feature = "calls")]
     let call_active: CallActive = std::sync::Arc::new(std::sync::Mutex::new(None));
-    // A call-link join in flight (its start can sit in a
-    // waiting room for as long as the host takes): the flag
+    // A call-link join in flight (its start can sit in a waiting room for as long as the host takes): the flag
     // EndCall cancels through.
     #[cfg(feature = "calls")]
     let call_joining: CallJoining = std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -325,8 +317,7 @@ pub(super) async fn run_async(
     let privacy_fetch: LatestTask = std::sync::Arc::new(std::sync::Mutex::new(None));
     let privacy_fetch_conn = privacy_fetch.clone();
     // The blocklist fetch spawned by `on_connected`, same slot
-    // discipline as the privacy fetch: only the newest fetch may
-    // land, so a reconnect never adopts a stale blocklist.
+    // discipline as the privacy fetch: only the newest fetch may land, so a reconnect never adopts a stale blocklist.
     let blocklist_fetch: LatestTask = std::sync::Arc::new(std::sync::Mutex::new(None));
     let blocklist_fetch_conn = blocklist_fetch.clone();
     // The own-profile fetch, spawned by `on_connected` and by the
@@ -336,8 +327,7 @@ pub(super) async fn run_async(
     let own_profile_fetch: LatestTask = std::sync::Arc::new(std::sync::Mutex::new(None));
     let own_profile_fetch_conn = own_profile_fetch.clone();
     // The account restriction checks (see super::restriction):
-    // one per connect, plus a rate-limited recheck when a send
-    // is nacked with the restriction code.
+    // one per connect, plus a rate-limited recheck when a send is nacked with the restriction code.
     let restriction_checks = super::restriction::RestrictionChecks::new();
     let restriction_checks_conn = restriction_checks.clone();
     let restriction_checks_events = restriction_checks.clone();
@@ -349,21 +339,17 @@ pub(super) async fn run_async(
     let sink_msg = events.clone();
     let sink_all = events.clone();
     // Chat titles already sent to the identity healer this run,
-    // so repeated history chunks do not refetch the same group
-    // metadata or LID mapping.
+    // so repeated history chunks do not refetch the same group metadata or LID mapping.
     let heal_attempts: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>> =
         std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
     let heal_attempts_events = heal_attempts.clone();
     let heal_attempts_msg = heal_attempts.clone();
-    // The session identity book: every identity source the
-    // session learns (history payloads, contact updates, live
-    // messages' push names and alternate addresses) accumulates
-    // here, and both translation paths resolve through it.
+    // The session identity book: every identity source the session learns (history payloads, contact updates, live
+    // messages' push names and alternate addresses) accumulates here, and both translation paths resolve through it.
     let identities: std::sync::Arc<std::sync::Mutex<super::translate::IdentityBook>> =
         std::sync::Arc::new(std::sync::Mutex::new(super::translate::IdentityBook::default()));
     let identities_events = identities.clone();
-    // The account's synced favorites record the setter
-    // rewrites from (see super::favorites).
+    // The account's synced favorites record the setter rewrites from (see super::favorites).
     let favorites_state = super::favorites::FavoritesTracker::new();
     let favorites_events = favorites_state.clone();
     let favorites_commands = favorites_state.clone();
@@ -387,6 +373,14 @@ pub(super) async fn run_async(
     // handler below, whose own logout is what ends the run.
     let logged_out_flag = logged_out.clone();
     let logged_out_for_ctx = logged_out_flag.clone();
+    // Whether outgoing text messages get a generated link preview (Settings
+    // > Privacy & Security > Link previews). Defaults to on, matching the
+    // persisted setting's own default; the app re-sends the stored value when
+    // the session starts and whenever the toggle changes. Behind an atomic
+    // because the per-chat send drains (below) read it from their own tasks
+    // while the dispatch loop writes it.
+    let link_previews_enabled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let link_previews_events = link_previews_enabled.clone();
 
     let bot = match Bot::builder()
         .with_backend(store)
@@ -824,6 +818,7 @@ pub(super) async fn run_async(
             let identities = identities_events.clone();
             let favorites = favorites_events.clone();
             let restriction_checks = restriction_checks_events.clone();
+            let link_previews_enabled = link_previews_events.clone();
             #[cfg(feature = "calls")]
             let incoming_slot = call_incoming_events.clone();
             async move {
@@ -855,6 +850,19 @@ pub(super) async fn run_async(
                     }
                     _ => None,
                 };
+                // A link-previews change from another device
+                // reaches the send gate here: translate_event
+                // only reports it to the app (which adopts it
+                // into its persisted toggle), and nothing else
+                // writes this gate except the SetLinkPreviews
+                // command, so without this store a remote
+                // change would never gate a send.
+                if let Event::DisableLinkPreviewsUpdate(update) = &*event {
+                    super::link_previews::note_remote_link_previews(
+                        &link_previews_enabled,
+                        update.previews_disabled,
+                    );
+                }
                 let (unresolved, marks, learned_mappings) = {
                     let mut book =
                         identities.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -946,14 +954,6 @@ pub(super) async fn run_async(
     // Channels whose live updates this session has armed (WatchChannel): one
     // renewal loop per channel, so a repeated watch is a no-op.
     let mut watched_channels: std::collections::HashSet<String> = std::collections::HashSet::new();
-
-    // Whether outgoing text messages get a generated link preview (Settings
-    // > Privacy & Security > Link previews). Defaults to on, matching the
-    // persisted setting's own default; the app re-sends the stored value when
-    // the session starts and whenever the toggle changes. Behind an atomic
-    // because the per-chat send drains (below) read it from their own tasks
-    // while the dispatch loop writes it.
-    let link_previews_enabled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
 
     // Privacy exception lists this session has set, per
     // category: the server's dhash after the last successful

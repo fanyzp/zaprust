@@ -905,6 +905,7 @@ pub(super) fn try_apply(
         BackendEvent::DefaultDisappearingTimerChanged { duration_secs } => {
             app.apply_default_disappearing_timer(duration_secs);
         }
+        BackendEvent::LinkPreviewsChanged { enabled } => app.apply_link_previews_changed(enabled),
         BackendEvent::MuteChanged { chat_jid, muted, mute_until } => {
             let chat_id = jid_id(&chat_jid);
             app.conversation.pending_chat_actions.remove(&(chat_id, "mute"));

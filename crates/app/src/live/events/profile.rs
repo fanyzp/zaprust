@@ -488,3 +488,6 @@ pub(super) fn try_apply(
     }
     None
 }
+
+#[cfg(test)]
+mod link_previews_tests;

@@ -13217,8 +13217,8 @@ pub(super) fn channel_info_invite_link_copies_on_click() {
 /// the status preview to the FULL row budget and then
 /// appends " · {count/age subtitle}" outside that
 /// budget, so the composed snippet paints past the
-/// row's right edge (row right - 8) at 320x480 and the
-/// count/age tail is clipped off the window.
+/// row's right edge (row right - 8) in the 440-wide
+/// panel and the count/age tail is clipped off it.
 #[test]
 pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row() {
     const AUTHOR_JID: &str = "6286666666666@s.whatsapp.net";
@@ -13255,10 +13255,9 @@ pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row(
     // Since the portrait Updates composition landed, the
     // single-pane surface paints the phone composition
     // (Status as a card row) instead, so this pass paints
-    // the panel form; the 320-wide root clips the panel to
-    // the same row budget the single-pane row had.
+    // the panel form at the panel's native 440 width.
     app.shell.single_pane = false;
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(440.0, 800.0));
     let mut out = None;
     for _ in 0..4 {
         let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
@@ -13276,8 +13275,8 @@ pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row(
     let out = out.expect("the updates pass paints");
     let author = painted_text_rect(&out, "Status Author").expect("control: the author name paints");
     assert!(
-        author.right() <= 296.5,
-        "control: the author name ends at {:.1}, past the row's text edge (296)",
+        author.right() <= 432.5,
+        "control: the author name ends at {:.1}, past the row's text edge (432)",
         author.right()
     );
     // The composed snippet is the one painted text that
@@ -13292,11 +13291,11 @@ pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row(
             _ => None,
         })
         .expect("the feed row's snippet paints");
-    // Discriminating: the single-pane row spans x 16..304,
-    // so its text must end by row right - 8 (296).
+    // Discriminating: the panel row spans x 16..440,
+    // so its text must end by row right - 8 (432).
     assert!(
-        snippet.right() <= 296.5,
-        "the feed snippet ends at {:.1}, past the row's right edge minus its inset (296)",
+        snippet.right() <= 432.5,
+        "the feed snippet ends at {:.1}, past the row's right edge minus its inset (432)",
         snippet.right()
     );
 }

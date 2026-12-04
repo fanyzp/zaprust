@@ -219,9 +219,12 @@ fn rounded_square_points(center: Pos2, side: f32, corner: f32, angle: f32) -> Ve
     pts
 }
 
-/// The avatar for AI chats (Meta AI): a tinted disc with the
-/// Material "auto_awesome" glyph instead of the generic person
-/// silhouette.
+/// The fallback avatar for AI chats (Meta AI) while no
+/// profile picture has been fetched for the bot: a tinted
+/// disc with the Material "auto_awesome" glyph instead of
+/// the generic person silhouette. The bot's real picture,
+/// once the avatar pipeline has it, outranks this disc like
+/// any other chat's photo (see the dispatch below).
 pub fn paint_ai_avatar(painter: &egui::Painter, center: Pos2, radius: f32, disc: Color32) {
     painter.circle_filled(center, radius, disc);
     crate::icons::draw(
@@ -270,10 +273,10 @@ fn paint_chat_avatar_photo_as(
     photo: Option<egui::TextureId>,
     own_account: bool,
 ) {
-    if chat.meta_ai {
-        paint_ai_avatar(painter, center, radius, avatar_color(2));
-    } else if let Some(tex) = photo {
+    if let Some(tex) = photo {
         paint_photo_avatar(painter, center, radius, tex);
+    } else if chat.meta_ai {
+        paint_ai_avatar(painter, center, radius, avatar_color(2));
     } else if chat.kind == core::model::ChatKind::Group {
         paint_group_avatar(painter, center, radius, chat.avatar_seed);
     } else if chat.kind == core::model::ChatKind::Channel {

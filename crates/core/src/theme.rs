@@ -385,7 +385,10 @@ pub struct Tokens {
     pub badge_text: Rgb,
     /// Subtle borders and separators.
     pub border: Rgb,
-    /// System chip inside the chat (notices).
+    /// Surface of the end-to-end encryption notice card
+    /// inside the chat: the WDS system-bubble e2e surface
+    /// (`--WDS-systems-bubble-surface-e2e`, #1D1F1F on the
+    /// dark scheme, #FFF0D4 on the light scheme).
     pub system_chip: Rgb,
     /// Legacy doodle line color. Kept because the serialized
     /// custom-theme format carries it, but nothing paints it: the
@@ -395,8 +398,45 @@ pub struct Tokens {
     pub danger: Rgb,
     /// Read-tick color (the blue ticks familiar from `WhatsApp`).
     pub tick_read: Rgb,
-    /// Text color of system chips (encryption notices).
+    /// Text color of system chips (encryption notices): the
+    /// WDS e2e content tone (`--WDS-systems-bubble-content-e2e`,
+    /// #FFD279 on the dark scheme; on the light scheme WDS
+    /// draws the content as black at 60%, and the token
+    /// carries the scheme's opaque ink, the standing light
+    /// precedent for notice text).
     pub system_text: Rgb,
+    /// Surface of the business-platform notice card (the
+    /// "uses a secure service from Meta" family): the WDS
+    /// system-bubble business surface
+    /// (`--WDS-systems-bubble-surface-business`, #1D1F1F on
+    /// the dark scheme, #D5FDED on the light scheme). Not
+    /// part of the 18-token custom-theme format: documents
+    /// written before this token existed fall back to the
+    /// measured dark value (see `default_notice_business`).
+    #[serde(default = "default_notice_business")]
+    pub notice_business: Rgb,
+    /// Text color of the business-platform notice card: the
+    /// WDS business content tone
+    /// (`--WDS-systems-bubble-content-business`, #06CF9C on
+    /// the dark scheme; the light scheme follows the
+    /// `system_text` ink precedent).
+    #[serde(default = "default_notice_business_text")]
+    pub notice_business_text: Rgb,
+    /// Surface of the generic official notice card (the
+    /// Meta AI disclosure family): the WDS system-bubble
+    /// system surface (`--WDS-systems-bubble-surface-system`,
+    /// #1D1F1F on the dark scheme; on the light scheme WDS
+    /// draws white at 90% over the chat ground, and the
+    /// token carries opaque white).
+    #[serde(default = "default_notice_system")]
+    pub notice_system: Rgb,
+    /// Text color of the generic official notice card: the
+    /// WDS deemphasized content tone (white at 60% on the
+    /// dark scheme, carried here as its composite over the
+    /// dark system surface; the light scheme follows the
+    /// `system_text` ink precedent).
+    #[serde(default = "default_notice_system_text")]
+    pub notice_system_text: Rgb,
     /// Whether the glow treatment (Liquid Glass: translucent
     /// seed-tinted fills, the specular top edge, the deeper
     /// floating shadow) applies to floating surfaces. Not a
@@ -444,6 +484,31 @@ fn default_nav_selected_glyph() -> Rgb {
     Rgb(0xD9, 0xFD, 0xD3)
 }
 
+/// The serde default for [`Tokens::notice_business`]: the
+/// measured native dark business-notice surface.
+fn default_notice_business() -> Rgb {
+    Rgb(0x1D, 0x1F, 0x1F)
+}
+
+/// The serde default for [`Tokens::notice_business_text`]:
+/// the measured native dark business-notice content tone.
+fn default_notice_business_text() -> Rgb {
+    Rgb(0x06, 0xCF, 0x9C)
+}
+
+/// The serde default for [`Tokens::notice_system`]: the
+/// measured native dark system-notice surface.
+fn default_notice_system() -> Rgb {
+    Rgb(0x1D, 0x1F, 0x1F)
+}
+
+/// The serde default for [`Tokens::notice_system_text`]:
+/// the native dark deemphasized content tone, composited
+/// over the dark system surface.
+fn default_notice_system_text() -> Rgb {
+    Rgb(0xA5, 0xA5, 0xA5)
+}
+
 impl Tokens {
     /// Blends this token set toward `other` by `p` (0 = self,
     /// 1 = other), field by field: the theme crossfade's
@@ -477,6 +542,10 @@ impl Tokens {
             danger: m(self.danger, other.danger),
             tick_read: m(self.tick_read, other.tick_read),
             system_text: m(self.system_text, other.system_text),
+            notice_business: m(self.notice_business, other.notice_business),
+            notice_business_text: m(self.notice_business_text, other.notice_business_text),
+            notice_system: m(self.notice_system, other.notice_system),
+            notice_system_text: m(self.notice_system_text, other.notice_system_text),
             glow: if p < 0.5 { self.glow } else { other.glow },
             treatment: if p < 0.5 { self.treatment } else { other.treatment },
         }
@@ -512,13 +581,14 @@ impl Tokens {
     /// computes for it. Text is neutral: the native surfaces
     /// carry almost no hue, so the ink ramp is grey, not the
     /// blue-green tint of the retired generated ladder.
-    /// `bubble_in` and `system_chip` sit on the pill rung: the
-    /// incoming bubble and the notice chip read as the same
-    /// step the composer uses. `system_text` keeps the family's
-    /// warm notice tone (#FFD279) and `danger` the family's
-    /// red (#EA5A5A); both, and the text ramp, are documented
-    /// family values, not pixel measurements: UNVERIFIED
-    /// against the native app until a reference measures them.
+    /// The notice-card surfaces are the WDS system-bubble
+    /// surfaces: e2e, business and system cards all rest on
+    /// #1D1F1F on this scheme and differ by their content
+    /// tones (`system_text` #FFD279, `notice_business_text`
+    /// #06CF9C, `notice_system_text` the deemphasized white).
+    /// `danger` keeps the family's red (#EA5A5A) and the text
+    /// ramp its documented family values: UNVERIFIED against
+    /// the native app until a reference measures them.
     #[must_use]
     pub fn native_dark() -> Self {
         let accent = Rgb(0x21, 0xC0, 0x63);
@@ -546,11 +616,15 @@ impl Tokens {
             // must read as deliberate lines against the panel
             // floor, not blend into it.
             border: Rgb(0x26, 0x28, 0x28),
-            system_chip: Rgb(0x24, 0x26, 0x26),
+            system_chip: Rgb(0x1D, 0x1F, 0x1F),
             doodle: Rgb(0x1D, 0x1F, 0x1F),
             danger: Rgb(0xEA, 0x5A, 0x5A),
             tick_read: Rgb(0x53, 0xBD, 0xEB),
             system_text: Rgb(0xFF, 0xD2, 0x79),
+            notice_business: Rgb(0x1D, 0x1F, 0x1F),
+            notice_business_text: Rgb(0x06, 0xCF, 0x9C),
+            notice_system: Rgb(0x1D, 0x1F, 0x1F),
+            notice_system_text: Rgb(0xA5, 0xA5, 0xA5),
             glow: true,
             treatment: Treatment::for_scheme(true),
         }
@@ -607,6 +681,10 @@ impl Tokens {
             danger: Rgb(0xEA, 0x5A, 0x5A),
             tick_read: Rgb(0x00, 0x7B, 0xFC),
             system_text: Rgb(0x11, 0x1B, 0x21),
+            notice_business: Rgb(0xD5, 0xFD, 0xED),
+            notice_business_text: Rgb(0x11, 0x1B, 0x21),
+            notice_system: Rgb(0xFF, 0xFF, 0xFF),
+            notice_system_text: Rgb(0x11, 0x1B, 0x21),
             glow: true,
             treatment: Treatment::for_scheme(false),
         }
@@ -666,6 +744,10 @@ impl Tokens {
             danger: map(self.danger),
             tick_read: map(self.tick_read),
             system_text: map(self.system_text),
+            notice_business: map(self.notice_business),
+            notice_business_text: map(self.notice_business_text),
+            notice_system: map(self.notice_system),
+            notice_system_text: map(self.notice_system_text),
             glow: self.glow,
             treatment: self.treatment,
         }
@@ -1043,7 +1125,14 @@ mod tests {
         assert_eq!(t.accent, Rgb(0x21, 0xC0, 0x63));
         assert_eq!(t.bubble_out, Rgb(0x14, 0x4D, 0x37));
         assert_eq!(t.bubble_in, t.bg_panel_alt);
-        assert_eq!(t.system_chip, t.bg_panel_alt);
+        // The notice-card surfaces are the WDS system-bubble
+        // surfaces: on the dark scheme all three rest on the
+        // app ground (#1D1F1F) and differ by content tone.
+        assert_eq!(t.system_chip, Rgb(0x1D, 0x1F, 0x1F));
+        assert_eq!(t.notice_business, t.system_chip);
+        assert_eq!(t.notice_system, t.system_chip);
+        assert_eq!(t.system_text, Rgb(0xFF, 0xD2, 0x79));
+        assert_eq!(t.notice_business_text, Rgb(0x06, 0xCF, 0x9C));
         // The top rung and the selected chip, measured from the
         // owner's native screenshots (independent critique pass
         // 1): the search pill, the selected row and the round
@@ -1106,6 +1195,11 @@ mod tests {
         // tone (the accent mixed 0.3 toward the ink).
         assert_eq!(t.bg_nav_bar, Rgb(0xFF, 0xFF, 0xFF));
         assert_eq!(t.nav_selected_glyph, Rgb(0x05, 0x7E, 0x66));
+        // The WDS system-bubble surfaces on the light scheme:
+        // the pale yellow e2e card, the mint business card and
+        // the white system card.
+        assert_eq!(t.notice_business, Rgb(0xD5, 0xFD, 0xED));
+        assert_eq!(t.notice_system, Rgb(0xFF, 0xFF, 0xFF));
     }
 
     #[test]
@@ -1175,6 +1269,13 @@ mod tests {
                 ("text_faint on bg_app", t.text_faint, t.bg_app, 3.0),
                 ("badge_text on badge_bg", t.badge_text, t.badge_bg, 4.5),
                 ("system_text on system_chip", t.system_text, t.system_chip, 4.5),
+                (
+                    "notice_business_text on notice_business",
+                    t.notice_business_text,
+                    t.notice_business,
+                    4.5,
+                ),
+                ("notice_system_text on notice_system", t.notice_system_text, t.notice_system, 4.5),
                 ("accent on bg_panel", t.accent, t.bg_panel, 3.0),
             ] {
                 let ratio = contrast_ratio(fg, bg);

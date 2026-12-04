@@ -1420,6 +1420,91 @@ pub fn demo_conversation() -> Vec<Message> {
             },
             ..Message::theirs(120, "Mike", "", "18:08")
         },
+        Message {
+            // A video: until its thumbnail bytes exist the tile
+            // is the neutral surface, the play disc and the
+            // duration; the caption rides under the tile.
+            kind: MessageKind::Video {
+                caption: "The dock at golden hour, same spot next week".to_owned(),
+                view_once: false,
+                secs: 34,
+            },
+            ..Message::theirs(121, "Sarah", "", "18:08")
+        },
+        Message {
+            // A shared location: the pin, the place name and
+            // the coordinates under it.
+            kind: MessageKind::Location {
+                name: "The lake house, Pinewood Shore".to_owned(),
+                latitude: 44.9778,
+                longitude: -93.265,
+            },
+            ..Message::theirs(122, "David", "", "18:08")
+        },
+        Message {
+            // A shared contact card: the caretaker the group
+            // may need before the drive up.
+            kind: MessageKind::Contact {
+                name: "Cabin Caretaker".to_owned(),
+                phone: "+1 555 013 4471".to_owned(),
+            },
+            ..Message::theirs(123, "Emma", "", "18:08")
+        },
+        Message {
+            // The dinner the poll was circling: an event card
+            // with its tallies and my answer already in, so the
+            // guest stepper shows as well.
+            kind: MessageKind::Event {
+                name: "Christmas dinner at the lake house".to_owned(),
+                description: "Dinner at seven, gift exchange after dessert".to_owned(),
+                start_time: 1_798_138_800,
+                end_time: 1_798_153_200,
+                location: "The lake house".to_owned(),
+                join_link: String::new(),
+                scheduled_call: false,
+                extra_guests: true,
+                canceled: false,
+                my_rsvp: Some(EventRsvp::Going),
+                going: 5,
+                maybe: 2,
+                not_going: 1,
+            },
+            ..Message::theirs(124, "Sarah", "", "18:08")
+        },
+        Message {
+            // A sticker: no body and no caption, the tile is
+            // the whole message.
+            kind: MessageKind::Sticker,
+            ..Message::theirs(125, "Mike", "", "18:08")
+        },
+        Message {
+            // A carousel from the booking site: a body line
+            // and cards whose buttons are static labels.
+            kind: MessageKind::Carousel {
+                body: "The booking site sent these for the same week".to_owned(),
+                cards: vec![
+                    CarouselCard {
+                        title: "Lake Cabin Deluxe".to_owned(),
+                        body: "Sleeps ten, fireplace and a private dock".to_owned(),
+                        image: Some("Cabin front at dusk".to_owned()),
+                        buttons: vec!["View".to_owned(), "Book".to_owned()],
+                    },
+                    CarouselCard {
+                        title: "Pinewood Lodge".to_owned(),
+                        body: "Sleeps eight, five minutes from the shore".to_owned(),
+                        image: Some("Lodge porch".to_owned()),
+                        buttons: vec!["View".to_owned()],
+                    },
+                    CarouselCard {
+                        title: "Shore Cottage".to_owned(),
+                        body: "Sleeps six, the quiet end of the lake".to_owned(),
+                        image: None,
+                        buttons: vec!["View".to_owned(), "Book".to_owned()],
+                    },
+                ],
+            },
+            ..Message::theirs(126, "Sarah", "", "18:08")
+        },
         Message::mine(113, "bet, *I've booked* the van, we're so ready", "18:09"),
         Message::mine(115, "I'll bring the printed gift tags too", "18:10"),
         Message::theirs(
@@ -2225,6 +2310,12 @@ mod tests {
         assert!(msgs.iter().any(|m| matches!(m.kind, MessageKind::Voice { .. })));
         assert!(msgs.iter().any(|m| matches!(m.kind, MessageKind::Poll { .. })));
         assert!(msgs.iter().any(|m| matches!(m.kind, MessageKind::Image { .. })));
+        assert!(msgs.iter().any(|m| matches!(m.kind, MessageKind::Video { .. })));
+        assert!(msgs.iter().any(|m| matches!(m.kind, MessageKind::Location { .. })));
+        assert!(msgs.iter().any(|m| matches!(m.kind, MessageKind::Contact { .. })));
+        assert!(msgs.iter().any(|m| matches!(m.kind, MessageKind::Event { .. })));
+        assert!(msgs.iter().any(|m| matches!(m.kind, MessageKind::Sticker)));
+        assert!(msgs.iter().any(|m| matches!(m.kind, MessageKind::Carousel { .. })));
         assert!(msgs.iter().any(super::Message::is_mine));
         assert!(msgs.iter().any(|m| !m.reactions.is_empty()));
         assert!(msgs.iter().any(|m| m.quoted_sender.is_some()));

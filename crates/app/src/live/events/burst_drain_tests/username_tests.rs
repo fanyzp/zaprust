@@ -96,3 +96,96 @@ fn username_outcomes_and_contact_info_land_in_the_dialog_and_panel_caches() {
         "a failed fetch releases its mark"
     );
 }
+
+fn resolved_dm(jid: &str, title: &str, locked: bool) -> LiveChat {
+    LiveChat {
+        jid: jid.to_owned(),
+        title: title.to_owned(),
+        kind: LiveChatKind::Dm,
+        preview: String::new(),
+        preview_sender: None,
+        timestamp: 0,
+        unread: 0,
+        unread_reported: false,
+        archived: false,
+        locked,
+        pinned: false,
+        ephemeral_secs: 0,
+        muted: false,
+        mute_until: 0,
+        parent_jid: None,
+        is_parent: false,
+        from_history: false,
+    }
+}
+
+/// A username lookup's success is correlated with the
+/// dialog's outstanding username check, like its failure
+/// outcomes: a success that arrives with no check in
+/// flight is stale and opens nothing, and the success
+/// that answers the outstanding check opens the chat.
+#[test]
+fn username_resolution_opens_only_while_its_check_is_outstanding() {
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    app.panels.new_chat.open = true;
+    // No lookup of either kind is outstanding: the
+    // resolution is stale and must not open the chat.
+    tx.send(BackendEvent::ContactResolved {
+        chat: resolved_dm("10000000007@s.whatsapp.net", "Emma Wilson", false),
+        alt_jid: None,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_ne!(
+        app.chatlist.selected_chat,
+        jid_id("10000000007@s.whatsapp.net"),
+        "a resolution with no outstanding check opens nothing"
+    );
+    assert!(app.panels.new_chat.open, "the dialog stays open for a stale resolution");
+    // The outstanding username check's own resolution
+    // opens the chat and closes the dialog.
+    crate::live::actions::username_lookup::start_username_lookup(
+        &mut app,
+        "@emma.wilson".to_owned(),
+        false,
+    );
+    tx.send(BackendEvent::ContactResolved {
+        chat: resolved_dm("10000000007@s.whatsapp.net", "Emma Wilson", false),
+        alt_jid: None,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(
+        app.chatlist.selected_chat,
+        jid_id("10000000007@s.whatsapp.net"),
+        "the outstanding check's resolution opens the chat"
+    );
+    assert!(!app.panels.new_chat.open, "the dialog closes on resolution");
+}
+
+/// A username lookup that resolves to a locked chat does
+/// not open it while the locked folder is shut: the
+/// folder gate the contact list enforces holds on the
+/// lookup path too.
+#[test]
+fn username_lookup_resolving_to_a_locked_chat_does_not_open_it() {
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    tx.send(BackendEvent::ChatUpsert(resolved_dm(CHAT_JID, "Sender", true))).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(!app.session.folder_unlocked, "the folder starts shut in the fixture");
+    app.panels.new_chat.open = true;
+    crate::live::actions::username_lookup::start_username_lookup(
+        &mut app,
+        "@sender.handle".to_owned(),
+        false,
+    );
+    tx.send(BackendEvent::ContactResolved { chat: resolved_dm(CHAT_JID, "Sender", true), alt_jid: None })
+        .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_ne!(
+        app.chatlist.selected_chat,
+        jid_id(CHAT_JID),
+        "a locked chat must not be opened by a username lookup"
+    );
+    assert!(!app.shell.conversation_open, "no conversation opens for the locked chat");
+}

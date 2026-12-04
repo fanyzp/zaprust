@@ -2049,7 +2049,6 @@ impl crate::state::App {
 }
 
 #[cfg(test)]
-
 #[cfg(test)]
 mod reaction_tests {
     use super::*;

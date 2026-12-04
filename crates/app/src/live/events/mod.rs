@@ -193,13 +193,13 @@ mod own_profile_proof_tests;
 #[cfg(test)]
 mod passkey_gate_tests;
 #[cfg(test)]
+mod presence_tests;
+#[cfg(test)]
 mod reaction_batch_tests;
 #[cfg(test)]
 mod restriction_tests;
 #[cfg(test)]
 mod settle_regression_tests;
-#[cfg(test)]
-mod presence_tests;
 impl crate::state::App {
     /// Records the call on screen at a session boundary (the
     /// backend crashed, or the session is being torn down):

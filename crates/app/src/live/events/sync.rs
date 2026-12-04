@@ -515,4 +515,5 @@ fn apply_temporary_ban(app: &mut App, code: u32) {
         session.pair_code = None;
         session.pair_code_at = None;
         app.session.pair_code_shown = false;
-    }}
+    }
+}

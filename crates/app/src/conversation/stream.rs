@@ -742,22 +742,6 @@ impl App {
                                 self.conversation.highlight_started = None;
                             }
                         }
-                        if self.conversation.chat_search.open
-                            && self.conversation.chat_search.current == Some(msg.id)
-                        {
-                            let mut wash = rgb(t.accent);
-                            wash = egui::Color32::from_rgba_unmultiplied(
-                                wash.r(),
-                                wash.g(),
-                                wash.b(),
-                                55,
-                            );
-                            ui.painter().rect_filled(
-                                notice_rect.expand(3.0),
-                                CornerRadius::same(crate::bubble::BUBBLE_RADIUS + 2),
-                                wash,
-                            );
-                        }
                         idx += 1;
                         continue;
                     }
@@ -1192,22 +1176,6 @@ impl App {
                             self.conversation.highlight_message = None;
                             self.conversation.highlight_started = None;
                         }
-                    }
-                    // In-chat search (section 25): the current
-                    // match wears a steady accent wash for as
-                    // long as the search strip is open, distinct
-                    // from the fading locate highlight above.
-                    if self.conversation.chat_search.open
-                        && self.conversation.chat_search.current == Some(msg.id)
-                    {
-                        let mut wash = rgb(t.accent);
-                        wash =
-                            egui::Color32::from_rgba_unmultiplied(wash.r(), wash.g(), wash.b(), 55);
-                        ui.painter().rect_filled(
-                            bubble_rect.expand(3.0),
-                            CornerRadius::same(crate::bubble::BUBBLE_RADIUS + 2),
-                            wash,
-                        );
                     }
                     self.draw_message_strip(ui, msg);
                     // Grouped spacing: tight inside a

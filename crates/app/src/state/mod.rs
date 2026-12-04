@@ -1913,23 +1913,23 @@ pub(crate) struct GlobalSearch {
     pub(crate) capped: bool,
 }
 
-/// The in-chat search session (section 25): one strip under
-/// the conversation header, stepping through the open chat's
-/// matches.
+/// The in-chat search session (section 25): the Cari Pesan
+/// panel in the conversation's dock slot, listing the open
+/// chat's matches grouped by day.
 #[derive(Default)]
 pub(crate) struct ChatSearch {
-    /// Whether the strip is open.
+    /// Whether the panel is open.
     pub(crate) open: bool,
     /// The query as typed.
     pub(crate) query: String,
-    /// The current match's message id (the steady wash target).
-    pub(crate) current: Option<u64>,
-    /// The date-jump popup is open inside the strip.
-    pub(crate) date_open: bool,
-    /// The date popup's text field (YYYY-MM-DD).
-    pub(crate) date_text: String,
-    /// The date popup shows its inline error line.
-    pub(crate) date_error: bool,
+    /// The calendar date picker is open inside the panel.
+    pub(crate) cal_open: bool,
+    /// The month the calendar shows (year and month; the
+    /// month is 0 until the picker first opens and seeds it
+    /// from the current month).
+    pub(crate) cal_year: i64,
+    /// See [`ChatSearch::cal_year`].
+    pub(crate) cal_month: u32,
     /// The cache key the match list was computed for: (query,
     /// conversation length, first id, last id, content fold).
     /// A changed key recomputes the matches; an unchanged one
@@ -1940,12 +1940,20 @@ pub(crate) struct ChatSearch {
     /// Matching message ids in conversation order.
     pub(crate) matches: Vec<u64>,
     /// The query field takes focus on the next draw (armed
-    /// wherever the strip opens).
+    /// wherever the panel opens).
     pub(crate) focus_armed: bool,
-    /// The chat the session belongs to: the strip resets
+    /// The chat the session belongs to: the panel resets
     /// itself when the open chat changes (a search is a
     /// per-chat session, never carried across chats).
     pub(crate) chat_id: u64,
+    /// The dock slot is showing this panel's content: set when
+    /// the panel opens and held while the slot glides shut
+    /// after `open` clears, so the closing panel renders this
+    /// content (intents discarded) instead of snapping to the
+    /// profile dock or blank. Cleared by the conversation
+    /// draw once the slot has fully closed, or when the
+    /// profile dock takes the slot.
+    pub(crate) in_dock: bool,
 }
 
 /// The photo editor's aspect presets (section 25). `Free`
@@ -2774,9 +2782,9 @@ impl App {
             app.chatlist.search = query.clone();
         }
         if let Some(query) = &args.chat_search {
-            // QA hook: open the in-chat search strip with a query already typed. The session is bound to the
+            // QA hook: open the in-chat search panel with a query already typed. The session is bound to the
             // selected chat here, or its reset clears the query.
-            app.conversation.chat_search.open = true;
+            app.open_chat_search();
             app.conversation.chat_search.chat_id = app.chatlist.selected_chat;
             app.conversation.chat_search.query = query.clone();
         }

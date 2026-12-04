@@ -565,8 +565,7 @@ impl App {
             }
             ShortcutAction::SearchChat => {
                 if self.shell.conversation_open {
-                    self.conversation.chat_search.open = true;
-                    self.conversation.chat_search.focus_armed = true;
+                    self.open_chat_search();
                 }
             }
             ShortcutAction::OpenSettings => {

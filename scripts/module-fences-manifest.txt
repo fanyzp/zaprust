@@ -69,6 +69,7 @@ implapp crates/app/src/chatlist/rows.rs
 implapp crates/app/src/connect.rs
 implapp crates/app/src/conversation/composer.rs
 implapp crates/app/src/conversation/mod.rs
+implapp crates/app/src/conversation/search_panel.rs
 implapp crates/app/src/conversation/stream.rs
 implapp crates/app/src/crash_ui.rs
 implapp crates/app/src/debug_ui.rs
@@ -151,7 +152,6 @@ bigfn crates/app/src/connect.rs connect_status_line 114
 bigfn crates/app/src/connect.rs draw_account_menu 303
 bigfn crates/app/src/connect.rs draw_connect 106
 bigfn crates/app/src/connect.rs draw_country_picker 154
-bigfn crates/app/src/conversation/mod.rs draw_chat_search_strip 190
 bigfn crates/app/src/conversation/mod.rs draw_conversation 438
 bigfn crates/app/src/conversation/mod.rs draw_header_menu 350
 bigfn crates/app/src/conversation/stream.rs build_stream_prepass 139

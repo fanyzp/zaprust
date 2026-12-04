@@ -45,6 +45,7 @@
 "conversation.mute_1_week" = "Senyapkan selama 1 minggu"
 "conversation.mute_always" = "Senyapkan selalu"
 "conversation.mark_unread" = "Tandai sebagai belum dibaca"
+"conversation.mark_read" = "Tandai sebagai sudah dibaca"
 "chat.clear_title" = "Bersihkan chat"
 "chat.clear_body" = "Bersihkan semua pesan di {name}? Tindakan ini tidak dapat dibatalkan."
 "chat.clear_confirm" = "Bersihkan"
@@ -87,4 +88,3 @@
 "conversation.unknown_business_safety" = "Bisnis ini tidak mengetahui apakah pesannya sudah dibaca sampai Anda membalas atau menambahkannya sebagai kontak."
 "conversation.safety_block" = "Blokir"
 "conversation.safety_keep" = "Tetap gabung"
-"conversation.mark_read" = "Tandai sudah dibaca"

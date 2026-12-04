@@ -63,6 +63,7 @@ SLOTS = [
     # both font states carry the same sourced path data.
     ("MetaAi", "wds-ic-logo-meta-ai", "wds-ic-logo-meta-ai", 0xE006),
     ("Verified", "wds-ic-verified", "wds-ic-verified", 0xE007),
+    ("CalendarSearch", "wds-ic-calendar-search", "wds-ic-calendar-search", 0xE008),
 ]
 
 

@@ -2,11 +2,11 @@
 //! fetch-once dispatch of a contact's About and public
 //! identity, the username the identity carries for the
 //! dock's user body, the `@username` line, and the
-//! phone-number block.
+//! phone-number display form the dock header carries.
 
 use super::ProfileKind;
 use crate::state::App;
-use crate::theme::{rgb, SP_1, SP_3};
+use crate::theme::{rgb, SP_1};
 use core::theme::Tokens;
 use eframe::egui::{self, RichText};
 
@@ -82,25 +82,13 @@ pub(super) fn username_line(ui: &mut egui::Ui, t: Tokens, username: &str) {
     });
 }
 
-/// The phone-number block under a contact's name: the small
-/// "Phone number" caption and the number itself, at the dock's
-/// left edge the way the native contact info panel prints it.
-/// The number is the user part of the chat's live JID; demo
-/// chats carry no address, so the block is absent there rather
-/// than invented.
-pub(super) fn phone_block(ui: &mut egui::Ui, t: Tokens, jid: &str) {
+/// The display form of a contact's phone number: the user
+/// part of their live JID with the international prefix.
+pub(super) fn format_phone_number(jid: &str) -> String {
     let number = jid.split(['@', ':']).next().unwrap_or(jid);
-    let formatted = if number.starts_with('+') || !number.chars().all(|c| c.is_ascii_digit()) {
+    if number.starts_with('+') || !number.chars().all(|c| c.is_ascii_digit()) {
         number.to_owned()
     } else {
         format!("+{number}")
-    };
-    ui.add_space(SP_3);
-    ui.label(
-        RichText::new(crate::i18n::t("profile.phone_number"))
-            .size(12.0)
-            .color(rgb(t.text_secondary)),
-    );
-    ui.add_space(SP_1);
-    ui.label(RichText::new(formatted).size(14.0).color(rgb(t.text_primary)));
+    }
 }

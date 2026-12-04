@@ -187,6 +187,11 @@
 "profile.block" = "Block"
 "profile.unblock" = "Unblock"
 "profile.report" = "Report"
+"profile.block_named" = "Block {name}"
+"profile.unblock_named" = "Unblock {name}"
+"profile.report_named" = "Report {name}"
+"profile.add_to_list" = "Add to list"
+"profile.groups_in_common" = "{count} groups in common"
 
 # ---- community home ----
 "community.announcements" = "Announcements"
@@ -375,6 +380,7 @@
 "business.open_now" = "Open now"
 "business.closed_now" = "Closed"
 "business.share_profile" = "Share"
+"business.add" = "Add"
 "business.profile_copied" = "Business profile copied."
 "business.open_24h_short" = "Open 24 hours"
 "business.order_loading" = "Loading order details..."

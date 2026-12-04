@@ -18,6 +18,7 @@
 use core::model::{Chat, ChatKind};
 
 pub(crate) mod business;
+mod contact;
 mod disappearing;
 pub(crate) mod dock;
 pub(crate) mod gallery;
@@ -110,6 +111,13 @@ pub(crate) struct ProfileIntents {
     /// The favorites row was clicked: flip the chat's favorite
     /// state through the same path the chat-list menu uses.
     pub toggle_favorite: bool,
+    /// The Add to list row was clicked (user variant): open
+    /// the label checklist for this chat, the same picker the
+    /// chat row menu's Labels entry opens.
+    pub open_labels: bool,
+    /// A common-group row was clicked (user variant): open
+    /// that group chat, the way the community sibling rows do.
+    pub open_chat: Option<u64>,
     /// The Chat lock row was clicked: flip the chat's lock
     /// state through the lock entry point (which runs the
     /// create-code prompt first when no code exists).

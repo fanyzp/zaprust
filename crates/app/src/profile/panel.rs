@@ -358,13 +358,13 @@ impl App {
             shared
                 .into_iter()
                 .filter_map(|(id, _, _, members_line)| {
-                    self.chatlist.chats.iter().find(|c| c.id == id).map(|group| {
-                        super::contact::CommonGroup {
-                            chat: group.clone(),
-                            caption: group.community.clone(),
-                            members_line,
-                            photo: self.chat_avatar_photo(&ctx, group),
-                        }
+                    let group = self.chatlist.chats.iter().find(|c| c.id == id).cloned()?;
+                    let photo = self.chat_avatar_photo(&ctx, &group);
+                    Some(super::contact::CommonGroup {
+                        caption: group.community.clone(),
+                        chat: group,
+                        members_line,
+                        photo,
                     })
                 })
                 .collect()

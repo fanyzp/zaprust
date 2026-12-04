@@ -125,6 +125,52 @@ fn retired_follows(
     follows
 }
 
+/// The forms one saved-contacts report proves changed
+/// hands from an owner who left the saved set, as bare form
+/// strings. The old entry carried a LID form and no LID
+/// form of it survives in the new report (a LID is never
+/// recycled, so its absence is the owner leaving, not
+/// moving), while the form itself stands in the new report
+/// under an entry that carries its own LID form, a
+/// different identified person. No follow can be learned
+/// for such a form (its owner stands nowhere in the new
+/// report), so a stored entry naming it names nobody now:
+/// the heals drop it rather than let it resolve through
+/// the current form map to the form's new holder. A form
+/// whose new holder carries no LID form is not provable
+/// either way (the holder may be the same person whose
+/// pairing the book has not relearned), so it is left
+/// alone: the evidence boundary of this learning.
+fn orphaned_forms(
+    old_forms: &std::collections::HashMap<String, String>,
+    new_forms: &std::collections::HashMap<String, String>,
+) -> Vec<String> {
+    let new_people = forms_by_person(new_forms);
+    let mut orphans = Vec::new();
+    for entry_forms in forms_by_person(old_forms).into_values() {
+        let carried_lid = entry_forms.iter().any(|form| form.ends_with("@lid"));
+        let lid_survives = entry_forms
+            .iter()
+            .filter(|form| form.ends_with("@lid"))
+            .any(|form| new_forms.contains_key(form));
+        if !carried_lid || lid_survives {
+            continue;
+        }
+        for form in &entry_forms {
+            let Some(owner) = new_forms.get(form) else {
+                continue;
+            };
+            let holder_identified = new_people
+                .get(owner)
+                .is_some_and(|holder_forms| holder_forms.iter().any(|held| held.ends_with("@lid")));
+            if holder_identified {
+                orphans.push(form.clone());
+            }
+        }
+    }
+    orphans
+}
+
 mod calls;
 mod chat_merge;
 mod groups;

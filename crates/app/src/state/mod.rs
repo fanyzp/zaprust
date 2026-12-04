@@ -1474,6 +1474,11 @@ pub(crate) struct BusinessState {
     pub(crate) profiles_failed: std::collections::HashMap<String, String>,
     /// Profile fetches in flight, by chat JID.
     pub(crate) profile_fetching: std::collections::HashSet<String>,
+    /// Chats whose unknown-business safety card the user
+    /// dismissed with its keep action this session, by chat
+    /// id. Session-only: the card's other exits (a reply, a
+    /// saved contact, a block) are data and need no latch.
+    pub(crate) safety_card_dismissed: std::collections::HashSet<u64>,
     /// Catalogs by business JID.
     pub(crate) catalogs: std::collections::HashMap<String, CatalogState>,
     /// Product images by URL.
@@ -1517,6 +1522,7 @@ impl BusinessState {
             profiles: std::collections::HashMap::new(),
             profiles_failed: std::collections::HashMap::new(),
             profile_fetching: std::collections::HashSet::new(),
+            safety_card_dismissed: std::collections::HashSet::new(),
             catalogs: std::collections::HashMap::new(),
             product_images: ProductImageMap::new(),
             catalog_open_for: None,
@@ -3208,7 +3214,10 @@ pub(crate) fn unread_divider_for(unread: u32, messages: &[Message]) -> Option<Un
         if remaining == 0 {
             break;
         }
-        if !m.is_mine() && m.kind != core::model::MessageKind::System {
+        if !m.is_mine()
+            && m.kind != core::model::MessageKind::System
+            && !matches!(m.kind, core::model::MessageKind::Notice(_))
+        {
             first = Some(m.id);
             remaining -= 1;
         }

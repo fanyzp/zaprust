@@ -20,6 +20,139 @@ impl App {
         self.conversation.composer.rich_menu_open = false;
     }
 
+    /// Whether the unknown-business safety card belongs
+    /// over the composer, and for which chat: the open
+    /// conversation is a DM whose peer is a business (a
+    /// fetched business profile says so), is not in the
+    /// saved contacts, is not blocked, has no outgoing
+    /// message in the loaded window (the user has not
+    /// replied), and was not dismissed with the keep
+    /// action. When every condition but the profile holds,
+    /// the profile fetch is armed instead and its answer
+    /// decides on a later frame: an unproven business never
+    /// shows the card.
+    fn unknown_business_safety_card(&mut self) -> Option<u64> {
+        let chat_id = self.chatlist.selected_chat;
+        let chat = self.chatlist.chats.iter().find(|c| c.id == chat_id)?;
+        if chat.kind != core::model::ChatKind::Dm {
+            return None;
+        }
+        let jid = self.live_jid(chat_id)?;
+        let session = self.session.live.as_ref()?;
+        let saved = session.saved_contacts.contains_key(&jid)
+            || session
+                .saved_contact_forms
+                .get(&jid)
+                .is_some_and(|c| session.saved_contacts.contains_key(c));
+        if saved
+            || self.session.blocked_chats.contains(&chat_id)
+            || self.panels.business.safety_card_dismissed.contains(&chat_id)
+            || self.conversation.conversation.iter().any(|m| m.is_mine())
+        {
+            return None;
+        }
+        if matches!(self.panels.business.profiles.get(&jid), Some(Some(_))) {
+            return Some(chat_id);
+        }
+        self.ensure_business_profile(&jid);
+        None
+    }
+
+    /// The unknown-business safety card itself: a full-width
+    /// card pinned over the composer, its text on the left
+    /// and the two outline pills on the right, Block in the
+    /// danger tone with the block glyph, Keep in the accent
+    /// tone with the check-circle glyph, the native card's
+    /// anatomy. Returns the pick (true: block, false: keep)
+    /// for the caller to apply once the composer Area's
+    /// paint is done.
+    fn safety_card_row(&self, ui: &mut egui::Ui, t: Tokens) -> Option<bool> {
+        let width = ui.available_width();
+        let block_label = crate::i18n::t("conversation.safety_block");
+        let keep_label = crate::i18n::t("conversation.safety_keep");
+        let label_font = crate::theme::medium(14.0);
+        let label_w = |ui: &egui::Ui, s: &str| {
+            ui.ctx()
+                .fonts_mut(|f| f.layout_no_wrap(s.to_owned(), label_font.clone(), Color32::WHITE))
+                .size()
+                .x
+        };
+        let block_w = 12.0 + 18.0 + 6.0 + label_w(ui, &block_label) + 14.0;
+        let keep_w = 12.0 + 18.0 + 6.0 + label_w(ui, &keep_label) + 14.0;
+        let buttons_w = block_w + 10.0 + keep_w;
+        let pad = 16.0;
+        let job = egui::text::LayoutJob::simple(
+            core::bidi::display(&crate::i18n::t("conversation.unknown_business_safety")),
+            FontId::proportional(15.0),
+            rgb(t.text_primary),
+            width - pad * 2.0 - buttons_w - 16.0,
+        );
+        let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
+        let card_h = (galley.size().y + 28.0).max(56.0);
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, card_h), Sense::hover());
+        let painter = ui.painter();
+        painter.rect(
+            rect,
+            CornerRadius::same(16),
+            rgb(t.bubble_in),
+            Stroke::new(1.0, rgb(t.border)),
+            egui::StrokeKind::Inside,
+        );
+        painter.galley(
+            Pos2::new(rect.left() + pad, rect.center().y - galley.size().y / 2.0),
+            galley,
+            rgb(t.text_primary),
+        );
+        let mut action = None;
+        let mid_y = rect.center().y;
+        let block_rect = egui::Rect::from_min_size(
+            Pos2::new(rect.right() - pad - buttons_w, mid_y - 18.0),
+            Vec2::new(block_w, 36.0),
+        );
+        let keep_rect = egui::Rect::from_min_size(
+            Pos2::new(block_rect.right() + 10.0, mid_y - 18.0),
+            Vec2::new(keep_w, 36.0),
+        );
+        for (brect, icon, label, tone, is_block) in [
+            (block_rect, crate::icons::Icon::Block, block_label, t.danger, true),
+            (keep_rect, crate::icons::Icon::CheckCircle, keep_label, t.accent, false),
+        ] {
+            let resp =
+                ui.interact(brect, egui::Id::unique(("safety_card_btn", is_block)), Sense::click());
+            painter.rect(
+                brect,
+                CornerRadius::same(18),
+                if resp.hovered() {
+                    rgb(core::theme::hover_step(t.bubble_in))
+                } else {
+                    rgb(t.bubble_in)
+                },
+                Stroke::new(1.0, rgb(t.border)),
+                egui::StrokeKind::Inside,
+            );
+            crate::icons::draw(
+                painter,
+                icon,
+                Pos2::new(brect.left() + 21.0, mid_y),
+                18.0,
+                rgb(tone),
+                rgb(t.bubble_in),
+            );
+            painter.text(
+                Pos2::new(brect.left() + 36.0, mid_y),
+                egui::Align2::LEFT_CENTER,
+                &label,
+                label_font.clone(),
+                rgb(tone),
+            );
+            if resp.clicked() {
+                action = Some(is_block);
+            }
+            resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        }
+        action
+    }
+
     /// Draws the floating composer stack and measures it: the
     /// measured height becomes the stream's bottom clearance
     /// on the next frame (see draw_conversation).
@@ -149,6 +282,13 @@ impl App {
             CornerRadius::same(pill_r + 6),
             crate::theme::glass_underlay(t),
         );
+        // The unknown-business safety card rides at the top
+        // of the composer stack when its trigger holds (see
+        // unknown_business_safety_card); its action is
+        // collected during the Area's paint and applied after
+        // it, like the stack's other actions.
+        let safety_card = self.unknown_business_safety_card();
+        let mut safety_action: Option<bool> = None;
         // The Area below positions itself from its stored
         // size; seed the width this frame dictates (the
         // set_width inside) so a window shrink cannot leave
@@ -165,6 +305,10 @@ impl App {
             .order(egui::Order::Foreground)
             .show(ui.ctx(), |ui| {
                 ui.set_width(full_rect.width() - fmargin * 2.0);
+                if safety_card.is_some() {
+                    safety_action = self.safety_card_row(ui, t);
+                    ui.add_space(8.0);
+                }
                 {
                     // Set inside the row from the text
                     // input's state; the focus ring is
@@ -1227,6 +1371,21 @@ impl App {
                     }
                 }
             });
+        // The safety card's action, now that the Area's
+        // borrows are done: Block runs the app's one block
+        // flow (the same toggle the dock, the menus and the
+        // shortcut run, backend command and rollback
+        // included); Keep latches the dismissal for the
+        // session. Either way the card is gone next frame:
+        // a blocked chat fails the trigger, and so does a
+        // dismissed one.
+        if let (Some(chat_id), Some(block)) = (safety_card, safety_action) {
+            if block {
+                self.toggle_block_contact(chat_id);
+            } else {
+                self.panels.business.safety_card_dismissed.insert(chat_id);
+            }
+        }
         // The measured stack height becomes the scroll
         // area's bottom clearance on the next frame (see
         // the top of this function). The stored value

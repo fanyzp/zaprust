@@ -2760,6 +2760,70 @@ mod archive_load;
 pub(crate) mod passkey_link;
 mod teardown;
 
+#[cfg(test)]
+mod start_fresh_tests {
+    use super::{move_stranded_data_aside, stranded_files};
+
+    pub(super) fn temp_data_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir()
+            .join(format!("whatsheaven-start-fresh-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("data dir");
+        dir
+    }
+
+    /// The inventory is exactly the fail-closed set: both
+    /// databases (with sidecars) and the key file. Settings and
+    /// other artifacts are not stranded and must not be listed.
+    #[test]
+    pub(super) fn stranded_files_cover_both_databases_and_the_key_file() {
+        let dir = temp_data_dir("inventory");
+        std::fs::write(dir.join("archive.db"), b"a").unwrap();
+        std::fs::write(dir.join("archive.db-wal"), b"a").unwrap();
+        std::fs::write(dir.join("db.key"), b"k").unwrap();
+        let account = dir.join("accounts").join("default");
+        std::fs::create_dir_all(&account).unwrap();
+        std::fs::write(account.join("session.db"), b"s").unwrap();
+        std::fs::write(dir.join("settings.json"), b"{}").unwrap();
+        let names: Vec<String> = stranded_files(&dir)
+            .iter()
+            .map(|p| p.strip_prefix(&dir).unwrap().display().to_string())
+            .collect();
+        assert!(names.contains(&"archive.db".to_owned()), "{names:?}");
+        assert!(names.contains(&"archive.db-wal".to_owned()), "{names:?}");
+        assert!(names.contains(&"db.key".to_owned()), "{names:?}");
+        assert!(names.contains(&"accounts/default/session.db".to_owned()), "{names:?}");
+        assert!(!names.contains(&"settings.json".to_owned()), "settings stay: {names:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The move preserves the data (bytes and layout) inside the
+    /// backup folder, leaves unrelated files in place, and
+    /// leaves nothing stranded behind, which is what lets the
+    /// next key load mint a fresh key.
+    #[test]
+    pub(super) fn start_fresh_move_keeps_the_data_and_clears_the_way() {
+        let dir = temp_data_dir("move");
+        std::fs::write(dir.join("archive.db"), b"archive").unwrap();
+        std::fs::write(dir.join("db.key"), b"malformed").unwrap();
+        let account = dir.join("accounts").join("default");
+        std::fs::create_dir_all(&account).unwrap();
+        std::fs::write(account.join("session.db"), b"session").unwrap();
+        std::fs::write(dir.join("settings.json"), b"{}").unwrap();
+        let backup = move_stranded_data_aside(&dir).expect("move");
+        assert!(backup.starts_with(&dir));
+        assert_eq!(std::fs::read(backup.join("archive.db")).unwrap(), b"archive");
+        assert_eq!(std::fs::read(backup.join("db.key")).unwrap(), b"malformed");
+        assert_eq!(std::fs::read(backup.join("accounts/default/session.db")).unwrap(), b"session");
+        assert!(!dir.join("archive.db").exists());
+        assert!(!dir.join("db.key").exists());
+        assert!(!account.join("session.db").exists());
+        assert!(dir.join("settings.json").exists(), "unrelated files stay put");
+        assert!(stranded_files(&dir).is_empty(), "nothing stranded remains");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 pub(super) use archive_load::{archive_slice_len, load_archive_snapshot};
 
 /// One archive snapshot's staged apply, in flight on the

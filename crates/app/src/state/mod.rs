@@ -999,6 +999,22 @@ pub(crate) struct ReportedRow {
 }
 
 /// Group state: member lists, modes and invite data reported by the backend, plus the join-by-link and create-group dialog state.
+/// One group's permission settings as last reported by the
+/// backend, in the forms the profile panel's switches use.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct GroupPermissions {
+    /// Only admins can add members.
+    pub(crate) member_add_admins_only: bool,
+    /// Only admins can share the invite link.
+    pub(crate) member_link_admins_only: bool,
+    /// Frequently-forwarded messages are restricted.
+    pub(crate) no_frequently_forwarded: bool,
+    /// Members can send messages to the admins for review.
+    pub(crate) allow_admin_reports: bool,
+    /// Sharing outside the group is limited.
+    pub(crate) limit_sharing: bool,
+}
+
 pub(crate) struct GroupsState {
     /// Live mode: real group member lists fetched on demand for
     /// the profile panel, labels resolved on arrival (see
@@ -1027,6 +1043,9 @@ pub(crate) struct GroupsState {
     /// Per-group (announce, locked) modes as last reported by
     /// the backend.
     pub(crate) modes: std::collections::HashMap<u64, (bool, bool)>,
+    /// Per-group permission settings as last reported by the
+    /// backend.
+    pub(crate) permissions: std::collections::HashMap<u64, GroupPermissions>,
     /// Pending membership requests for the group whose dock is
     /// open: (chat id, (jid, resolved display label) rows). The
     /// JID is the review command's target and is never rendered.
@@ -1035,6 +1054,12 @@ pub(crate) struct GroupsState {
     pub(crate) join_link_open: bool,
     pub(crate) join_link_input: String,
     pub(crate) join_link_error: Option<String>,
+    /// The invite preview the backend last reported for the
+    /// join dialog: the link it was fetched for, the group's
+    /// name and its member count. Joining asks for the
+    /// preview first, like the official client, and only the
+    /// preview's own link can be joined from it.
+    pub(crate) join_preview: Option<(String, String, u32)>,
     /// The account's own member label per group, as
     /// the backend last reported it (its own participant row
     /// or a confirmed set). Drives the label editor's draft.
@@ -2093,8 +2118,7 @@ impl App {
                 chat.sync_preview_from_last();
             }
             // Demo presentation seeds: a few archived chats (so the
-            // Archived screen and its rail badge have real content) and
-            // a few starred messages (so the Starred screen is not
+            // Archived screen and its rail badge have real content) and a few starred messages (so the Starred screen is not
             // empty). Chat 4 keeps unread 2 and chat 12 unread 1, so
             // the archived unread badge counts 2; chat 11 has none.
             // Channels stay unarchived so that screen stays populated.
@@ -2404,10 +2428,12 @@ impl App {
                     invite_link: None,
                     approval: std::collections::HashMap::new(),
                     modes: std::collections::HashMap::new(),
+                    permissions: std::collections::HashMap::new(),
                     join_requests: None,
                     join_link_open: false,
                     join_link_input: String::new(),
                     join_link_error: None,
+                    join_preview: None,
                     own_member_labels: std::collections::HashMap::new(),
                     member_search: String::new(),
                     member_search_open: false,
@@ -2687,8 +2713,7 @@ impl App {
         }
         if let Some(id) = args.select_chat {
             // The demo announcement chat can be selected directly
-            // (screenshots, debugging): it takes the detached slot,
-            // never a chat-list place.
+            // (screenshots, debugging): it takes the detached slot, never a chat-list place.
             if !app.session.live_mode && id == core::model::demo_announcement_chat().id {
                 let mut announcement = core::model::demo_announcement_chat();
                 announcement.messages = core::model::demo_announcement_messages();
@@ -2810,8 +2835,7 @@ impl App {
     /// chat, or the detached announcement chat when the listed one
     /// does not hold it. Every chat-switch path in demo mode goes
     /// through this one helper so the rule cannot drift. Live mode
-    /// keeps its conversation in the session and archive, so this
-    /// is a no-op there.
+    /// keeps its conversation in the session and archive, so this is a no-op there.
     pub(crate) fn write_back_conversation(&mut self, leaving: u64) {
         if self.session.live_mode {
             return;
@@ -2839,8 +2863,7 @@ impl App {
     }
 
     /// The excerpt a quote of `msg_id` must carry if it is
-    /// used now: the target's CURRENT body in the open
-    /// conversation, not the snapshot parked in
+    /// used now: the target's CURRENT body in the open conversation, not the snapshot parked in
     /// `composer.reply_to` when the reply was armed. A message
     /// edited since the reply was armed quotes its edited
     /// text, and a message deleted for everyone since then
@@ -2858,8 +2881,7 @@ impl App {
             // the placeholder, but a late edit landing after
             // the revoke can write text back into the row
             // without clearing the flag, and that text was
-            // wiped on purpose. The words are the ones the
-            // bubble itself paints for such a row.
+            // wiped on purpose. The words are the ones the bubble itself paints for such a row.
             Some(m) if m.deleted && !m.deleted_by_sender => "This message was deleted".to_owned(),
             Some(m) => m.body.chars().take(80).collect(),
             None => snapshot.to_owned(),

@@ -7,6 +7,7 @@
 
 pub(crate) mod emoji;
 mod event;
+pub(crate) mod group_join;
 mod interactive;
 mod menus;
 mod pickers;

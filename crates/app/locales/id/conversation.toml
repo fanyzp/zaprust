@@ -45,6 +45,7 @@
 "conversation.mute_1_week" = "Senyapkan selama 1 minggu"
 "conversation.mute_always" = "Senyapkan selalu"
 "conversation.mark_unread" = "Tandai sebagai belum dibaca"
+"conversation.mark_read" = "Tandai sebagai sudah dibaca"
 "chat.clear_title" = "Bersihkan chat"
 "chat.clear_body" = "Bersihkan semua pesan di {name}? Tindakan ini tidak dapat dibatalkan."
 "chat.clear_confirm" = "Bersihkan"

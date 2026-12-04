@@ -5,6 +5,7 @@
 
 # ---- common actions ----
 "common.cancel" = "Batal"
+"common.ok" = "OKE"
 "common.edit" = "Edit"
 "common.actions" = "Tindakan"
 "common.close" = "Tutup"
@@ -24,6 +25,7 @@
 "error.copy_details" = "Salin detail kesalahan"
 "error.report" = "Laporkan"
 "error.copied" = "Detail kesalahan disalin ke clipboard."
+"error.banner_title" = "Terjadi kesalahan"
 "notice.report_sent" = "Dilaporkan. Terima kasih telah memberi tahu kami tentang"
 "notice.group_created" = "Grup dibuat."
 "notice.creating_poll" = "Membuat polling…"

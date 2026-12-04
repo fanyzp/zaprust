@@ -3,6 +3,7 @@
 use super::*;
 use crate::state::App;
 
+mod contact_remove;
 mod identity;
 
 /// Routes a number lookup's resolution to the surface
@@ -450,12 +451,13 @@ pub(super) fn try_apply(
             app.apply_contact_saved(&phone, request_id);
         }
         BackendEvent::ContactSaveFailed { phone, message, request_id } => {
-            if app.panels.new_chat.saving.as_ref().map(|(p, id)| (p.as_str(), *id))
-                == Some((phone.as_str(), request_id))
-            {
-                app.panels.new_chat.saving = None;
-                app.panels.new_chat.save_error = Some(message);
-            }
+            contact_remove::apply_contact_save_failed(app, phone, message, request_id);
+        }
+        BackendEvent::ContactRemoved { phone, request_id } => {
+            contact_remove::apply_contact_removed(app, phone, request_id);
+        }
+        BackendEvent::ContactRemoveFailed { phone, message, request_id } => {
+            contact_remove::apply_contact_remove_failed(app, phone, message, request_id);
         }
         BackendEvent::TypingReceived { chat_jid, typing } => {
             let chat_id = jid_id(&chat_jid);

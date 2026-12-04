@@ -145,6 +145,8 @@ the store, and the clock are not root fields: they live inside
 | `app.pending_favorites` | `app.conversation.pending_favorites` |
 | `app.pending_unread` | `app.conversation.pending_unread` |
 | `app.pending_blocks` | `app.conversation.pending_blocks` |
+| `app.pending_contact_remove` | `app.conversation.pending_contact_remove` |
+| `app.contact_remove_seq` | `app.conversation.contact_remove_seq` |
 | `app.pending_group_info` | `app.conversation.pending_group_info` |
 | `app.pending_leave` | `app.conversation.pending_leave` |
 | `app.pending_timers` | `app.conversation.pending_timers` |

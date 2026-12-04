@@ -33,6 +33,7 @@
 "error.banner_title" = "Something went wrong"
 "notice.report_sent" = "Reported. Thanks for letting us know about"
 "notice.group_created" = "Group created."
+"notice.contact_removed" = "Contact removed."
 "notice.creating_poll" = "Creating poll…"
 "notice.sending_contact" = "Sending contact…"
 "notice.send_failed_timeout" = "Sending failed: it took too long. Check the connection and try again."

@@ -8,5 +8,5 @@ pub mod events;
 pub mod types;
 
 pub use commands::BackendCommand;
-pub use events::{BackendEvent, EventRsvp};
+pub use events::BackendEvent;
 pub use types::*;

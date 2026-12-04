@@ -238,9 +238,12 @@ mod tests {
 
     #[test]
     fn macos_plist_carries_label_program_and_run_at_load() {
-        let plist = macos_launch_agent_plist(Path::new("/Applications/WhatsHeaven.app/Contents/MacOS/whatsheaven"));
+        let plist = macos_launch_agent_plist(Path::new(
+            "/Applications/WhatsHeaven.app/Contents/MacOS/whatsheaven",
+        ));
         assert!(plist.contains("<string>dev.rifan.whatsheaven</string>"));
-        assert!(plist.contains("<string>/Applications/WhatsHeaven.app/Contents/MacOS/whatsheaven</string>"));
+        assert!(plist
+            .contains("<string>/Applications/WhatsHeaven.app/Contents/MacOS/whatsheaven</string>"));
         assert!(plist.contains("<key>RunAtLoad</key>\n\t<true/>"));
     }
 
@@ -270,7 +273,8 @@ mod tests {
 
     #[test]
     fn write_if_changed_and_remove_if_present_round_trip() {
-        let dir = std::env::temp_dir().join(format!("whatsheaven-autostart-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("whatsheaven-autostart-test-{}", std::process::id()));
         let path = dir.join("nested/entry.desktop");
         write_if_changed(&path, b"one").expect("first write");
         write_if_changed(&path, b"one").expect("steady write is a no-op success");

@@ -1031,13 +1031,13 @@ pub(super) fn outgoing_interactive_response(
         let mut body = wa::message::interactive_response_message::Body::default();
         body.text = Some(choice_text.to_owned());
         response.body = MessageField::some(body);
-        let mut flow = wa::message::interactive_response_message::NativeFlowResponseMessage::default();
+        let mut flow =
+            wa::message::interactive_response_message::NativeFlowResponseMessage::default();
         flow.name = Some("quick_reply".to_owned());
-        flow.params_json =
-            Some(serde_json::json!({ "id": choice_id }).to_string());
+        flow.params_json = Some(serde_json::json!({ "id": choice_id }).to_string());
         response.interactive_response_message = Some(
             wa::__buffa::oneof::message::interactive_response_message::InteractiveResponseMessage::NativeFlowResponseMessage(
-                flow,
+                Box::new(flow),
             ),
         );
         response.context_info = MessageField::some(context);

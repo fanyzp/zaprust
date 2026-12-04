@@ -69,11 +69,8 @@ pub(crate) fn update_channel_info(app: &mut App, chat_id: u64) {
     // landed while the dialog sat open must not turn an
     // untouched field into a change that reverts it.
     let name = if name == app.panels.channel_edit_seed_name { None } else { Some(name) };
-    let description = if description == app.panels.channel_edit_seed_desc {
-        None
-    } else {
-        Some(description)
-    };
+    let description =
+        if description == app.panels.channel_edit_seed_desc { None } else { Some(description) };
     if name.is_none() && description.is_none() {
         return;
     }

@@ -477,9 +477,7 @@ pub(super) async fn update_channel_info(
     // update response itself.
     match client.newsletter().get_metadata(&parsed).await {
         Ok(meta) => {
-            events.emit(BackendEvent::ChannelInfoUpdated {
-                channel: channel_from_metadata(&meta),
-            });
+            events.emit(BackendEvent::ChannelInfoUpdated { channel: channel_from_metadata(&meta) });
         }
         Err(e) => fail(format!("Editing the channel failed: {}", error_words(&e))),
     }

@@ -56,8 +56,43 @@ pub(crate) fn linux_autostart_entry(exec_path: &std::path::Path) -> String {
          Categories=Network;InstantMessaging;Chat;\n\
          StartupWMClass=whatsheaven\n\
          X-GNOME-Autostart-enabled=true\n",
-        exec_path.display()
+        desktop_entry_exec(exec_path)
     )
+}
+
+/// Encodes `exec_path` as the single argument of a desktop
+/// entry `Exec` command, following the Desktop Entry
+/// Specification's argument rules. A path with no reserved
+/// characters passes through unchanged. A literal `%` is
+/// doubled (field codes expand even inside one argument, so a
+/// raw percent would be eaten or misread). A path carrying a
+/// reserved character (a space above all: an unquoted space is
+/// an argument separator, and the entry would launch nothing)
+/// is wrapped in double quotes, with the four characters that
+/// stay special inside quotes (`"`, `` ` ``, `$`, `\`)
+/// backslash-escaped.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn desktop_entry_exec(exec_path: &std::path::Path) -> String {
+    /// The specification's reserved characters: any of these
+    /// in an argument forces quoting.
+    const RESERVED: &[char] = &[
+        ' ', '\t', '\n', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#', '(',
+        ')', '`',
+    ];
+    let escaped = exec_path.display().to_string().replace('%', "%%");
+    if !escaped.chars().any(|c| RESERVED.contains(&c)) {
+        return escaped;
+    }
+    let mut out = String::with_capacity(escaped.len() + 2);
+    out.push('"');
+    for c in escaped.chars() {
+        if matches!(c, '"' | '`' | '$' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('"');
+    out
 }
 
 /// Escapes the three characters a plist string cannot carry raw.
@@ -234,6 +269,33 @@ mod tests {
         assert!(entry.contains("Exec=/home/user/whatsheaven\n"));
         assert!(entry.contains("X-GNOME-Autostart-enabled=true\n"));
         assert!(entry.contains("StartupWMClass=whatsheaven\n"));
+    }
+
+    #[test]
+    fn linux_entry_quotes_a_spaced_exec_path() {
+        let entry = linux_autostart_entry(Path::new("/home/user/My Apps/whatsheaven"));
+        assert!(
+            entry.contains("Exec=\"/home/user/My Apps/whatsheaven\"\n"),
+            "a spaced path is one quoted argument: {entry}"
+        );
+    }
+
+    #[test]
+    fn linux_entry_escapes_quote_and_dollar_inside_quotes() {
+        let entry = linux_autostart_entry(Path::new("/home/user/a\"b$c/whatsheaven"));
+        assert!(
+            entry.contains("Exec=\"/home/user/a\\\"b\\$c/whatsheaven\"\n"),
+            "quote and dollar are backslash-escaped inside the quotes: {entry}"
+        );
+    }
+
+    #[test]
+    fn linux_entry_doubles_a_literal_percent() {
+        let entry = linux_autostart_entry(Path::new("/home/user/100%/whatsheaven"));
+        assert!(
+            entry.contains("Exec=/home/user/100%%/whatsheaven\n"),
+            "a percent is doubled, never a field code: {entry}"
+        );
     }
 
     #[test]

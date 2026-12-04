@@ -2589,6 +2589,20 @@ pub(super) fn try_handle_messages(
                     action,
                     message: "That chat action failed: connection lost".to_owned(),
                 });
+            } else if matches!(action, crate::ChatAction::Favorite | crate::ChatAction::Unfavorite)
+            {
+                // Favorites are a whole-list account record,
+                // not a per-chat field: the fake rewrites its
+                // list and echoes the complete list back, as
+                // the real session's sync does. The chat row
+                // itself is upserted unchanged.
+                crate::favorites::rewrite_in_place(&mut ctx.favorites_state, &chat_jid, action);
+                if let Some(chat) = ctx.chat_state.get(&chat_jid) {
+                    let chat = chat.clone();
+                    ctx.events.emit(BackendEvent::ChatUpsert(chat));
+                }
+                ctx.events
+                    .emit(BackendEvent::FavoritesSync { chat_jids: ctx.favorites_state.clone() });
             } else if let Some(chat) = ctx.chat_state.get_mut(&chat_jid) {
                 match action {
                     crate::ChatAction::Archive => chat.archived = true,
@@ -2609,6 +2623,9 @@ pub(super) fn try_handle_messages(
                     }
                     crate::ChatAction::Lock => chat.locked = true,
                     crate::ChatAction::Unlock => chat.locked = false,
+                    // Favorites never reach this match: the
+                    // whole-list branch above settles them.
+                    crate::ChatAction::Favorite | crate::ChatAction::Unfavorite => {}
                 }
                 let chat = chat.clone();
                 ctx.events.emit(BackendEvent::ChatUpsert(chat.clone()));
@@ -2645,6 +2662,9 @@ pub(super) fn try_handle_messages(
                             locked: chat.locked,
                         });
                     }
+                    // Favorites echo as the whole list, in
+                    // the branch above, not as a Changed event.
+                    crate::ChatAction::Favorite | crate::ChatAction::Unfavorite => {}
                 }
             }
         }

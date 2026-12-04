@@ -200,6 +200,8 @@ mod burst_drain_tests;
 #[cfg(test)]
 mod chat_state_routing_tests;
 #[cfg(test)]
+mod favorite_tests;
+#[cfg(test)]
 mod media_landing_tests;
 #[cfg(test)]
 mod own_profile_proof_tests;

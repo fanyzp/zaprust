@@ -10,6 +10,7 @@ mod actions;
 mod business;
 mod changed;
 mod events;
+mod favorites;
 mod media;
 mod messages;
 mod profile;

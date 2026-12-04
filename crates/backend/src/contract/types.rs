@@ -4,24 +4,21 @@
 
 use super::events::EventRsvp;
 
-/// The signed-in account's own profile, as read back from the
-/// server: the values other people see, not a local copy. Emitted
-/// in [`BackendEvent::OwnProfile`] when the account connects,
-/// when the UI asks with [`BackendCommand::FetchOwnProfile`], and
-/// again after every [`BackendCommand::UpdateOwnProfile`] (the
-/// post-change re-read is what reconciles the UI with the state
-/// the server actually kept).
+/// The signed-in account's own profile, as read back from the server: the
+/// values other people see, not a local copy. Emitted in
+/// [`BackendEvent::OwnProfile`] when the account connects, when the UI asks
+/// with [`BackendCommand::FetchOwnProfile`], and again after every
+/// [`BackendCommand::UpdateOwnProfile`] (the post-change re-read is what
+/// reconciles the UI with the state the server actually kept).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnProfile {
     /// The account's push name (display name).
     pub name: String,
-    /// The account's own phone-number JID, in the non-AD form
-    /// the chat list addresses DM chats by. The app needs the
-    /// exact address to tell the self chat apart from a contact
-    /// saved under the account's own name; a name comparison
-    /// cannot make that distinction. Empty when the backend
-    /// does not know the address yet (or a value was built
-    /// without one, as demo fixtures do).
+    /// The account's own phone-number JID, in the non-AD form the chat list
+    /// addresses DM chats by. The app needs the exact address to tell the
+    /// self chat apart from a contact saved under the account's own name; a
+    /// name comparison cannot make that distinction. Empty when the backend
+    /// does not know the address yet (or a value was built without one).
     pub jid: String,
     /// The account's own LID, in the same non-AD form, or
     /// empty when the account has none known. A self chat can
@@ -46,29 +43,26 @@ pub struct LiveBusinessCategory {
     pub name: String,
 }
 
-/// One day's opening hours on a business profile. `mode` is
-/// the wire spelling: `open_24h`, `specific_hours`,
-/// `appointment_only`, or a closed day carries the mode the
-/// server sent; an unrecognized mode rides through verbatim
-/// so nothing the server said is silently rewritten.
+/// One day's opening hours on a business profile. `mode` is the wire
+/// spelling: `open_24h`, `specific_hours`, `appointment_only`, or a closed
+/// day carries the mode the server sent; an unrecognized mode rides
+/// through verbatim so nothing the server said is silently rewritten.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LiveBusinessDayHours {
     /// Day name as the wire spells it (`monday` to `sunday`).
     pub day: String,
     /// Hour mode, wire spelling (see the type docs).
     pub mode: String,
-    /// Opening time, minutes past local midnight
-    /// (`specific_hours` days only).
+    /// Opening time, minutes past local midnight (`specific_hours` only).
     pub open_minutes: Option<u32>,
     /// Closing time, minutes past local midnight
     /// (`specific_hours` days only).
     pub close_minutes: Option<u32>,
 }
 
-/// A business profile as the protocol reports it, for a
-/// business account (another contact's, or the account's
-/// own). An account with no business profile answers
-/// `None` at the command that asked, never an empty one of
+/// A business profile as the protocol reports it, for a business account
+/// (another contact's, or the account's own). An account with no business
+/// profile answers `None` at the command that asked, never an empty one of
 /// these: the distinction is the answer, not a gap in it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LiveBusinessProfile {
@@ -310,12 +304,11 @@ pub struct QuotedRef {
     pub remote_jid: Option<String>,
 }
 
-/// Why a chat message send failed, in the backend's own
-/// vocabulary: the app turns a kind (plus the stage below)
-/// into a localized sentence, so no pre-formatted English
-/// crosses this boundary and the wording can never drift
-/// from the locale files. The raw library error stays in
-/// the backend's log, recorded with its stage.
+/// Why a chat message send failed, in the backend's own vocabulary: the
+/// app turns a kind (plus the stage below) into a localized sentence, so
+/// no pre-formatted English crosses this boundary and the wording can
+/// never drift from the locale files. The raw library error stays in the
+/// backend's log, recorded with its stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SendFailureKind {
     /// A step ran out of time (the library's per-IQ budget
@@ -861,11 +854,10 @@ pub enum ReceiptKind {
 )]
 
 pub enum DeliveryState {
-    /// Filed locally as a send echo and not yet confirmed by
-    /// the server. Only the app's own outbox writes this rung:
-    /// it exists so a pending echo survives a restart as
-    /// pending (to be reconciled by a later upsert or receipt
-    /// carrying its protocol ID), never as if it had been sent.
+    /// Filed locally as a send echo and not yet confirmed by the server.
+    /// Only the app's own outbox writes this rung: it exists so a pending
+    /// echo survives a restart as pending (to be reconciled by a later
+    /// upsert or receipt carrying its protocol ID), never as if sent.
     Sending,
     /// The send was reported failed, which means unconfirmed,
     /// not never sent (see [`BackendEvent::MessageSendFailed`]).
@@ -1047,9 +1039,9 @@ pub struct LiveChat {
     /// True when this upsert arrived inside a history payload
     /// (the initial sync or an on-demand page). Its `unread`
     /// count is then the payload's own seed: the app records
-    /// the chat as seeded so the payload's messages, which
-    /// carry the same marker, do not increment the badge a
-    /// second time. Live arrival upserts leave this false.
+    /// the chat as seeded so the payload's messages, which carry the same
+    /// marker, do not increment the badge a second time. Live arrival
+    /// upserts leave this false.
     pub from_history: bool,
 }
 
@@ -1066,18 +1058,26 @@ pub enum ChatAction {
     Unpin,
     /// Mute notifications indefinitely.
     Mute,
-    /// Mute notifications until the given moment (unix
-    /// milliseconds, the protocol's own unit).
+    /// Mute notifications until the given moment (unix milliseconds).
     MuteUntil(i64),
     /// Unmute notifications.
     Unmute,
-    /// Move the chat into the account's locked chats folder
-    /// (chat lock). Only the lock state syncs; the code that
-    /// gates the folder is a local secret of the phone (and,
-    /// in this client, of this app) and never travels.
+    /// Move the chat into the account's locked chats folder (chat lock). Only
+    /// the lock state syncs; the code that gates the folder is a local secret
+    /// of the phone (and, in this client, of this app) and never travels.
     Lock,
     /// Move the chat back out of the locked chats folder.
     Unlock,
+    /// Mark the chat as a favorite. Favorites are an account property
+    /// carried by one app-state record holding the complete list, so the
+    /// backend rewrites that whole list with this chat added; it refuses
+    /// when this session has not received the account's favorites sync
+    /// yet, because rewriting from an incomplete list would drop
+    /// favorites set on other devices.
+    Favorite,
+    /// Remove the chat from the favorites, with the same whole-list
+    /// rewrite and the same refusal as [`ChatAction::Favorite`].
+    Unfavorite,
 }
 
 /// How long a message pin lasts, in the protocol's three

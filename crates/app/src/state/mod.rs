@@ -2311,6 +2311,7 @@ impl App {
                 event_guests: std::collections::HashMap::new(),
                 pending_chat_actions: std::collections::HashMap::new(),
                 pending_lock_actions: std::collections::HashMap::new(),
+                pending_favorites: std::collections::HashMap::new(),
                 pending_unread: std::collections::HashMap::new(),
                 pending_blocks: std::collections::HashMap::new(),
                 pending_group_info: std::collections::HashMap::new(),
@@ -2651,9 +2652,8 @@ impl App {
         app.shell.tokens = app.base_tokens();
         crate::update::cleanup_stale_backup();
         if !args.live {
-            // Demo data exercises the chat list's two transient row
-            // states: Alex is typing in the Sunrise Yoga Club group,
-            // and a draft is parked in the Maple Street Neighbors group.
+            // Demo data exercises the chat list's two transient row states: Alex is typing in the
+            // Sunrise Yoga Club group, and a draft is parked in the Maple Street Neighbors group.
             app.session.typing_names.insert(3, "Alex".to_owned());
             app.conversation
                 .composer

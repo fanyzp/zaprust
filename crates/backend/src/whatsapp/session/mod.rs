@@ -195,6 +195,8 @@ pub(super) struct SessionCtx<'a> {
     pub(super) identities: std::sync::Arc<std::sync::Mutex<super::translate::IdentityBook>>,
     /// Media-retry addressing for this session's messages.
     pub(super) retry_targets: super::util::RetryTargets,
+    /// The session's record of the account's favorite chats.
+    pub(super) favorites: super::favorites::FavoritesTracker,
     /// The session's media-reupload batcher (coalesces failed fetches' media-retry asks).
     pub(super) reuploads: std::sync::Arc<super::reupload::ReuploadBatcher>,
     /// Original protocol payloads for this session's messages.
@@ -289,11 +291,10 @@ pub(super) async fn run_async(
         }
     };
 
-    // Original protocol payloads for messages seen this session.
-    // Forwarding and media download need the source proto (CDN
-    // references, encryption keys), which the archive deliberately
-    // does not store; both operations are therefore session-scoped
-    // and say so when a message is not in the cache.
+    // Original protocol payloads for messages seen this session. Forwarding
+    // and media download need the source proto (CDN references, encryption
+    // keys), which the archive deliberately does not store; both operations
+    // are therefore session-scoped and say so when a message is not in the cache.
     let proto_cache: ProtoCache = std::sync::Arc::new(std::sync::Mutex::new((
         std::collections::HashMap::new(),
         std::collections::VecDeque::new(),
@@ -303,11 +304,10 @@ pub(super) async fn run_async(
     // the library's retry token is opaque and session-bound,
     // so it lives here and never crosses the contract.
     let history_retries = super::groups::new_history_retries();
-    // Media-retry addressing for every message this session
-    // translates (live and history): when a media download
-    // fails, the retry flow asks the author's device to
-    // re-upload, and it needs the author's identity, which the
-    // archive does not store.
+    // Media-retry addressing for every message this session translates (live
+    // and history): when a media download fails, the retry flow asks the
+    // author's device to re-upload, and it needs the author's identity,
+    // which the archive does not store.
     let retry_targets: super::util::RetryTargets = std::sync::Arc::new(std::sync::Mutex::new((
         std::collections::HashMap::new(),
         std::collections::VecDeque::new(),
@@ -372,6 +372,11 @@ pub(super) async fn run_async(
     let identities: std::sync::Arc<std::sync::Mutex<super::translate::IdentityBook>> =
         std::sync::Arc::new(std::sync::Mutex::new(super::translate::IdentityBook::default()));
     let identities_events = identities.clone();
+    // The account's synced favorites record the setter
+    // rewrites from (see super::favorites).
+    let favorites_state = super::favorites::FavoritesTracker::new();
+    let favorites_events = favorites_state.clone();
+    let favorites_commands = favorites_state.clone();
     let identities_msg = identities.clone();
     let identities_commands = identities.clone();
     // (sender JID, name) pairs already broadcast as SenderNamed
@@ -397,21 +402,19 @@ pub(super) async fn run_async(
         .with_backend(store)
         // The linked-device identity the phone shows in its
         // Linked devices list. Without this override the library
-        // presents its own defaults (os "rust", platform Unknown)
-        // and the account owner sees an unknown device; the
-        // documented mechanism is DevicePropsOverride (library
-        // bot.rs, `with_device_props`). Applied at pairing time
-        // only, which is the library's contract.
+        // presents its own defaults (os "rust", platform Unknown) and the
+        // account owner sees an unknown device; the documented mechanism is
+        // DevicePropsOverride (library bot.rs, `with_device_props`). Applied
+        // at pairing time only, which is the library's contract.
         .with_device_props(
             whatsapp_rust::wacore::store::DevicePropsOverride::new()
                 .with_os("WhatsHeaven".to_owned()),
         )
-        // Arrival order matters here: the callbacks below upsert
-        // messages and apply their receipts, and a receipt that
-        // overtakes its upsert lands on a message that does not
-        // exist yet. The library default runs callbacks concurrently
-        // and drops events when its smaller queue fills, so ordered
-        // delivery is requested explicitly.
+        // Arrival order matters here: the callbacks below upsert messages
+        // and apply their receipts, and a receipt that overtakes its upsert
+        // lands on a message that does not exist yet. The library default
+        // runs callbacks concurrently and drops events when its smaller
+        // queue fills, so ordered delivery is requested explicitly.
         .with_event_delivery(EventDelivery::Ordered { capacity: EVENT_QUEUE_CAPACITY })
         .on_qr_code(move |code, timeout| {
             let sink = sink.clone();
@@ -463,11 +466,10 @@ pub(super) async fn run_async(
                 // blocklist spawn, which moves the originals.
                 let sink_channels = sink.clone();
                 let client_channels = client.clone();
-                // The blocklist fetch rides the same pattern: the
-                // app seeds its blocked set from the server's list,
-                // so blocks made on the phone (or before a restart)
-                // show correctly. A failed fetch stays silent and
-                // the app keeps its persisted copy.
+                // The blocklist fetch rides the same pattern: the app seeds
+                // its blocked set from the server's list, so blocks made on
+                // the phone (or before a restart) show correctly. A failed
+                // fetch stays silent and the app keeps its persisted copy.
                 spawn_latest(&blocklist_slot, async move {
                     if let Ok(entries) = client.blocking().get_blocklist().await {
                         let jids = entries.iter().map(|e| e.jid.to_string()).collect::<Vec<_>>();
@@ -828,9 +830,11 @@ pub(super) async fn run_async(
             let pending_history = pending_history_events.clone();
             let retry = retry_for_events.clone();
             let identities = identities_events.clone();
+            let favorites = favorites_events.clone();
             #[cfg(feature = "calls")]
             let incoming_slot = call_incoming_events.clone();
             async move {
+                favorites.record_event(&event);
                 #[cfg(feature = "calls")]
                 handle_call_event(&event, &incoming_slot, &sink);
                 // The account's own JIDs (non-AD spellings, the
@@ -842,10 +846,10 @@ pub(super) async fn run_async(
                     .flatten()
                     .map(|jid| jid.to_non_ad().to_string())
                     .collect();
-                // An on-demand history answer is claimed before
-                // translation: the pending entry comes out now,
-                // but the completion is reported only after translate_event has filed the page's messages,
-                // so the app clears its loading state against
+                // An on-demand history answer is claimed before translation:
+                // the pending entry comes out now, but the completion is
+                // reported only after translate_event has filed the page's
+                // messages, so the app clears its loading state against
                 // content that is already on screen.
                 let history_claim = match &*event {
                     Event::HistorySync(lazy) => {
@@ -933,27 +937,24 @@ pub(super) async fn run_async(
         })
         .ok();
 
-    // Set when the bot run loop ends on its own (logout, a stopped
-    // connection); stays None when the UI asks to shut down first.
+    // Set when the bot run loop ends on its own (logout, a stopped connection);
+    // stays None when the UI asks to shut down first.
     let mut run_outcome = None;
 
-    // Commands that arrive while a handler is running wait here,
-    // in arrival order, and are handled before anything newer is
-    // received.
+    // Commands that arrive while a handler is running wait here, in arrival
+    // order, and are handled before anything newer is received.
     let mut pending: VecDeque<BackendCommand> = VecDeque::new();
 
-    // Channels whose live updates this session has armed
-    // (BackendCommand::WatchChannel): one renewal loop per
-    // channel, so a repeated watch is a no-op.
+    // Channels whose live updates this session has armed (WatchChannel): one
+    // renewal loop per channel, so a repeated watch is a no-op.
     let mut watched_channels: std::collections::HashSet<String> = std::collections::HashSet::new();
 
-    // Whether outgoing text messages get a generated link
-    // preview (Settings > Privacy & Security > Link previews).
-    // Defaults to on, matching the persisted setting's own
-    // default; the app re-sends the stored value when the
-    // session starts and whenever the toggle changes. Behind an
-    // atomic because the per-chat send drains (below) read it
-    // from their own tasks while the dispatch loop writes it.
+    // Whether outgoing text messages get a generated link preview (Settings
+    // > Privacy & Security > Link previews). Defaults to on, matching the
+    // persisted setting's own default; the app re-sends the stored value when
+    // the session starts and whenever the toggle changes. Behind an atomic
+    // because the per-chat send drains (below) read it from their own tasks
+    // while the dispatch loop writes it.
     let link_previews_enabled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
 
     // Privacy exception lists this session has set, per
@@ -969,11 +970,10 @@ pub(super) async fn run_async(
     let mut privacy_exception_state: std::collections::HashMap<String, (String, Vec<String>)> =
         std::collections::HashMap::new();
 
-    // The per-chat send queues: chat sends (text, media,
-    // location, contact, interactive, interactive response)
-    // leave the serial dispatch path and run on their own chat's
-    // queue, drained in order by one task per chat, so a slow
-    // send to one chat (a big upload, a cold device-list query)
+    // The per-chat send queues: chat sends (text, media, location, contact,
+    // interactive, interactive response) leave the serial dispatch path and
+    // run on their own chat's queue, drained in order by one task per chat,
+    // so a slow send to one chat (a big upload, a cold device-list query)
     // no longer stalls sends to every other chat.
     let send_queues = std::sync::Arc::new(std::sync::Mutex::new(ChatSendQueues::new()));
 
@@ -1096,9 +1096,8 @@ pub(super) async fn run_async(
                         // the check above and this pop; the
                         // popped send was already removed from
                         // the queue, so the session-end path
-                        // will not see it, and failing it here
-                        // (with whatever is still queued) is
-                        // this drain's job.
+                        // will not see it, and failing it here (with whatever
+                        // is still queued) is this drain's job.
                         if queues
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1136,6 +1135,7 @@ pub(super) async fn run_async(
             pending_history: pending_history_commands.clone(),
             identities: identities_commands.clone(),
             retry_targets: retry_for_commands.clone(),
+            favorites: favorites_commands.clone(),
             reuploads: reuploads.clone(),
             proto_cache: proto_cache.clone(),
             poll_secrets: poll_secrets.clone(),

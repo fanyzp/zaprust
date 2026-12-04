@@ -1940,3 +1940,49 @@ fn label_and_quick_reply_commands_echo_through_the_fake() {
 
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
+
+#[test]
+fn favorite_actions_echo_the_complete_favorites_list() {
+    let (ch, _log) = linked_backend();
+    // Drain the linked script, whose last word is the scripted
+    // incoming call, so the toggles start from a quiet channel.
+    let script = collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::IncomingCall { .. }));
+    assert!(
+        script.iter().any(|e| matches!(e, BackendEvent::IncomingCall { .. })),
+        "the linked script ends with its scripted call"
+    );
+    let favorite = |jid: &str, action: backend::ChatAction| {
+        ch.commands.send(BackendCommand::ChatAction { chat_jid: jid.to_owned(), action }).unwrap();
+        let events =
+            collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::FavoritesSync { .. }));
+        assert!(
+            events.iter().any(|e| matches!(e, BackendEvent::ChatUpsert(_))),
+            "the toggle upserts the chat before its sync echo"
+        );
+        match events.into_iter().find_map(|e| match e {
+            BackendEvent::FavoritesSync { chat_jids } => Some(chat_jids),
+            _ => None,
+        }) {
+            Some(chat_jids) => chat_jids,
+            None => panic!("expected FavoritesSync"),
+        }
+    };
+    // Each toggle echoes the whole list: favoriting a second
+    // chat keeps the first, unfavoriting removes only its
+    // target.
+    assert_eq!(
+        favorite(backend::FAKE_DM_JID, backend::ChatAction::Favorite),
+        vec![backend::FAKE_DM_JID.to_owned()]
+    );
+    assert_eq!(
+        favorite(backend::FAKE_GROUP_JID, backend::ChatAction::Favorite),
+        vec![backend::FAKE_DM_JID.to_owned(), backend::FAKE_GROUP_JID.to_owned()],
+        "the second favorite must not wipe the first"
+    );
+    assert_eq!(
+        favorite(backend::FAKE_DM_JID, backend::ChatAction::Unfavorite),
+        vec![backend::FAKE_GROUP_JID.to_owned()],
+        "unfavoriting removes only the target"
+    );
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}

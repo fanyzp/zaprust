@@ -126,6 +126,15 @@ pub(crate) struct ConversationState {
     /// Kept apart from pending_chat_actions because that
     /// snapshot predates the lock field.
     pub(crate) pending_lock_actions: std::collections::HashMap<u64, bool>,
+    /// Live mode: a chat's favorite flag before a favorite
+    /// action the backend has not yet settled, keyed by chat
+    /// ID. A FavoritesSync report drops the entries (the sync
+    /// adopts the complete set either way); a ChatActionFailed
+    /// for a favorite action restores the flag. Kept apart
+    /// from pending_chat_actions for the same reason as the
+    /// lock snapshot: that snapshot predates the favorite
+    /// field's outbound path.
+    pub(crate) pending_favorites: std::collections::HashMap<u64, bool>,
     /// Live mode: a chat's unread count before a mark-unread
     /// the backend has not yet settled. A ChatReadChanged drops
     /// the entry; a MarkUnreadFailed restores the count.

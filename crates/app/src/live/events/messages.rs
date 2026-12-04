@@ -1004,15 +1004,9 @@ pub(super) fn try_apply(
                 | backend::ChatAction::MuteUntil(_)
                 | backend::ChatAction::Unmute => "mute",
                 backend::ChatAction::Lock | backend::ChatAction::Unlock => "lock",
+                backend::ChatAction::Favorite | backend::ChatAction::Unfavorite => "favorite",
             };
-            if group == "lock" {
-                if let Some(was_locked) = app.conversation.pending_lock_actions.remove(&chat_id) {
-                    // The lock change never reached the
-                    // server: the flag goes back to its
-                    // snapshot, in the mirror and the
-                    // archive alike.
-                    app.restore_lock_action(chat_id, was_locked);
-                }
+            if super::super::favorites::restore_pending_flag_action(app, group, chat_id) {
             } else if let Some(snapshot) =
                 app.conversation.pending_chat_actions.remove(&(chat_id, group))
             {

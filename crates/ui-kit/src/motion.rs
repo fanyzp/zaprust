@@ -138,7 +138,8 @@ pub mod dur {
 /// Press dip for the shared button: WA Web's WDS press scale
 /// for medium elements is 0.96 (pressTransformScaleMedium).
 pub const PRESS_SCALE: f32 = 0.96;
-/// Modal and photo-viewer entrance scale: 0.96 to 1.
+/// Photo-viewer entrance scale: 0.96 to 1. (Modal panels use
+/// the rise treatment instead, MODAL_RISE_PX below.)
 pub const MODAL_SCALE: f32 = 0.96;
 /// Menu entrance: WA Web's menu keyframe (xk3v6an-B in the
 /// vendored stylesheet) fades in while rising 8 px and scaling

@@ -920,12 +920,28 @@ impl App {
                                     if chat.verified {
                                         let (r, _) = ui
                                             .allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                                        crate::widgets::verified_badge(
-                                            ui.painter(),
-                                            r.center(),
-                                            7.5,
-                                            t,
-                                        );
+                                        if chat.meta_ai {
+                                            // The bot's badge is
+                                            // WhatsApp's own verified
+                                            // glyph (the WDS asset in
+                                            // the icon font), drawn in
+                                            // the badge color.
+                                            crate::icons::draw(
+                                                ui.painter(),
+                                                crate::icons::Icon::Verified,
+                                                r.center(),
+                                                15.0,
+                                                rgb(t.badge_bg),
+                                                rgb(t.bg_panel),
+                                            );
+                                        } else {
+                                            crate::widgets::verified_badge(
+                                                ui.painter(),
+                                                r.center(),
+                                                7.5,
+                                                t,
+                                            );
+                                        }
                                     }
                                     if chat.meta_ai {
                                         let (r, _) = ui.allocate_exact_size(

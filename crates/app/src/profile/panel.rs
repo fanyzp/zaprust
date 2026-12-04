@@ -1620,14 +1620,14 @@ impl App {
         if intents.focus_search {
             // The dock's Search action promises search inside
             // this conversation (its placement beside the call
-            // action says so): open the in-chat search strip for
-            // the chat the dock describes, with focus armed, and
-            // close the dock back onto the conversation. (Before
-            // this fix the action focused the chat-list search
-            // instead, which searches other chats entirely.)
-            self.conversation.chat_search.open = true;
+            // action says so): open the in-chat search panel for
+            // the chat the dock describes (the panel takes the
+            // dock slot over), and close the dock back onto the
+            // conversation. (Before this fix the action focused
+            // the chat-list search instead, which searches other
+            // chats entirely.)
+            self.open_chat_search();
             self.conversation.chat_search.chat_id = self.chatlist.selected_chat;
-            self.conversation.chat_search.focus_armed = true;
             close = true;
         }
         if let Some(text) = intents.suggestion {

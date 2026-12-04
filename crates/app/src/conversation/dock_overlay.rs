@@ -68,7 +68,7 @@ pub(super) fn paint_overlay_dock(
             .max_rect(dock_rect.shrink2(egui::vec2(16.0, 12.0)))
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    app.draw_profile_dock(&mut dock_ui, exiting);
+    app.draw_dock_content(&mut dock_ui, exiting);
 }
 
 #[cfg(test)]

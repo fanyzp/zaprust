@@ -19,10 +19,30 @@ use super::*;
 
 impl App {
     pub(crate) fn page_privacy(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        if let Some(sub) = self.panels.privacy_subpage {
-            self.privacy_subpage(ui, t, sub);
-            return;
-        }
+        // The sub-page drill inside the Privacy page: the
+        // sub family's slide (see App::with_subpanel_slide), so
+        // opening Last seen or the timer page slides it in over
+        // the privacy list and Back slides the list back, the WA
+        // drawer step, without disturbing the panel-level drill
+        // that brought the Privacy page in.
+        let sub = self.panels.privacy_subpage;
+        let (key, depth) = match sub {
+            Some(name) => (crate::shell::panel_key_str(name), 1),
+            None => (0, 0),
+        };
+        self.with_subpanel_slide(ui, key, depth, |this, ui| {
+            if let Some(sub) = sub {
+                this.privacy_subpage(ui, t, sub);
+            } else {
+                this.privacy_home(ui, t);
+            }
+        });
+    }
+
+    /// The Privacy page's own list (the audience rows, the
+    /// sections below them): what page_privacy shows while no
+    /// sub-page is open.
+    fn privacy_home(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         page_header(ui, &crate::i18n::t("settings.panel_privacy"));
         let state = self.session.privacy_state.clone();
         let status_value = self.status_audience_label();

@@ -418,10 +418,7 @@ pub(super) fn participant_add_refresh_dispatch_failure_strands_nothing() {
         matches!(cmd_rx.try_recv(), Ok(BackendCommand::GroupParticipants { .. })),
         "the participant op's own command is dispatched before the failure"
     );
-    assert!(
-        cmd_rx.try_recv().is_err(),
-        "the refresh command never leaves when its dispatch fails"
-    );
+    assert!(cmd_rx.try_recv().is_err(), "the refresh command never leaves when its dispatch fails");
     let app = app;
     // The dispatch error the failed refresh surfaced must
     // stand: no Busy notice may overwrite it.

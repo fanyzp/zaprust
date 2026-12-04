@@ -651,7 +651,7 @@ pub(crate) enum LayoutMode {
 }
 
 /// The shell's width budget: the
-/// rail takes a fixed 76, the list panel takes its fixed
+/// rail takes a fixed 64, the list panel takes its fixed
 /// measured width, and the conversation column has a
 /// minimum of 550, the narrowest column that still holds
 /// the composer pill and readable bubbles. The yield order
@@ -659,22 +659,29 @@ pub(crate) enum LayoutMode {
 /// first (it caps itself at a share of the content zone),
 /// and only when the fixed list width plus the chat
 /// minimum cannot fit does the shell switch to single-pane.
-/// The rail width follows the reference client's proportion
-/// (about 4 percent of its desktop window): room for the
-/// native selected circle and the count badges.
-pub(crate) const RAIL_WIDTH: f32 = 76.0;
+/// The rail width is the native client's measured width:
+/// across the owner's native captures the rail spans 80
+/// screenshot px at his 125 percent display scaling, which
+/// is 64 points, and its selected circle spans 50 px,
+/// which is 40 points (see `rail_button` in ui-kit). An
+/// earlier settle took 76 from the rail's share of a
+/// desktop window; that proportion anchor was circular in
+/// the same way the old panel width was (see
+/// [`LIST_PANEL_WIDTH`]).
+pub(crate) const RAIL_WIDTH: f32 = 64.0;
 /// The list panel's fixed width, in points: the native
 /// client's measured panel width. The owner's captures of
 /// the native Windows client and of this app come from
 /// the same machine at the same 125 percent display
-/// scaling (this app's 76 point rail renders 95 px there),
+/// scaling (this app's 64 point rail renders 80 px there),
 /// so the native panel reads directly in points: across
 /// the native settings, account and privacy captures the
 /// panel spans 550 screenshot px, which is 440 points. An
 /// earlier settle took 532 by multiplying the native
 /// panel-to-rail ratio by this shell's rail width; that
 /// anchor was circular, because the native rail is 64
-/// points, not 76, and the owner's side-by-side check
+/// points, not the 76 this shell carried at the time, and
+/// the owner's side-by-side check
 /// caught the panel rendering about 92 points too wide.
 /// The owner's layout ruling (1 Dec 2026) fixes the panel
 /// at this width: it is not draggable and no stored split
@@ -4583,7 +4590,7 @@ mod tests {
         };
         // The breakpoint is the width budget's floor: rail +
         // list at its fixed width + conversation at its minimum.
-        assert_eq!(SINGLE_PANE_BREAKPOINT, 76.0 + 440.0 + 550.0);
+        assert_eq!(SINGLE_PANE_BREAKPOINT, 64.0 + 440.0 + 550.0);
         // The graded set, as (width, height) pairs.
         for (w, h) in [(360.0, 800.0), (390.0, 844.0)] {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::Portrait, "{w}x{h}");
@@ -4674,7 +4681,7 @@ mod tests {
         assert_eq!(LIST_PANEL_WIDTH, 440.0, "the settled native panel width");
         // At the screenshot proof size the conversation
         // keeps a readable column beside the fixed panel.
-        assert_eq!(1280.0 - RAIL_WIDTH - LIST_PANEL_WIDTH, 764.0);
+        assert_eq!(1280.0 - RAIL_WIDTH - LIST_PANEL_WIDTH, 776.0);
     }
 
     /// The mode is decided on the window's PHYSICAL size: the

@@ -701,10 +701,18 @@ pub fn popup_transform(ctx: &egui::Context, area_id: Id, anchor: Pos2, p: f32) {
 /// runs on the same progress, and the backdrop dim follows it
 /// too, so card and dim move as one family. Pair with
 /// [`modal_phase`]; a finished run (p = 1) touches nothing. The
+/// rise is a slide, so under Reduced or Off (no slides) the
+/// modal only fades in place and this touches nothing. The
 /// `anchor` argument is kept for signature parity with the
 /// other transforms; a pure translation does not need it.
 pub fn modal_transform(ctx: &egui::Context, area_id: Id, _anchor: Pos2, p: f32) {
     if p >= 0.999 {
+        return;
+    }
+    let motion = ctx
+        .data(|d| d.get_temp::<crate::motion::MotionSetting>(Id::unique("anim_motion_setting")))
+        .unwrap_or_default();
+    if !motion.slides() {
         return;
     }
     let layer = egui::LayerId::new(egui::Order::Foreground, area_id);
@@ -720,9 +728,17 @@ pub fn modal_transform(ctx: &egui::Context, area_id: Id, _anchor: Pos2, p: f32) 
 /// Applies the menu entrance: WA Web's menu keyframe treatment
 /// (fade, rise 8 px, scale from MENU_SCALE 0.96 to 1) over the
 /// popup FADE span. Pair with [`popup_phase`]; a finished run
-/// (p = 1) touches nothing.
+/// (p = 1) touches nothing. The scale and the rise are spatial,
+/// so under Reduced or Off (no slides) the menu only fades (the
+/// caller's opacity half) and this touches nothing.
 pub fn menu_transform(ctx: &egui::Context, area_id: Id, anchor: Pos2, p: f32) {
     if p >= 0.999 {
+        return;
+    }
+    let motion = ctx
+        .data(|d| d.get_temp::<crate::motion::MotionSetting>(Id::unique("anim_motion_setting")))
+        .unwrap_or_default();
+    if !motion.slides() {
         return;
     }
     let s = crate::motion::MENU_SCALE + (1.0 - crate::motion::MENU_SCALE) * p;

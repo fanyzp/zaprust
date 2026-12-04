@@ -46,12 +46,22 @@ impl App {
             Some(orig) => {
                 let (flavor, index) = match &orig.kind {
                     core::model::MessageKind::Buttons { buttons, flavor, .. } => {
-                        let index = buttons
+                        let picked = buttons
                             .iter()
-                            .position(|b| b.id == choice_id)
-                            .or_else(|| buttons.iter().position(|b| b.text == choice_text))
-                            .unwrap_or(0);
-                        (*flavor, u32::try_from(index).unwrap_or(0))
+                            .find(|b| b.id == choice_id)
+                            .or_else(|| buttons.iter().find(|b| b.text == choice_text));
+                        // A template answer names the button
+                        // by its wire index, which the button
+                        // carries from translation: the
+                        // position among the surviving buttons
+                        // is wrong whenever translation dropped
+                        // one (an unknown kind, an empty
+                        // label) ahead of the pick.
+                        let index = match picked {
+                            Some(button) => button.index,
+                            None => 0,
+                        };
+                        (*flavor, index)
                     }
                     _ => (core::model::ButtonsFlavor::Buttons, 0),
                 };
@@ -70,6 +80,22 @@ impl App {
         let sender_jid = self.session.sender_jids.get(&msg_id).cloned();
         let proto_id = backend::mint_message_id();
         let echo_id = crate::live::message_id(&jid, &proto_id);
+        // The echo renders as plain text, so the answer's
+        // wire spec is retained under its ID: a failed
+        // answer's retry re-dispatches the answer from this
+        // record instead of resending the label as text.
+        self.session.interactive_answers.insert(
+            echo_id,
+            crate::state::InteractiveAnswer {
+                message_id: proto.clone(),
+                sender_jid: sender_jid.clone(),
+                is_list,
+                flavor: wire_flavor,
+                choice_index,
+                choice_id: choice_id.clone(),
+                choice_text: choice_text.clone(),
+            },
+        );
         let dispatched = self.send_backend_outcome(BackendCommand::SendInteractiveResponse {
             chat_jid: jid.clone(),
             send_id: Some(proto_id.clone()),

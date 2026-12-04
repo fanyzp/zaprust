@@ -318,6 +318,21 @@ pub(crate) fn on_card_fill(t: Tokens, mine: bool) -> Color32 {
     rgb(core::theme::pressed_step(core::theme::pressed_step(base)))
 }
 
+/// The label on a list message's opener row: the sender's
+/// button text, or the localized fallback when the wire
+/// message carried none. `buttonText` is optional on the
+/// wire; without the fallback the bubble would paint no
+/// opener (and the hit test would match none), leaving the
+/// list's sections unreachable. Paint, measure, and the hit
+/// test all go through here so they agree.
+pub(crate) fn list_opener_label(button_label: &str) -> String {
+    if button_label.is_empty() {
+        crate::i18n::t("conversation.list_open")
+    } else {
+        button_label.to_owned()
+    }
+}
+
 /// The site name shown on a link embed: the URL's host with any
 /// "www." prefix dropped ("blog.example.com" from
 /// "https://blog.example.com/guide"). Falls back to

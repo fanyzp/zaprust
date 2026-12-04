@@ -304,9 +304,10 @@ pub(super) fn business_section(
             link_line(ui, t, email, &format!("mailto:{email}"));
         }
         for site in &profile.websites {
-            let target =
-                if site.contains("://") { site.clone() } else { format!("https://{site}") };
-            link_line(ui, t, site, &target);
+            match website_target(site) {
+                Some(target) => link_line(ui, t, site, &target),
+                None => info_line(ui, t, site),
+            }
         }
         if let Some(address) = &profile.address {
             info_line(ui, t, address);
@@ -421,17 +422,39 @@ fn info_line(ui: &mut egui::Ui, t: Tokens, text: &str) {
     });
 }
 
+/// The OS target for one business website value, or None
+/// when the value names a scheme this surface will not
+/// hand to the OS. Only http and https open; a scheme-less
+/// value takes https. A business profile is remote data:
+/// a file: or custom scheme in it must not reach whatever
+/// local handler claims it from a single click (the chat
+/// link opener enforces the same policy). A refused value
+/// renders as plain text instead of a link.
+fn website_target(site: &str) -> Option<String> {
+    if let Some((scheme, _)) = site.split_once("://") {
+        if matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https") {
+            Some(site.to_owned())
+        } else {
+            None
+        }
+    } else {
+        Some(format!("https://{site}"))
+    }
+}
+
 /// One contact link line of the business section: the email
 /// or website in the native green link style at the prose
 /// inset, opening its target with the OS handler the way
-/// chat links open.
+/// chat links open. The open runs in the background: the
+/// synchronous opener can block on a slow handler, which
+/// would freeze the draw that called it.
 fn link_line(ui: &mut egui::Ui, t: Tokens, text: &str, target: &str) {
     dock_prose(ui, |ui| {
         let resp = ui
             .label(RichText::new(text).size(15.0).color(rgb(t.accent)))
             .interact(egui::Sense::click());
         if resp.clicked() {
-            let _ = open::that(target);
+            let _ = open::that_in_background(target);
         }
         resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     });

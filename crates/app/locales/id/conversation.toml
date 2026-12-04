@@ -41,6 +41,7 @@
 "conversation.editing_message" = "Mengedit pesan"
 "conversation.type_message" = "Ketik pesan"
 "conversation.unsupported" = "Pesan ini tidak didukung"
+"conversation.list_open" = "Lihat daftar"
 "conversation.mute_8_hours" = "Senyapkan selama 8 jam"
 "conversation.mute_1_week" = "Senyapkan selama 1 minggu"
 "conversation.mute_always" = "Senyapkan selalu"

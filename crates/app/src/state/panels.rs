@@ -44,6 +44,17 @@ impl ChannelFindFilter {
     pub(crate) const ALL: [Self; 6] =
         [Self::Explore, Self::MostActive, Self::Featured, Self::New, Self::Popular, Self::Region];
 
+    /// Whether the channel metadata this build receives can
+    /// honour the filter. The metadata carries follower
+    /// counts and creation times, but no activity signal, no
+    /// featured flag, and no region, so Most active, Featured,
+    /// and Region cannot order anything: the menu shows them
+    /// disabled rather than offer a selection that changes
+    /// nothing.
+    pub(crate) fn supported(self) -> bool {
+        matches!(self, Self::Explore | Self::New | Self::Popular)
+    }
+
     /// The locale key of this filter's native label.
     pub(crate) fn label_key(self) -> &'static str {
         match self {
@@ -209,6 +220,11 @@ pub(crate) struct PanelState {
     /// the channel list answer it asked for on open: the
     /// page shows the native skeleton rows meanwhile.
     pub(crate) channel_find_loading: bool,
+    /// Channels whose Follow command has been sent and not
+    /// yet answered by its outcome event: their Follow pill
+    /// rests disabled meanwhile, so a second click cannot
+    /// send a duplicate join request for the same channel.
+    pub(crate) channel_follow_pending: std::collections::HashSet<String>,
     /// When the Find channels page was opened, for the
     /// loading state's timeout fallback.
     pub(crate) channel_find_opened_at: Option<std::time::Instant>,

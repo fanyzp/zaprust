@@ -18,7 +18,7 @@
 //! messages only, live as the query changes, through the
 //! one matcher (`core::filter::message_text_matches`).
 
-use crate::state::App;
+use crate::state::{App, SearchHit};
 use crate::theme::{self, rgb, SP_1, SP_2, SP_2_5, SP_3, SP_HALF};
 use core::model::ChatKind;
 use core::theme::Tokens;
@@ -51,6 +51,16 @@ impl App {
     /// on its latch while the profile dock is not taking
     /// over), the profile dock otherwise.
     pub(crate) fn draw_dock_content(&mut self, ui: &mut egui::Ui, exiting: bool) {
+        if self.panels.profile_open && self.conversation.chat_search.open {
+            // Chat Info was asked for while the search holds
+            // the slot (the header avatar and menu set
+            // profile_open directly): the search yields, the
+            // same handover open_chat_search performs in the
+            // other direction, so the info dock shows now
+            // instead of only after the search is closed by
+            // hand (and the conversation restored instead).
+            self.close_chat_search();
+        }
         let cs = &self.conversation.chat_search;
         if cs.open || (cs.in_dock && !self.panels.profile_open) {
             self.draw_chat_search_dock(ui, exiting);
@@ -61,11 +71,17 @@ impl App {
 
     /// Draws the in-chat search panel into the dock slot.
     /// `exiting` renders the content without acting on it
-    /// (the slot is gliding shut or being taken over).
+    /// (the slot is gliding shut or being taken over): the
+    /// session refresh is skipped on those frames, since it
+    /// pages the archive and resets the session on a chat
+    /// switch, work that belongs to the live panel, not to
+    /// the closing one rendering out its last frames.
     pub(crate) fn draw_chat_search_dock(&mut self, ui: &mut egui::Ui, exiting: bool) {
         let t = self.tokens();
-        self.refresh_search_session();
         let today = crate::live::local_day(crate::state::now_unix() as i64);
+        if !exiting {
+            self.refresh_search_session(today);
+        }
         self.draw_search_header(ui, t, exiting);
         ui.add_space(SP_2);
         let cal_anchor = self.draw_search_toolbar(ui, t, exiting);
@@ -89,15 +105,19 @@ impl App {
     /// chat switch resets the session (a search never carries
     /// across chats), live mode pages the whole archive in
     /// (the search covers every stored message, not the
-    /// loaded window), and a changed cache key recomputes the
-    /// match list.
-    fn refresh_search_session(&mut self) {
+    /// loaded window), a changed cache key recomputes the
+    /// match list, and a changed key or day rebuilds the
+    /// day groups the results list paints (the grouping is
+    /// cached, not redone per frame).
+    fn refresh_search_session(&mut self, today: i64) {
         if self.conversation.chat_search.chat_id != self.chatlist.selected_chat {
             let cs = &mut self.conversation.chat_search;
             cs.chat_id = self.chatlist.selected_chat;
             cs.query.clear();
             cs.matches.clear();
             cs.cache_key = (String::new(), 0, 0, 0, 0);
+            cs.groups.clear();
+            cs.groups_key = ((String::new(), 0, 0, 0, 0), 0);
             cs.cal_open = false;
             cs.cal_month = 0;
         }
@@ -120,6 +140,13 @@ impl App {
                 .map(|m| m.id)
                 .collect();
             self.conversation.chat_search.cache_key = key;
+        }
+        let groups_key = (self.conversation.chat_search.cache_key.clone(), today);
+        if groups_key != self.conversation.chat_search.groups_key {
+            let groups = self.search_groups(today);
+            let cs = &mut self.conversation.chat_search;
+            cs.groups = groups;
+            cs.groups_key = groups_key;
         }
     }
 
@@ -318,19 +345,6 @@ impl App {
     }
 }
 
-/// One search hit, snapshotted out of the conversation so
-/// the results list can render without holding the borrow.
-struct SearchHit {
-    id: u64,
-    /// The sender's display name in a group (None for my own
-    /// messages and direct chats render no name line anyway).
-    sender: Option<String>,
-    /// The text the matcher matched on (body, media caption
-    /// or document name).
-    text: String,
-    delivery: Option<core::model::Delivery>,
-}
-
 /// What the calendar popup asks the panel to do after it
 /// renders (the popup borrows the session while drawing).
 enum CalAction {
@@ -349,7 +363,7 @@ impl App {
         if self.conversation.chat_search.query.trim().is_empty() {
             return;
         }
-        let groups = self.search_groups(today);
+        let groups = &self.conversation.chat_search.groups;
         let group_chat = self
             .chatlist
             .chats
@@ -373,7 +387,7 @@ impl App {
                     });
                     return;
                 }
-                for (ordinal, hits) in &groups {
+                for (ordinal, hits) in groups {
                     ui.add_space(SP_2);
                     ui.label(
                         RichText::new(day_header(*ordinal))
@@ -396,10 +410,12 @@ impl App {
         }
     }
 
-    /// The matches grouped by day, newest first: the day
-    /// ordinal of each match (from its canonical day label)
-    /// heads its group, and hits inside a group run newest
-    /// first, the native list order.
+    /// Builds the day groups the session caches (see
+    /// `ChatSearch::groups`): the matches grouped by day,
+    /// newest first: the day ordinal of each match (from
+    /// its canonical day label) heads its group, and hits
+    /// inside a group run newest first, the native list
+    /// order.
     fn search_groups(&self, today: i64) -> Vec<(i64, Vec<SearchHit>)> {
         let matched: std::collections::HashSet<u64> =
             self.conversation.chat_search.matches.iter().copied().collect();
@@ -484,8 +500,24 @@ impl App {
     /// The centered boundary notice at the end of the
     /// results: the search has reached the oldest stored
     /// message, and older history lives on the phone. The
-    /// date is that oldest message's day.
+    /// date is that oldest message's day. The claim is
+    /// only made once the session knows the archive start
+    /// was reached: in live mode the chat must stand paged
+    /// to its start, otherwise the oldest LOADED message
+    /// is not necessarily the oldest stored one and the
+    /// notice would send the user to their phone for
+    /// history the archive actually holds. In demo mode
+    /// the mirror is the whole store by construction.
     fn draw_boundary_notice(&self, ui: &mut egui::Ui, t: Tokens, today: i64) {
+        let reached_start = !self.session.live_mode
+            || self
+                .session
+                .live
+                .as_ref()
+                .is_some_and(|s| s.paged_to_start.contains(&self.chatlist.selected_chat));
+        if !reached_start {
+            return;
+        }
         let Some(oldest) = self
             .conversation
             .conversation
@@ -579,45 +611,11 @@ impl App {
                         });
                     });
                     ui.add_space(SP_1);
-                    egui::Grid::new("chat_search_calendar_grid")
-                        .num_columns(7)
-                        .spacing([2.0, 2.0])
-                        .show(ui, |ui| {
-                            for n in 0..7 {
-                                let letter = crate::i18n::t(&format!("time.weekday_{n}"))
-                                    .chars()
-                                    .next()
-                                    .unwrap_or(' ')
-                                    .to_string();
-                                let (cell, _) =
-                                    ui.allocate_exact_size(Vec2::new(34.0, 22.0), Sense::hover());
-                                ui.painter().text(
-                                    cell.center(),
-                                    Align2::CENTER_CENTER,
-                                    letter,
-                                    FontId::proportional(11.0),
-                                    rgb(t.text_faint),
-                                );
-                            }
-                            ui.end_row();
-                            let cells = lead + dim as usize;
-                            for slot in 0..cells.div_ceil(7) * 7 {
-                                if slot >= lead && slot - lead < dim as usize {
-                                    let day = (slot - lead + 1) as u32;
-                                    let ordinal = month_start + i64::from(day - 1);
-                                    let enabled =
-                                        oldest.is_some_and(|o| ordinal >= o) && ordinal <= today;
-                                    if calendar_day(ui, t, day, ordinal, today, enabled) {
-                                        action = CalAction::Pick(ordinal);
-                                    }
-                                } else {
-                                    ui.allocate_exact_size(Vec2::new(34.0, 30.0), Sense::hover());
-                                }
-                                if slot % 7 == 6 {
-                                    ui.end_row();
-                                }
-                            }
-                        });
+                    if let Some(ordinal) =
+                        self.draw_search_calendar_grid(ui, t, month_start, lead, dim, oldest, today)
+                    {
+                        action = CalAction::Pick(ordinal);
+                    }
                 });
             });
         if ui
@@ -642,6 +640,63 @@ impl App {
             CalAction::NextMonth => self.shift_search_month(1),
             CalAction::Pick(ordinal) => self.jump_to_day(ordinal),
         }
+    }
+
+    /// The calendar's day grid: the weekday letters over
+    /// the day cells of the displayed month, split from
+    /// the picker shell so each half stays inside the
+    /// module fence's function limit. Returns the picked
+    /// day's ordinal, if a day was clicked.
+    fn draw_search_calendar_grid(
+        &self,
+        ui: &mut egui::Ui,
+        t: Tokens,
+        month_start: i64,
+        lead: usize,
+        dim: u32,
+        oldest: Option<i64>,
+        today: i64,
+    ) -> Option<i64> {
+        let mut picked = None;
+        egui::Grid::new("chat_search_calendar_grid")
+            .num_columns(7)
+            .spacing([2.0, 2.0])
+            .show(ui, |ui| {
+                for n in 0..7 {
+                    let letter = crate::i18n::t(&format!("time.weekday_{n}"))
+                        .chars()
+                        .next()
+                        .unwrap_or(' ')
+                        .to_string();
+                    let (cell, _) =
+                        ui.allocate_exact_size(Vec2::new(34.0, 22.0), Sense::hover());
+                    ui.painter().text(
+                        cell.center(),
+                        Align2::CENTER_CENTER,
+                        letter,
+                        FontId::proportional(11.0),
+                        rgb(t.text_faint),
+                    );
+                }
+                ui.end_row();
+                let cells = lead + dim as usize;
+                for slot in 0..cells.div_ceil(7) * 7 {
+                    if slot >= lead && slot - lead < dim as usize {
+                        let day = (slot - lead + 1) as u32;
+                        let ordinal = month_start + i64::from(day - 1);
+                        let enabled = oldest.is_some_and(|o| ordinal >= o) && ordinal <= today;
+                        if calendar_day(ui, t, day, ordinal, today, enabled) {
+                            picked = Some(ordinal);
+                        }
+                    } else {
+                        ui.allocate_exact_size(Vec2::new(34.0, 30.0), Sense::hover());
+                    }
+                    if slot % 7 == 6 {
+                        ui.end_row();
+                    }
+                }
+            });
+        picked
     }
 
     /// Moves the calendar's displayed month by `delta`.
@@ -764,18 +819,25 @@ fn days_in_month(y: i64, m: u32) -> u32 {
 /// `text`, under the same case fold the matcher applies:
 /// the text is folded char by char with a byte map back
 /// into the original, so a range always addresses the
-/// original string.
+/// original string. A match that ends inside one char's
+/// fold expansion (İ folds to two chars) still covers
+/// that whole char: the end maps to the end of the
+/// original char the folded match ends in, not to that
+/// char's start.
 fn match_ranges(text: &str, needle: &str) -> Vec<(usize, usize)> {
     if needle.is_empty() || text.is_empty() {
         return Vec::new();
     }
     let mut folded = String::with_capacity(text.len());
     let mut map: Vec<usize> = Vec::with_capacity(text.len() + 1);
+    let mut ends: Vec<usize> = Vec::with_capacity(text.len());
     for (orig, ch) in text.char_indices() {
+        let char_end = orig + ch.len_utf8();
         for low in ch.to_lowercase() {
             folded.push(low);
             for _ in 0..low.len_utf8() {
                 map.push(orig);
+                ends.push(char_end);
             }
         }
     }
@@ -785,7 +847,7 @@ fn match_ranges(text: &str, needle: &str) -> Vec<(usize, usize)> {
     while let Some(pos) = folded[from..].find(needle) {
         let start = from + pos;
         let end = start + needle.len();
-        out.push((map[start], map[end]));
+        out.push((map[start], ends[end - 1]));
         from = end;
     }
     out
@@ -911,6 +973,16 @@ mod tests {
         );
         assert!(match_ranges("nothing here", "gift").is_empty());
         assert!(match_ranges("gift", "").is_empty());
+    }
+
+    #[test]
+    fn ranges_cover_the_whole_char_on_fold_expansion() {
+        // İ (U+0130, two bytes) folds to two chars (i plus
+        // a combining dot): a match on the folded "i" must
+        // highlight the whole original char, not collapse
+        // to an empty range at its start.
+        assert_eq!(match_ranges("\u{130}x", "i"), vec![(0, 2)]);
+        assert_eq!(match_ranges("\u{130}", "i\u{307}"), vec![(0, 2)]);
     }
 
     #[test]

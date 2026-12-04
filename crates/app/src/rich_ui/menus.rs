@@ -826,8 +826,26 @@ MenuChoice::ListPick { .. } => {
                     self.conversation.menu_choice = None;
                     // Bound to the chat the sheet opened in,
                     // like the other choices: a pick after a
-                    // chat switch dispatches nothing.
-                    if chat_id == self.chatlist.selected_chat {
+                    // chat switch dispatches nothing. The pick
+                    // is also revalidated against the live
+                    // message, like the pin pick below: the
+                    // sheet renders from a snapshot taken when
+                    // it opened, and a message revoked or
+                    // edited meanwhile must not be answered
+                    // with a row it no longer offers.
+                    if chat_id == self.chatlist.selected_chat
+                        && self.conversation.conversation.iter().any(|m| {
+                            m.id == msg_id
+                                && matches!(
+                                    &m.kind,
+                                    core::model::MessageKind::ListMsg { sections, .. }
+                                        if sections
+                                            .iter()
+                                            .flat_map(|s| &s.rows)
+                                            .any(|r| r.id == row_id)
+                                )
+                        })
+                    {
                         self.answer_interactive(msg_id, true, row_id, row_title);
                     }
                 } else if cancel {
@@ -1927,6 +1945,22 @@ MenuChoice::ListPick { .. } => {
     /// through the same number lookup the contact form's
     /// Message action runs, reported through `start`.
     fn new_chat_dialpad_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        start: &mut bool,
+    ) {
+        // The whole step scrolls: input, subtitle, and the
+        // four keypad rows together are taller than the
+        // minimum window height, so without a scroll area the
+        // last row is painted past the panel and no pointer
+        // can reach it.
+        egui::ScrollArea::vertical().id_salt("new_chat_dialpad").show(ui, |ui| {
+            self.new_chat_dialpad_content(ui, t, start);
+        });
+    }
+
+    fn new_chat_dialpad_content(
         &mut self,
         ui: &mut egui::Ui,
         t: core::theme::Tokens,

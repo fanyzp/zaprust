@@ -117,6 +117,7 @@ pub(super) fn try_apply(
             app.panels.channel_panel_notice = Some(human_error(&message));
         }
         BackendEvent::ChannelFollowed { channel } => {
+            app.panels.channel_follow_pending.remove(&channel.jid);
             if let Some(session) = &mut app.session.live {
                 session.channel_meta.insert(channel.jid.clone(), channel.clone());
             }
@@ -125,7 +126,8 @@ pub(super) fn try_apply(
             }
             app.panels.channel_panel_notice = None;
         }
-        BackendEvent::ChannelFollowFailed { message, .. } => {
+        BackendEvent::ChannelFollowFailed { jid, message } => {
+            app.panels.channel_follow_pending.remove(&jid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel follow failed: {message}");
             app.panels.channel_panel_notice = Some(human_error(&message));

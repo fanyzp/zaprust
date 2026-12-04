@@ -73,6 +73,18 @@ const TEXT_STATUS_BACKGROUND_ARGB: u32 = 0xFF00_A884;
 
 /// One feed row's display data, gathered before painting so
 /// the row pass holds no borrow of the app while it clicks.
+/// What one status media pick attempt did, so a caller can
+/// react: the header opens the composer for a staged file
+/// and for a refusal (the composer is where the refusal
+/// renders), while a cancelled dialog changes nothing and
+/// stays silent.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StatusPickOutcome {
+    Staged,
+    Refused,
+    Cancelled,
+}
+
 struct FeedRow {
     /// The author's JID.
     author_jid: String,
@@ -557,17 +569,33 @@ impl App {
 
     /// Applies a status create-menu pick: Text opens the
     /// composer; Photos & videos runs the media picker and
-    /// opens the composer once a photo or video is staged.
+    /// opens the composer once a photo or video is staged,
+    /// or when the pick is refused, so the refusal renders.
     pub(crate) fn open_status_create(&mut self, media: bool, composer: bool) {
         if composer {
             self.panels.updates.composer_open = true;
             self.panels.updates.error = None;
         }
         if media {
-            self.pick_status_media();
-            if self.panels.updates.staged.is_some() {
-                self.panels.updates.composer_open = true;
-                self.panels.updates.error = None;
+            // While a post is in flight the composer sits in
+            // its posting state; staging another file here
+            // would swap the media under that post, so the
+            // header pick waits for the post to settle (the
+            // composer's own pick is guarded the same way).
+            if !self.panels.updates.posting {
+                match self.pick_status_media() {
+                    StatusPickOutcome::Staged => {
+                        self.panels.updates.composer_open = true;
+                    }
+                    StatusPickOutcome::Refused => {
+                        // The refusal renders inside the
+                        // composer; open it with the error
+                        // intact instead of leaving the error
+                        // set where nothing paints it.
+                        self.panels.updates.composer_open = true;
+                    }
+                    StatusPickOutcome::Cancelled => {}
+                }
             }
         }
     }
@@ -2182,7 +2210,7 @@ impl App {
     /// video's duration probed with the app's demuxer. A file
     /// that is neither photo nor video, or cannot be read, is
     /// refused in the composer, named and with the reason.
-    pub(crate) fn pick_status_media(&mut self) {
+    pub(crate) fn pick_status_media(&mut self) -> StatusPickOutcome {
         let Some(path) = rfd::FileDialog::new()
             .add_filter(
                 crate::i18n::t("attach.filter_media").as_str(),
@@ -2190,7 +2218,7 @@ impl App {
             )
             .pick_file()
         else {
-            return;
+            return StatusPickOutcome::Cancelled;
         };
         let name = path
             .file_name()
@@ -2206,13 +2234,13 @@ impl App {
         };
         let Some(kind) = kind else {
             self.panels.updates.error = Some(crate::i18n::t("updates.media_kind_error"));
-            return;
+            return StatusPickOutcome::Refused;
         };
         let data = match std::fs::read(&path) {
             Ok(data) if !data.is_empty() => data,
             _ => {
                 self.panels.updates.error = Some(crate::i18n::t("updates.media_read_error"));
-                return;
+                return StatusPickOutcome::Refused;
             }
         };
         let mime = match kind {
@@ -2233,6 +2261,7 @@ impl App {
         self.panels.updates.error = None;
         self.panels.updates.staged =
             Some(StagedStatusMedia { kind, name, data, mime, thumbnail, seconds });
+        StatusPickOutcome::Staged
     }
 
     /// The status composer modal: the house centered-modal

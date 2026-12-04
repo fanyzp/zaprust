@@ -20,6 +20,71 @@ use core::model::ChatKind;
 use eframe::egui::{self, RichText};
 
 impl App {
+    /// Whether a group member row names the contact whose
+    /// dock this is. Member rows carry full JIDs (the backend
+    /// emits them and the member resolver preserves them), so
+    /// the comparison is JID to JID, never against a bare
+    /// user part: device suffixes are stripped on both sides,
+    /// and the session's saved contact forms bridge the
+    /// phone and LID forms of the same person.
+    pub(crate) fn member_row_is_contact(&self, address: &str, contact_jid: &str) -> bool {
+        fn bare(jid: &str) -> String {
+            match jid.split_once('@') {
+                Some((user, server)) => {
+                    format!("{}@{server}", user.split(':').next().unwrap_or(user))
+                }
+                None => jid.to_owned(),
+            }
+        }
+        let address = bare(address);
+        let contact = bare(contact_jid);
+        if address == contact {
+            return true;
+        }
+        if let Some(session) = &self.session.live {
+            let canonical = |j: &str| {
+                session
+                    .saved_contact_forms
+                    .get(j)
+                    .map_or_else(|| j.to_owned(), Clone::clone)
+            };
+            if canonical(&address) == canonical(&contact) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The phone number to prefill for a contact JID, or an
+    /// empty string when the contact has no known number
+    /// form: the JID itself when it is a number JID, else the
+    /// saved form that resolves to or from it. An @lid JID's
+    /// own digits are not a phone number and never land in
+    /// the phone field.
+    pub(crate) fn contact_phone_form(&self, jid: &str) -> String {
+        let digits = |j: &str| j.split(['@', ':']).next().unwrap_or(j).to_owned();
+        if jid.ends_with("@s.whatsapp.net") {
+            return digits(jid);
+        }
+        if let Some(session) = &self.session.live {
+            if let Some(canonical) = session
+                .saved_contact_forms
+                .get(jid)
+                .filter(|c| c.ends_with("@s.whatsapp.net"))
+            {
+                return digits(canonical);
+            }
+            if let Some((form, _)) = session
+                .saved_contact_forms
+                .iter()
+                .find(|(form, canonical)| canonical == &jid && form.ends_with("@s.whatsapp.net"))
+            {
+                return digits(form);
+            }
+        }
+        String::new()
+    }
+
     /// The messages the profile dock's counts and gallery
     /// describe: the loaded conversation, falling back to the
     /// chat's archived messages when nothing is loaded, so a
@@ -341,17 +406,18 @@ impl App {
         let common_groups: Vec<super::contact::CommonGroup> = if kind == ProfileKind::User {
             let shared: Vec<(u64, String, Option<String>, String)> =
                 if let Some(jid) = &user_id_line {
-                    let number = jid.split(['@', ':']).next().unwrap_or(jid);
                     self.chatlist
                         .chats
                         .iter()
-                        .filter(|c| c.kind == core::model::ChatKind::Group)
+                        .filter(|c| c.kind == core::model::ChatKind::Group && !c.locked)
                         .filter_map(|c| {
                             let rows = self.panels.groups.live_members.get(&c.id)?;
                             let names: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
-                            rows.iter().any(|r| r.address == number).then(|| {
-                                (c.id, c.title.clone(), c.community.clone(), names.join(", "))
-                            })
+                            rows.iter()
+                                .any(|r| self.member_row_is_contact(&r.address, jid))
+                                .then(|| {
+                                    (c.id, c.title.clone(), c.community.clone(), names.join(", "))
+                                })
                         })
                         .collect()
                 } else {
@@ -594,10 +660,10 @@ impl App {
                     // from the Starred messages row: this chat's
                     // starred entries only, read from the same
                     // message source the info body's counts use
-                    // (the open conversation's working copy).
-                    let mut source = chat.clone();
-                    source.messages = self.profile_count_source(&chat).to_vec();
-                    super::subpages::starred_dock_body(ui, t, &source, &mut subpage_actions);
+                    // (the open conversation's working copy),
+                    // borrowed, not cloned per repaint.
+                    let source = self.profile_count_source(&chat);
+                    super::subpages::starred_dock_body(ui, t, source, &mut subpage_actions);
                     return;
                 }
                 if self.panels.profile_chat_lock {
@@ -1686,9 +1752,17 @@ impl App {
             // path, the new-contact form, prefilled with this
             // contact's name and number; its save sends the
             // SaveContact command. The dock closes onto it.
+            // The prefill number is the contact's phone form
+            // (never an @lid's digits), and the form takes
+            // over the shared new-chat state clean: a lookup
+            // or save still in flight from the form's previous
+            // use is keyed on the markers below, and its late
+            // outcome would otherwise act on this form (a
+            // landed save starts a lookup for this number, a
+            // landed lookup opens the old contact's chat).
             let number = user_id_line
                 .as_deref()
-                .map(|jid| jid.split(['@', ':']).next().unwrap_or(jid).to_owned())
+                .map(|jid| self.contact_phone_form(jid))
                 .unwrap_or_default();
             self.panels.new_chat.first_name = chat.title.clone();
             self.panels.new_chat.surname = String::new();
@@ -1696,6 +1770,9 @@ impl App {
             self.panels.new_chat.save_error = None;
             self.panels.new_chat.error = None;
             self.panels.new_chat.not_found = None;
+            self.panels.new_chat.checking = None;
+            self.panels.new_chat.saving = None;
+            self.panels.new_chat.username_checking = None;
             self.panels.new_chat.open = true;
             self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
             close = true;

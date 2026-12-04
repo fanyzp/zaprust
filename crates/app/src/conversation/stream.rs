@@ -156,6 +156,32 @@ impl App {
                 // painted positions through it.
                 let content_top = ui.cursor().top();
                 ui.add_space(SP_2);
+                // The history-boundary pill (the native
+                // "use your phone to see messages from before
+                // {date}" row): painted at the very top while
+                // the session's boundary latch stands for this
+                // chat and its history is not exhausted. The
+                // latch is the real signal (the transfer's own
+                // end marker, carried by the backend's
+                // HistoryBoundary event); the date is the
+                // oldest loaded message's day, the boundary
+                // the loaded window actually reaches.
+                if !self.conversation.conversation.is_empty()
+                    && self.session.live.as_ref().is_some_and(|s| {
+                        s.history_boundary.contains(&chat.id)
+                            && s.history.get(&chat.id)
+                                != Some(&crate::live::HistoryFetch::Exhausted)
+                    })
+                {
+                    let oldest = &self.conversation.conversation[0];
+                    let label = crate::i18n::tf(
+                        "conversation.history_boundary",
+                        "date",
+                        &crate::live::day_label_display(oldest.day_label()),
+                    );
+                    history_boundary_pill(ui, t, &label);
+                    ui.add_space(SP_2);
+                }
                 // The older-history loading row (design
                 // standard section 22): painted only while a
                 // page request for this chat is outstanding
@@ -429,6 +455,17 @@ impl App {
                 // (or was removed) closes its menu instead of
                 // leaving it floating on a stale anchor.
                 let mut menu_target_painted = false;
+                // Whether the loaded window carries the
+                // wire's own encryption notice as a stored
+                // row: the synthetic notice under the first
+                // day chip stands down for it (see the
+                // idx == 0 paint below).
+                let stored_e2e_notice = self.conversation.conversation.iter().any(|m| {
+                    matches!(
+                        m.kind,
+                        core::model::MessageKind::Notice(core::model::NoticeKind::Encryption)
+                    )
+                });
                 // A manual index (not an iterator) so an album run
                 // can consume its whole run of messages in one step.
                 let mut idx = 0;
@@ -469,8 +506,13 @@ impl App {
                     // separator, once per conversation view.
                     // It is painted outside the bubbles, so
                     // grouping, the unread divider and the
-                    // scroll math never see it.
-                    if idx == 0 {
+                    // scroll math never see it. When the
+                    // loaded window itself carries the wire's
+                    // encryption notice (a stored Notice row),
+                    // the stored card is the one that renders
+                    // and the synthetic one stands down, so
+                    // the notice never appears twice.
+                    if idx == 0 && !stored_e2e_notice {
                         encryption_notice(ui, t);
                         ui.add_space(SP_2);
                     }
@@ -724,6 +766,38 @@ impl App {
                     // never as a participant's bubble.
                     if msg.kind == core::model::MessageKind::System {
                         system_chip(ui, t, &msg.body);
+                        ui.add_space(RUN_GAP_SPACE);
+                        if windowed {
+                            let settled = (ui.cursor().top() - iter_top - iter_rise).max(0.0);
+                            self.conversation.stream_heights.insert(
+                                crate::conversation::anchor::RowKey::Row(
+                                    self.conversation.conversation[iterations[iter_idx].0].id,
+                                ),
+                                settled,
+                            );
+                            if anchor_fix.is_some_and(|(ti, _)| ti == iter_idx) {
+                                anchor_fix_rect = Some(egui::Rect::from_min_size(
+                                    egui::Pos2::new(rect.left(), iter_top),
+                                    egui::Vec2::new(rect.width(), ui.cursor().top() - iter_top),
+                                ));
+                            }
+                        }
+                        idx += 1;
+                        continue;
+                    }
+                    // Official notice cards (the encryption
+                    // notice, the business and Meta AI
+                    // disclosures) read as centered tinted
+                    // cards in the notice family's own tones,
+                    // never as a participant's bubble: no
+                    // selection, no reply, no context menu,
+                    // exactly the native client's treatment.
+                    if let core::model::MessageKind::Notice(notice_kind) = msg.kind {
+                        if notice_kind == core::model::NoticeKind::OneTimeCode {
+                            otp_notice_bubble(ui, t, msg);
+                        } else {
+                            notice_card(ui, t, notice_kind, &msg.body);
+                        }
                         ui.add_space(RUN_GAP_SPACE);
                         if windowed {
                             let settled = (ui.cursor().top() - iter_top - iter_rise).max(0.0);
@@ -1859,6 +1933,7 @@ fn prepass_fold(
             u8::from(m.is_mine()),
             u8::from(is_album_item(m)),
             u8::from(m.kind == core::model::MessageKind::System),
+            u8::from(matches!(m.kind, core::model::MessageKind::Notice(_))),
         ]);
         if let Some(jid) = sender_jids.get(&m.id) {
             mix(jid.as_bytes());
@@ -2120,7 +2195,9 @@ fn group_key(m: &Message, key: Option<String>) -> Option<(bool, Option<String>)>
     // header and avatar placement.
     if matches!(
         m.kind,
-        core::model::MessageKind::System | core::model::MessageKind::Unsupported { .. }
+        core::model::MessageKind::System
+            | core::model::MessageKind::Unsupported { .. }
+            | core::model::MessageKind::Notice(_)
     ) {
         None
     } else {
@@ -2184,6 +2261,8 @@ fn iter_estimate(conversation: &[Message], first: usize, len: usize) -> f32 {
         }
         core::model::MessageKind::Unsupported { .. } => 46.0,
         core::model::MessageKind::Unavailable => 68.0,
+        core::model::MessageKind::Notice(core::model::NoticeKind::OneTimeCode) => 88.0,
+        core::model::MessageKind::Notice(_) => 76.0,
         core::model::MessageKind::Text => 68.0,
     }
 }
@@ -2398,10 +2477,259 @@ pub(crate) fn presentation_engages(at_bottom: bool, window_focused: bool) -> boo
 /// (under the first day separator, or on its own when the
 /// conversation is empty). Rendered, never a stored message, so
 /// it appears exactly once per conversation view and cannot be
-/// quoted, reacted to or counted as history.
+/// quoted, reacted to or counted as history. It renders
+/// through the same notice card as the wire's stored
+/// encryption notice, so the two are indistinguishable; when
+/// the loaded window carries the stored one, this synthetic
+/// card stands down (see the stream's `stored_e2e_notice`).
 fn encryption_notice(ui: &mut egui::Ui, t: Tokens) {
     let label = crate::i18n::t("conversation.encryption_notice");
-    system_pill(ui, t, &label, rgb(t.system_text), true, SystemPillKind::Encryption);
+    notice_card(ui, t, core::model::NoticeKind::Encryption, &label);
+}
+
+/// One official notice card: a centered tinted card in the
+/// notice family's own tones (the WDS system-bubble
+/// surfaces and content tones, carried by the theme's
+/// notice tokens), its text centered with the trailing
+/// learn-more span in the bold face, the way the native
+/// client renders the notices the service places in a
+/// conversation. The card is inert: it senses hover only,
+/// so it can never be selected, quoted, replied to or
+/// opened like a participant's message. The learn-more
+/// span's native destination (the service's help page) has
+/// no counterpart in this client, so the span renders in
+/// its native styled form and nothing more: a named gap,
+/// never a fake page.
+pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::NoticeKind, body: &str) {
+    use core::model::NoticeKind;
+    let (fill, ink, icon) = match kind {
+        NoticeKind::Encryption => {
+            (rgb(t.system_chip), rgb(t.system_text), Some(crate::icons::Icon::Lock))
+        }
+        NoticeKind::Business => (rgb(t.notice_business), rgb(t.notice_business_text), None),
+        NoticeKind::MetaAi => {
+            (rgb(t.notice_system), rgb(t.notice_system_text), Some(crate::icons::Icon::Sparkles))
+        }
+        // The passcode notice never reaches this card (both
+        // call sites route it to its bubble); this arm only
+        // keeps the match total.
+        NoticeKind::OneTimeCode => {
+            (rgb(t.notice_system), rgb(t.notice_system_text), Some(crate::icons::Icon::Key))
+        }
+    };
+    let body = core::bidi::display(body);
+    // The encryption card's geometry: the text wraps at 92%
+    // of the available width and the card hugs it with the
+    // family's padding, at the card radius.
+    let wrap = (ui.available_width() * 0.92 - 40.0).max(48.0);
+    let job = notice_job(&body, ink, icon, wrap);
+    let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
+    let size = Vec2::new(galley.size().x + 40.0, (galley.size().y + 21.0).max(23.0));
+    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size.y), Sense::hover());
+    let card = egui::Rect::from_center_size(row.center(), size);
+    let painter = ui.painter();
+    painter.rect(card, CornerRadius::same(12), fill, Stroke::NONE, egui::StrokeKind::Inside);
+    painter.galley(
+        Pos2::new(card.center().x - galley.size().x / 2.0, card.center().y - galley.size().y / 2.0),
+        galley,
+        ink,
+    );
+}
+
+/// The notice card's text job: the kind's glyph leads (in
+/// the icon font, at the family size), the body follows in
+/// the proportional face, and the trailing learn-more span
+/// rides in the bold face. Every notice body the backend
+/// composes ends with that span ("Click to learn more",
+/// "Tap to learn more", "Click for more info.", or a longer
+/// "Click to learn ..." sentence); a body without one (the
+/// no-longer-a-business notice) renders plain.
+fn notice_job(
+    body: &str,
+    ink: Color32,
+    icon: Option<crate::icons::Icon>,
+    wrap: f32,
+) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob {
+        halign: egui::Align::Center,
+        wrap: egui::text::TextWrapping { max_width: wrap, ..Default::default() },
+        ..Default::default()
+    };
+    let plain = egui::text::TextFormat {
+        font_id: FontId::proportional(SYSTEM_PILL_FONT),
+        color: ink,
+        ..Default::default()
+    };
+    let mut lead = String::new();
+    if let Some(icon) = icon {
+        job.append(
+            &crate::icons::glyph(icon).to_string(),
+            0.0,
+            egui::text::TextFormat {
+                font_id: FontId::new(
+                    SYSTEM_PILL_FONT,
+                    egui::FontFamily::Name("whatsheaven-material".into()),
+                ),
+                color: ink,
+                ..Default::default()
+            },
+        );
+        lead.push(' ');
+    }
+    let span_at = ["Click to learn", "Tap to learn", "Click for more info"]
+        .iter()
+        .filter_map(|needle| body.rfind(needle))
+        .max();
+    match span_at {
+        Some(at) => {
+            job.append(&format!("{lead}{}", &body[..at]), 0.0, plain);
+            job.append(
+                &body[at..],
+                0.0,
+                egui::text::TextFormat {
+                    font_id: FontId::new(SYSTEM_PILL_FONT, egui::FontFamily::Name("bold".into())),
+                    color: ink,
+                    ..Default::default()
+                },
+            );
+        }
+        None => job.append(&format!("{lead}{body}"), 0.0, plain),
+    }
+    job
+}
+
+/// The one-time passcode notice: a business content
+/// placeholder the service masked from linked devices. The
+/// native client keeps the incoming bubble's silhouette for
+/// this one (it is a real message in the stream, with a
+/// sender and a timestamp) but marks the words as the
+/// system's, not the sender's: the key glyph leads, the text
+/// runs italic, and the learn-more span is the link span.
+/// Inert like every notice (hover sense only): it can never
+/// be selected, quoted, replied to or reacted to. The
+/// learn-more span's native destination (the service's help
+/// page) has no counterpart in this client, so the span
+/// renders in its native styled form and nothing more: a
+/// named gap, never a fake page.
+pub(crate) fn otp_notice_bubble(ui: &mut egui::Ui, t: Tokens, msg: &core::model::Message) {
+    let fill = rgb(t.bubble_in);
+    // The bubble family's width law (its share of the row,
+    // capped), restated so the placeholder bubble wraps
+    // exactly where a text bubble in its place would.
+    let max_bubble = (ui.available_width() * 0.72).min(620.0);
+    let pad_x = 8.0;
+    let job = otp_job(
+        &core::bidi::display(&msg.body),
+        rgb(t.text_primary),
+        rgb(t.text_secondary),
+        rgb(t.accent),
+        max_bubble - pad_x * 2.0,
+    );
+    let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
+    // The timestamp rides the last text line when it fits
+    // there, and takes a line of its own when it does not:
+    // the native bubble's inline-time rule.
+    let time_font = FontId::proportional(11.0);
+    let time_w = ui.ctx().fonts_mut(|f| {
+        f.layout_no_wrap(msg.time.clone(), time_font.clone(), rgb(t.text_faint)).size().x
+    });
+    let last_row_w = galley.rows.last().map_or(0.0, |r| r.rect().width());
+    let time_inline = last_row_w + time_w + 16.0 <= max_bubble - pad_x * 2.0;
+    let bubble_w =
+        ((galley.size().x + pad_x * 2.0).max(time_w + pad_x * 2.0 + 8.0)).min(max_bubble);
+    let bubble_h = 6.0 + galley.size().y + if time_inline { 6.0 } else { 16.0 };
+    let (row, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), bubble_h), Sense::hover());
+    let bubble =
+        egui::Rect::from_min_size(Pos2::new(row.left(), row.top()), Vec2::new(bubble_w, bubble_h));
+    let painter = ui.painter();
+    painter.rect(
+        bubble,
+        CornerRadius::same(crate::bubble::BUBBLE_RADIUS),
+        fill,
+        Stroke::NONE,
+        egui::StrokeKind::Inside,
+    );
+    let text_pos = Pos2::new(bubble.left() + pad_x, bubble.top() + 6.0);
+    painter.galley(text_pos, galley.clone(), rgb(t.text_primary));
+    let time_pos = if time_inline {
+        Pos2::new(bubble.right() - pad_x - time_w, text_pos.y + galley.size().y - 13.0)
+    } else {
+        Pos2::new(bubble.right() - pad_x - time_w, bubble.bottom() - 15.0)
+    };
+    painter.text(time_pos, egui::Align2::LEFT_TOP, &msg.time, time_font, rgb(t.text_faint));
+}
+
+/// The passcode notice's text job: the key glyph leads (in
+/// the icon font, deemphasized), the body follows in the
+/// oblique face, and the trailing learn-more span rides as
+/// the link span (the bold face in the accent tone).
+fn otp_job(
+    body: &str,
+    ink: Color32,
+    glyph_ink: Color32,
+    link_ink: Color32,
+    wrap: f32,
+) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob {
+        wrap: egui::text::TextWrapping { max_width: wrap, ..Default::default() },
+        ..Default::default()
+    };
+    job.append(
+        &crate::icons::glyph(crate::icons::Icon::Key).to_string(),
+        0.0,
+        egui::text::TextFormat {
+            font_id: FontId::new(15.0, egui::FontFamily::Name("whatsheaven-material".into())),
+            color: glyph_ink,
+            ..Default::default()
+        },
+    );
+    let italic = egui::text::TextFormat {
+        font_id: FontId::new(15.0, egui::FontFamily::Name("oblique".into())),
+        color: ink,
+        ..Default::default()
+    };
+    match body.rfind("Learn more") {
+        Some(at) => {
+            job.append(&format!(" {}", &body[..at]), 0.0, italic.clone());
+            job.append(
+                &body[at..],
+                0.0,
+                egui::text::TextFormat {
+                    font_id: FontId::new(15.0, egui::FontFamily::Name("bold".into())),
+                    color: link_ink,
+                    ..Default::default()
+                },
+            );
+        }
+        None => job.append(&format!(" {body}"), 0.0, italic),
+    }
+    job
+}
+
+/// The history-boundary pill: a slim centered pill in the
+/// system notice tones at the very top of the stream,
+/// carrying the "use your phone to see messages from before
+/// {date}" line. Painted only while the session's boundary
+/// latch stands for the chat (see the stream's top paint).
+fn history_boundary_pill(ui: &mut egui::Ui, t: Tokens, label: &str) {
+    let ink = rgb(t.notice_system_text);
+    let (galley, size) = system_pill_layout(ui, label, ink, false, SystemPillKind::Date);
+    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size.y), Sense::hover());
+    let pill = egui::Rect::from_center_size(row.center(), size);
+    let painter = ui.painter();
+    painter.rect(
+        pill,
+        CornerRadius::same((pill.height() / 2.0).round() as u8),
+        rgb(t.notice_system),
+        Stroke::NONE,
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(
+        Pos2::new(pill.center().x - galley.size().x / 2.0, pill.center().y - galley.size().y / 2.0),
+        galley,
+        ink,
+    );
 }
 
 /// A system notice in the stream: a plain centered caption, so

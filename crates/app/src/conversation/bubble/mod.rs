@@ -596,6 +596,19 @@ pub(crate) fn message_bubble(
         );
         return None;
     }
+    if let MessageKind::Notice(notice_kind) = msg.kind {
+        // The same interception for official notices: any
+        // caller gets the notice's native rendering, never a
+        // participant-bubble frame. The stub notices are the
+        // centered cards; the passcode notice keeps its own
+        // bubble silhouette.
+        if notice_kind == core::model::NoticeKind::OneTimeCode {
+            crate::conversation::otp_notice_bubble(ui, t, msg);
+        } else {
+            crate::conversation::notice_card(ui, t, notice_kind, &msg.body);
+        }
+        return None;
+    }
 
     let mine = msg.is_mine();
     let pad_x = 8.0;

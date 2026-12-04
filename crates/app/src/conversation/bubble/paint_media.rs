@@ -45,7 +45,7 @@ pub(super) fn paint_media(
             );
             painter.galley(Pos2::new(x, y), g, secondary);
         }
-        MessageKind::Text | MessageKind::System => {
+        MessageKind::Text | MessageKind::System | MessageKind::Notice(_) => {
             // The link embed rides above the body text, the
             // way Telegram stacks it: the card is the
             // message's headline, the text its caption.

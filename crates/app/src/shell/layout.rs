@@ -176,11 +176,9 @@ impl App {
         let anim = &mut self.shell.anim;
         match family {
             PanelFamily::Panel => (&mut anim.panel_slide, &mut anim.panel_key, &mut anim.panel_dir),
-            PanelFamily::Sub => (
-                &mut anim.subpanel_slide,
-                &mut anim.subpanel_key,
-                &mut anim.subpanel_dir,
-            ),
+            PanelFamily::Sub => {
+                (&mut anim.subpanel_slide, &mut anim.subpanel_key, &mut anim.subpanel_dir)
+            }
         }
     }
 
@@ -269,8 +267,7 @@ impl App {
         let rect = ui.max_rect();
         let dx = dir * (1.0 - p) * rect.width();
         let shifted = rect.translate(egui::vec2(dx, 0.0));
-        let mut child =
-            ui.new_child(egui::UiBuilder::new().max_rect(shifted).layout(*ui.layout()));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(shifted).layout(*ui.layout()));
         // Clip to the page's own rect, never wider than the
         // clip the caller already had (a scroll area's viewport
         // must keep clipping the sliding content).

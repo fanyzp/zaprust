@@ -28,6 +28,10 @@ pub(super) async fn try_handle_core(
                 });
             }
         }
+        cmd @ (BackendCommand::SubmitPasskeyAssertion { .. }
+        | BackendCommand::ConfirmPasskeyLink) => {
+            super::dispatch_passkey::handle_passkey(ctx, cmd).await;
+        }
         BackendCommand::SetLinkPreviews { enabled } => {
             ctx.link_previews_enabled.store(enabled, std::sync::atomic::Ordering::Relaxed);
         }

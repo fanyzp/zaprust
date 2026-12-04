@@ -5,10 +5,8 @@ use std::path::PathBuf;
 const CHAT_JID: &str = "6281234567890@s.whatsapp.net";
 const BASE_TS: i64 = 1_700_000_000;
 
-/// An app in live mode whose backend channel the test feeds
-/// by hand, with an in-memory archive attached so the batch
-/// flush is exercised too. The command receiver is returned
-/// with the app: dropping it would close the channel the
+/// An app in live mode whose backend channel the test feeds by hand, with an in-memory archive attached so the batch
+/// flush is exercised too. The command receiver is returned with the app: dropping it would close the channel the
 /// session sends commands on.
 pub(super) fn live_app() -> (
     App,
@@ -34,6 +32,8 @@ pub(super) fn live_app() -> (
         qr_expires_at: None,
         pair_code: None,
         pair_code_at: None,
+        passkey: None,
+        passkey_ceremony: Default::default(),
         account: "Test account".to_owned(),
         connected_at: None,
         syncing: false,

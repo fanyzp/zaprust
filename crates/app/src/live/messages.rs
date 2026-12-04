@@ -6,10 +6,8 @@ use super::*;
 use crate::chat_list::preview_sender_for_label;
 
 impl crate::state::App {
-    /// Copies a poll's aggregated state from the session mirror
-    /// into the open conversation's copy of the message. The
-    /// mirror is where apply_poll_vote aggregates; the
-    /// conversation is a separate rendering copy, and a rollback
+    /// Copies a poll's aggregated state from the session mirror into the open conversation's copy of the message. The
+    /// mirror is where apply_poll_vote aggregates; the conversation is a separate rendering copy, and a rollback
     /// must move both.
     pub(crate) fn sync_poll_from_mirror(&mut self, chat_id: u64, mid: u64) {
         let restored = self
@@ -34,12 +32,9 @@ impl crate::state::App {
         }
     }
 
-    /// Points the chat list row at the mirror's newest surviving
-    /// message (after a removal, expiry, or an in-place edit: the new
-    /// newest becomes the preview, or the preview empties when none
-    /// survive). Writes the row through to the archive so its stored
-    /// preview cannot resurrect a removed or pre-edit body on the
-    /// next start; the row's timestamp is the session's recorded
+    /// Points the chat list row at the mirror's newest surviving message (after a removal, expiry, or an in-place edit: the new
+    /// newest becomes the preview, or the preview empties when none survive). Writes the row through to the archive so its stored
+    /// preview cannot resurrect a removed or pre-edit body on the next start; the row's timestamp is the session's recorded
     /// one, so the chat keeps its list position.
     pub(crate) fn refresh_preview_from_mirror(&mut self, chat_id: u64) {
         // The newest survivor is judged by stamp, not by position: inside
@@ -2060,6 +2055,8 @@ mod mirror_pruning_tests {
             qr_expires_at: None,
             pair_code: None,
             pair_code_at: None,
+            passkey: None,
+            passkey_ceremony: Default::default(),
             account: "Test account".to_owned(),
             connected_at: None,
             syncing: false,
@@ -2675,6 +2672,8 @@ mod reaction_tests {
             qr_expires_at: None,
             pair_code: None,
             pair_code_at: None,
+            passkey: None,
+            passkey_ceremony: Default::default(),
             account: "Test account".to_owned(),
             connected_at: None,
             syncing: false,

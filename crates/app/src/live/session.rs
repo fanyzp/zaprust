@@ -99,18 +99,16 @@ impl crate::state::App {
             Err(e) => (None, Some(format!("Chat archive unavailable: {e}"))),
         };
         if store_opt.is_some() {
-            // The store is about to go to the archive-load
-            // worker; keep its reopen coordinates so a load
-            // failure can open a fresh store on the same file
-            // instead of leaving the session without one
+            // The store is about to go to the archive-load worker; keep its
+            // reopen coordinates so a load failure can open a fresh store on
+            // the same file instead of leaving the session without one
             if let Ok(key) = &key_result {
                 self.session.archive_reopen = Some((data_dir.join("archive.db"), *key));
             }
         }
         if let Some(store) = &store_opt {
-            // The blocked set's persisted home is this encrypted
-            // archive. A set already stored
-            // here is the last known truth and replaces whatever
+            // The blocked set's persisted home is this encrypted archive. A
+            // set already stored here is the last known truth and replaces whatever
             // the settings file's legacy copy said. With nothing
             // stored yet, a non-empty legacy copy (loaded from
             // settings.json at startup) migrates in, so blocks
@@ -198,6 +196,8 @@ impl crate::state::App {
             qr_expires_at: None,
             pair_code: None,
             pair_code_at: None,
+            passkey: None,
+            passkey_ceremony: Default::default(),
             account: String::new(),
             connected_at: None,
             syncing: false,
@@ -1957,6 +1957,8 @@ mod qr_gate_tests {
             qr_expires_at: None,
             pair_code: None,
             pair_code_at: None,
+            passkey: None,
+            passkey_ceremony: Default::default(),
             account: String::new(),
             connected_at: None,
             syncing: false,
@@ -2218,6 +2220,8 @@ mod logout_tests {
             qr_expires_at: None,
             pair_code: None,
             pair_code_at: None,
+            passkey: None,
+            passkey_ceremony: Default::default(),
             account: "Test account".to_owned(),
             connected_at: None,
             syncing: false,
@@ -2762,6 +2766,7 @@ const ARCHIVE_LOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 const ARCHIVE_SLICE_MESSAGE_CAP: usize = 512;
 
 mod archive_load;
+pub(crate) mod passkey_link;
 mod teardown;
 
 pub(super) use archive_load::{archive_slice_len, load_archive_snapshot};

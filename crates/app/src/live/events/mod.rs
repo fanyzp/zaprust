@@ -204,6 +204,8 @@ mod media_landing_tests;
 #[cfg(test)]
 mod own_profile_proof_tests;
 #[cfg(test)]
+mod passkey_gate_tests;
+#[cfg(test)]
 mod reaction_batch_tests;
 #[cfg(test)]
 mod settle_regression_tests;
@@ -276,6 +278,10 @@ impl crate::state::App {
         // on an untouched mirror, and no event may write to the
         // archive while its store is away with the load worker.
         self.poll_archive_load();
+        // The passkey ceremony's messages land the same way:
+        // progress into the connect panel's slot, a produced
+        // assertion submitted, a failure settled.
+        crate::live::poll_passkey_ceremony(self);
         // The sync row's quiet-window fallback: the library's
         // completion event covers the offline drain, and a
         // catch-up can end without one (a reconnect with an

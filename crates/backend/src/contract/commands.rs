@@ -17,18 +17,28 @@ pub enum BackendCommand {
         /// Phone number, digits only.
         phone: String,
     },
+    /// Answer a [`BackendEvent::PasskeyRequired`]: hand the protocol library the WebAuthn assertion the account's authenticator produced for the
+    /// server's request options. `assertion_json` is the WhatsApp-shaped assertion JSON (assembled from an authenticator's raw components);
+    /// `credential_id` is the raw credential ID bytes. The backend forwards both verbatim; it never sees passkey key material.
+    SubmitPasskeyAssertion {
+        /// The assertion JSON bytes.
+        assertion_json: Vec<u8>,
+        /// The raw credential ID bytes.
+        credential_id: Vec<u8>,
+    },
+    /// Finish a passkey link after the user confirmed the
+    /// [`BackendEvent::PasskeyConfirmation`] code matches what the primary
+    /// device shows. Without it the link stays open at the verification stage.
+    ConfirmPasskeyLink,
     /// Log the linked device out and stop.
     Disconnect,
     /// Send a plain-text message to a chat.
     SendText {
         /// Chat JID, e.g. `"12345@s.whatsapp.net"` or `"…@g.us"`.
         chat_jid: String,
-        /// Caller-minted protocol ID for this send (see
-        /// [`mint_message_id`]): the app files its local echo
-        /// under this ID and the backend sends with it, so a
-        /// retry reuses the same ID instead of minting a second
-        /// one. `None` lets the backend mint at dispatch (call
-        /// sites that file no echo of their own).
+        /// Caller-minted protocol ID for this send (see [`mint_message_id`]): the app files its local echo
+        /// under this ID and the backend sends with it, so a retry reuses the same ID instead of minting a second
+        /// one. `None` lets the backend mint at dispatch (call sites that file no echo of their own).
         send_id: Option<String>,
         /// Message body.
         body: String,
@@ -39,10 +49,8 @@ pub enum BackendCommand {
         /// sends a normal, non-expiring message.
         ephemeral_secs: u32,
     },
-    /// Upload and send a media message to a chat. The backend
-    /// encrypts and uploads `data`, builds the typed media message,
-    /// and sends it; failures surface as a
-    /// [`BackendEvent::MessageSendFailed`] event (an empty
+    /// Upload and send a media message to a chat. The backend encrypts and uploads `data`, builds the typed media message,
+    /// and sends it; failures surface as a [`BackendEvent::MessageSendFailed`] event (an empty
     /// payload is rejected up front and never uploaded).
     SendMedia {
         /// Chat JID, e.g. `"12345@s.whatsapp.net"` or `"…@g.us"`.
@@ -73,25 +81,18 @@ pub enum BackendCommand {
         /// sends a normal, non-expiring message.
         ephemeral_secs: u32,
     },
-    /// Warm the send caches for one chat ahead of any send:
-    /// for a direct chat, the recipient's LID mapping and
-    /// device list; for a group, its routing metadata. A send
-    /// to a cold chat pays those preparatory queries inline
-    /// (each bounded by the library's per-IQ budget), so the
-    /// app sends this when a chat is opened and for the open
-    /// chat during sync. Fire-and-forget: there is no answer
-    /// event, every failure is ignored (a later send simply
-    /// pays the cold cost itself), and warming never changes
-    /// how a send is addressed when a mapping is already
+    /// Warm the send caches for one chat ahead of any send: for a direct chat, the recipient's LID mapping and
+    /// device list; for a group, its routing metadata. A send to a cold chat pays those preparatory queries inline
+    /// (each bounded by the library's per-IQ budget), so the app sends this when a chat is opened and for the open
+    /// chat during sync. Fire-and-forget: there is no answer event, every failure is ignored (a later send simply
+    /// pays the cold cost itself), and warming never changes how a send is addressed when a mapping is already
     /// cached.
     WarmChatCache {
         /// Chat JID, e.g. `"12345@s.whatsapp.net"` or `"…@g.us"`.
         chat_jid: String,
     },
-    /// Set a chat's disappearing-messages timer (`0` turns it
-    /// off). Direct chats and groups take different protocol
-    /// paths; the backend picks the right one from the JID. The
-    /// result comes back as a [`BackendEvent::DisappearingChanged`]
+    /// Set a chat's disappearing-messages timer (`0` turns it off). Direct chats and groups take different protocol
+    /// paths; the backend picks the right one from the JID. The result comes back as a [`BackendEvent::DisappearingChanged`]
     /// echo, and remote changes arrive through the same event.
     SetDisappearingTimer {
         /// Chat JID.
@@ -117,18 +118,12 @@ pub enum BackendCommand {
         /// (`0` sends a normal, non-expiring message).
         ephemeral_secs: u32,
     },
-    /// Post a text status (story) update. Status posts are
-    /// sender-key fan-outs, so the caller supplies the audience:
-    /// the JIDs the status is encrypted for. The app passes the
-    /// audience its status-privacy setting computes (see
-    /// [`BackendCommand::SetStatusPrivacy`]).
-    /// Answered with [`BackendEvent::StatusPosted`] on success
-    /// and [`BackendEvent::StatusPostFailed`] on failure. An
-    /// empty text or an empty recipient list is refused by the
-    /// backends with `StatusPostFailed`, never posted. A
-    /// WhatsApp Business account is refused the same way:
-    /// adding status is not supported on linked devices for
-    /// Business accounts.
+    /// Post a text status (story) update. Status posts are sender-key fan-outs, so the caller supplies the audience:
+    /// the JIDs the status is encrypted for. The app passes the audience its status-privacy setting computes (see
+    /// [`BackendCommand::SetStatusPrivacy`]). Answered with [`BackendEvent::StatusPosted`] on success
+    /// and [`BackendEvent::StatusPostFailed`] on failure. An empty text or an empty recipient list is refused by the
+    /// backends with `StatusPostFailed`, never posted. A WhatsApp Business account is refused the same way:
+    /// adding status is not supported on linked devices for Business accounts.
     PostTextStatus {
         /// The status text.
         text: String,

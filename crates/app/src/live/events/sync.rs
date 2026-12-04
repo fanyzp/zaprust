@@ -14,12 +14,9 @@ pub(super) fn try_apply(
 ) -> Option<BackendEvent> {
     match event {
         BackendEvent::QrCode { payload, valid_for } => {
-            // QR rotation keeps running alongside a pair
-            // code flow on the same connection: a rotation
-            // updates the QR payload but must not regress
-            // a session holding a pair code out of
-            // CodeReady, or the QrExpired guard
-            // stops applying to the live code. The hold is
+            // QR rotation keeps running alongside a pair code flow on the same connection: a rotation
+            // updates the QR payload but must not regress a session holding a pair code out of
+            // CodeReady, or the QrExpired guard stops applying to the live code. The hold is
             // the held code itself, not the shown latch:
             // the latch is armed at click time, before any
             // code exists, and a rotation landing while a
@@ -79,6 +76,15 @@ pub(super) fn try_apply(
                     session.status = LinkStatus::CodeReady;
                 }
             }
+        }
+        BackendEvent::PasskeyRequired { request_options_json } => {
+            apply_passkey_required(app, request_options_json);
+        }
+        BackendEvent::PasskeyConfirmation { code, skip_handoff_ux } => {
+            apply_passkey_confirmation(app, code, skip_handoff_ux);
+        }
+        BackendEvent::PasskeyFailed { message, continuation } => {
+            crate::live::settle_passkey_failure(app, &message, continuation);
         }
         BackendEvent::Connected { account } => {
             // Chats whose titles are still healable states
@@ -144,6 +150,11 @@ pub(super) fn try_apply(
                 // connect screen.
                 session.pair_code = None;
                 session.pair_code_at = None;
+                // A completed link retires any passkey gate
+                // stage with it.
+                session.passkey = None;
+                session.passkey_ceremony.retire();
+                session.passkey_ceremony.submitted = false;
                 // The shown latch ends with the link too
                 // its only other reset is the
                 // expiry sweep, which needs a held code, so
@@ -445,4 +456,56 @@ pub(super) fn try_apply(
         event => return Some(event),
     }
     None
+}
+
+/// The server gated this link behind a passkey check: the
+/// stage replaces the connect card's content (see the
+/// `PasskeyRequired` arm in `try_apply`).
+fn apply_passkey_required(app: &mut crate::state::App, request_options_json: String) {
+    // The server gated this link behind a passkey
+    // check. The stage replaces the connect card's
+    // content; the QR/code state underneath is left
+    // untouched (the gate rides on the pairing that
+    // is already open).
+    if let Some(session) = &mut app.session.live {
+        // A new request stage retires whatever ceremony
+        // the previous stage left behind: the ceremony
+        // poll keys off the stage variant and the
+        // submitted flag only, so a stale ceremony could
+        // otherwise answer this new request.
+        session.passkey_ceremony.retire();
+        session.passkey_ceremony.submitted = false;
+        session.passkey =
+            Some(crate::passkey::PasskeyStage::AwaitingAssertion { request_options_json });
+        if !session.status.is_linked() {
+            session.status = LinkStatus::PasskeyRequired;
+        }
+    }
+}
+
+/// The passkey link reached the verification stage (see
+/// the `PasskeyConfirmation` arm in `try_apply`).
+fn apply_passkey_confirmation(app: &mut crate::state::App, code: String, skip_handoff_ux: bool) {
+    if let Some(session) = &mut app.session.live {
+        if skip_handoff_ux {
+            // Continuity was already proven by the
+            // handoff proof, so the code is never
+            // shown; but the flow is driven manually,
+            // so the confirmation command is still
+            // owed. Send it now and stay on the
+            // assertion stage's waiting state until
+            // the link completes or fails.
+            let _ = session.channels.commands.send(BackendCommand::ConfirmPasskeyLink);
+        } else {
+            // The confirmation stage replaces the
+            // assertion stage, so the ceremony that
+            // served it retires with the stage.
+            session.passkey_ceremony.retire();
+            session.passkey_ceremony.submitted = false;
+            session.passkey = Some(crate::passkey::PasskeyStage::AwaitingConfirmation { code });
+            if !session.status.is_linked() {
+                session.status = LinkStatus::PasskeyConfirm;
+            }
+        }
+    }
 }

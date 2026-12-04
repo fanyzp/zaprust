@@ -25,10 +25,8 @@ use whatsapp_rust::wacore::types::events::Event;
 /// (chat JID, chat kind) pairs.
 pub(super) type TitleHeals = Vec<(String, LiveChatKind)>;
 
-/// LID-to-phone mappings one event taught the identity book
-/// for the first time, as (LID JID, phone JID) pairs: the
-/// session re-runs title healing for these and feeds them to
-/// the library's own cache.
+/// LID-to-phone mappings one event taught the identity book for the first time, as (LID JID, phone JID) pairs: the
+/// session re-runs title healing for these and feeds them to the library's own cache.
 pub(super) type LearnedMappings = Vec<(String, String)>;
 
 /// Media messages translation saw, reported so the session can
@@ -36,16 +34,11 @@ pub(super) type LearnedMappings = Vec<(String, String)>;
 /// flow: (chat JID, message ID, mark) triples.
 pub(super) type RetryMarks = Vec<(String, String, super::util::RetryMark)>;
 
-/// Maps a library event the typed handlers do not cover.
-/// `own_jids` are this account's own JIDs (phone number and
-/// LID, non-AD spellings): the disappearing-mode notification
-/// uses the same event for per-chat timers and for the
-/// account-wide default, told apart only by whose JID the
-/// change came from.
-/// The user-facing wording for a pairing-code failure, by
-/// category: the library's structured rejection decides what
-/// the user should do next (wait out a throttle, fall back to
-/// the QR code, fix the connection), and the raw error text
+/// Maps a library event the typed handlers do not cover. `own_jids` are this account's own JIDs (phone number and
+/// LID, non-AD spellings): the disappearing-mode notification uses the same event for per-chat timers and for the
+/// account-wide default, told apart only by whose JID the change came from.
+/// The user-facing wording for a pairing-code failure, by category: the library's structured rejection decides what
+/// the user should do next (wait out a throttle, fall back to the QR code, fix the connection), and the raw error text
 /// never reaches the banner.
 pub(super) fn pairing_error_message(
     err: &whatsapp_rust::wacore::types::events::PairingCodeError,
@@ -312,6 +305,26 @@ pub(super) fn translate_event(
             // the connection: a QR still on screen is dead, and the
             // app must stop presenting it as scannable.
             sink.emit(BackendEvent::QrExpired);
+        }
+        Event::PairPasskeyRequest(request) => {
+            // The server gated this link behind a passkey check:
+            // the app must obtain an assertion for these request
+            // options and answer with SubmitPasskeyAssertion.
+            sink.emit(BackendEvent::PasskeyRequired {
+                request_options_json: request.request_options_json.clone(),
+            });
+        }
+        Event::PairPasskeyConfirmation(confirmation) => {
+            sink.emit(BackendEvent::PasskeyConfirmation {
+                code: confirmation.code.clone(),
+                skip_handoff_ux: confirmation.skip_handoff_ux,
+            });
+        }
+        Event::PairPasskeyError(error) => {
+            sink.emit(BackendEvent::PasskeyFailed {
+                message: error.error.clone(),
+                continuation: error.continuation,
+            });
         }
         Event::HistorySync(lazy) => {
             // The roster itself: after pairing, the phone sends
@@ -596,20 +609,14 @@ pub(super) fn translate_event(
     (unresolved_titles, retry_marks, learned_mappings)
 }
 
-/// Translates one decoded history sync payload into chat and
-/// message upserts: the roster as the phone reported it, with each
-/// conversation's carried messages translated by the same
-/// classifier and body rules as live traffic, so history and live
+/// Translates one decoded history sync payload into chat and message upserts: the roster as the phone reported it, with each
+/// conversation's carried messages translated by the same classifier and body rules as live traffic, so history and live
 /// messages are indistinguishable downstream.
 ///
-/// Every identity source the payload carries is gathered first
-/// into an [`IdentityBook`]: the saved contact names from the
-/// inline contacts, the push names, and the LID-to-phone-number
-/// mappings in both directions. Names resolve against all of
-/// them, never just one. The return value lists the chats whose
-/// titles still fell back to the raw identifier, so the session
-/// can heal them from the client's own stores (group metadata,
-/// the learned LID-to-phone cache).
+/// Every identity source the payload carries is gathered first into an [`IdentityBook`]: the saved contact names from the
+/// inline contacts, the push names, and the LID-to-phone-number mappings in both directions. Names resolve against all of
+/// them, never just one. The return value lists the chats whose titles still fell back to the raw identifier, so the session
+/// can heal them from the client's own stores (group metadata, the learned LID-to-phone cache).
 pub(super) fn translate_history_sync(
     sync: &whatsapp_rust::prelude::wa::HistorySync,
     sink: &EventSink,
@@ -656,16 +663,11 @@ pub(super) fn translate_history_sync(
     (unresolved, retry_marks)
 }
 
-/// The identity sources a session has learned, indexed for
-/// resolution. A person appears under two JID forms (phone number
-/// and LID); sources are keyed by whichever form they used, so
-/// every lookup tries the JID itself and its counterpart form.
-/// The session owns one book for its whole life: history payloads
-/// are absorbed into it, live messages register their sender's
-/// push name and counterpart mapping into it, and contact updates
-/// land in it as saved names, so the live translation path
-/// resolves sender labels, quoted authors and direct-chat titles
-/// from the same sources the history path uses, in the same
+/// The identity sources a session has learned, indexed for resolution. A person appears under two JID forms (phone number
+/// and LID); sources are keyed by whichever form they used, so every lookup tries the JID itself and its counterpart form.
+/// The session owns one book for its whole life: history payloads are absorbed into it, live messages register their sender's
+/// push name and counterpart mapping into it, and contact updates land in it as saved names, so the live translation path
+/// resolves sender labels, quoted authors and direct-chat titles from the same sources the history path uses, in the same
 /// order (saved contact name, push name, formatted phone number).
 #[derive(Default)]
 pub(super) struct IdentityBook {
@@ -1118,6 +1120,9 @@ mod mute_action_tests;
 #[cfg(test)]
 #[path = "tests/mute_until_tests.rs"]
 mod mute_until_tests;
+#[cfg(test)]
+#[path = "tests/passkey_translate_tests.rs"]
+mod passkey_translate_tests;
 #[cfg(test)]
 #[path = "tests/pin_archive_action_tests.rs"]
 mod pin_archive_action_tests;

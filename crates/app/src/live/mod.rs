@@ -24,6 +24,10 @@ pub(crate) use business::{
     recent_sticker_suppressed,
 };
 pub(crate) use session::note_window_visibility;
+pub(crate) use session::passkey_link::{
+    answer_passkey_pin, confirm_passkey_link, poll_passkey_ceremony, settle_passkey_failure,
+    start_passkey_ceremony,
+};
 pub(crate) use zip::{ZipGather, ZipItem, ZipItemState, ZipPayload};
 
 use std::collections::{HashMap, VecDeque};
@@ -36,13 +40,8 @@ use backend::{
     WhatsappBackend,
 };
 
-/// The mute duration choices (design standard section 24),
-/// matching the durations WhatsApp itself presents. The
-/// header overflow menu no longer offers them (the native
-/// menu carries no mute rows; mute lives in the info
-/// panels), so the timed-mute entry point has no UI caller
-/// today: it stays for the mute tests and the info-panel
-/// work that owns the duration choice.
+/// The mute duration choices (design standard section 24), matching the durations WhatsApp itself presents. The header overflow menu no longer offers them (the native menu carries no mute rows; mute lives in the info
+/// panels), so the timed-mute entry point has no UI caller today: it stays for the mute tests and the info-panel work that owns the duration choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
 pub(crate) enum MuteChoice {
@@ -79,6 +78,12 @@ pub(crate) enum LinkStatus {
     WaitingQr,
     /// A pairing code is on screen.
     CodeReady,
+    /// The server gated the link behind a passkey check; the
+    /// assertion step is outstanding.
+    PasskeyRequired,
+    /// The passkey link is at the verification stage; the user
+    /// must confirm the code before the link completes.
+    PasskeyConfirm,
     /// Linked and connected.
     Linked,
     /// A log out was confirmed here and the disconnect command
@@ -104,6 +109,8 @@ impl LinkStatus {
             Self::Starting => crate::i18n::t("connect.status_connecting"),
             Self::WaitingQr => crate::i18n::t("connect.status_waiting_scan"),
             Self::CodeReady => crate::i18n::t("connect.status_code_ready"),
+            Self::PasskeyRequired => crate::i18n::t("connect.status_passkey_required"),
+            Self::PasskeyConfirm => crate::i18n::t("connect.status_passkey_confirm"),
             Self::Linked => crate::i18n::t("connect.status_linked"),
             Self::LoggingOut => crate::i18n::t("connect.status_logging_out"),
             Self::LoggedOut => crate::i18n::t("connect.status_logged_out"),
@@ -126,12 +133,9 @@ impl LinkStatus {
 /// from receipt; WhatsApp codes live for roughly three minutes.
 pub(crate) const PAIR_CODE_TTL: std::time::Duration = std::time::Duration::from_secs(180);
 
-/// Per-frame budget for applying backend events. A first link or a
-/// reconnect can queue thousands of upserts at once; applying all
-/// of them in one frame froze the UI for seconds to minutes. One
-/// batch applies at most this much wall time (and never more than
-/// [`MAX_EVENTS_PER_FRAME`] events), then the rest of the queue
-/// waits for the next frame, which `poll_backend` requests itself
+/// Per-frame budget for applying backend events. A first link or a reconnect can queue thousands of upserts at once; applying all
+/// of them in one frame froze the UI for seconds to minutes. One batch applies at most this much wall time (and never more than
+/// [`MAX_EVENTS_PER_FRAME`] events), then the rest of the queue waits for the next frame, which `poll_backend` requests itself
 /// while a backlog remains.
 const EVENT_FRAME_BUDGET: std::time::Duration = std::time::Duration::from_millis(8);
 
@@ -140,21 +144,15 @@ const EVENT_FRAME_BUDGET: std::time::Duration = std::time::Duration::from_millis
 /// events (typing, receipts) run far past a frame's share.
 const MAX_EVENTS_PER_FRAME: usize = 256;
 
-/// During an active sync episode the deferred chat-list sort
-/// runs at most once per this many batch flushes: a
-/// first link files thousands of upserts, and sorting the whole
-/// list after every 256-event batch made the flush itself the
-/// frame cost. The order between sorts may lag, never the final
-/// order: a sort is forced when the episode completes, and
+/// During an active sync episode the deferred chat-list sort runs at most once per this many batch flushes: a
+/// first link files thousands of upserts, and sorting the whole list after every 256-event batch made the flush itself the
+/// frame cost. The order between sorts may lag, never the final order: a sort is forced when the episode completes, and
 /// outside a sync episode every flush sorts as before.
 pub(crate) const SYNC_SORT_FLUSH_INTERVAL: u32 = 16;
 
-/// The chat-list sort decision for one batch flush, as a pure
-/// function so the cadence is testable without a session:
-/// returns whether this flush sorts, and the flushes-since-sort
-/// counter to carry into the next flush. A forced sort (a sync
-/// completion) and any flush outside a sync episode always sort
-/// and reset the counter; inside an episode the counter advances
+/// The chat-list sort decision for one batch flush, as a pure function so the cadence is testable without a session:
+/// returns whether this flush sorts, and the flushes-since-sort counter to carry into the next flush. A forced sort (a sync
+/// completion) and any flush outside a sync episode always sort and reset the counter; inside an episode the counter advances
 /// and only every [`SYNC_SORT_FLUSH_INTERVAL`]-th flush sorts.
 pub(crate) fn chat_sort_cadence(
     syncing: bool,
@@ -172,12 +170,9 @@ pub(crate) fn chat_sort_cadence(
     }
 }
 
-/// One step of the batch flush, in the order the flush runs
-/// them. The flush is resumable: it advances this
-/// cursor as it works and stops between work units when the
-/// frame budget is spent, so a flush that does not finish in
-/// one frame continues at the cursor on the next, in the same
-/// order.
+/// One step of the batch flush, in the order the flush runs them. The flush is resumable: it advances this
+/// cursor as it works and stops between work units when the frame budget is spent, so a flush that does not finish in
+/// one frame continues at the cursor on the next, in the same order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum FlushStep {
     /// Sort each touched chat's messages and rebuild its
@@ -208,20 +203,15 @@ pub(crate) enum FlushStep {
     Done,
 }
 
-/// Side effects deferred while one batch of backend events is
-/// being applied, coalesced to once per batch by
-/// `App::finish_event_batch`. Without this, every upsert in a
-/// burst paid a full sort of its chat's messages, a full sort of
-/// the chat list, a full clone of the open conversation and its
-/// own archive transaction: quadratic work on the UI thread.
+/// Side effects deferred while one batch of backend events is being applied, coalesced to once per batch by
+/// `App::finish_event_batch`. Without this, every upsert in a burst paid a full sort of its chat's messages, a full sort of
+/// the chat list, a full clone of the open conversation and its own archive transaction: quadratic work on the UI thread.
 #[derive(Default)]
 pub(crate) struct EventBatch {
     /// True between the first and the last event of a batch.
     pub(crate) active: bool,
-    /// Chats whose message vec a batch upsert appended to; each is
-    /// sorted once when the batch finishes. Order inside the batch
-    /// does not matter: every in-batch reader of a chat's messages
-    /// (echo matching, receipts, reactions, edits) looks messages
+    /// Chats whose message vec a batch upsert appended to; each is sorted once when the batch finishes. Order inside the batch
+    /// does not matter: every in-batch reader of a chat's messages (echo matching, receipts, reactions, edits) looks messages
     /// up by ID or by minimum timestamp, never by position.
     pub(crate) unsorted_chats: std::collections::HashSet<u64>,
     /// The chat list needs its one sort for this batch.
@@ -648,6 +638,15 @@ pub(crate) struct LiveSession {
     /// roughly three minutes; the UI must never present a dead code
     /// as live.
     pub(crate) pair_code_at: Option<std::time::Instant>,
+    /// The outstanding passkey gate stage, when the server has
+    /// gated this link. Cleared when the link completes or the
+    /// passkey flow fails.
+    pub(crate) passkey: Option<crate::passkey::PasskeyStage>,
+    /// The in-app ceremony producing the assertion for the
+    /// outstanding gate (see `crate::passkey`): its panel
+    /// state and message inbox. Idle unless a ceremony is
+    /// running or an assertion was just submitted.
+    pub(crate) passkey_ceremony: crate::passkey::CeremonySlot,
     /// Account label reported on connect.
     pub(crate) account: String,
     /// Wall-clock unix second at which the current connection

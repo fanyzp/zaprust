@@ -159,6 +159,8 @@ mod tests {
             qr_expires_at: None,
             pair_code: None,
             pair_code_at: None,
+            passkey: None,
+            passkey_ceremony: Default::default(),
             account: String::new(),
             connected_at: None,
             syncing: false,

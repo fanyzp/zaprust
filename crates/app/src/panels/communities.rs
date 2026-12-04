@@ -38,10 +38,8 @@ use core::model::{
 use core::theme::Tokens;
 use eframe::egui::{self, CornerRadius, FontId, Pos2, RichText, Sense, Vec2};
 
-/// The center-crop UV rect for painting the demo photo (600x400)
-/// into a target rect of `target` size: the largest centered
-/// sub-rect of the source with the target's aspect ratio, in UV
-/// coordinates, so the photo fills the target without stretching.
+/// The center-crop UV rect for painting the demo photo (600x400) into a target rect of `target` size: the largest centered
+/// sub-rect of the source with the target's aspect ratio, in UV coordinates, so the photo fills the target without stretching.
 fn center_crop_uv(target: Vec2) -> egui::Rect {
     const SRC_ASPECT: f32 = 600.0 / 400.0;
     let target_aspect = target.x / target.y.max(1.0);
@@ -1951,6 +1949,8 @@ mod avatar_photo_tests {
             qr_expires_at: None,
             pair_code: None,
             pair_code_at: None,
+            passkey: None,
+            passkey_ceremony: Default::default(),
             account: String::new(),
             connected_at: None,
             syncing: false,

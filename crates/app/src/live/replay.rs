@@ -92,6 +92,8 @@ fn replay_app(
         qr_expires_at: None,
         pair_code: None,
         pair_code_at: None,
+        passkey: None,
+        passkey_ceremony: Default::default(),
         account: "Replay account".to_owned(),
         connected_at: None,
         syncing: false,

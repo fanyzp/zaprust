@@ -5,18 +5,12 @@
 use super::*;
 
 impl crate::state::App {
-    /// Applies a disappearing-timer change for one chat, from the
-    /// local dock action or from a backend DisappearingChanged
-    /// event (a change made on another device, or by the other
-    /// participant). State and archive update either way; the
-    /// in-conversation system notice is added only when the value
-    /// actually changes, which is what keeps the echo of our own
-    /// change from announcing itself twice.
-    /// Applies `f` to a chat's row in the list mirror and to
-    /// the detached slot when it holds the same chat: the two
-    /// places a chat's display state lives, which every
-    /// server-reported chat change below must land on together
-    /// or the open conversation and the list would disagree.
+    /// Applies a disappearing-timer change for one chat, from the local dock action or from a backend DisappearingChanged
+    /// event (a change made on another device, or by the other participant). State and archive update either way; the
+    /// in-conversation system notice is added only when the value actually changes, which is what keeps the echo of our own
+    /// change from announcing itself twice. Applies `f` to a chat's row in the list mirror and to
+    /// the detached slot when it holds the same chat: the two places a chat's display state lives, which every
+    /// server-reported chat change below must land on together or the open conversation and the list would disagree.
     pub(super) fn mutate_mirror_chat(&mut self, chat_id: u64, f: impl Fn(&mut Chat)) {
         if let Some(c) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
             f(c);
@@ -1076,6 +1070,8 @@ mod star_pin_tests {
             qr_expires_at: None,
             pair_code: None,
             pair_code_at: None,
+            passkey: None,
+            passkey_ceremony: Default::default(),
             account: "Test account".to_owned(),
             connected_at: None,
             syncing: false,

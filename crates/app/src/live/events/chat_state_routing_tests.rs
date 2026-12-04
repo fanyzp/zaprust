@@ -36,6 +36,8 @@ pub(super) fn live_app() -> (
         qr_expires_at: None,
         pair_code: None,
         pair_code_at: None,
+        passkey: None,
+        passkey_ceremony: Default::default(),
         account: "Test account".to_owned(),
         connected_at: None,
         syncing: false,
@@ -121,10 +123,8 @@ pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
     panic!("the event queue did not drain");
 }
 
-/// Section 25: the ZIP gather issues one fetch at a time
-/// on the item's own rail, settles the item when the
-/// answering event lands, and hands the completed collection to the writer, whose ZIP holds the
-/// transcript, the gathered media, and a manifest that accounts for the item that failed.
+/// Section 25: the ZIP gather issues one fetch at a time on the item's own rail, settles the item when the
+/// answering event lands, and hands the completed collection to the writer, whose ZIP holds the transcript, the gathered media, and a manifest that accounts for the item that failed.
 #[test]
 pub(super) fn zip_gather_fetches_settles_and_writes() {
     let (mut app, tx, ctx, cmd_rx) = live_app();

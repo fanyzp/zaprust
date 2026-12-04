@@ -3,10 +3,8 @@
 
 use super::types::*;
 
-/// One person's answer to an event invitation. Responses
-/// are encrypted per responder under the event's creation
-/// secret; the app aggregates the decrypted answers into the
-/// tallies on [`LiveMessageKind::Event`].
+/// One person's answer to an event invitation. Responses are encrypted per responder under the event's creation
+/// secret; the app aggregates the decrypted answers into the tallies on [`LiveMessageKind::Event`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EventRsvp {
     /// Attending.
@@ -19,18 +17,12 @@ pub enum EventRsvp {
 
 /// An event from the backend to the UI.
 ///
-/// Parity between backends (the real session and the fake) is
-/// defined over event shapes and state convergence: for the
-/// same command, every backend answers with the same typed
-/// events, applies the same refusal rules, and converges the
-/// app to the same state. Timing is deliberately NOT part of
-/// the contract: the real session's confirmations wait on the
-/// server (and the `*Changed` events below are the adoption
-/// channel for changes made elsewhere), while the fake
-/// simulates that echo at zero latency. A test that needs a specific failure uses the fake's failure injection; the
-/// connection-lifecycle events (pairing expiry, bans, transport
-/// loss, crashes) are produced only by a real transport or the
-/// process supervisor and are not simulated by any backend.
+/// Parity between backends (the real session and the fake) is defined over event shapes and state convergence: for the
+/// same command, every backend answers with the same typed events, applies the same refusal rules, and converges the
+/// app to the same state. Timing is deliberately NOT part of the contract: the real session's confirmations wait on the
+/// server (and the `*Changed` events below are the adoption channel for changes made elsewhere), while the fake
+/// simulates that echo at zero latency. A test that needs a specific failure uses the fake's failure injection; the connection-lifecycle events (pairing expiry, bans, transport
+/// loss, crashes) are produced only by a real transport or the process supervisor and are not simulated by any backend.
 #[derive(Debug, Clone, PartialEq)]
 // The PrivacyState payload (a settings map) makes this enum
 // large, but events are infrequent and channel-passed by value
@@ -42,21 +34,45 @@ pub enum BackendEvent {
     QrCode {
         /// The raw QR payload string.
         payload: String,
-        /// How long this payload stays valid, as reported by the
-        /// protocol library when it issued the code. A payload past
-        /// its window is dead even if it is still on screen, so
-        /// consumers must stop presenting it as scannable.
+        /// How long this payload stays valid, as reported by the protocol library when it issued the code. A payload past
+        /// its window is dead even if it is still on screen, so consumers must stop presenting it as scannable.
         valid_for: std::time::Duration,
     },
-    /// Every QR payload for this session has expired unscanned.
-    /// The protocol library stops issuing codes at this point (and
-    /// closes the connection unless a pairing-code flow is still
-    /// outstanding), so any code still held is dead.
+    /// Every QR payload for this session has expired unscanned. The protocol library stops issuing codes at this point (and
+    /// closes the connection unless a pairing-code flow is still outstanding), so any code still held is dead.
     QrExpired,
     /// A pairing code to show the user (8 characters).
     PairCode {
         /// The pairing code.
         code: String,
+    },
+    /// The account is linked and connected. The server gated this link behind a passkey check
+    /// (SHORTCAKE_PASSKEY): before the link can proceed, an authenticator holding a passkey already registered to the
+    /// account must sign the server's WebAuthn request options. Carries the verbatim `PublicKeyCredentialRequestOptions`
+    /// JSON; the answer is [`BackendCommand::SubmitPasskeyAssertion`].
+    PasskeyRequired {
+        /// The server's WebAuthn request options, verbatim JSON.
+        request_options_json: String,
+    },
+    /// The passkey link reached the verification stage: show `code` and let the user confirm it matches the primary
+    /// device, then send [`BackendCommand::ConfirmPasskeyLink`]. When `skip_handoff_ux` is set, continuity was already
+    /// proven by the handoff proof and the code need not be shown; the confirmation command is still required from
+    /// the host in the manually driven flow.
+    PasskeyConfirmation {
+        /// The 8-character (dashed) verification code.
+        code: String,
+        /// Whether the code display may be skipped (re-link with
+        /// proven continuity).
+        skip_handoff_ux: bool,
+    },
+    /// The passkey link failed. `continuation` distinguishes a
+    /// failure at the verification stage (`true`) from one at the
+    /// initial assertion stage (`false`).
+    PasskeyFailed {
+        /// Human-readable failure description.
+        message: String,
+        /// Whether the failure happened at the verification stage.
+        continuation: bool,
     },
     /// The account is linked and connected.
     Connected {
@@ -73,10 +89,8 @@ pub enum BackendEvent {
     },
     /// A chat appeared or changed.
     ChatUpsert(LiveChat),
-    /// A community was created by this client (the answer to
-    /// [`BackendCommand::CreateCommunity`]). The community's
-    /// announcement group shares the community JID, so the JID
-    /// doubles as the announcement chat's address.
+    /// A community was created by this client (the answer to [`BackendCommand::CreateCommunity`]). The community's
+    /// announcement group shares the community JID, so the JID doubles as the announcement chat's address.
     CommunityCreated {
         /// JID of the new community (also its announcement group).
         jid: String,
@@ -120,22 +134,17 @@ pub enum BackendEvent {
         /// Participant JIDs that were removed.
         participants: Vec<String>,
     },
-    /// A community was deactivated (the answer to
-    /// [`BackendCommand::DeactivateCommunity`]). Its subgroups
-    /// survive as ordinary groups; the host clears their parent
-    /// tags and drops the parent chat locally.
+    /// A community was deactivated (the answer to [`BackendCommand::DeactivateCommunity`]). Its subgroups
+    /// survive as ordinary groups; the host clears their parent tags and drops the parent chat locally.
     CommunityDeactivated {
         /// Community (parent group) JID.
         community_jid: String,
     },
     /// A message appeared or changed.
     MessageUpsert(LiveMessage),
-    /// A message this client sent was accepted by the server, with
-    /// the protocol ID it went out under: the caller-minted
-    /// `send_id` when the command carried one, otherwise the ID
-    /// the library assigned at dispatch. The UI binds its
-    /// pending local echo to this ID, so the backend's own upsert
-    /// and later receipts find the message directly instead of
+    /// A message this client sent was accepted by the server, with the protocol ID it went out under: the caller-minted
+    /// `send_id` when the command carried one, otherwise the ID the library assigned at dispatch. The UI binds its
+    /// pending local echo to this ID, so the backend's own upsert and later receipts find the message directly instead of
     /// guessing by content.
     MessageSent {
         /// Chat JID the message went to.
@@ -143,24 +152,15 @@ pub enum BackendEvent {
         /// Protocol ID assigned to the sent message.
         message_id: String,
     },
-    /// A message this client tried to send to a chat never
-    /// reached the server: a text, media, location, contact,
-    /// interactive, or interactive-response send failed. The
-    /// event names the send's protocol ID (`message_id`: the
-    /// caller-minted [`BackendCommand`] `send_id` when one was
-    /// supplied, otherwise the ID the backend minted at
-    /// dispatch), so the app binds the failure to that exact
-    /// echo rather than guessing by order. The failure means
-    /// UNCONFIRMED, not never sent: a failure after the stanza
-    /// was written (a timeout at the write stage) can still
-    /// have landed, which is why the app keeps the echo's ID
-    /// bound and lets a later upsert or receipt for the same
-    /// ID reconcile it. The app renders its own localized
-    /// sentence from `failure`. Deliberately not the generic
-    /// [`BackendEvent::Error`]: that path carries every backend
-    /// failure, so the app had to guess from the message text
-    /// which errors were send failures; this event is that
-    /// answer, typed. The raw library error is in the backend's
+    /// A message this client tried to send to a chat never reached the server: a text, media, location, contact,
+    /// interactive, or interactive-response send failed. The event names the send's protocol ID (`message_id`: the
+    /// caller-minted [`BackendCommand`] `send_id` when one was supplied, otherwise the ID the backend minted at
+    /// dispatch), so the app binds the failure to that exact echo rather than guessing by order. The failure means
+    /// UNCONFIRMED, not never sent: a failure after the stanza was written (a timeout at the write stage) can still
+    /// have landed, which is why the app keeps the echo's ID bound and lets a later upsert or receipt for the same
+    /// ID reconcile it. The app renders its own localized sentence from `failure`. Deliberately not the generic
+    /// [`BackendEvent::Error`]: that path carries every backend failure, so the app had to guess from the message text
+    /// which errors were send failures; this event is that answer, typed. The raw library error is in the backend's
     /// log with its stage, never in this event.
     MessageSendFailed {
         /// Chat JID the message was addressed to.

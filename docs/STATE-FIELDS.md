@@ -82,6 +82,7 @@ partitions land.
 | `app.egui_ctx` | `app.services.egui_ctx` |
 | `app.tray_residence` | `app.services.tray_residence` |
 | `app.autostart` | `app.services.autostart` |
+| `app.pending_link` | `app.services.pending_link` |
 | `app.quit_requested` | `app.services.quit_requested` |
 | `app.tray_hide_notice_shown` | `app.services.tray_hide_notice_shown` |
 | `app.tray` | `app.services.tray` |

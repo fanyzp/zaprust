@@ -76,5 +76,19 @@ Name: "{userdesktop}\WhatsHeaven"; Filename: "{app}\whatsheaven.exe"; IconFilena
 ; running app created it.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "WhatsHeaven"; ValueData: """{app}\whatsheaven.exe"""; Flags: uninsdeletevalue
 
+; The link schemes: whatsheaven is primary, whatshaven is the
+; pre-rename legacy alias. The portable executable writes the
+; identical keys itself at startup (see deep_link.rs); the
+; installer owns them here, and uninsdeletekey on each root key
+; removes the whole tree again on uninstall.
+Root: HKCU; Subkey: "Software\Classes\whatsheaven"; ValueType: string; ValueData: "URL:WhatsHeaven Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\whatsheaven"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\whatsheaven\DefaultIcon"; ValueType: string; ValueData: """{app}\whatsheaven.exe,0"""
+Root: HKCU; Subkey: "Software\Classes\whatsheaven\shell\open\command"; ValueType: string; ValueData: """{app}\whatsheaven.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\whatshaven"; ValueType: string; ValueData: "URL:WhatsHeaven Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\whatshaven"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\whatshaven\DefaultIcon"; ValueType: string; ValueData: """{app}\whatsheaven.exe,0"""
+Root: HKCU; Subkey: "Software\Classes\whatshaven\shell\open\command"; ValueType: string; ValueData: """{app}\whatsheaven.exe"" ""%1"""
+
 [Run]
 Filename: "{app}\whatsheaven.exe"; Description: "Launch WhatsHeaven"; Flags: nowait postinstall skipifsilent

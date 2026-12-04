@@ -26,6 +26,11 @@ pub(crate) struct Services {
     /// `crate::autostart::sync_autostart`. Off by default:
     /// autostart is opt-in, unlike tray residence.
     pub(crate) autostart: bool,
+    /// A deep link waiting for the live session to be able to
+    /// act on it (a cold-start link, or one forwarded while the
+    /// session was still syncing). Drained by the per-frame
+    /// link poll in `crate::deep_link`.
+    pub(crate) pending_link: Option<String>,
     /// A real quit was chosen (the tray menu's Quit): window
     /// close stops hiding to the tray and closes for real.
     /// Shared with the tray thread, which sets it from the

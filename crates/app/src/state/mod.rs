@@ -180,6 +180,11 @@ pub(crate) struct Args {
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
     error_notice: bool,
+    /// A deep link handed over by the OS as a positional
+    /// argument (a `whatsheaven://` or legacy `whatshaven://`
+    /// URL), captured raw; the link parser validates it at the
+    /// point of use.
+    pub(crate) deep_link: Option<String>,
 }
 
 impl Args {
@@ -240,6 +245,7 @@ impl Args {
             new_chat_open: false,
             new_contact_form: false,
             error_notice: false,
+            deep_link: None,
             saturation: 1.0,
             contrast: 1.0,
             treatment_override: TreatmentOverride::default(),
@@ -509,7 +515,13 @@ impl Args {
                         i += 1;
                     }
                 }
-                _ => {}
+                _ => {
+                    // A positional token with a registered link
+                    // scheme is a deep link the OS handed over;
+                    // every other unknown token stays ignored,
+                    // exactly as before.
+                    crate::deep_link::capture_arg(&mut args.deep_link, &argv[i]);
+                }
             }
             i += 1;
         }
@@ -2596,6 +2608,7 @@ impl App {
                 egui_ctx: Some(egui_ctx.clone()),
                 tray_residence: true,
                 autostart: false,
+                pending_link: args.deep_link.clone(),
                 quit_requested: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 tray_hide_notice_shown: false,
                 tray_hide_failed_notice_shown: false,

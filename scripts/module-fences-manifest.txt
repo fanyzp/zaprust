@@ -395,6 +395,7 @@ statefield PanelState starred_search
 statefield PanelState updates
 statefield Services autostart
 statefield Services egui_ctx
+statefield Services pending_link
 statefield Services quit_requested
 statefield Services tray
 statefield Services tray_hide_failed_notice_shown

@@ -26,9 +26,11 @@
 //! Layout: on desktop the screen is a left list panel in the
 //! Starred / Calls family (see `App::list_panel`), with the
 //! conversation placeholder in the right pane. In single-pane
-//! modes (portrait included) the same content fills the screen.
-//! The viewer is a full-screen overlay in the media viewer's
-//! family, opened from a feed row or from My Status.
+//! modes (portrait included) this content is the top section
+//! of the combined Updates surface (portrait.rs), over the
+//! Channels section. The viewer is a full-screen overlay in
+//! the media viewer's family, opened from a feed row or from
+//! My Status.
 
 use crate::state::upsert_status;
 use crate::state::{App, Notice, PhotoFetchState, StagedStatusMedia, StatusEntry, StatusViewer};
@@ -91,19 +93,15 @@ enum FeedRowAction {
 
 impl App {
     /// The Updates screen: a left list panel with the
-    /// conversation placeholder beside it in two-pane mode, the
-    /// same content full-screen in single-pane modes (the
-    /// portrait bottom bar's second tab lands here too).
+    /// conversation placeholder beside it in two-pane mode; in
+    /// single-pane modes the portrait combined surface takes
+    /// over (see `draw_updates_portrait` in portrait.rs: this
+    /// Status section over the Channels section, one scroll,
+    /// the phone client's Updates tab construction).
     pub(crate) fn draw_updates(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         if self.shell.single_pane {
-            egui::CentralPanel::default()
-                .frame(
-                    egui::Frame::new()
-                        .fill(rgb(t.bg_panel))
-                        .inner_margin(Margin::symmetric(16, 10)),
-                )
-                .show(root, |ui| self.updates_content(ui, false));
+            self.draw_updates_portrait(root);
             return;
         }
         let panel = self.list_panel(root);
@@ -158,12 +156,13 @@ impl App {
     }
 
     /// The Updates content, shared by the panel and the
-    /// full-screen page: title, My Status row, then the feed
-    /// grouped by author under Recent updates / Viewed
-    /// headers, or the feed's empty state. The title is the
-    /// panel-header semibold 19 on both surfaces, the
-    /// reference client's panel header treatment.
-    fn updates_content(&mut self, ui: &mut egui::Ui, _panel: bool) {
+    /// portrait combined surface's Status section: title, My
+    /// Status row, then the feed grouped by author under
+    /// Recent updates / Viewed headers, or the feed's empty
+    /// state. The title is the panel-header semibold 19 on
+    /// both surfaces, the reference client's panel header
+    /// treatment.
+    pub(crate) fn updates_content(&mut self, ui: &mut egui::Ui, _panel: bool) {
         let t = self.tokens();
         let now = self.status_now();
         self.prune_statuses();

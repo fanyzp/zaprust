@@ -141,6 +141,44 @@ impl App {
         self.panels.community_origin = None;
     }
 
+    /// The portrait Updates surface: the phone client's one
+    /// combined scroll, the Status section first and the
+    /// Channels section under it, in the native mobile order.
+    /// Both sections are the panels' own rendering factored
+    /// out of their scaffolding (status.rs, channels.rs);
+    /// nothing here restyles them. The channels create page,
+    /// while it is open, replaces the surface whole, the same
+    /// way it replaces the channels panel's list. The scroll
+    /// carries the bottom bar's inset at its foot, so the
+    /// last channel row can scroll clear of the bar.
+    pub(crate) fn draw_updates_portrait(&mut self, root: &mut egui::Ui) {
+        self.channels_request_list();
+        if self.panels.channel_create_open {
+            self.draw_channel_create_page(root);
+            return;
+        }
+        let t = self.tokens();
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(rgb(t.bg_panel))
+                    .inner_margin(egui::Margin::symmetric(16, 10)),
+            )
+            .show(root, |ui| {
+                crate::widgets::show_scroll_area(
+                    ui,
+                    "updates_combined",
+                    egui::ScrollArea::vertical().auto_shrink([false, false]),
+                    |ui| {
+                        self.updates_content(ui, false);
+                        ui.add_space(crate::theme::SP_4);
+                        self.channels_section(ui);
+                        ui.add_space(self.nav_scroll_inset());
+                    },
+                );
+            });
+    }
+
     /// The bottom navigation bar: four tabs in the phone order
     /// (Chat, Updates, Communities, Calls) on a full-width bar
     /// attached to the window's bottom edge, the phone

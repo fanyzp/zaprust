@@ -120,17 +120,7 @@ impl App {
     /// wholesale (see [`App::draw_channel_create_page`]).
     pub(crate) fn draw_channels_panel(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        // First show in live mode asks for the subscribed
-        // list once; the answer fills the metadata the rows
-        // and the conversation read.
-        if self.session.live_mode {
-            let ask = self.session.live.as_ref().is_some_and(|s| !s.channels_list_requested);
-            if ask && self.send_backend_outcome(BackendCommand::FetchChannels) {
-                if let Some(session) = &mut self.session.live {
-                    session.channels_list_requested = true;
-                }
-            }
-        }
+        self.channels_request_list();
         // The create flow is a dedicated page in the panel,
         // the native construction: while it is open it
         // replaces the list instead of expanding inside it.
@@ -197,7 +187,6 @@ impl App {
                     .filter(|c| c.kind == ChatKind::Channel && !c.archived)
                     .cloned()
                     .collect();
-                let suggestions = self.channel_suggestions();
                 let mut clicked: Option<u64> = None;
                 let mut row_pick: Option<(u64, ChannelPick)> = None;
                 let mut follow_jid: Option<String> = None;
@@ -208,178 +197,267 @@ impl App {
                     "channels_list",
                     egui::ScrollArea::vertical().auto_shrink([false, false]),
                     |ui| {
-                        for chat in &rows {
-                            let state = self.row_state_for(chat);
-                            let photo =
-                                if live { self.channel_row_photo(ui.ctx(), chat.id) } else { None };
-                            let resp = crate::chat_list::chat_row(
-                                ui,
-                                chat,
-                                &chat.title,
-                                chat.id == self.chatlist.selected_chat,
-                                t,
-                                state,
-                                None,
-                                photo,
-                                false,
-                                &[],
-                                true,
-                                None,
-                            );
-                            if resp.clicked() {
-                                clicked = Some(chat.id);
-                            }
-                            let meta = self.channel_meta_for(chat.id);
-                            resp.context_menu(|ui| {
-                                ui.set_min_width(200.0);
-                                if crate::widgets::menu_item_icon(
-                                    ui,
-                                    t,
-                                    Some(crate::icons::Icon::Chat),
-                                    &crate::i18n::t("channels.open"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    row_pick = Some((chat.id, ChannelPick::Open));
-                                    ui.close();
-                                }
-                                if crate::widgets::menu_item_icon(
-                                    ui,
-                                    t,
-                                    Some(crate::icons::Icon::Info),
-                                    &crate::i18n::t("channels.info"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    row_pick = Some((chat.id, ChannelPick::Info));
-                                    ui.close();
-                                }
-                                if live {
-                                    let muted = meta.as_ref().is_some_and(|m| m.muted);
-                                    let mute_label = if muted {
-                                        crate::i18n::t("channels.unmute")
-                                    } else {
-                                        crate::i18n::t("channels.mute")
-                                    };
-                                    if crate::widgets::menu_item_icon(
-                                        ui,
-                                        t,
-                                        Some(if muted {
-                                            crate::icons::Icon::Bell
-                                        } else {
-                                            crate::icons::Icon::BellOff
-                                        }),
-                                        &mute_label,
-                                        None,
-                                    )
-                                    .clicked()
-                                    {
-                                        row_pick = Some((chat.id, ChannelPick::Mute(!muted)));
-                                        ui.close();
-                                    }
-                                    // The owner cannot
-                                    // unfollow their own
-                                    // channel; everyone
-                                    // else confirms first
-                                    // (section 24).
-                                    let role = meta.as_ref().map(|m| m.role);
-                                    if role != Some(backend::LiveChannelRole::Owner)
-                                        && role.is_some()
-                                        && crate::widgets::menu_item_danger(
-                                            ui,
-                                            t,
-                                            crate::icons::Icon::Delete,
-                                            &crate::i18n::t("channels.unfollow"),
-                                        )
-                                        .clicked()
-                                    {
-                                        row_pick = Some((chat.id, ChannelPick::Unfollow));
-                                        ui.close();
-                                    }
-                                }
-                            });
-                        }
-                        // The discovery block under the rows:
-                        // headline, sub-line, suggested rows,
-                        // and the two full-width outline
-                        // buttons, the native anatomy.
-                        ui.add_space(SP_6);
-                        ui.label(
-                            RichText::new(crate::i18n::t("channels.discover_title"))
-                                .font(crate::theme::semibold(19.0))
-                                .color(rgb(t.text_primary)),
-                        );
-                        ui.add_space(SP_1);
-                        ui.label(
-                            RichText::new(crate::i18n::t("channels.discover_sub"))
-                                .size(13.5)
-                                .color(rgb(t.text_secondary)),
-                        );
-                        if !suggestions.is_empty() {
-                            ui.add_space(SP_3);
-                            for channel in &suggestions {
-                                if self.draw_channel_suggestion_row(ui, t, channel) {
-                                    follow_jid = Some(channel.jid.clone());
-                                }
-                            }
-                        }
-                        ui.add_space(SP_4);
-                        if Self::channel_outline_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::GridView,
-                            &crate::i18n::t("channels.explore_more"),
-                        ) {
-                            explore_more = true;
-                        }
-                        ui.add_space(SP_2);
-                        if Self::channel_outline_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::Plus,
-                            &crate::i18n::t("channels.create_action"),
-                        ) {
-                            create_new = true;
-                        }
+                        (clicked, row_pick) = self.channels_row_list(ui, &rows);
+                        (follow_jid, explore_more, create_new) =
+                            self.channels_discovery_block(ui, t);
                     },
                 );
-                if let Some(jid) = follow_jid {
-                    self.send_backend(BackendCommand::FollowChannel { jid });
-                }
-                if explore_more {
-                    self.open_channel_find_page();
-                }
-                if create_new {
-                    self.panels.channel_create_open = true;
-                }
-                if let Some(id) = clicked {
-                    self.select_chat_now(id);
-                }
-                match row_pick {
-                    Some((id, ChannelPick::Open)) => self.select_chat_now(id),
-                    Some((id, ChannelPick::Info)) => self.open_channel_info(id),
-                    Some((id, ChannelPick::Mute(muted))) => {
-                        if let Some(jid) = self.live_jid(id) {
-                            self.send_backend(BackendCommand::SetChannelMuted { jid, muted });
-                        }
-                    }
-                    Some((id, ChannelPick::Unfollow)) => {
-                        let name = self
-                            .chatlist
-                            .chats
-                            .iter()
-                            .find(|c| c.id == id)
-                            .map(|c| c.title.clone())
-                            .unwrap_or_default();
-                        self.shell.ui_confirm =
-                            Some(UiConfirm::UnfollowChannel { chat_id: id, name });
-                    }
-                    None => {}
-                }
+                self.apply_channel_discovery_outcome(follow_jid, explore_more, create_new);
+                self.apply_channel_row_pick(clicked, row_pick);
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
+    }
+
+    /// The subscribed-list ask both surfaces share: the
+    /// first show in live mode asks for the list once; the
+    /// answer fills the metadata the rows and the
+    /// conversation read.
+    pub(crate) fn channels_request_list(&mut self) {
+        if self.session.live_mode {
+            let ask = self.session.live.as_ref().is_some_and(|s| !s.channels_list_requested);
+            if ask && self.send_backend_outcome(BackendCommand::FetchChannels) {
+                if let Some(session) = &mut self.session.live {
+                    session.channels_list_requested = true;
+                }
+            }
+        }
+    }
+
+    /// The portrait Updates surface's Channels section: the
+    /// panel's rows and discovery block rendered inline in
+    /// the combined surface's scroll (see
+    /// `draw_updates_portrait`), without the panel's own
+    /// scaffolding or scroll area.
+    pub(crate) fn channels_section(&mut self, ui: &mut egui::Ui) {
+        let t = self.tokens();
+        let rows: Vec<Chat> = self
+            .chatlist
+            .chats
+            .iter()
+            .filter(|c| c.kind == ChatKind::Channel && !c.archived)
+            .cloned()
+            .collect();
+        let (clicked, row_pick) = self.channels_row_list(ui, &rows);
+        self.apply_channel_row_pick(clicked, row_pick);
+        let (follow_jid, explore_more, create_new) = self.channels_discovery_block(ui, t);
+        self.apply_channel_discovery_outcome(follow_jid, explore_more, create_new);
+    }
+
+    /// The followed rows themselves: the shared chat row
+    /// with the channel context menu, returning the row
+    /// click and the menu pick for the caller to apply.
+    fn channels_row_list(
+        &mut self,
+        ui: &mut egui::Ui,
+        rows: &[Chat],
+    ) -> (Option<u64>, Option<(u64, ChannelPick)>) {
+        let t = self.tokens();
+        let live = self.session.live_mode;
+        let mut clicked: Option<u64> = None;
+        let mut row_pick: Option<(u64, ChannelPick)> = None;
+        for chat in rows {
+            let state = self.row_state_for(chat);
+            let photo = if live { self.channel_row_photo(ui.ctx(), chat.id) } else { None };
+            let resp = crate::chat_list::chat_row(
+                ui,
+                chat,
+                &chat.title,
+                chat.id == self.chatlist.selected_chat,
+                t,
+                state,
+                None,
+                photo,
+                false,
+                &[],
+                true,
+                None,
+            );
+            if resp.clicked() {
+                clicked = Some(chat.id);
+            }
+            let meta = self.channel_meta_for(chat.id);
+            resp.context_menu(|ui| {
+                ui.set_min_width(200.0);
+                if crate::widgets::menu_item_icon(
+                    ui,
+                    t,
+                    Some(crate::icons::Icon::Chat),
+                    &crate::i18n::t("channels.open"),
+                    None,
+                )
+                .clicked()
+                {
+                    row_pick = Some((chat.id, ChannelPick::Open));
+                    ui.close();
+                }
+                if crate::widgets::menu_item_icon(
+                    ui,
+                    t,
+                    Some(crate::icons::Icon::Info),
+                    &crate::i18n::t("channels.info"),
+                    None,
+                )
+                .clicked()
+                {
+                    row_pick = Some((chat.id, ChannelPick::Info));
+                    ui.close();
+                }
+                if live {
+                    let muted = meta.as_ref().is_some_and(|m| m.muted);
+                    let mute_label = if muted {
+                        crate::i18n::t("channels.unmute")
+                    } else {
+                        crate::i18n::t("channels.mute")
+                    };
+                    if crate::widgets::menu_item_icon(
+                        ui,
+                        t,
+                        Some(if muted {
+                            crate::icons::Icon::Bell
+                        } else {
+                            crate::icons::Icon::BellOff
+                        }),
+                        &mute_label,
+                        None,
+                    )
+                    .clicked()
+                    {
+                        row_pick = Some((chat.id, ChannelPick::Mute(!muted)));
+                        ui.close();
+                    }
+                    // The owner cannot
+                    // unfollow their own
+                    // channel; everyone
+                    // else confirms first
+                    // (section 24).
+                    let role = meta.as_ref().map(|m| m.role);
+                    if role != Some(backend::LiveChannelRole::Owner)
+                        && role.is_some()
+                        && crate::widgets::menu_item_danger(
+                            ui,
+                            t,
+                            crate::icons::Icon::Delete,
+                            &crate::i18n::t("channels.unfollow"),
+                        )
+                        .clicked()
+                    {
+                        row_pick = Some((chat.id, ChannelPick::Unfollow));
+                        ui.close();
+                    }
+                }
+            });
+        }
+        (clicked, row_pick)
+    }
+
+    /// Applies a followed row's click and context-menu pick:
+    /// the selection, the info dock, the mute toggle and
+    /// the unfollow confirmation, shared by the panel and
+    /// the portrait section.
+    fn apply_channel_row_pick(
+        &mut self,
+        clicked: Option<u64>,
+        row_pick: Option<(u64, ChannelPick)>,
+    ) {
+        if let Some(id) = clicked {
+            self.select_chat_now(id);
+        }
+        match row_pick {
+            Some((id, ChannelPick::Open)) => self.select_chat_now(id),
+            Some((id, ChannelPick::Info)) => self.open_channel_info(id),
+            Some((id, ChannelPick::Mute(muted))) => {
+                if let Some(jid) = self.live_jid(id) {
+                    self.send_backend(BackendCommand::SetChannelMuted { jid, muted });
+                }
+            }
+            Some((id, ChannelPick::Unfollow)) => {
+                let name = self
+                    .chatlist
+                    .chats
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map(|c| c.title.clone())
+                    .unwrap_or_default();
+                self.shell.ui_confirm = Some(UiConfirm::UnfollowChannel { chat_id: id, name });
+            }
+            None => {}
+        }
+    }
+
+    /// The discovery block under the rows: headline,
+    /// sub-line, the suggested rows for channels the
+    /// session knows but does not follow, and the Explore
+    /// more and Create channel outline buttons, the native
+    /// anatomy. Returns what the block asked for (a follow,
+    /// the find page, the create page) for the caller to
+    /// apply.
+    fn channels_discovery_block(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: Tokens,
+    ) -> (Option<String>, bool, bool) {
+        let suggestions = self.channel_suggestions();
+        let mut follow_jid: Option<String> = None;
+        let mut explore_more = false;
+        let mut create_new = false;
+        ui.add_space(SP_6);
+        ui.label(
+            RichText::new(crate::i18n::t("channels.discover_title"))
+                .font(crate::theme::semibold(19.0))
+                .color(rgb(t.text_primary)),
+        );
+        ui.add_space(SP_1);
+        ui.label(
+            RichText::new(crate::i18n::t("channels.discover_sub"))
+                .size(13.5)
+                .color(rgb(t.text_secondary)),
+        );
+        if !suggestions.is_empty() {
+            ui.add_space(SP_3);
+            for channel in &suggestions {
+                if self.draw_channel_suggestion_row(ui, t, channel) {
+                    follow_jid = Some(channel.jid.clone());
+                }
+            }
+        }
+        ui.add_space(SP_4);
+        if Self::channel_outline_button(
+            ui,
+            t,
+            crate::icons::Icon::GridView,
+            &crate::i18n::t("channels.explore_more"),
+        ) {
+            explore_more = true;
+        }
+        ui.add_space(SP_2);
+        if Self::channel_outline_button(
+            ui,
+            t,
+            crate::icons::Icon::Plus,
+            &crate::i18n::t("channels.create_action"),
+        ) {
+            create_new = true;
+        }
+        (follow_jid, explore_more, create_new)
+    }
+
+    /// Applies the discovery block's outcomes: the follow
+    /// command, the find page, the create page.
+    fn apply_channel_discovery_outcome(
+        &mut self,
+        follow_jid: Option<String>,
+        explore_more: bool,
+        create_new: bool,
+    ) {
+        if let Some(jid) = follow_jid {
+            self.send_backend(BackendCommand::FollowChannel { jid });
+        }
+        if explore_more {
+            self.open_channel_find_page();
+        }
+        if create_new {
+            self.panels.channel_create_open = true;
+        }
     }
 
     /// The channels the session knows but the account does
@@ -782,7 +860,7 @@ impl App {
     /// The photo disc is the page's structure only: the
     /// create command carries no photo, so there is nothing
     /// to pick into yet.
-    fn draw_channel_create_page(&mut self, root: &mut egui::Ui) {
+    pub(crate) fn draw_channel_create_page(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let nav_inset = self.nav_scroll_inset();
         let mut back = false;

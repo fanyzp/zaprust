@@ -1412,6 +1412,7 @@ mod channel_tests {
             passkey: None,
             passkey_ceremony: Default::default(),
             account: "Test account".to_owned(),
+            meta_ai_jid: None,
             connected_at: None,
             syncing: false,
             sync_last_activity: None,

@@ -18,6 +18,7 @@ use crate::{Backend, BackendCommand, BackendConfig, EventSink};
 
 use session::run_async;
 
+mod bots;
 mod business;
 mod calls;
 mod channels;

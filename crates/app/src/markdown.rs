@@ -11,12 +11,12 @@ use std::sync::Arc;
 use eframe::egui::{self, Color32, FontFamily, FontId, Galley, Stroke, TextFormat};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-struct Style {
-    bold: bool,
-    italic: bool,
-    strike: bool,
-    mono: bool,
-    mention: bool,
+pub(crate) struct Style {
+    pub(crate) bold: bool,
+    pub(crate) italic: bool,
+    pub(crate) strike: bool,
+    pub(crate) mono: bool,
+    pub(crate) mention: bool,
 }
 
 #[cfg(test)]
@@ -31,7 +31,7 @@ fn parse(text: &str) -> Vec<(String, Style)> {
 /// multi-word display name highlights whole instead of only its
 /// first word; text the spans do not cover keeps the plain
 /// single-token and number-form rules.
-fn parse_mentions(text: &str, spans: &[String]) -> Vec<(String, Style)> {
+pub(crate) fn parse_mentions(text: &str, spans: &[String]) -> Vec<(String, Style)> {
     let chars: Vec<char> = text.chars().collect();
     // Longest first, as char vectors for direct comparison
     // against the text's own char vector.
@@ -232,7 +232,7 @@ fn job_cached(
 /// line, a list item starts its line), so the job builder
 /// classifies each line before the inline parser sees it.
 #[derive(Debug, PartialEq, Eq)]
-enum BlockLine<'a> {
+pub(crate) enum BlockLine<'a> {
     /// A normal line: inline formatting applies.
     Text(&'a str),
     /// One line inside a fenced code block: mono, no inline
@@ -247,7 +247,7 @@ enum BlockLine<'a> {
 /// A fence delimiter line (three backticks at the line's start,
 /// an optional language tag after them) toggles the state and
 /// renders nothing itself.
-fn block_line<'a>(line: &'a str, in_fence: &mut bool) -> Option<BlockLine<'a>> {
+pub(crate) fn block_line<'a>(line: &'a str, in_fence: &mut bool) -> Option<BlockLine<'a>> {
     let trimmed = line.trim_start();
     if trimmed.starts_with("```") {
         *in_fence = !*in_fence;
@@ -351,7 +351,6 @@ fn job_mentions(
                     code_bg,
                     mention_color,
                     leading,
-                    &plain,
                     mention_spans,
                 );
             }
@@ -364,7 +363,6 @@ fn job_mentions(
                     code_bg,
                     mention_color,
                     leading,
-                    &plain,
                     mention_spans,
                 );
             }
@@ -391,51 +389,70 @@ fn append_inline(
     code_bg: Color32,
     mention_color: Color32,
     leading: Option<f32>,
-    plain: &FontId,
     mention_spans: &[String],
 ) {
     for (segment, style) in parse_mentions(text, mention_spans) {
-        let format = if style.mention {
-            TextFormat {
-                font_id: FontId::new(size, FontFamily::Name("bold".into())),
-                color: mention_color,
-                line_height: leading,
-                ..Default::default()
-            }
-        } else if style.mono {
-            TextFormat {
-                font_id: FontId::monospace(size - 1.0),
-                color,
-                background: code_bg,
-                line_height: leading,
-                ..Default::default()
-            }
-        } else if style.bold {
-            TextFormat {
-                font_id: FontId::new(size, FontFamily::Name("bold".into())),
-                color,
-                line_height: leading,
-                ..Default::default()
-            }
-        } else if style.italic {
-            TextFormat {
-                font_id: FontId::new(size, FontFamily::Name("oblique".into())),
-                color,
-                line_height: leading,
-                ..Default::default()
-            }
-        } else if style.strike {
-            TextFormat {
-                font_id: plain.clone(),
-                color,
-                strikethrough: Stroke::new(1.0_f32, color),
-                line_height: leading,
-                ..Default::default()
-            }
-        } else {
-            TextFormat { font_id: plain.clone(), color, line_height: leading, ..Default::default() }
-        };
-        job.append(&segment, 0.0, format);
+        job.append(&segment, 0.0, style_format(style, size, color, code_bg, mention_color, leading));
+    }
+}
+
+/// The text format one parsed style paints with: the single
+/// mapping the inline parser's segments render through, shared
+/// with the math body layout (see `crate::latex`), which flows
+/// the same segments around typeset formulas.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn style_format(
+    style: Style,
+    size: f32,
+    color: Color32,
+    code_bg: Color32,
+    mention_color: Color32,
+    leading: Option<f32>,
+) -> TextFormat {
+    if style.mention {
+        TextFormat {
+            font_id: FontId::new(size, FontFamily::Name("bold".into())),
+            color: mention_color,
+            line_height: leading,
+            ..Default::default()
+        }
+    } else if style.mono {
+        TextFormat {
+            font_id: FontId::monospace(size - 1.0),
+            color,
+            background: code_bg,
+            line_height: leading,
+            ..Default::default()
+        }
+    } else if style.bold {
+        TextFormat {
+            font_id: FontId::new(size, FontFamily::Name("bold".into())),
+            color,
+            line_height: leading,
+            ..Default::default()
+        }
+    } else if style.italic {
+        TextFormat {
+            font_id: FontId::new(size, FontFamily::Name("oblique".into())),
+            color,
+            line_height: leading,
+            ..Default::default()
+        }
+    } else if style.strike {
+        TextFormat {
+            font_id: FontId::proportional(size),
+            color,
+            strikethrough: Stroke::new(1.0_f32, color),
+            line_height: leading,
+            ..Default::default()
+        }
+    } else {
+        TextFormat {
+            font_id: FontId::proportional(size),
+            color,
+            line_height: leading,
+            ..Default::default()
+        }
     }
 }
 

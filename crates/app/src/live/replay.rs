@@ -95,6 +95,7 @@ fn replay_app(
         passkey: None,
         passkey_ceremony: Default::default(),
         account: "Replay account".to_owned(),
+        meta_ai_jid: None,
         connected_at: None,
         syncing: false,
         sync_last_activity: None,

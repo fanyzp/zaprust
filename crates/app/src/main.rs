@@ -67,6 +67,7 @@ mod extras;
 mod i18n;
 mod icons;
 mod labels;
+mod latex;
 mod live;
 mod lock_ui;
 mod markdown;

@@ -79,6 +79,14 @@ pub enum BackendEvent {
         /// The confirmed restriction.
         restriction: AccountRestriction,
     },
+    /// The Meta AI bot this account is offered, read from the server's bot directory once per connect. `Some` carries the bot's chat JID (a `@bot` address); `None` means the
+    /// directory was read and offers this account no Meta AI bot: availability is server-gated per account and region, so the app hides its Meta AI entry on `None` instead of
+    /// presenting a chat that could never answer. A directory read that fails is not reported at all (the backend stays silent, like its other connect-time fetches), so this
+    /// event only ever states what the server actually said. The persona a send to the bot must carry stays inside the backend; the app needs only the address.
+    MetaAiOffered {
+        /// Chat JID of the offered Meta AI bot, or `None` when the server offers none.
+        chat_jid: Option<String>,
+    },
     /// A chat appeared or changed.
     ChatUpsert(LiveChat),
     /// A community was created by this client (the answer to [`BackendCommand::CreateCommunity`]). The community's announcement group shares the community JID, so the JID doubles as the announcement chat's address.

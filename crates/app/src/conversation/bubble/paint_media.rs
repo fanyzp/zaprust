@@ -53,33 +53,59 @@ pub(super) fn paint_media(
                 paint_embed(ui, painter, e, media, x, y, inner_w, t, mine);
                 y += e.card_h + 6.0;
             }
-            let g = crate::markdown::galley_leading_for_mentions(
-                ui,
-                msg.id,
-                body_text,
-                crate::theme::TEXT_BODY,
-                text_color,
-                rgb(t.bg_panel_alt),
-                mention_color,
-                inner_w,
-                Some(crate::theme::TEXT_BODY * BODY_LEADING),
-                &layout.mention_spans,
-            );
-            // Cross-message selection: the
-            // highlight paints under the text, and the
-            // galley registers for the stream's hit tests.
-            let highlights = crate::conversation::selection::highlights_for(ui, msg.id);
-            if !highlights.is_empty() {
-                crate::conversation::selection::paint_highlight(
-                    painter,
-                    &g,
-                    Pos2::new(x, y),
-                    &highlights,
-                    rgb(t.accent).gamma_multiply(0.35),
+            // A Meta AI body carrying formulas paints its
+            // math layout instead of the galley: words and
+            // typeset formula images on shared baselines. It
+            // registers no selection (the flow is not one
+            // galley; see crate::latex), and the raw body
+            // stays copyable through the context menu.
+            let math_layout = if frame.meta_ai && crate::latex::has_math(body_text) {
+                crate::latex::body_layout(
+                    ui,
+                    msg.id,
+                    body_text,
+                    crate::theme::TEXT_BODY,
+                    text_color,
+                    rgb(t.bg_panel_alt),
+                    mention_color,
+                    inner_w,
+                    Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                    &layout.mention_spans,
+                )
+            } else {
+                None
+            };
+            if let Some(math) = &math_layout {
+                math.paint(painter, Pos2::new(x, y));
+            } else {
+                let g = crate::markdown::galley_leading_for_mentions(
+                    ui,
+                    msg.id,
+                    body_text,
+                    crate::theme::TEXT_BODY,
+                    text_color,
+                    rgb(t.bg_panel_alt),
+                    mention_color,
+                    inner_w,
+                    Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                    &layout.mention_spans,
                 );
+                // Cross-message selection: the
+                // highlight paints under the text, and the
+                // galley registers for the stream's hit tests.
+                let highlights = crate::conversation::selection::highlights_for(ui, msg.id);
+                if !highlights.is_empty() {
+                    crate::conversation::selection::paint_highlight(
+                        painter,
+                        &g,
+                        Pos2::new(x, y),
+                        &highlights,
+                        rgb(t.accent).gamma_multiply(0.35),
+                    );
+                }
+                crate::conversation::selection::register(ui, msg.id, &g, Pos2::new(x, y), body_text);
+                painter.galley(Pos2::new(x, y), g, text_color);
             }
-            crate::conversation::selection::register(ui, msg.id, &g, Pos2::new(x, y), body_text);
-            painter.galley(Pos2::new(x, y), g, text_color);
         }
         MessageKind::Image { caption: _, view_once: true }
             if media.view_once_unavailable && !media.view_once_opened =>

@@ -174,6 +174,49 @@ pub fn scripted_marathon_messages() -> Vec<LiveMessage> {
 }
 
 /// The scripted DM conversation the fake serves on link.
+/// The scripted Meta AI conversation (Meta AI fixture gate
+/// only): my prompt and the assistant's physics summary, whose
+/// formulas ride in the same `$...$` / `$$...$$` math segments
+/// the real bot's answers carry, so the app's math rendering
+/// runs against representative content.
+pub fn scripted_meta_ai_messages() -> Vec<LiveMessage> {
+    let prompt = LiveMessage::text(
+        "fake-meta-prompt-1",
+        FAKE_META_AI_JID,
+        None,
+        "Ringkasin fisika kelas 12 buat ujian besok, yang rumus-rumusnya aja",
+        1_796_007_900,
+        true,
+    );
+    let reply = LiveMessage::text(
+        "fake-meta-reply-1",
+        FAKE_META_AI_JID,
+        Some("Meta AI".to_owned()),
+        "*Ringkasan Fisika*\n\
+         \n\
+         *3. Fluida Statis*\n\
+         \u{2022} $P = P_0 + \\rho g h$, $P = F/A$\n\
+         \u{2022} Pascal: $F_1/A_1 = F_2/A_2$\n\
+         \u{2022} Archimedes: $F_A = \\rho g V_{celup}$, berat semu $= W - F_A$\n\
+         \n\
+         *4. Fluida Dinamis*\n\
+         \u{2022} Kontinuitas: $Av$ tetap, $Q = Av$\n\
+         \u{2022} Bernoulli: $P + \\frac{1}{2}\\rho v^2 + \\rho g h$ tetap\n\
+         \u{2022} Torricelli: $v = \\sqrt{2gh}$\n\
+         \n\
+         *5. Getaran / GHS*\n\
+         \u{2022} $x = A \\sin \\omega t$, $v = A\\omega \\cos \\omega t$, $a = -\\omega^2 x$\n\
+         \u{2022} Pegas: $T = 2\\pi\\sqrt{m/k}$, Bandul: $T = 2\\pi\\sqrt{L/g}$\n\
+         \n\
+         $$E = \\frac{1}{2} k A^2$$\n\
+         \n\
+         Mau aku bikinin juga versi hafalan 1 halaman / flashcard?",
+        1_796_007_960,
+        false,
+    );
+    vec![prompt, reply]
+}
+
 pub fn scripted_messages() -> Vec<LiveMessage> {
     // The poll sits after the three-photo album run: the archive
     // returns messages in timestamp order, so the scripted vector
@@ -1667,6 +1710,14 @@ pub(super) fn emit_linked_script(
     if let Some(restriction) = restriction {
         events.emit(BackendEvent::AccountRestricted { restriction });
     }
+    // The bot directory's answer (Meta AI fixture only): the
+    // offer lands right after the connect, the same point the
+    // real backend's connect-time directory fetch reports it.
+    if meta_ai_fixture_enabled() {
+        events.emit(BackendEvent::MetaAiOffered {
+            chat_jid: Some(FAKE_META_AI_JID.to_owned()),
+        });
+    }
     // The fake has no catch-up to run: its scripted roster IS the
     // synced state, so the sync completes immediately, the same
     // contract the real backend's sync events give the app.
@@ -1685,6 +1736,11 @@ pub(super) fn emit_linked_script(
     }
     if marathon_enabled() {
         for msg in scripted_marathon_messages() {
+            events.emit(BackendEvent::MessageUpsert(msg));
+        }
+    }
+    if meta_ai_fixture_enabled() {
+        for msg in scripted_meta_ai_messages() {
             events.emit(BackendEvent::MessageUpsert(msg));
         }
     }
@@ -1910,6 +1966,31 @@ pub(super) fn try_handle_messages(
                 actor: None,
             });
             defer_read_receipt(ctx.events.clone(), chat_jid.clone(), id, ts);
+            if chat_jid == FAKE_META_AI_JID {
+                // The assistant's streamed answer, the way the
+                // real backend files it: one message ID, one
+                // upsert per chunk, each chunk carrying the
+                // answer's whole text as it stands, the last
+                // chunk complete.
+                let reply_id = format!("fake-meta-stream-{}", ctx.sent_counter);
+                let chunks = [
+                    "Hukum Newton kedua: $F = ma$.",
+                    "Hukum Newton kedua: $F = ma$. Untuk pegas: $F = -k\\Delta L$, dan periodenya",
+                    "Hukum Newton kedua: $F = ma$. Untuk pegas: $F = -k\\Delta L$, dan periodenya \
+                     $T = 2\\pi\\sqrt{m/k}$.",
+                ];
+                for (i, text) in chunks.iter().enumerate() {
+                    let chunk = LiveMessage::text(
+                        reply_id.clone(),
+                        chat_jid.clone(),
+                        Some("Meta AI".to_owned()),
+                        *text,
+                        ts + 1 + i64::try_from(i).unwrap_or(0),
+                        false,
+                    );
+                    ctx.events.emit(BackendEvent::MessageUpsert(chunk));
+                }
+            }
             if chat_jid == FAKE_DM_JID {
                 // The scripted reply lives under the
                 // chat's current timer, like a real
@@ -1928,6 +2009,7 @@ pub(super) fn try_handle_messages(
                 }
                 ctx.events.emit(BackendEvent::MessageUpsert(reply));
             }
+
         }
         BackendCommand::SendInteractiveResponse {
             chat_jid,

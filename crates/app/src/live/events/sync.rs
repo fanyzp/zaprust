@@ -13,6 +13,19 @@ pub(super) fn try_apply(
     event: BackendEvent,
 ) -> Option<BackendEvent> {
     match event {
+        BackendEvent::MetaAiOffered { chat_jid } => {
+            // The connect-time bot directory answer: the session
+            // keeps the offered chat for the rail's Meta AI entry
+            // (and a "no bot" answer clears any earlier offer, so
+            // a reconnect against a changed directory never leaves
+            // a stale entry standing).
+            if let Some(session) = &mut app.session.live {
+                if let Some(jid) = &chat_jid {
+                    session.jids.insert(jid_id(jid), jid.clone());
+                }
+                session.meta_ai_jid = chat_jid;
+            }
+        }
         BackendEvent::QrCode { payload, valid_for } => {
             // QR rotation keeps running alongside a pair code flow on the same connection: a rotation
             // updates the QR payload but must not regress a session holding a pair code out of

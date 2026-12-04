@@ -13,6 +13,11 @@ pub(super) struct MeasureOut {
     pub(super) content_w: f32,
     pub(super) kind_h: f32,
     pub(super) media_caption: Option<(String, bool)>,
+    /// The last body row's width when the body was measured
+    /// by the math layout (which produces rows, not a galley):
+    /// the entry's inline-meta decision reads it in place of
+    /// the body galley's last row.
+    pub(super) body_last_line_w: Option<f32>,
 }
 
 pub(super) fn measure_kind(
@@ -41,6 +46,7 @@ pub(super) fn measure_kind(
     // settled once `inner_w` exists (see the fix-up after the
     // match). The bool is `is_video` (the tile's aspect source).
     let mut media_caption: Option<(String, bool)> = None;
+    let mut body_last_line_w: Option<f32> = None;
     match &msg.kind {
         MessageKind::Unavailable => {
             // The undecryptable placeholder: the standard
@@ -60,33 +66,63 @@ pub(super) fn measure_kind(
             kind_h = body_galley.size().y;
         }
         MessageKind::Text | MessageKind::System | MessageKind::Notice(_) => {
-            let est = crate::markdown::measure_for_mentions(
-                ui,
-                msg.id,
-                body_text,
-                crate::theme::TEXT_BODY,
-                text_color,
-                rgb(t.bg_panel_alt),
-                mention_color,
-                &layout.mention_spans,
-            );
-            body_galley = crate::markdown::galley_leading_for_mentions(
-                ui,
-                msg.id,
-                body_text,
-                crate::theme::TEXT_BODY,
-                text_color,
-                rgb(t.bg_panel_alt),
-                mention_color,
-                inner_max,
-                Some(crate::theme::TEXT_BODY * BODY_LEADING),
-                &layout.mention_spans,
-            );
-            content_w = content_w.max(body_galley.size().x.min(est.max(body_galley.size().x)));
-            if let Some(e) = &embed {
-                content_w = content_w.max(e.natural_w);
+            // A Meta AI body carrying formulas measures through
+            // the math layout (typeset images flowed with the
+            // text); the galley local stays an empty placeholder
+            // for the passes that only read it on the plain path.
+            let math_layout = if frame.meta_ai && crate::latex::has_math(body_text) {
+                crate::latex::body_layout(
+                    ui,
+                    msg.id,
+                    body_text,
+                    crate::theme::TEXT_BODY,
+                    text_color,
+                    rgb(t.bg_panel_alt),
+                    mention_color,
+                    inner_max,
+                    Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                    &layout.mention_spans,
+                )
+            } else {
+                None
+            };
+            if let Some(math) = &math_layout {
+                body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
+                content_w = content_w.max(math.size.x);
+                if let Some(e) = &embed {
+                    content_w = content_w.max(e.natural_w);
+                }
+                kind_h = math.size.y + embed.as_ref().map_or(0.0, |e| e.card_h + 6.0);
+                body_last_line_w = Some(math.last_line_w);
+            } else {
+                let est = crate::markdown::measure_for_mentions(
+                    ui,
+                    msg.id,
+                    body_text,
+                    crate::theme::TEXT_BODY,
+                    text_color,
+                    rgb(t.bg_panel_alt),
+                    mention_color,
+                    &layout.mention_spans,
+                );
+                body_galley = crate::markdown::galley_leading_for_mentions(
+                    ui,
+                    msg.id,
+                    body_text,
+                    crate::theme::TEXT_BODY,
+                    text_color,
+                    rgb(t.bg_panel_alt),
+                    mention_color,
+                    inner_max,
+                    Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                    &layout.mention_spans,
+                );
+                content_w = content_w.max(body_galley.size().x.min(est.max(body_galley.size().x)));
+                if let Some(e) = &embed {
+                    content_w = content_w.max(e.natural_w);
+                }
+                kind_h = body_galley.size().y + embed.as_ref().map_or(0.0, |e| e.card_h + 6.0);
             }
-            kind_h = body_galley.size().y + embed.as_ref().map_or(0.0, |e| e.card_h + 6.0);
         }
         MessageKind::Image { caption: _, view_once: true }
             if media.view_once_unavailable && !media.view_once_opened =>
@@ -477,5 +513,5 @@ pub(super) fn measure_kind(
             kind_h = body_galley.size().y;
         }
     }
-    MeasureOut { body_galley, content_w, kind_h, media_caption }
+    MeasureOut { body_galley, content_w, kind_h, media_caption, body_last_line_w }
 }

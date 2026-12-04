@@ -43,6 +43,7 @@ pub(super) fn live_app() -> (
         pair_code: None,
         pair_code_at: None,
         account: "Test account".to_owned(),
+        meta_ai_jid: None,
         connected_at: None,
         syncing: false,
         sync_last_activity: None,

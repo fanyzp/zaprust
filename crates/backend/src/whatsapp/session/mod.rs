@@ -6,6 +6,7 @@ mod dispatch;
 mod dispatch_calls;
 mod dispatch_media;
 mod dispatch_messages;
+mod dispatch_passkey;
 mod dispatch_status;
 
 use std::collections::VecDeque;

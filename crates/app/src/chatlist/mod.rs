@@ -37,6 +37,20 @@ use rows::{RowPick, ROW_MENU_MIN_W};
 
 impl App {
     pub(crate) fn draw_chat_list(&mut self, root: &mut egui::Ui) {
+        // The lists create page (the filter dropdown's
+        // new-list door) replaces the list while its draft
+        // is open, the channel create page's pattern.
+        if self.panels.business.lists_create.is_some() {
+            self.draw_lists_create_page(root);
+            return;
+        }
+        // The lists intro dialog overlays this panel (it
+        // can only be opened from here); its Areas sit on
+        // the foreground layer, above the list painted
+        // below.
+        if self.panels.business.lists_intro_open {
+            self.draw_lists_intro(root.ctx());
+        }
         // Channels, Groups and Archived are modes of this list,
         // not separate screens: the header swaps to the filtered
         // construction (back chevron plus the destination's own
@@ -339,18 +353,13 @@ impl App {
                                 .unwrap_or(None),
                         )
                     });
-                    // A chevron click from the previous frame
-                    // lands here as a one-step scroll of the
-                    // strip (see the chevron chip below).
-                    let chevron_pending = ui.ctx().data_mut(|d| {
-                        d.get_temp::<f32>(drag_id.with("chevron_step")).unwrap_or(0.0)
-                    });
-                    offset_x += chevron_pending;
-                    let mut chevron_step = false;
-                    let row_rect = egui::Rect::from_min_size(
-                        ui.cursor().min,
-                        egui::Vec2::new(ui.available_width(), 28.0),
-                    );
+                    // The strip's width: the row's full
+                    // width minus the labels button and its
+                    // gap; the button is a sibling of the
+                    // strip, so it never scrolls away.
+                    let strip_w = (ui.available_width() - 36.0).max(0.0);
+                    let row_rect =
+                        egui::Rect::from_min_size(ui.cursor().min, egui::Vec2::new(strip_w, 28.0));
                     let (primary_down, pointer_delta, pointer_pos) = ui.ctx().input(|i| {
                         (i.pointer.primary_down(), i.pointer.delta(), i.pointer.latest_pos())
                     });
@@ -377,108 +386,89 @@ impl App {
                         drag_origin = None;
                     }
                     let suppress_click = drag_moved;
-                    let output = egui::ScrollArea::horizontal()
-                        .id_salt("chat_filter_chips")
-                        .scroll_source(egui::scroll_area::ScrollSource {
-                            drag: egui::scroll_area::DragScroll::Never,
-                            ..Default::default()
-                        })
-                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                        .max_height(28.0)
-                        .scroll_offset(egui::Vec2::new(offset_x, 0.0))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                // The native chip set: All,
-                                // Unread, Favorites, Groups, then
-                                // the chevron overflow chip. There
-                                // is no Personal chip and no
-                                // Archived chip in the native row:
-                                // one-to-one chats are what All
-                                // shows once groups are filtered
-                                // out by the other chips, and
-                                // Archived is the pinned entry row
-                                // below this row, not a filter.
-                                for f in [
-                                    ChatFilter::All,
-                                    ChatFilter::Unread,
-                                    ChatFilter::Favorites,
-                                    ChatFilter::Groups,
-                                ] {
-                                    let selected = self.chatlist.filter == f;
-                                    // Only Unread and Groups carry
-                                    // counts, the way the native
-                                    // client shows them (Unread 6,
-                                    // Groups 2 in the references);
-                                    // All and Favorites are plain
-                                    // labels there, Favorites never
-                                    // counted. The counted filters
-                                    // exclude archived and locked
-                                    // chats like the lists they
-                                    // label do (that rule lives in
-                                    // `roster_counts`).
-                                    let count = match f {
-                                        ChatFilter::Unread => counts.unread,
-                                        ChatFilter::Groups => counts.groups,
-                                        _ => 0,
-                                    };
-                                    let name = crate::i18n::t(filter_label_key(f));
-                                    let label = if count > 0 {
-                                        format!(
-                                            "{name} {}",
-                                            core::filter::format_count(count as u64)
+                    let mut label_pick = filters::FilterLabelPick::None;
+                    let output = ui
+                        .horizontal(|ui| {
+                            let strip = ui.allocate_ui_with_layout(
+                                Vec2::new(strip_w, 28.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    egui::ScrollArea::horizontal()
+                                        .id_salt("chat_filter_chips")
+                                        .scroll_source(egui::scroll_area::ScrollSource {
+                                            drag: egui::scroll_area::DragScroll::Never,
+                                            ..Default::default()
+                                        })
+                                        .scroll_bar_visibility(
+                                            egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
                                         )
-                                    } else {
-                                        name
-                                    };
-                                    let resp = chip(ui, &label, selected, t);
-                                    if resp.clicked() && !suppress_click {
-                                        self.chatlist.filter = f;
-                                    }
-                                }
-                                // The chevron chip that closes
-                                // the native row: a round chip
-                                // holding only the chevron. Its
-                                // native content is not visible
-                                // in the references and no public
-                                // source describes it expanding
-                                // the strip or opening a menu, so
-                                // it carries no invented menu: a
-                                // click scrolls this strip
-                                // sideways by one step, the
-                                // mechanical affordance over the
-                                // real chips (the strip already
-                                // scrolls by drag and wheel, and
-                                // public guidance for the filter
-                                // row is to scroll it horizontally
-                                // to reach hidden chips). The
-                                // step is applied to the strip's
-                                // offset after this frame's area
-                                // output, below.
-                                let (rect, resp) =
-                                    ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                                let fill = rgb(t.bg_panel_alt);
-                                ui.painter().circle_filled(rect.center(), 14.0, fill);
-                                crate::icons::draw(
-                                    ui.painter(),
-                                    crate::icons::Icon::ChevronDown,
-                                    rect.center(),
-                                    crate::icons::SIZE_ROW,
-                                    rgb(t.text_secondary),
-                                    rgb(t.bg_panel_alt),
-                                );
-                                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-                                    && !suppress_click
-                                {
-                                    chevron_step = true;
-                                }
-                            });
-                        });
+                                        .max_height(28.0)
+                                        .scroll_offset(egui::Vec2::new(offset_x, 0.0))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                // The native chip set:
+                                                // All, Unread, Favorites,
+                                                // Groups (no Personal or
+                                                // Archived chip: Archived
+                                                // is the entry row below).
+                                                for f in [
+                                                    ChatFilter::All,
+                                                    ChatFilter::Unread,
+                                                    ChatFilter::Favorites,
+                                                    ChatFilter::Groups,
+                                                ] {
+                                                    let selected = self.chatlist.filter == f;
+                                                    // Unread, Favorites
+                                                    // and Groups carry
+                                                    // counts (Unread 12,
+                                                    // Favorites 1, Groups
+                                                    // 4 in the owner's WA
+                                                    // Web reference); All
+                                                    // is a plain label.
+                                                    // The counted filters
+                                                    // exclude archived
+                                                    // and locked chats
+                                                    // like the lists they
+                                                    // label do (that rule
+                                                    // lives in
+                                                    // `roster_counts`).
+                                                    let count = match f {
+                                                        ChatFilter::Unread => counts.unread,
+                                                        ChatFilter::Favorites => counts.favorites,
+                                                        ChatFilter::Groups => counts.groups,
+                                                        _ => 0,
+                                                    };
+                                                    let name = crate::i18n::t(filter_label_key(f));
+                                                    let label = if count > 0 {
+                                                        format!(
+                                                            "{name} {}",
+                                                            core::filter::format_count(
+                                                                count as u64
+                                                            )
+                                                        )
+                                                    } else {
+                                                        name
+                                                    };
+                                                    let resp = chip(ui, &label, selected, t);
+                                                    if resp.clicked() && !suppress_click {
+                                                        self.chatlist.filter = f;
+                                                    }
+                                                }
+                                            });
+                                        })
+                                },
+                            );
+                            ui.add_space(SP_2);
+                            // The labels button at the row's
+                            // fixed right end (filters module);
+                            // its pick is applied below.
+                            label_pick =
+                                filters::filter_labels_button(ui, t, &self.panels.business);
+                            strip.inner
+                        })
+                        .inner;
                     ui.ctx().data_mut(|d| {
                         d.insert_temp(drag_id, output.state.clamped_offset().x);
-                        d.insert_temp(
-                            drag_id.with("chevron_step"),
-                            if chevron_step { 160.0 } else { 0.0 },
-                        );
                         d.insert_temp(drag_id.with("origin"), drag_origin);
                         if !primary_down {
                             d.insert_temp(drag_id.with("moved"), false);
@@ -486,6 +476,21 @@ impl App {
                             d.insert_temp(drag_id.with("moved"), drag_moved);
                         }
                     });
+                    // The labels button's pick: a label
+                    // pick filters the list by that label
+                    // over the All base (the Labels panel's
+                    // row-click contract); the create door
+                    // opens the lists create flow.
+                    match label_pick {
+                        filters::FilterLabelPick::Filter(id) => {
+                            self.panels.business.label_filter = Some(id);
+                            self.chatlist.filter = ChatFilter::All;
+                        }
+                        filters::FilterLabelPick::Create => {
+                            self.open_lists_create();
+                        }
+                        filters::FilterLabelPick::None => {}
+                    }
                 }
                 // The active label filter, as a chip under
                 // the filter row: the label's name on a

@@ -1214,6 +1214,21 @@ pub(crate) struct TextSelection {
     pub(crate) focus: (u64, usize),
 }
 
+/// The lists create page's draft (the filter dropdown's
+/// new-list door, native WA Lists anatomy): a name and the
+/// chats picked for the Includes section, applied to the
+/// real label store on create.
+pub(crate) struct ListsCreateDraft {
+    /// List name as typed.
+    pub(crate) name: String,
+    /// Chat ids picked for the Includes section.
+    pub(crate) picked: Vec<u64>,
+    /// The people/group picker is open over the page.
+    pub(crate) picker_open: bool,
+    /// The picker's search text.
+    pub(crate) picker_search: String,
+}
+
 /// The label editor's draft (Labels panel and Settings):
 /// `id` is `None` for a label being created.
 pub(crate) struct LabelForm {
@@ -1448,6 +1463,13 @@ pub(crate) struct BusinessState {
     pub(crate) quick_replies: Vec<backend::LiveQuickReply>,
     /// The chat list's active label filter (a label id).
     pub(crate) label_filter: Option<String>,
+    /// The lists intro dialog (native WA Lists onboarding)
+    /// is open: shown by the filter dropdown's new-list
+    /// door while no lists exist yet.
+    pub(crate) lists_intro_open: bool,
+    /// The lists create draft while its page (or the
+    /// member picker over it) replaces the chat list.
+    pub(crate) lists_create: Option<ListsCreateDraft>,
     /// Label saves in flight: label id -> the definition
     /// before the save (rollback snapshot).
     pub(crate) pending_label_saves: std::collections::HashMap<String, Option<backend::LiveLabel>>,
@@ -1516,6 +1538,8 @@ impl BusinessState {
             message_labels: std::collections::HashMap::new(),
             quick_replies: Vec::new(),
             label_filter: None,
+            lists_intro_open: false,
+            lists_create: None,
             pending_label_saves: std::collections::HashMap::new(),
             pending_chat_labels: std::collections::HashMap::new(),
             pending_message_labels: std::collections::HashMap::new(),

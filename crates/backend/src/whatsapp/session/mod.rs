@@ -981,7 +981,8 @@ pub(super) async fn run_async(
     // then commit in dispatch order, so an earlier save for a
     // number cannot land after a later removal of it (or the
     // reverse) and silently undo the later action.
-    let save_tx = super::contact_ops::spawn_contact_queue(client.clone(), events.clone());
+    let save_tx =
+        super::contact_ops::spawn_contact_queue(client.clone(), events.clone(), identities.clone());
 
     // Dispatch contract: non-send commands run one at a time, in
     // arrival order, and chat sends run one at a time PER CHAT,

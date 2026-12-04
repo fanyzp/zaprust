@@ -34,7 +34,17 @@ pub(super) fn apply_contact_removed(app: &mut App, phone: String, request_id: u6
         app.conversation.pending_contact_remove = None;
         if let Some(session) = &mut app.session.live {
             let jid = format!("{phone}@s.whatsapp.net");
+            // The saved set is keyed by the person's
+            // canonical form, which the form map resolves
+            // the phone JID to: a contact the report keyed
+            // by its LID stands under that LID, so the
+            // canonical key goes too, not just the phone
+            // form the removal named.
+            let canonical = session.saved_contact_forms.get(&jid).cloned();
             session.saved_contacts.remove(&jid);
+            if let Some(canonical) = &canonical {
+                session.saved_contacts.remove(canonical);
+            }
             let alts: Vec<String> = session
                 .saved_contact_forms
                 .iter()

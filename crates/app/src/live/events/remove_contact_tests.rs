@@ -83,3 +83,46 @@ fn remove_contact_confirmation_dispatches_and_the_outcome_drops_the_entry() {
         "the session copy no longer carries the contact"
     );
 }
+
+/// The same removal when the saved report keyed the
+/// contact by its LID (the phone JID stands as the
+/// alternate form): the confirmed removal names the
+/// phone number, and the landed outcome drops the
+/// LID-keyed entry from the session copy, not only an
+/// entry under the phone form.
+#[test]
+fn remove_contact_drops_a_lid_keyed_saved_entry() {
+    const SAVED_LID: &str = "111111111111111@lid";
+    let (mut app, tx, ctx, cmd_rx) = live_app();
+    tx.send(dm_upsert_titled(SAVED_JID, "Saved Sarah")).unwrap();
+    tx.send(BackendEvent::SavedContacts {
+        contacts: vec![saved_contact(SAVED_LID, "Saved Sarah", &[SAVED_JID])],
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    let chat_id = app.chatlist.chats.iter().find(|c| c.title == "Saved Sarah").unwrap().id;
+    assert!(
+        crate::profile::remove_contact::is_saved_contact(&app, chat_id),
+        "control: the LID-keyed contact stands saved"
+    );
+    crate::profile::remove_contact::remove_contact_confirmed(&mut app, chat_id);
+    let sent: Vec<BackendCommand> = std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
+    assert!(
+        sent.iter().any(|c| matches!(
+            c,
+            BackendCommand::RemoveContact { phone, request_id: 1 } if phone == "6281111111111"
+        )),
+        "the removal names the phone number: {sent:?}"
+    );
+    tx.send(BackendEvent::ContactRemoved { phone: "6281111111111".to_owned(), request_id: 1 })
+        .unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(
+        app.session.live.as_ref().unwrap().saved_contacts.is_empty(),
+        "the LID-keyed entry leaves the session copy"
+    );
+    assert!(
+        !crate::profile::remove_contact::is_saved_contact(&app, chat_id),
+        "the contact no longer stands saved"
+    );
+}

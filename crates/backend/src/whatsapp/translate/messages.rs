@@ -102,6 +102,26 @@ pub(in super::super) fn translate_special(
         use whatsapp_rust::prelude::wa::message::protocol_message::Type;
         let target_id =
             protocol.key.as_option().and_then(|k| k.id.as_deref()).map(ToOwned::to_owned);
+        // A Meta AI reply is not an edit of a chat message: it
+        // is the bot's streamed answer, delivered as a sequence
+        // of MESSAGE_EDIT protocol payloads whose edited message
+        // carries an AI rich response (the first chunk creates
+        // the answer; later chunks replace its text as it
+        // grows). It files as an ordinary message upsert under
+        // the answer's own ID, so the bubble grows in place and
+        // never wears the edited marker a person's edit earns.
+        // A chunk carrying no text parts yet files nothing, but
+        // is still consumed here: the generic edit arm below
+        // would report it as an edit of the prompt with an
+        // empty body.
+        if chat_jid.ends_with("@bot") {
+            if let Some(edited) = bot_reply_payload(protocol) {
+                if let Some(text) = structured_text(edited) {
+                    emit_bot_reply(ctx, sink, book, &chat_jid, text);
+                }
+                return true;
+            }
+        }
         match protocol.r#type {
             Some(Type::EPHEMERAL_SETTING) => {
                 // A disappearing-messages change in a direct chat
@@ -183,6 +203,93 @@ pub(in super::super) fn translate_special(
         }
     }
     false
+}
+
+/// The edited payload of a bot-reply chunk: the message a
+/// MESSAGE_EDIT protocol payload carries, when what it
+/// carries is an AI rich response. Every other protocol
+/// payload yields `None`, so the caller falls through to the
+/// generic protocol arms.
+pub(super) fn bot_reply_payload(
+    protocol: &wa::message::ProtocolMessage,
+) -> Option<&wa::Message> {
+    if protocol.r#type != Some(wa::message::protocol_message::Type::MESSAGE_EDIT) {
+        return None;
+    }
+    let edited = protocol.edited_message.as_option()?;
+    edited
+        .get_base_message()
+        .rich_response_message
+        .as_option()
+        .is_some()
+        .then_some(edited)
+}
+
+/// The ID a streamed bot-reply chunk files under: the
+/// stream's edit target once the chunks name one, the chunk's
+/// own stanza ID before that, because the first chunk is the
+/// answer's creation, not an edit of anything.
+pub(super) fn bot_reply_id<'a>(edit_target_id: Option<&'a str>, chunk_id: &'a str) -> &'a str {
+    edit_target_id.unwrap_or(chunk_id)
+}
+
+/// Files one chunk of a streamed Meta AI reply as a message
+/// upsert. The chunk's flattened rich-response text is the
+/// answer's whole body as it stands, so every chunk upserts
+/// the same message under the same ID with the current text,
+/// and the final chunk leaves the complete answer in place.
+fn emit_bot_reply(
+    ctx: &MessageContext,
+    sink: &EventSink,
+    book: &IdentityBook,
+    chat_jid: &str,
+    text: String,
+) {
+    let source = &ctx.info.source;
+    let edit_target = ctx
+        .info
+        .bot_info
+        .as_ref()
+        .and_then(|info| info.edit_target_id.as_ref().map(ToString::to_string));
+    let chunk_id = ctx.info.id.to_string();
+    let reply_id = bot_reply_id(edit_target.as_deref(), &chunk_id).to_owned();
+    let push_name = ctx.info.push_name.trim();
+    let sender_jid = source.sender.to_string();
+    let sender_name = if source.is_from_me {
+        None
+    } else {
+        Some(book.sender_label(&sender_jid, push_name))
+    };
+    let timestamp = ctx.info.timestamp.timestamp();
+    let chat = LiveChat {
+        jid: chat_jid.to_owned(),
+        title: book.dm_title(chat_jid, sender_name.as_deref()),
+        kind: kind_of(chat_jid),
+        preview: core::model::flatten_preview(&text),
+        preview_sender: None,
+        timestamp,
+        unread: 0,
+        unread_reported: false,
+        archived: false,
+        locked: false,
+        pinned: false,
+        ephemeral_secs: 0,
+        muted: false,
+        mute_until: 0,
+        parent_jid: None,
+        is_parent: false,
+        from_history: false,
+    };
+    sink.emit(BackendEvent::ChatUpsert(chat));
+    let msg = LiveMessage::text(
+        reply_id,
+        chat_jid.to_owned(),
+        sender_name,
+        text,
+        timestamp,
+        source.is_from_me,
+    );
+    sink.emit(BackendEvent::MessageUpsert(msg));
 }
 
 pub(super) fn translate_history_conversation(

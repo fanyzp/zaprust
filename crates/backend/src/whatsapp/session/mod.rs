@@ -326,6 +326,12 @@ pub(super) async fn run_async(
     // never adopts a profile older than the one it just saved.
     let own_profile_fetch: LatestTask = std::sync::Arc::new(std::sync::Mutex::new(None));
     let own_profile_fetch_conn = own_profile_fetch.clone();
+    // The bot offers this account's server directory names
+    // (see super::bots): filled by the connect-time directory
+    // fetch in `on_connected`, read by the chat send drains to
+    // stamp the persona onto sends to the offered bot.
+    let bot_personas = super::bots::new_bot_personas();
+    let bot_personas_conn = bot_personas.clone();
     // The account restriction checks (see super::restriction):
     // one per connect, plus a rate-limited recheck when a send is nacked with the restriction code.
     let restriction_checks = super::restriction::RestrictionChecks::new();
@@ -418,6 +424,7 @@ pub(super) async fn run_async(
             let blocklist_slot = blocklist_fetch_conn.clone();
             let profile_slot = own_profile_fetch_conn.clone();
             let restriction_checks = restriction_checks_conn.clone();
+            let bot_personas = bot_personas_conn.clone();
             async move {
                 sink.emit(BackendEvent::Connected { account: "WhatsApp account".to_owned() });
                 restriction_checks.connect_check(client.clone(), sink.clone());
@@ -452,6 +459,8 @@ pub(super) async fn run_async(
                 // blocklist spawn, which moves the originals.
                 let sink_channels = sink.clone();
                 let client_channels = client.clone();
+                let sink_bots = sink.clone();
+                let client_bots = client.clone();
                 // The blocklist fetch rides the same pattern: the app seeds
                 // its blocked set from the server's list, so blocks made on
                 // the phone (or before a restart) show correctly. A failed
@@ -460,6 +469,26 @@ pub(super) async fn run_async(
                     if let Ok(entries) = client.blocking().get_blocklist().await {
                         let jids = entries.iter().map(|e| e.jid.to_string()).collect::<Vec<_>>();
                         sink.emit(BackendEvent::Blocklist(jids));
+                    }
+                });
+                // The bot directory fetch rides the same pattern:
+                // one directory read per connect, recording the
+                // Meta AI offer (chat JID and persona) for the
+                // send path and reporting it to the app. A failed
+                // read stays silent, like the other fetches; a
+                // read that succeeds reports what the server
+                // offers, including nothing.
+                tokio::spawn(async move {
+                    if let Ok(list) = client_bots.bots().list().await {
+                        let offer = super::bots::meta_ai_offer(&list);
+                        let chat_jid = offer.map(|(jid, persona)| {
+                            bot_personas
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .insert(jid.clone(), persona);
+                            jid
+                        });
+                        sink_bots.emit(BackendEvent::MetaAiOffered { chat_jid });
                     }
                 });
                 // The channel sweep rides the same pattern: one
@@ -1060,6 +1089,7 @@ pub(super) async fn run_async(
                 let events = events.clone();
                 let queues = send_queues.clone();
                 let previews = link_previews_enabled.clone();
+                let personas = bot_personas.clone();
                 tokio::spawn(async move {
                     loop {
                         // Session liveness is checked before
@@ -1115,6 +1145,7 @@ pub(super) async fn run_async(
                             &client,
                             &events,
                             previews.load(std::sync::atomic::Ordering::Relaxed),
+                            personas.clone(),
                             next,
                         )
                         .await;

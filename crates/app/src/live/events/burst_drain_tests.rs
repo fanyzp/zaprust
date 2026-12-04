@@ -1,7 +1,8 @@
 use super::*;
 use crate::state::{App, Args};
 use std::path::PathBuf;
-mod username_tests;const CHAT_JID: &str = "6281234567890@s.whatsapp.net";
+mod username_tests;
+const CHAT_JID: &str = "6281234567890@s.whatsapp.net";
 const BASE_TS: i64 = 1_700_000_000;
 
 /// An app in live mode whose backend channel the test feeds by hand, with an in-memory archive attached so the batch

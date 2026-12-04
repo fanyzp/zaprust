@@ -127,7 +127,12 @@ pub(super) fn try_handle_contacts(
             super::directory::answer_fetch_contact_info_ctx(ctx, chat_jid);
         }
         BackendCommand::LookupUsername { username, username_key } => {
-            super::directory::answer_lookup_username(&ctx.events, &ctx.chat_state, username, username_key);
+            super::directory::answer_lookup_username(
+                &ctx.events,
+                &ctx.chat_state,
+                username,
+                username_key,
+            );
         }
         _ => return Err(cmd),
     }

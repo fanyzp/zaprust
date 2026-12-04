@@ -49,8 +49,8 @@ pub(crate) mod audio;
 #[cfg(feature = "calls")]
 pub(crate) mod callvideo;
 
-pub mod contract;
 mod contact_identity;
+pub mod contract;
 mod data_dir;
 mod downloads;
 pub mod fake;

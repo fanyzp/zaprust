@@ -179,8 +179,11 @@ fn username_lookup_resolving_to_a_locked_chat_does_not_open_it() {
         "@sender.handle".to_owned(),
         false,
     );
-    tx.send(BackendEvent::ContactResolved { chat: resolved_dm(CHAT_JID, "Sender", true), alt_jid: None })
-        .unwrap();
+    tx.send(BackendEvent::ContactResolved {
+        chat: resolved_dm(CHAT_JID, "Sender", true),
+        alt_jid: None,
+    })
+    .unwrap();
     drain_all(&mut app, &ctx);
     assert_ne!(
         app.chatlist.selected_chat,

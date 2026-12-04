@@ -1255,11 +1255,11 @@ impl crate::state::App {
             self.persist_settings();
         }
         teardown::clear_status_mirror(self);
-        session_mirrors::clear_contact_and_privacy_mirrors(&mut self.session);        // The account's own business profile goes with
-        // the account, like my_profile above: its ensure
-        // gates on the value being present, so a survivor
-        // would stand as the next account's own profile
-        // and suppress its fetch for good.
+        session_mirrors::clear_contact_and_privacy_mirrors(&mut self.session); // The account's own business profile goes with
+                                                                               // the account, like my_profile above: its ensure
+                                                                               // gates on the value being present, so a survivor
+                                                                               // would stand as the next account's own profile
+                                                                               // and suppress its fetch for good.
         self.panels.business.own_profile = None;
         self.panels.business.own_profile_failed = None;
         self.session.app_locked_now = false;

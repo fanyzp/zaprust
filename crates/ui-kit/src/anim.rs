@@ -64,6 +64,13 @@ fn ease_wa(t: f32) -> f32 {
     crate::motion::ease_wa_signature(f64::from(t)) as f32
 }
 
+/// WDS's press easing shaped for egui's easing slot (see
+/// `motion::ease_wa_press`): the curve WDS runs a pressed
+/// control's transform on.
+fn ease_wa_press(t: f32) -> f32 {
+    crate::motion::ease_wa_press(f64::from(t)) as f32
+}
+
 /// The pop bump curve: 0 at both ends, 1 at the midpoint, so a
 /// scale of `1.0 + 0.3 * bump(p)` swells and settles smoothly.
 fn bump(p: f32) -> f32 {
@@ -141,8 +148,7 @@ pub fn press_scale_factor(
     if scaled <= 0.0 {
         return if pressed { 1.0 } else { 0.0 };
     }
-    ui.ctx()
-        .animate_bool_with_time_and_easing(id, pressed, scaled, crate::motion::ease_wa_press_fn())
+    ui.ctx().animate_bool_with_time_and_easing(id, pressed, scaled, ease_wa_press)
 }
 
 /// Eased factor for a switch thumb's slide between its on and

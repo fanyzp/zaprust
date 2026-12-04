@@ -337,6 +337,40 @@ impl Anim {
         }
     }
 
+    /// Eased progress at `now` on a caller-chosen easing curve
+    /// (the WA signature curve for panel-family runs), instead of
+    /// the default ease-out cubic [`Self::progress`] applies.
+    #[must_use]
+    pub fn progress_with(&self, now: f64, ease: fn(f64) -> f64) -> f32 {
+        if self.duration <= 0.0 {
+            return 1.0;
+        }
+        let raw = (now - self.start) / self.duration;
+        ease(raw) as f32
+    }
+
+    /// [`Self::drive`] on a caller-chosen easing curve: same
+    /// repaint discipline, same terminal slot clearing.
+    pub fn drive_with(
+        slot: &mut Option<Anim>,
+        ctx: &egui::Context,
+        now: f64,
+        ease: fn(f64) -> f64,
+    ) -> f32 {
+        let Some(anim) = *slot else {
+            return 1.0;
+        };
+        let p = anim.progress_with(now, ease);
+        if anim.needs_repaint(now) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(
+                anim.remaining_ms(now).min(50),
+            ));
+        } else {
+            *slot = None;
+        }
+        p
+    }
+
     /// Drives one animation slot for this frame: returns the eased
     /// progress to render with, schedules the next repaint while
     /// running, and clears the slot when finished so an idle app
@@ -356,47 +390,6 @@ impl Anim {
         p
     }
 
-    /// [`Anim::progress`] on a caller-chosen easing curve, for
-    /// the runs whose native counterpart eases on a curve other
-    /// than this module's default ease-out (the panel drill and
-    /// the screen fades ride WA's signature curve). The
-    /// endpoints stay exact.
-    #[must_use]
-    pub fn progress_with(&self, now: f64, ease: fn(f32) -> f32) -> f32 {
-        if self.span <= 0.0 {
-            return 1.0;
-        }
-        let raw = ((now - self.t0) / self.span).clamp(0.0, 1.0) as f32;
-        if raw >= 1.0 {
-            1.0
-        } else {
-            ease(raw)
-        }
-    }
-
-    /// [`Anim::drive`] with a caller-chosen easing curve: the
-    /// same repaint discipline (repaints only while the run is
-    /// live, the slot cleared at rest), the progress read
-    /// through [`Anim::progress_with`].
-    pub fn drive_with(
-        slot: &mut Option<Anim>,
-        ctx: &egui::Context,
-        now: f64,
-        ease: fn(f32) -> f32,
-    ) -> f32 {
-        let Some(anim) = *slot else {
-            return 1.0;
-        };
-        let p = anim.progress_with(now, ease);
-        if anim.needs_repaint(now) {
-            ctx.request_repaint_after(std::time::Duration::from_millis(
-                anim.remaining_ms(now).min(50),
-            ));
-        } else {
-            *slot = None;
-        }
-        p
-    }
 }
 
 #[cfg(test)]

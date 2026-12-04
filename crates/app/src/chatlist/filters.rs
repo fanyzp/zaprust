@@ -1,6 +1,9 @@
 use crate::state::App;
+use crate::theme::rgb;
 use core::filter::{filter_chats, ChatFilter};
 use core::model::{Chat, ChatKind};
+use core::theme::Tokens;
+use eframe::egui;
 
 /// The chat row's preview line: in a group the sender's name
 /// prefixes the preview ("Sender: text"); everywhere else the
@@ -90,6 +93,119 @@ pub(crate) fn roster_counts(chats: &[Chat]) -> RosterCounts {
         }
     }
     counts
+}
+
+/// What the filter row's labels button produced this
+/// frame: nothing, a label to filter the list by, or the
+/// door into the label editor to create a new one. The
+/// pick is returned, not applied, so the caller owns the
+/// state writes (the chat list's draw, like the Labels
+/// panel's row clicks below its own draw).
+pub(super) enum FilterLabelPick {
+    None,
+    Filter(String),
+    Create,
+}
+
+/// The per-label tagged-chat counts the labels dropdown
+/// paints beside each name: one pass over the
+/// chat-to-label map, the same source the Labels panel
+/// counts from, so the two surfaces can never disagree.
+fn label_chat_counts(
+    chat_labels: &std::collections::HashMap<String, std::collections::HashSet<String>>,
+) -> std::collections::HashMap<String, usize> {
+    let mut map: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for set in chat_labels.values() {
+        for id in set {
+            *map.entry(id.clone()).or_default() += 1;
+        }
+    }
+    map
+}
+
+/// The popup menu hairline: a painted 1 px line inset to
+/// the panel inset at soft alpha, the members panel's
+/// split form (design standard, hairline discipline).
+fn menu_hairline(ui: &mut egui::Ui, t: Tokens) {
+    ui.add_space(crate::theme::SP_1);
+    let (line, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    let inset = crate::theme::LIST_PANEL_INSET_X as f32;
+    let c = rgb(t.border);
+    ui.painter().hline(
+        (line.left() + inset)..=(line.right() - inset),
+        line.center().y,
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100)),
+    );
+    ui.add_space(crate::theme::SP_1);
+}
+
+/// The filter row's chevron button and the labels
+/// dropdown it opens: one row per label (the name, its
+/// tagged-chat count in the hint slot), a hairline, and
+/// the new-label door wired to the real editor. The
+/// button is the row's fixed right end, outside the chip
+/// strip, so it is always on screen and pressable. The
+/// construction it replaces kept the button inside the
+/// scrolling strip, where it scrolled away with the
+/// chips, and its click only stepped the strip sideways:
+/// invisible whenever the chips already fit, which read
+/// as a dead button (the owner's report). The native
+/// button opens this dropdown instead.
+pub(super) fn filter_labels_button(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    business: &crate::state::BusinessState,
+) -> FilterLabelPick {
+    let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(28.0), egui::Sense::click());
+    ui.painter().circle_filled(rect.center(), 14.0, rgb(t.bg_panel_alt));
+    crate::icons::draw(
+        ui.painter(),
+        crate::icons::Icon::ChevronDown,
+        rect.center(),
+        crate::icons::SIZE_ROW,
+        rgb(t.text_secondary),
+        rgb(t.bg_panel_alt),
+    );
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let mut labels: Vec<&backend::LiveLabel> = business.labels.iter().collect();
+    labels.sort_by(|a, b| a.name.cmp(&b.name));
+    let counts = label_chat_counts(&business.chat_labels);
+    let mut pick = FilterLabelPick::None;
+    egui::Popup::menu(&resp)
+        .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
+        .width(220.0)
+        .show(|ui| {
+            for label in &labels {
+                let count = counts.get(&label.id).copied().unwrap_or(0);
+                let hint = core::filter::format_count(count as u64);
+                if crate::widgets::menu_item_icon(ui, t, None, &label.name, Some(&hint)).clicked() {
+                    pick = FilterLabelPick::Filter(label.id.clone());
+                    ui.close();
+                }
+            }
+            if !labels.is_empty() {
+                menu_hairline(ui, t);
+            }
+            if crate::widgets::menu_item_icon(
+                ui,
+                t,
+                Some(crate::icons::Icon::Plus),
+                &crate::i18n::t("labels.new"),
+                None,
+            )
+            .clicked()
+            {
+                pick = FilterLabelPick::Create;
+                ui.close();
+            }
+        });
+    crate::anim::stock_popup_enter(
+        ui.ctx(),
+        egui::Popup::default_response_id(&resp),
+        resp.rect.center(),
+    );
+    pick
 }
 
 /// The FNV-1a fold of the set of chat JIDs carrying
@@ -281,5 +397,200 @@ impl App {
             ]);
         }
         fp
+    }
+}
+
+#[cfg(test)]
+mod filter_row_tests {
+    use super::{label_chat_counts, ChatFilter};
+    use crate::state::{App, Screen};
+    use eframe::egui;
+
+    /// The demo dataset in the state a `--demo` launch
+    /// builds (the starred panel tests' construction), with
+    /// two labels synced in and tagged chats counted for
+    /// both: "ITK" on one chat, "developer suko" on three.
+    fn demo_app(ctx: &egui::Context) -> App {
+        crate::theme::install_fonts(ctx);
+        let mut app = App::new(crate::state::Args::parse(), ctx);
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.shell.notice = None;
+        let mut chats = core::model::demo_chats();
+        for chat in &mut chats {
+            chat.messages = core::model::demo_messages_for(chat.id);
+            chat.sync_preview_from_last();
+        }
+        app.chatlist.chats = chats;
+        app.panels.business.labels = vec![
+            backend::LiveLabel {
+                id: "l1".into(),
+                name: "ITK".into(),
+                color: 3,
+                predefined_id: None,
+            },
+            backend::LiveLabel {
+                id: "l2".into(),
+                name: "developer suko".into(),
+                color: 5,
+                predefined_id: None,
+            },
+        ];
+        let tag = |app: &mut App, jid: &str, label: &str| {
+            app.panels
+                .business
+                .chat_labels
+                .entry(jid.to_owned())
+                .or_default()
+                .insert(label.to_owned());
+        };
+        tag(&mut app, "62001@s.whatsapp.net", "l1");
+        tag(&mut app, "62002@s.whatsapp.net", "l2");
+        tag(&mut app, "62003@s.whatsapp.net", "l2");
+        tag(&mut app, "62004@s.whatsapp.net", "l2");
+        app
+    }
+
+    fn run(
+        app: &mut App,
+        ctx: &egui::Context,
+        frame: &mut u32,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        *frame += 1;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1180.0, 760.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(f64::from(*frame) * 0.05),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("filter_row_test_root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.draw_chat_list(&mut root);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    /// Runs `n` frames and returns the last output: the
+    /// settle pass for surfaces that need a layout frame
+    /// or two before their real content paints.
+    fn settle(app: &mut App, ctx: &egui::Context, frame: &mut u32, n: usize) -> egui::FullOutput {
+        let mut out = run(app, ctx, frame, Vec::new());
+        for _ in 1..n {
+            out = run(app, ctx, frame, Vec::new());
+        }
+        out
+    }
+
+    fn texts(out: &egui::FullOutput) -> Vec<String> {
+        out.shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(galley) => Some(galley.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn text_rect(out: &egui::FullOutput, needle: &str) -> Option<egui::Rect> {
+        out.shapes.iter().find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(galley) if galley.galley.job.text.contains(needle) => {
+                Some(clipped.shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+    }
+
+    fn click(app: &mut App, ctx: &egui::Context, frame: &mut u32, pos: egui::Pos2) {
+        run(app, ctx, frame, vec![egui::Event::PointerMoved(pos)]);
+        let button = |pressed: bool| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(app, ctx, frame, vec![button(true)]);
+        run(app, ctx, frame, vec![button(false)]);
+    }
+
+    #[test]
+    fn label_chat_counts_fold_the_tag_map() {
+        let mut map: std::collections::HashMap<String, std::collections::HashSet<String>> =
+            std::collections::HashMap::new();
+        map.entry("a@x".into()).or_default().insert("l1".into());
+        map.entry("b@x".into()).or_default().insert("l1".into());
+        map.entry("b@x".into()).or_default().insert("l2".into());
+        let counts = label_chat_counts(&map);
+        assert_eq!(counts.get("l1"), Some(&2));
+        assert_eq!(counts.get("l2"), Some(&1));
+        assert_eq!(counts.get("l3"), None);
+    }
+
+    /// Every counted chip paints its live count, Favorites
+    /// included: the regression test for the row the owner
+    /// flagged, where Favorites painted bare while the
+    /// native row counts it.
+    #[test]
+    fn chips_paint_their_live_counts_including_favorites() {
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        let counts = super::roster_counts(&app.chatlist.chats);
+        assert!(counts.unread > 0 && counts.favorites > 0 && counts.groups > 0);
+        let mut frame = 0;
+        let out = settle(&mut app, &ctx, &mut frame, 4);
+        let painted = texts(&out);
+        let has = |needle: &str| painted.iter().any(|text| text.contains(needle));
+        for (key, count) in [
+            ("chats.filter_unread", counts.unread),
+            ("chats.filter_favorites", counts.favorites),
+            ("chats.filter_groups", counts.groups),
+        ] {
+            let expected =
+                format!("{} {}", crate::i18n::t(key), core::filter::format_count(count as u64));
+            assert!(has(&expected), "the chip paints {expected:?}: {painted:?}");
+        }
+        assert!(has("All"), "the All chip paints: {painted:?}");
+    }
+
+    /// The chevron is pressable and its dropdown is real:
+    /// it opens with the synced labels and their counts, a
+    /// label pick lands in the label filter, and the
+    /// new-label door opens the editor on the Labels panel.
+    #[test]
+    fn chevron_opens_the_labels_dropdown_and_the_picks_land() {
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        let mut frame = 0;
+        let out = settle(&mut app, &ctx, &mut frame, 4);
+        let chevron = text_rect(&out, "\u{e5cf}").expect("the chevron glyph paints");
+        click(&mut app, &ctx, &mut frame, chevron.center());
+        let out = settle(&mut app, &ctx, &mut frame, 2);
+        let painted = texts(&out);
+        let has = |needle: &str| painted.iter().any(|text| text.contains(needle));
+        assert!(has("ITK"), "the dropdown lists ITK: {painted:?}");
+        assert!(has("developer suko"), "the dropdown lists developer suko: {painted:?}");
+        assert!(has("New label"), "the dropdown carries the new-label door: {painted:?}");
+
+        let itk = text_rect(&out, "ITK").expect("the ITK row paints");
+        click(&mut app, &ctx, &mut frame, itk.center());
+        run(&mut app, &ctx, &mut frame, Vec::new());
+        assert_eq!(app.panels.business.label_filter.as_deref(), Some("l1"));
+        assert_eq!(app.chatlist.filter, ChatFilter::All);
+
+        let out = settle(&mut app, &ctx, &mut frame, 2);
+        let chevron = text_rect(&out, "\u{e5cf}").expect("the chevron still paints");
+        click(&mut app, &ctx, &mut frame, chevron.center());
+        let out = settle(&mut app, &ctx, &mut frame, 2);
+        let new_label = text_rect(&out, "New label").expect("the new-label row paints");
+        click(&mut app, &ctx, &mut frame, new_label.center());
+        run(&mut app, &ctx, &mut frame, Vec::new());
+        assert!(app.panels.business.label_editor.is_some(), "the editor opens");
+        assert!(app.shell.screen == Screen::Labels, "the Labels panel opens");
     }
 }

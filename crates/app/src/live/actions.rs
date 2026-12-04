@@ -6,19 +6,24 @@ use super::*;
 
 impl crate::state::App {
     /// Applies a favorite toggle for one chat: the mirror flips
-    /// at once, and in live mode the flag is written through to
-    /// the archive, so it survives restarts. Favorites are an
-    /// account property (the phone syncs the set through app
-    /// state, and `apply_favorites_sync` adopts it), but the
-    /// pinned library exposes no outbound setter for it, so a
-    /// toggle made here stays local until the phone's next sync
-    /// replaces the set; the archive column the write lands in
-    /// is one the chat sync paths never touch, so a later
-    /// re-sync of the chat list cannot wipe the flag either. In
-    /// demo mode there is no session and no archive: the toggle
-    /// is the in-memory fixture flip only, like every other demo
-    /// interaction.
+    /// at once, in live mode the flag is written through to the
+    /// archive so it survives restarts, and the change goes out
+    /// through the backend as a chat action: favorites are an
+    /// account property carried by one app-state record holding
+    /// the complete list, which the backend rewrites with this
+    /// chat added or removed (refusing, as a ChatActionFailed,
+    /// when this session has not received the account's
+    /// favorites sync yet, so a rewrite can never drop favorites
+    /// set on other devices). The confirming report is the
+    /// FavoritesSync the rewrite echoes back as; a
+    /// ChatActionFailed restores the flag from the pending
+    /// snapshot. In demo mode there is no session and no
+    /// archive: the toggle is the in-memory fixture flip only,
+    /// like every other demo interaction.
     pub(crate) fn apply_favorite(&mut self, chat_id: u64, favorite: bool) {
+        if !super::favorites::begin_favorite_toggle(self, chat_id, favorite) {
+            return;
+        }
         // The favorite flag is the Favorites filter's input,
         // so a toggle that flips the list row is a roster
         // change.
@@ -91,6 +96,10 @@ impl crate::state::App {
     /// (the archive through the same per-chat accessor the local
     /// toggle uses).
     pub(crate) fn apply_favorites_sync(&mut self, chat_jids: &[String]) {
+        // The sync adopts the complete set, so any
+        // favorite action of mine still unsettled is
+        // settled by it, whichever device sent it.
+        self.conversation.pending_favorites.clear();
         let favorites: std::collections::HashSet<u64> =
             chat_jids.iter().map(|j| jid_id(j)).collect();
         // Any row whose flag actually flips is a roster

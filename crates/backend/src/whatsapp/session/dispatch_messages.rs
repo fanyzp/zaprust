@@ -19,10 +19,9 @@ pub(super) async fn try_handle_messages(
         BackendCommand::SetDisappearingTimer { chat_jid, duration_secs } => {
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
-                    // Groups take the group IQ path;
-                    // direct chats take the protocol
-                    // message path (the library rejects
-                    // group JIDs there, and vice versa).
+                    // Groups take the group IQ path; direct chats take the
+                    // protocol message path (the library rejects group JIDs
+                    // there, and vice versa).
                     let result = if chat_jid.ends_with("@g.us") {
                         ctx.client
                             .groups()
@@ -69,9 +68,8 @@ pub(super) async fn try_handle_messages(
                         .await
                     {
                         Ok(created) => {
-                            // Cache the creation secret so
-                            // this poll stays votable for
-                            // the rest of the session.
+                            // Cache the creation secret so this poll stays
+                            // votable for the rest of the session.
                             lock_cache(&ctx.poll_secrets).insert(
                                 (jid.to_string(), created.send_result().message_id.to_string()),
                                 (
@@ -834,10 +832,9 @@ pub(super) async fn try_handle_messages(
             }
         }
         BackendCommand::ChatAction { chat_jid, action } => {
-            // Failures answer with ChatActionFailed so
-            // the app can roll the chat's state back to
-            // its snapshot; the generic Error cannot name
-            // the chat or the action.
+            // Failures answer with ChatActionFailed so the app can roll the
+            // chat's state back to its snapshot; the generic Error cannot
+            // name the chat or the action.
             let fail = |message: String| {
                 ctx.events.emit(BackendEvent::ChatActionFailed {
                     chat_jid: chat_jid.clone(),
@@ -860,6 +857,9 @@ pub(super) async fn try_handle_messages(
                         ChatAction::Unmute => actions.unmute_chat(&jid).await,
                         ChatAction::Lock => actions.lock_chat(&jid).await,
                         ChatAction::Unlock => actions.unlock_chat(&jid).await,
+                        ChatAction::Favorite | ChatAction::Unfavorite => {
+                            ctx.favorites.apply(&ctx.client, &chat_jid, action).await
+                        }
                     };
                     if let Err(e) = result {
                         fail(format!("That chat action failed: {}", error_words(&e)));

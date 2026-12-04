@@ -53,6 +53,7 @@ pub mod contract;
 mod data_dir;
 mod downloads;
 pub mod fake;
+pub(crate) mod favorites;
 
 pub mod qr;
 

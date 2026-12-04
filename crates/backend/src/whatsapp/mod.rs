@@ -23,6 +23,7 @@ mod calls;
 mod channels;
 mod community;
 mod contact_ops;
+pub(crate) mod favorites;
 mod groups;
 mod heal_titles;
 mod history_page;

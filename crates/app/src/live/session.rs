@@ -1100,6 +1100,7 @@ impl crate::state::App {
         self.conversation.pending_keeps.clear();
         self.conversation.pending_chat_actions.clear();
         self.conversation.pending_lock_actions.clear();
+        self.conversation.pending_favorites.clear();
         self.conversation.pending_blocks.clear();
         self.conversation.pending_leave.clear();
         self.conversation.pending_timers.clear();

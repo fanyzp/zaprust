@@ -315,6 +315,7 @@ statefield ConversationState pending_group_info
 statefield ConversationState pending_keeps
 statefield ConversationState pending_leave
 statefield ConversationState pending_lock_actions
+statefield ConversationState pending_favorites
 statefield ConversationState pending_pins
 statefield ConversationState pending_poll_votes
 statefield ConversationState pending_reactions

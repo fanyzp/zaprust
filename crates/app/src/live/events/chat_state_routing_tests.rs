@@ -6,7 +6,7 @@ use super::*;
 use crate::state::{App, Args};
 use backend::ChatAction;
 
-const CHAT_JID: &str = "6281234567890@s.whatsapp.net";
+pub(super) const CHAT_JID: &str = "6281234567890@s.whatsapp.net";
 const BASE_TS: i64 = 1_700_000_000;
 
 /// The same live-mode harness as the burst tests: an app

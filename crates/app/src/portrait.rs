@@ -187,7 +187,7 @@ impl App {
                     "updates_combined",
                     egui::ScrollArea::vertical().auto_shrink([false, false]),
                     |ui| {
-                        self.updates_content(ui, false);
+                        self.updates_status_section_portrait(ui, &query);
                         ui.add_space(crate::theme::SP_4);
                         self.channels_section(ui, &query);
                         ui.add_space(self.nav_scroll_inset());
@@ -294,6 +294,20 @@ impl App {
             self.shell.settings_dest_open = true;
             self.shell.conversation_open = false;
         }
+    }
+
+    /// Whether the Updates compose FAB floats over the
+    /// portrait Updates surface: the phone client carries
+    /// a compose action on Updates; ours floats where the
+    /// other tabs' FABs float, and yields to the surface's
+    /// own pages and its search state.
+    pub(crate) fn portrait_updates_fab_visible(&self) -> bool {
+        self.shell.portrait
+            && !self.content_visible()
+            && self.shell.screen == Screen::Updates
+            && !self.panels.channel_create_open
+            && !self.panels.channel_find_page_open
+            && !self.panels.updates.portrait_search_open
     }
 
     /// The bottom navigation bar: four tabs in the phone order
@@ -474,6 +488,48 @@ impl App {
         }
     }
 
+    /// The Updates compose floating action button: the
+    /// phone client's compose action on Updates, in the
+    /// one FAB shape and float the other tabs use. It opens
+    /// the status create menu (Photos & videos, Text), the
+    /// Add status card's own menu, anchored to the button.
+    pub(crate) fn draw_updates_fab(&mut self, root: &mut egui::Ui) {
+        let t = self.tokens();
+        let motion = self.settings.motion;
+        let size = FAB_SIZE;
+        let rect = fab_rect(root.ctx().content_rect(), size);
+        let mut media = false;
+        let mut composer = false;
+        egui::Area::new(egui::Id::unique("portrait_updates_fab"))
+            .fixed_pos(rect.min)
+            .order(egui::Order::Foreground)
+            .show(root.ctx(), |ui| {
+                let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
+                let fill = fab_fill_animated(ui, t, "portrait_updates_fab", &resp);
+                let pop = crate::anim::activation_pop(
+                    ui,
+                    "portrait_updates_fab",
+                    false,
+                    resp.clicked(),
+                    motion,
+                );
+                let body = Rect::from_center_size(r.center(), r.size() * pop);
+                paint_fab(ui.painter(), t, body, fill);
+                crate::icons::draw(
+                    ui.painter(),
+                    crate::icons::Icon::Edit,
+                    r.center(),
+                    26.0 * pop,
+                    rgb(t.on_accent()),
+                    fill,
+                );
+                let resp = resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(crate::i18n::t("updates.composer_title"));
+                crate::updates::status_create_menu(ui, t, &resp, &mut media, &mut composer);
+            });
+        self.open_status_create(media, composer);
+    }
 }
 
 /// Paints one FAB: the floating layer's soft card shadow under

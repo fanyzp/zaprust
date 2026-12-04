@@ -273,15 +273,9 @@ fn username_failure_after_close_releases_the_in_flight_slot() {
     );
     let _ = cmd_rx.try_recv();
     app.close_new_chat();
-    tx.send(BackendEvent::UsernameNotFound {
-        username: "@emma.wilson".to_owned(),
-    })
-    .unwrap();
+    tx.send(BackendEvent::UsernameNotFound { username: "@emma.wilson".to_owned() }).unwrap();
     drain_all(&mut app, &ctx);
-    assert!(
-        app.session.username_lookup_in_flight.is_none(),
-        "the finished lookup frees its slot"
-    );
+    assert!(app.session.username_lookup_in_flight.is_none(), "the finished lookup frees its slot");
     app.panels.new_chat.open = true;
     crate::live::actions::username_lookup::start_username_lookup(
         &mut app,

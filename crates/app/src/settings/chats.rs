@@ -16,15 +16,15 @@
 //! the persisted key and behavior are unchanged.
 //!
 //! UNVERIFIED / deferred: the native panel also carries
-//! two media rows, "Media upload quality" and
-//! "Auto-download media". Both are omitted here on
-//! purpose, not forgotten: no backing behavior exists
-//! for either in this app (no upload-quality setting and
-//! no auto-download setting anywhere in the tree), and
-//! the standing rule is that a row with no behavior
-//! behind it does not ship. They stay omitted until a
-//! real behavior lands; the same record lives in
-//! docs/FEATURE-MATRIX.md.
+//! three media rows, "Media upload quality",
+//! "Auto-download quality" and "Auto-download media".
+//! All three are omitted here on purpose, not forgotten:
+//! no backing behavior exists for any of them in this
+//! app (no upload-quality setting and no auto-download
+//! setting anywhere in the tree), and the standing rule
+//! is that a row with no behavior behind it does not
+//! ship. They stay omitted until a real behavior lands;
+//! the same record lives in docs/FEATURE-MATRIX.md.
 
 use super::*;
 
@@ -77,9 +77,9 @@ impl App {
             return;
         }
         ui.add_space(SP_4);
-        group_label(ui, t, &crate::i18n::t("chats_page.display"));
+        chats_group_label(ui, t, &crate::i18n::t("chats_page.display"));
         let mut jump: Option<(&'static str, &'static str)> = None;
-        settings_card(ui, t, |ui| {
+        chats_group(ui, |ui| {
             let theme_value = match self.shell.theme_choice {
                 ThemeId::Auto => crate::i18n::t("chats_page.theme_system_default"),
                 choice => choice.label().to_owned(),
@@ -113,8 +113,8 @@ impl App {
             }
         });
         ui.add_space(SP_4);
-        group_label(ui, t, &crate::i18n::t("chats_page.chat_settings"));
-        settings_card(ui, t, |ui| {
+        chats_group_label(ui, t, &crate::i18n::t("chats_page.chat_settings"));
+        chats_group(ui, |ui| {
             self.spell_section(ui, t);
             divider(ui, t);
             let mut v = self.settings.replace_emoticons;
@@ -234,6 +234,30 @@ impl App {
             }
         }
     }
+}
+
+/// The Chats page's section label: the native panel's
+/// section lines are semibold at the 14 px step in the
+/// secondary tone. The shared group_label paints the
+/// same line in the regular face; this page mirrors the
+/// native weight locally until the settings family
+/// unifies the helper.
+fn chats_group_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: &str) {
+    ui.label(RichText::new(text).font(crate::theme::semibold(14.0)).color(rgb(t.text_secondary)));
+    ui.add_space(SP_2);
+}
+
+/// One group of rows on the Chats page: flat on the
+/// panel, closed by air alone. The native panel carries
+/// no hairline between its sections (the reference frame
+/// shows the next section label after plain space), so
+/// this page does not draw the shared settings_card
+/// closing line; the spacing keeps that helper's rhythm
+/// (SP_4 of air on each side of where the line sat).
+fn chats_group(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
+    body(ui);
+    ui.add_space(SP_4);
+    ui.add_space(SP_4);
 }
 
 /// One native chevron row: the title and its current

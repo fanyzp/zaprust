@@ -746,7 +746,7 @@ pub(super) fn info_settings_rows(
 /// the Block and Report rows carry, and the contact's
 /// current block state, which flips the Block row to its
 /// Unblock form.
-pub(super) struct ContactRows {
+pub(crate) struct ContactRows {
     /// The contact's display title.
     pub name: String,
     /// Whether the contact is currently blocked.
@@ -785,8 +785,8 @@ pub(super) fn info_bottom_rows(
     {
         intents.toggle_favorite = true;
     }
-    if contact.is_some() {
-        if dock_info_row(
+    if contact.is_some()
+        && dock_info_row(
             ui,
             t,
             Some((Icon::Label, t.text_secondary)),
@@ -796,9 +796,8 @@ pub(super) fn info_bottom_rows(
             t.text_primary,
         )
         .clicked()
-        {
-            intents.open_labels = true;
-        }
+    {
+        intents.open_labels = true;
     }
     if dock_info_row(
         ui,

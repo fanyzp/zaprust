@@ -240,12 +240,17 @@ fn stale_username_success_after_reopen_opens_nothing_and_frees_the_slot() {
         "@sarah.miller".to_owned(),
         false,
     );
-    match cmd_rx.try_recv() {
-        Ok(BackendCommand::LookupUsername { username, .. }) => {
-            assert_eq!(username, "@sarah.miller");
+    // Other commands (the presence watch on the seeded
+    // selection) may sit ahead of the lookup in the
+    // channel; scan for it.
+    let mut lookup = None;
+    while let Ok(cmd) = cmd_rx.try_recv() {
+        if let BackendCommand::LookupUsername { username, .. } = cmd {
+            lookup = Some(username);
+            break;
         }
-        other => panic!("expected a LookupUsername, got {other:?}"),
     }
+    assert_eq!(lookup.as_deref(), Some("@sarah.miller"));
     tx.send(BackendEvent::ContactResolved {
         chat: resolved_dm("10000000001@s.whatsapp.net", "Sarah Miller", false),
         alt_jid: None,
@@ -282,10 +287,15 @@ fn username_failure_after_close_releases_the_in_flight_slot() {
         "@sarah.miller".to_owned(),
         false,
     );
-    match cmd_rx.try_recv() {
-        Ok(BackendCommand::LookupUsername { username, .. }) => {
-            assert_eq!(username, "@sarah.miller");
+    // Other commands (the presence watch on the seeded
+    // selection) may sit ahead of the lookup in the
+    // channel; scan for it.
+    let mut lookup = None;
+    while let Ok(cmd) = cmd_rx.try_recv() {
+        if let BackendCommand::LookupUsername { username, .. } = cmd {
+            lookup = Some(username);
+            break;
         }
-        other => panic!("expected a LookupUsername, got {other:?}"),
     }
+    assert_eq!(lookup.as_deref(), Some("@sarah.miller"));
 }

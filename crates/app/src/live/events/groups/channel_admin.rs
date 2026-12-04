@@ -15,15 +15,31 @@ pub(super) fn try_apply(app: &mut App, event: BackendEvent) -> Option<BackendEve
     match event {
         BackendEvent::ChannelInfoUpdated { channel } => {
             let chat_id = jid_id(&channel.jid);
+            let mut renamed = false;
             if let Some(chat) = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
+                renamed = chat.title != channel.name;
                 chat.title = channel.name.clone();
+            }
+            if renamed {
+                if let Some(session) = &mut app.session.live {
+                    session.note_roster_change();
+                }
             }
             // The edit form re-seeds from the confirmed
             // metadata, so what the dialog shows is the
-            // server's new state, not the draft.
+            // server's new state, not the draft; a field
+            // the user has edited since seeding keeps
+            // their text, and the seed advances to the
+            // confirmed values either way.
             if app.panels.channel_info_for == Some(chat_id) {
-                app.panels.channel_edit_name = channel.name.clone();
-                app.panels.channel_edit_desc = channel.description.clone();
+                if app.panels.channel_edit_name == app.panels.channel_edit_seed_name {
+                    app.panels.channel_edit_name = channel.name.clone();
+                }
+                if app.panels.channel_edit_desc == app.panels.channel_edit_seed_desc {
+                    app.panels.channel_edit_desc = channel.description.clone();
+                }
+                app.panels.channel_edit_seed_name = channel.name.clone();
+                app.panels.channel_edit_seed_desc = channel.description.clone();
             }
             if let Some(session) = &mut app.session.live {
                 session.channel_meta.insert(channel.jid.clone(), channel);

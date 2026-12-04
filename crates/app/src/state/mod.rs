@@ -2482,6 +2482,8 @@ impl App {
                 channel_edit_name: String::new(),
                 channel_edit_desc: String::new(),
                 channel_edit_seeded_for: None,
+                channel_edit_seed_name: String::new(),
+                channel_edit_seed_desc: String::new(),
                 channel_admin_target: String::new(),
                 channel_info_for: None,
                 channel_poll_for: None,

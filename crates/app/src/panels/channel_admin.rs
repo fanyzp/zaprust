@@ -55,17 +55,25 @@ pub(crate) fn apply_channel_confirm(app: &mut App, confirm: &UiConfirm) -> bool 
 /// keeps its value server-side), and a name emptied in
 /// the form is a local refusal, like the create form's.
 pub(crate) fn update_channel_info(app: &mut App, chat_id: u64) {
-    let Some(meta) = app.channel_meta_for(chat_id) else {
+    if app.channel_meta_for(chat_id).is_none() {
         return;
-    };
+    }
     let name = app.panels.channel_edit_name.trim().to_owned();
     if name.is_empty() {
         app.shell.notice = Some(Notice::info(crate::i18n::t("channels.name_required")));
         return;
     }
     let description = app.panels.channel_edit_desc.trim().to_owned();
-    let name = if name == meta.name { None } else { Some(name) };
-    let description = if description == meta.description { None } else { Some(description) };
+    // The diff runs against the values the form was
+    // seeded with, not the live metadata: a refresh that
+    // landed while the dialog sat open must not turn an
+    // untouched field into a change that reverts it.
+    let name = if name == app.panels.channel_edit_seed_name { None } else { Some(name) };
+    let description = if description == app.panels.channel_edit_seed_desc {
+        None
+    } else {
+        Some(description)
+    };
     if name.is_none() && description.is_none() {
         return;
     }
@@ -111,6 +119,8 @@ pub(crate) fn seed_channel_edit_form(
         if let Some(m) = meta {
             app.panels.channel_edit_name = m.name.clone();
             app.panels.channel_edit_desc = m.description.clone();
+            app.panels.channel_edit_seed_name = m.name.clone();
+            app.panels.channel_edit_seed_desc = m.description.clone();
             app.panels.channel_edit_seeded_for = Some(chat_id);
         }
     }

@@ -356,6 +356,8 @@ statefield PanelState channel_create_name
 statefield PanelState channel_create_open
 statefield PanelState channel_edit_desc
 statefield PanelState channel_edit_name
+statefield PanelState channel_edit_seed_desc
+statefield PanelState channel_edit_seed_name
 statefield PanelState channel_edit_seeded_for
 statefield PanelState channel_find_open
 statefield PanelState channel_find_text

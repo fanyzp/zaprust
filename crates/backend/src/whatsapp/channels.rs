@@ -460,16 +460,28 @@ pub(super) async fn update_channel_info(
     let fail = |message: String| {
         events.emit(BackendEvent::ChannelInfoUpdateFailed { jid: jid.to_owned(), message });
     };
-    match jid.parse::<Jid>() {
-        Ok(parsed) => match client.newsletter().update(&parsed, name, description).await {
-            Ok(meta) => {
-                events.emit(BackendEvent::ChannelInfoUpdated {
-                    channel: channel_from_metadata(&meta),
-                });
-            }
-            Err(e) => fail(format!("Editing the channel failed: {}", error_words(&e))),
-        },
-        Err(e) => fail(format!("That channel address is not usable: {}", error_words(&e))),
+    let parsed = match jid.parse::<Jid>() {
+        Ok(parsed) => parsed,
+        Err(e) => {
+            fail(format!("That channel address is not usable: {}", error_words(&e)));
+            return;
+        }
+    };
+    if let Err(e) = client.newsletter().update(&parsed, name, description).await {
+        fail(format!("Editing the channel failed: {}", error_words(&e)));
+        return;
+    }
+    // The update call's own response carries no viewer role
+    // or mute state, so the confirmed record the app caches
+    // comes from a fresh metadata read, never from the
+    // update response itself.
+    match client.newsletter().get_metadata(&parsed).await {
+        Ok(meta) => {
+            events.emit(BackendEvent::ChannelInfoUpdated {
+                channel: channel_from_metadata(&meta),
+            });
+        }
+        Err(e) => fail(format!("Editing the channel failed: {}", error_words(&e))),
     }
 }
 

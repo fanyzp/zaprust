@@ -183,6 +183,12 @@ pub(crate) struct PanelState {
     /// The chat the edit form was last seeded for: a
     /// different chat re-seeds the form from its metadata.
     pub(crate) channel_edit_seeded_for: Option<u64>,
+    /// The name the edit form was seeded with: a save
+    /// diffs the draft against this snapshot, never
+    /// against metadata that may have refreshed since.
+    pub(crate) channel_edit_seed_name: String,
+    /// The description the edit form was seeded with.
+    pub(crate) channel_edit_seed_desc: String,
     /// The channel info dialog's admin target field: the
     /// phone number or address the ownership transfer and
     /// admin demotion act on.

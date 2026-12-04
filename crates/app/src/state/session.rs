@@ -89,6 +89,10 @@ pub(crate) struct SessionState {
     /// Privacy values reported by the account (live mode), spelling
     /// per `backend::BackendCommand::SetPrivacy`.
     pub(crate) privacy_state: std::collections::BTreeMap<String, String>,
+    /// The own-presence state last published to the backend
+    /// (`true` = available), if any this session. `None` after a
+    /// link drops, so the next link re-publishes from scratch.
+    pub(crate) own_presence_sent: Option<bool>,
     /// Per-contact About texts fetched this session (contact
     /// JID → About), filled by `BackendEvent::ContactAbout`
     /// answers. Session-scoped like the other per-contact

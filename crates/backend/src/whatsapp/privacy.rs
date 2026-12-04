@@ -438,6 +438,43 @@ async fn handle_set_privacy_exceptions(
     }
 }
 
+/// Sends the recording (or paused) chat-state for a chat, the
+/// voice-note counterpart of the session's typing sends. An
+/// unparseable address answers with the same invalid-address
+/// error the typing path uses.
+pub(super) async fn apply_recording_chatstate(
+    client: &Client,
+    chat_jid: &str,
+    recording: bool,
+    events: &EventSink,
+) {
+    match chat_jid.parse::<Jid>() {
+        Ok(jid) => {
+            if recording {
+                let _ = client.chatstate().send_recording(&jid).await;
+            } else {
+                let _ = client.chatstate().send_paused(&jid).await;
+            }
+        }
+        Err(e) => events.emit(BackendEvent::Error {
+            message: format!("Invalid chat address: {}", error_words(&e)),
+        }),
+    }
+}
+
+/// Publishes the account's own presence. A failed send
+/// (mid-reconnect, or no push name yet) is dropped like the
+/// chat-state sends: the app re-asserts its current foreground
+/// state whenever it changes, and a reconnect under the manual
+/// policy announces nothing until the app does.
+pub(super) async fn apply_own_presence(client: &Client, available: bool) {
+    if available {
+        let _ = client.presence().set_available().await;
+    } else {
+        let _ = client.presence().set_unavailable().await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

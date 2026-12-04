@@ -356,7 +356,7 @@ impl App {
                     // from its bytes: a sent video states the
                     // length it actually has.
                     secs: std::fs::read(&item.path)
-                        .map(|bytes| probe_video_seconds(&bytes))
+                        .map(|bytes| crate::recorder::probe_video_seconds(&bytes))
                         .unwrap_or(0),
                 },
                 StagedKind::Document => MessageKind::Document {
@@ -557,7 +557,7 @@ impl App {
         // sent document's size is its byte count, never a
         // rounded-down figure.
         let seconds = match item.kind {
-            StagedKind::Video => probe_video_seconds(&bytes),
+            StagedKind::Video => crate::recorder::probe_video_seconds(&bytes),
             _ => 0,
         };
         let msg_kind = match item.kind {
@@ -701,7 +701,13 @@ impl App {
             return;
         }
         match crate::recorder::Recorder::start() {
-            Ok(rec) => self.media.recorder = Some(rec),
+            Ok(rec) => {
+                self.media.recorder = Some(rec);
+                // The peer sees the recording chat state for as
+                // long as the capture runs; finish and cancel
+                // pause it again (see set_recording).
+                self.set_recording(true);
+            }
             Err(e) => self.shell.notice = Some(Notice::error(e)),
         }
     }
@@ -710,6 +716,7 @@ impl App {
     /// and discards the audio.
     pub(crate) fn cancel_recording(&mut self) {
         self.media.recorder = None;
+        self.set_recording(false);
     }
 
     /// Stops and encodes the recording, then sends it as a voice
@@ -717,10 +724,14 @@ impl App {
     /// voice bubble with the recorded waveform).
     pub(crate) fn finish_recording(&mut self, engaged: &mut bool) {
         let Some(rec) = self.media.recorder.take() else { return };
+        // The recording chat state ends with the capture,
+        // before the note itself goes out, exactly as a
+        // composing state ends before its message is sent.
+        self.set_recording(false);
         let levels = rec.levels(28);
         match rec.finish() {
             Ok((bytes, secs)) => {
-                let waveform = waveform_from_levels(&levels);
+                let waveform = crate::recorder::waveform_from_levels(&levels);
                 if self.session.live_mode {
                     let Some(jid) = self
                         .session
@@ -809,28 +820,6 @@ fn staged_from_path(ctx: &egui::Context, path: &std::path::Path) -> StagedMedia 
     };
     let thumb = if kind == StagedKind::Photo { crate::media::load_thumb(ctx, path) } else { None };
     StagedMedia { kind, name, path: path.to_path_buf(), mime, view_once: false, thumb }
-}
-
-/// Compresses the recording's level taps into the 28-bar waveform
-/// shape the voice bubble renders.
-/// A staged video's duration in whole seconds, probed from its
-/// bytes with the app's own demuxer. A file the demuxer cannot
-/// read (not an MP4, or damaged) honestly probes as 0: the send
-/// then states no duration rather than an invented one.
-fn probe_video_seconds(bytes: &[u8]) -> u32 {
-    crate::video::demux(bytes).map(|demuxed| demuxed.info.duration_secs.round() as u32).unwrap_or(0)
-}
-
-fn waveform_from_levels(levels: &[f32]) -> Vec<f32> {
-    let mut bars: Vec<f32> = levels.to_vec();
-    bars.resize(28, 0.0);
-    let peak = bars.iter().cloned().fold(0.0_f32, f32::max);
-    if peak > 0.0 {
-        for b in &mut bars {
-            *b = (*b / peak).clamp(0.06, 1.0);
-        }
-    }
-    bars
 }
 
 /// Whether a staged item offers the photo editor (section

@@ -327,6 +327,7 @@ statefield ConversationState photo_editor
 statefield ConversationState picker
 statefield ConversationState reaction_actors
 statefield ConversationState reaction_picker_id
+statefield ConversationState recording_sent_for
 statefield ConversationState scroll_bottom_requested
 statefield ConversationState scroll_to_message
 statefield ConversationState selection_chat
@@ -438,14 +439,15 @@ statefield SessionState lock_form_error
 statefield SessionState lock_logout_armed
 statefield SessionState lock_new_entry
 statefield SessionState logged_out
+statefield SessionState own_presence_sent
 statefield SessionState pair_code_shown
 statefield SessionState pair_country_iso
 statefield SessionState pair_mode
 statefield SessionState pair_national
+statefield SessionState pair_phone
 statefield SessionState participating_communities
 statefield SessionState participating_loaded
 statefield SessionState participating_requested
-statefield SessionState pair_phone
 statefield SessionState pending_notifications
 statefield SessionState presence_watch
 statefield SessionState privacy_exception_lists

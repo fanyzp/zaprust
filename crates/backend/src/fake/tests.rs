@@ -2136,3 +2136,46 @@ fn community_query_side_joins() {
     );
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
+
+/// The recording chat state and own-presence publication
+/// are part of the contract: the fake records both in the
+/// command log, so app tests can prove the composer and
+/// foreground lifecycles dispatched them.
+#[test]
+fn recording_and_own_presence_are_logged_by_the_fake() {
+    let log: Arc<std::sync::Mutex<Vec<String>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ch = start(FakeBackend::auto_with_log(log.clone()));
+    ch.commands.send(BackendCommand::ConnectQr).unwrap();
+    for _ in 0..12 {
+        match ch.events.recv_timeout(Duration::from_secs(5)) {
+            Ok(BackendEvent::Connected { .. }) => break,
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    ch.commands
+        .send(BackendCommand::SetRecording { chat_jid: FAKE_DM_JID.to_owned(), recording: true })
+        .unwrap();
+    ch.commands
+        .send(BackendCommand::SetRecording { chat_jid: FAKE_DM_JID.to_owned(), recording: false })
+        .unwrap();
+    ch.commands.send(BackendCommand::SetOwnPresence { available: true }).unwrap();
+    ch.commands.send(BackendCommand::SetOwnPresence { available: false }).unwrap();
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+    // The commands are processed on the fake's own thread:
+    // wait until all four log entries have landed (bounded,
+    // so a lost entry still fails) instead of sleeping a
+    // fixed span and reading whatever has arrived by then.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let lines = loop {
+        let lines = log.lock().unwrap().join("\n");
+        if lines.contains("own_presence:false") || std::time::Instant::now() > deadline {
+            break lines;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(lines.contains(&format!("recording:{FAKE_DM_JID}:true")), "log: {lines}");
+    assert!(lines.contains(&format!("recording:{FAKE_DM_JID}:false")), "log: {lines}");
+    assert!(lines.contains("own_presence:true"), "log: {lines}");
+    assert!(lines.contains("own_presence:false"), "log: {lines}");
+}

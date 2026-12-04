@@ -193,12 +193,13 @@ mod own_profile_proof_tests;
 #[cfg(test)]
 mod passkey_gate_tests;
 #[cfg(test)]
+mod presence_tests;
+#[cfg(test)]
 mod reaction_batch_tests;
 #[cfg(test)]
 mod restriction_tests;
 #[cfg(test)]
 mod settle_regression_tests;
-
 impl crate::state::App {
     /// Records the call on screen at a session boundary (the
     /// backend crashed, or the session is being torn down):
@@ -423,9 +424,30 @@ impl crate::state::App {
         // reconciling it here, once per frame, covers every
         // selection path without each one having to know.
         self.sync_presence_watch();
-        // Pairing codes die after about three minutes. Clear an
-        // expired code and return the panel to the request form so a
-        // dead code is never presented as live.
+        // Own presence follows the window's foreground state
+        // (and the account's online privacy value), reconciled
+        // in the same once-per-frame pass.
+        self.sync_own_presence(ctx);
+        self.sweep_pair_code_expiry();
+        if let Some(id) = self.chatlist.pending_select_chat {
+            // The deferred selection resolves only to the exact
+            // chat id it was given. There is deliberately no
+            // fallback: an earlier version treated a small id as
+            // a 1-based index into the chat list, which silently
+            // opened an unrelated chat when the requested one
+            // never arrived. An id that never
+            // resolves simply stays pending.
+            if self.chatlist.chats.iter().any(|c| c.id == id) {
+                self.chatlist.pending_select_chat = None;
+                self.select_chat_now(id);
+            }
+        }
+    }
+
+    /// Pairing codes die after about three minutes. Clear an
+    /// expired code and return the panel to the request form so a
+    /// dead code is never presented as live.
+    pub(super) fn sweep_pair_code_expiry(&mut self) {
         if let Some(session) = &mut self.session.live {
             let expired = session.pair_code.is_some()
                 && session.pair_code_at.is_some_and(|at| at.elapsed() > PAIR_CODE_TTL);
@@ -450,19 +472,6 @@ impl crate::state::App {
                         "That pairing code expired. Request a new one.".to_owned(),
                     ));
                 }
-            }
-        }
-        if let Some(id) = self.chatlist.pending_select_chat {
-            // The deferred selection resolves only to the exact
-            // chat id it was given. There is deliberately no
-            // fallback: an earlier version treated a small id as
-            // a 1-based index into the chat list, which silently
-            // opened an unrelated chat when the requested one
-            // never arrived. An id that never
-            // resolves simply stays pending.
-            if self.chatlist.chats.iter().any(|c| c.id == id) {
-                self.chatlist.pending_select_chat = None;
-                self.select_chat_now(id);
             }
         }
     }

@@ -575,6 +575,28 @@ fn opus_tags() -> Vec<u8> {
     tags
 }
 
+/// Compresses the recording's level taps into the 28-bar waveform
+/// shape the voice bubble renders.
+/// A staged video's duration in whole seconds, probed from its
+/// bytes with the app's own demuxer. A file the demuxer cannot
+/// read (not an MP4, or damaged) honestly probes as 0: the send
+/// then states no duration rather than an invented one.
+pub(crate) fn probe_video_seconds(bytes: &[u8]) -> u32 {
+    crate::video::demux(bytes).map(|demuxed| demuxed.info.duration_secs.round() as u32).unwrap_or(0)
+}
+
+pub(crate) fn waveform_from_levels(levels: &[f32]) -> Vec<f32> {
+    let mut bars: Vec<f32> = levels.to_vec();
+    bars.resize(28, 0.0);
+    let peak = bars.iter().cloned().fold(0.0_f32, f32::max);
+    if peak > 0.0 {
+        for b in &mut bars {
+            *b = (*b / peak).clamp(0.06, 1.0);
+        }
+    }
+    bars
+}
+
 #[cfg(test)]
 mod tests {
     use super::{encode_ogg_opus, opus_head, opus_tags, resample_bars, ToTarget, FRAME, MAX_SECS};

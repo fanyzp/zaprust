@@ -877,6 +877,55 @@ impl crate::state::App {
         }
     }
 
+    /// Publishes this account's own presence from the app's
+    /// foreground state, once per frame from `poll_backend`.
+    /// Available is earned only while the session is linked, the
+    /// window is in the foreground, and the account's fetched
+    /// `online` privacy value allows being seen online: with
+    /// `online` set to `none` the app never announces available
+    /// at all, so a stored privacy choice is never contradicted
+    /// (the server enforces the same setting for watchers, this
+    /// is the sending side honoring it too). While the privacy
+    /// state has not been fetched yet nothing is announced
+    /// either: an unknown value must not be read as permission.
+    /// Leaving the foreground, losing the link, or tightening
+    /// the privacy value publishes unavailable; a dropped link
+    /// also forgets what was sent, so the next link starts from
+    /// a clean slate instead of trusting a stale marker.
+    pub(super) fn sync_own_presence(&mut self, ctx: &egui::Context) {
+        let foreground = ctx.input(|i| i.viewport().focused.unwrap_or(false))
+            && crate::chat_list::window_visible(ctx);
+        self.sync_own_presence_foreground(foreground);
+    }
+
+    pub(super) fn sync_own_presence_foreground(&mut self, foreground: bool) {
+        let linked = self.session.live.as_ref().is_some_and(|s| s.status.is_linked());
+        if !linked {
+            self.session.own_presence_sent = None;
+            return;
+        }
+        let privacy_allows = !self.session.privacy_state.is_empty()
+            && self.session.privacy_state.get("online").map(String::as_str) != Some("none");
+        let desired = foreground && privacy_allows;
+        if self.session.own_presence_sent == Some(desired) {
+            return;
+        }
+        if !desired && self.session.own_presence_sent.is_none() {
+            // Nothing was ever announced this link, so there is
+            // no availability to withdraw: the state is recorded
+            // without a send, and a later foreground earns the
+            // real transition.
+            self.session.own_presence_sent = Some(false);
+            return;
+        }
+        // The marker stands only when the command actually
+        // left, like the presence watch: on a dead channel
+        // nothing was published, and a later frame re-earns it.
+        if self.send_backend_outcome(BackendCommand::SetOwnPresence { available: desired }) {
+            self.session.own_presence_sent = Some(desired);
+        }
+    }
+
     /// Dispatches one command and reports whether it
     /// reached the backend worker. Send paths that file a
     /// local echo read the outcome: an echo filed for a
@@ -2694,6 +2743,23 @@ mod logout_tests {
     }
 }
 
+/// How long a deferred archive load may take before the poll
+/// treats it as wedged and fails it (see
+/// [`App::poll_archive_load`]). Real loads take seconds even on
+/// a large archive; this bound exists only so a stuck worker
+/// can never trap the session behind held events.
+const ARCHIVE_LOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// The most messages one staged-apply slice seeds, whatever
+/// the clock says: the wall-time budget alone would let a
+/// burst of trivial rows run far past a frame's share (the
+/// same reasoning as the event drain's MAX_EVENTS_PER_FRAME).
+const ARCHIVE_SLICE_MESSAGE_CAP: usize = 512;
+
+mod archive_load;
+pub(crate) mod passkey_link;
+mod teardown;
+
 #[cfg(test)]
 mod start_fresh_tests {
     use super::{move_stranded_data_aside, stranded_files};
@@ -2757,23 +2823,6 @@ mod start_fresh_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
-
-/// How long a deferred archive load may take before the poll
-/// treats it as wedged and fails it (see
-/// [`App::poll_archive_load`]). Real loads take seconds even on
-/// a large archive; this bound exists only so a stuck worker
-/// can never trap the session behind held events.
-const ARCHIVE_LOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
-
-/// The most messages one staged-apply slice seeds, whatever
-/// the clock says: the wall-time budget alone would let a
-/// burst of trivial rows run far past a frame's share (the
-/// same reasoning as the event drain's MAX_EVENTS_PER_FRAME).
-const ARCHIVE_SLICE_MESSAGE_CAP: usize = 512;
-
-mod archive_load;
-pub(crate) mod passkey_link;
-mod teardown;
 
 pub(super) use archive_load::{archive_slice_len, load_archive_snapshot};
 

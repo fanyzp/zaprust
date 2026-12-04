@@ -20,8 +20,7 @@ pub(super) async fn try_handle_messages(
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
                     // Groups take the group IQ path; direct chats take the
-                    // protocol message path (the library rejects group JIDs
-                    // there, and vice versa).
+                    // protocol message path (the library rejects group JIDs there, and vice versa).
                     let result = if chat_jid.ends_with("@g.us") {
                         ctx.client
                             .groups()
@@ -68,8 +67,7 @@ pub(super) async fn try_handle_messages(
                         .await
                     {
                         Ok(created) => {
-                            // Cache the creation secret so this poll stays
-                            // votable for the rest of the session.
+                            // Cache the creation secret so this poll stays votable for the rest of the session.
                             lock_cache(&ctx.poll_secrets).insert(
                                 (jid.to_string(), created.send_result().message_id.to_string()),
                                 (
@@ -79,10 +77,8 @@ pub(super) async fn try_handle_messages(
                                 ),
                             );
                             cap_poll_secrets(&ctx.poll_secrets);
-                            // The creation upsert: the
-                            // only confirmation a poll
-                            // send gets, carrying the
-                            // secret and creator the
+                            // The creation upsert: the only confirmation a poll
+                            // send gets, carrying the secret and creator the
                             // app archives.
                             ctx.events.emit(BackendEvent::MessageUpsert(poll_creation_upsert(
                                 &chat_jid,
@@ -112,10 +108,8 @@ pub(super) async fn try_handle_messages(
             secret,
             options,
         } => {
-            // The app kept this poll's creation secret in
-            // its archive from an earlier session; putting
-            // it in the session cache makes the poll
-            // votable and its incoming votes decryptable
+            // The app kept this poll's creation secret in its archive from an earlier session; putting
+            // it in the session cache makes the poll votable and its incoming votes decryptable
             // again. Silent by contract: nothing answers.
             lock_cache(&ctx.poll_secrets)
                 .insert((chat_jid, message_id), (creator_jid, secret, options));
@@ -123,20 +117,14 @@ pub(super) async fn try_handle_messages(
         }
         BackendCommand::VotePoll { chat_jid, message_id, options } => {
             // Voting needs the poll's creation secret.
-            // It is cached at creation for own polls and
-            // on receipt for other people's polls (the
-            // secret travels inside the creation message,
-            // the secret-extraction tests), and the
-            // app re-registers the secrets it archived for
-            // polls from earlier sessions. A poll whose
-            // secret none of those paths supplied gets an
-            // honest error, never a fake vote.
+            // It is cached at creation for own polls and on receipt for other people's polls (the
+            // secret travels inside the creation message, the secret-extraction tests), and the
+            // app re-registers the secrets it archived for polls from earlier sessions. A poll whose
+            // secret none of those paths supplied gets an honest error, never a fake vote.
             let cached =
                 lock_cache(&ctx.poll_secrets).get(&(chat_jid.clone(), message_id.clone())).cloned();
-            // Failures answer with PollVoteFailed, not
-            // the generic Error: the app applied the vote
-            // optimistically and can only roll it back if
-            // the failure names its poll.
+            // Failures answer with PollVoteFailed, not the generic Error: the app applied the vote
+            // optimistically and can only roll it back if the failure names its poll.
             let fail = |message: String| {
                 ctx.events.emit(BackendEvent::PollVoteFailed {
                     chat_jid: chat_jid.clone(),
@@ -192,10 +180,8 @@ pub(super) async fn try_handle_messages(
         } => {
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
-                    // The creation upsert below is
-                    // answered from the draft's own
-                    // fields; the params builder
-                    // consumes them, so it keeps its
+                    // The creation upsert below is answered from the draft's own
+                    // fields; the params builder consumes them, so it keeps its
                     // copies first.
                     let sent_name = name.clone();
                     let sent_description = description.clone();
@@ -536,6 +522,18 @@ pub(super) async fn try_handle_messages(
                 message: format!("Invalid chat address: {}", error_words(&e)),
             }),
         },
+        BackendCommand::SetRecording { chat_jid, recording } => {
+            super::super::privacy::apply_recording_chatstate(
+                &ctx.client,
+                &chat_jid,
+                recording,
+                &ctx.events,
+            )
+            .await;
+        }
+        BackendCommand::SetOwnPresence { available } => {
+            super::super::privacy::apply_own_presence(&ctx.client, available).await;
+        }
         BackendCommand::SetPresenceSubscription { chat_jid, subscribed } => {
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {

@@ -149,47 +149,37 @@ pub enum BackendCommand {
     },
     /// Set the account's status privacy: who may see my status updates. Persisted through the library's app-state
     /// status-privacy action (the same record the phone edits), and answered like [`BackendCommand::SetPrivacy`]: a
-    /// fresh [`BackendEvent::PrivacyState`] carrying the
-    /// `statusprivacy` and `statusprivacy_list` keys alongside
+    /// fresh [`BackendEvent::PrivacyState`] carrying the `statusprivacy` and `statusprivacy_list` keys alongside
     /// the privacy categories, or an [`BackendEvent::Error`].
     SetStatusPrivacy {
         /// The audience mode: `contacts` (my contacts), `except` (my contacts except the list) or
         /// `share_with` (only share with the list).
         mode: String,
-        /// The exception list for `except`, the share list for
-        /// `share_with`; ignored for `contacts`.
+        /// The exception list for `except`, the share list for `share_with`; ignored for `contacts`.
         jids: Vec<String>,
     },
-    /// Fetch the account's status privacy as last synced from
-    /// the phone (the library's stored status-privacy action).
-    /// Answered with a [`BackendEvent::PrivacyState`] whose map
-    /// carries the `statusprivacy` and `statusprivacy_list`
+    /// Fetch the account's status privacy as last synced from the phone (the library's stored status-privacy action).
+    /// Answered with a [`BackendEvent::PrivacyState`] whose map carries the `statusprivacy` and `statusprivacy_list`
     /// keys alongside the privacy categories; when no audience
     /// has been observed yet the keys are absent, which is not an all-contacts answer.
     FetchStatusPrivacy,
-    /// Delete (revoke) one of my own status updates. The
-    /// revoke is itself a status fan-out, so the caller
-    /// supplies the audience the post was encrypted for: the
-    /// app passes the recipient list it used for a post made
-    /// this session, or its current saved contacts for a
-    /// status posted from another device (the best audience it
+    /// Delete (revoke) one of my own status updates. The revoke is itself a status fan-out, so the caller
+    /// supplies the audience the post was encrypted for: the app passes the recipient list it used for a post made
+    /// this session, or its current saved contacts for a status posted from another device (the best audience it
     /// can name; a device that was not in the original audience
     /// simply never sees the revoke). Answered with [`BackendEvent::StatusDeleted`] on success and
     /// [`BackendEvent::StatusDeleteFailed`] on failure. A WhatsApp Business account is refused with
-    /// `StatusDeleteFailed`: deleting status is not supported
-    /// on linked devices for Business accounts.
+    /// `StatusDeleteFailed`: deleting status is not supported on linked devices for Business accounts.
     DeleteStatus {
         /// Protocol ID of the status to delete.
         message_id: String,
         /// Audience JIDs the revoke is encrypted for.
         recipients: Vec<String>,
     },
-    /// List the channels this account follows (and owns or
-    /// admins), with their server-reported metadata. Answered
+    /// List the channels this account follows (and owns or admins), with their server-reported metadata. Answered
     /// with [`BackendEvent::ChannelsListed`] or [`BackendEvent::ChannelsListFailed`].
     FetchChannels,
-    /// Look up a channel by its invite code (the part after
-    /// `whatsapp.com/channel/`, or a full invite link; the
+    /// Look up a channel by its invite code (the part after `whatsapp.com/channel/`, or a full invite link; the
     /// backend extracts the code). Answered with [`BackendEvent::ChannelFound`] or
     /// [`BackendEvent::ChannelLookupFailed`].
     LookupChannel {
@@ -218,13 +208,10 @@ pub enum BackendCommand {
         description: String,
     },
     /// Fetch one page of a channel's history, newest first:
-    /// updates the account missed while it was away, with
-    /// their server IDs, reaction counts and poll tallies.
-    /// `before` pages further back by server ID (`None` asks
-    /// for the newest page). The page's messages are
+    /// updates the account missed while it was away, with their server IDs, reaction counts and poll tallies.
+    /// `before` pages further back by server ID (`None` asks for the newest page). The page's messages are
     /// delivered as ordinary [`BackendEvent::MessageUpsert`]s for the channel's chat before
-    /// [`BackendEvent::ChannelHistoryFetched`] lands;
-    /// failures answer [`BackendEvent::ChannelHistoryFailed`].
+    /// [`BackendEvent::ChannelHistoryFetched`] lands; failures answer [`BackendEvent::ChannelHistoryFailed`].
     FetchChannelHistory {
         /// Channel JID.
         jid: String,
@@ -233,18 +220,14 @@ pub enum BackendCommand {
         /// Server ID to page before; `None` for the newest page.
         before: Option<u64>,
     },
-    /// Arm live updates for a channel (reaction and poll
-    /// counters as they change) for the rest of the session.
-    /// Fire-and-forget: the subscription is a refresh
-    /// accelerator over the history fetch, which stays the
-    /// guaranteed path, so a subscription the server refuses
-    /// degrades to history-only and answers nothing.
+    /// Arm live updates for a channel (reaction and poll counters as they change) for the rest of the session.
+    /// Fire-and-forget: the subscription is a refresh accelerator over the history fetch, which stays the
+    /// guaranteed path, so a subscription the server refuses degrades to history-only and answers nothing.
     WatchChannel {
         /// Channel JID.
         jid: String,
     },
-    /// React to a channel update (an empty `emoji` removes
-    /// the reaction). Channel reactions key on the update's
+    /// React to a channel update (an empty `emoji` removes the reaction). Channel reactions key on the update's
     /// server ID, not its protocol ID. Answered with [`BackendEvent::ChannelReactionSet`] or
     /// [`BackendEvent::ChannelReactionFailed`].
     ReactToChannelUpdate {
@@ -255,10 +238,8 @@ pub enum BackendCommand {
         /// Reaction emoji, or empty to remove.
         emoji: String,
     },
-    /// Post a poll to a channel this account admins. The
-    /// poll itself arrives back through the live-update and
-    /// history paths like any other update; this command
-    /// answers [`BackendEvent::ChannelPollCreated`] or
+    /// Post a poll to a channel this account admins. The poll itself arrives back through the live-update and
+    /// history paths like any other update; this command answers [`BackendEvent::ChannelPollCreated`] or
     /// [`BackendEvent::ChannelPollFailed`] for the send outcome only.
     CreateChannelPoll {
         /// Channel JID.
@@ -270,8 +251,7 @@ pub enum BackendCommand {
         /// Whether several options may be selected.
         multiple: bool,
     },
-    /// Vote on a channel poll. Channel poll votes key on the
-    /// poll's server ID and the option names (the backend
+    /// Vote on a channel poll. Channel poll votes key on the poll's server ID and the option names (the backend
     /// hashes them the way the protocol does); channel polls
     /// are plaintext and carry no creation secret, unlike chat polls. Answered with
     /// [`BackendEvent::ChannelPollVoted`] or [`BackendEvent::ChannelPollVoteFailed`].
@@ -606,6 +586,29 @@ pub enum BackendCommand {
         chat_jid: String,
         /// True = composing, false = paused.
         typing: bool,
+    },
+    /// Send (or stop) a "recording audio" chat-state for a chat,
+    /// the voice-note counterpart of [`BackendCommand::SetTyping`].
+    /// The app sends this while a voice note is being recorded in
+    /// the composer, following the same lifecycle: recording on
+    /// start, paused on send or cancel.
+    SetRecording {
+        /// Chat JID.
+        chat_jid: String,
+        /// True = recording, false = paused.
+        recording: bool,
+    },
+    /// Publish this account's own presence: available while the
+    /// app is in the foreground, unavailable when it leaves it.
+    /// The app owns every transition (the library is built with
+    /// a manual presence policy, so it never announces on its
+    /// own) and only asks for `available` when the account's
+    /// stored `online` privacy value allows being seen online;
+    /// the server additionally enforces that privacy setting for
+    /// every watcher.
+    SetOwnPresence {
+        /// True = available (online), false = unavailable.
+        available: bool,
     },
     /// Subscribe to (or unsubscribe from) a contact's presence
     /// updates. The app watches exactly one contact at a time:

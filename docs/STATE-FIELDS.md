@@ -34,6 +34,7 @@ partitions land.
 | `app.contact_info` | `app.session.contact_info` |
 | `app.contact_info_requested` | `app.session.contact_info_requested` |
 | `app.username_lookup_in_flight` | `app.session.username_lookup_in_flight` |
+| `app.own_presence_sent` | `app.session.own_presence_sent` |
 | `app.privacy_exception_lists` | `app.session.privacy_exception_lists` |
 | `app.privacy_exceptions_open` | `app.session.privacy_exceptions_open` |
 | `app.protocol_ids` | `app.session.protocol_ids` |
@@ -125,6 +126,7 @@ the store, and the clock are not root fields: they live inside
 | `app.last_expiry_reconcile` | `app.conversation.last_expiry_reconcile` |
 | `app.expiry_anchor` | `app.conversation.expiry_anchor` |
 | `app.reaction_actors` | `app.conversation.reaction_actors` |
+| `app.recording_sent_for` | `app.conversation.recording_sent_for` |
 | `app.my_reactions` | `app.conversation.my_reactions` |
 | `app.pending_reactions` | `app.conversation.pending_reactions` |
 | `app.pending_channel_reactions` | `app.conversation.pending_channel_reactions` |

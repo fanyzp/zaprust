@@ -2299,6 +2299,7 @@ pub(super) fn try_handle_messages(
                     .push(format!("typing:{chat_jid}:{typing}"));
             }
         }
+        BackendCommand::SetRecording { .. } | BackendCommand::SetOwnPresence { .. } => {}
         BackendCommand::SetPresenceSubscription { chat_jid, subscribed } => {
             if let Some(log) = &ctx.command_log {
                 log.lock()

@@ -279,4 +279,8 @@ pub(crate) struct ConversationState {
     /// a single global flag orphaned the composing state on the old
     /// chat and suppressed it on the new one.
     pub(crate) typing_sent_for: Option<u64>,
+    /// The chat a recording chat-state was sent to and not yet
+    /// paused, if any: the voice-note counterpart of
+    /// `typing_sent_for`, with the same per-chat discipline.
+    pub(crate) recording_sent_for: Option<u64>,
 }

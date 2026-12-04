@@ -371,22 +371,19 @@ pub enum BackendEvent {
         /// The new channel.
         channel: LiveChannel,
     },
-    /// A [`BackendCommand::CreateChannel`] failed; no
-    /// channel was created.
+    /// A [`BackendCommand::CreateChannel`] failed; no channel was created.
     ChannelCreateFailed {
         /// Why the creation failed, in user words.
         message: String,
     },
     /// A channel history page landed (answering [`BackendCommand::FetchChannelHistory`]): its
-    /// messages were already delivered as ordinary message
-    /// upserts for the channel's chat before this event.
+    /// messages were already delivered as ordinary message upserts for the channel's chat before this event.
     ChannelHistoryFetched {
         /// Channel JID the page belongs to.
         jid: String,
         /// How many updates the page carried.
         added: u32,
-        /// True when the page was short or empty: the
-        /// channel has no older updates to page to.
+        /// True when the page was short or empty: the channel has no older updates to page to.
         end_of_history: bool,
     },
     /// A [`BackendCommand::FetchChannelHistory`] failed; the
@@ -429,8 +426,7 @@ pub enum BackendEvent {
         /// Channel JID the poll was posted to.
         jid: String,
     },
-    /// A [`BackendCommand::CreateChannelPoll`] failed; no
-    /// poll was posted.
+    /// A [`BackendCommand::CreateChannelPoll`] failed; no poll was posted.
     ChannelPollFailed {
         /// Channel JID the poll was meant for.
         jid: String,
@@ -444,8 +440,7 @@ pub enum BackendEvent {
         /// Server ID of the poll update.
         server_id: u64,
     },
-    /// A [`BackendCommand::VoteChannelPoll`] failed; the
-    /// app's optimistic vote is rolled back.
+    /// A [`BackendCommand::VoteChannelPoll`] failed; the app's optimistic vote is rolled back.
     ChannelPollVoteFailed {
         /// Channel JID.
         jid: String,
@@ -461,8 +456,7 @@ pub enum BackendEvent {
         /// Protocol ID of the edited update.
         message_id: String,
     },
-    /// A [`BackendCommand::EditChannelUpdate`] failed; the
-    /// update keeps its previous text.
+    /// A [`BackendCommand::EditChannelUpdate`] failed; the update keeps its previous text.
     ChannelUpdateEditFailed {
         /// Channel JID.
         jid: String,
@@ -478,8 +472,7 @@ pub enum BackendEvent {
         /// Protocol ID of the revoked update.
         message_id: String,
     },
-    /// A [`BackendCommand::RevokeChannelUpdate`] failed; the
-    /// update stays published.
+    /// A [`BackendCommand::RevokeChannelUpdate`] failed; the update stays published.
     ChannelUpdateRevokeFailed {
         /// Channel JID.
         jid: String,
@@ -488,8 +481,7 @@ pub enum BackendEvent {
         /// Why the revoke failed, in user words.
         message: String,
     },
-    /// A channel info payload landed (answering
-    /// [`BackendCommand::FetchChannelInfo`]).
+    /// A channel info payload landed (answering [`BackendCommand::FetchChannelInfo`]).
     ChannelInfoFetched {
         /// The info payload.
         info: LiveChannelInfo,
@@ -508,16 +500,83 @@ pub enum BackendEvent {
         /// The mute state now in effect.
         muted: bool,
     },
-    /// A [`BackendCommand::SetChannelMuted`] failed; the
-    /// channel's mute state is unchanged.
+    /// A [`BackendCommand::SetChannelMuted`] failed; the channel's mute state is unchanged.
     ChannelMuteFailed {
         /// Channel JID.
         jid: String,
         /// Why the change failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::PostTextStatus`] never reached the
-    /// server: the text was empty, the audience was empty or
+    /// A [`BackendCommand::UpdateChannelInfo`] landed: the channel carries its new name and/or description.
+    ChannelInfoUpdated {
+        /// The channel with its refreshed metadata.
+        channel: LiveChannel,
+    },
+    /// A [`BackendCommand::UpdateChannelInfo`] failed; the channel's name and description are unchanged.
+    ChannelInfoUpdateFailed {
+        /// Channel JID.
+        jid: String,
+        /// Why the edit failed, in user words.
+        message: String,
+    },
+    /// A [`BackendCommand::SetChannelPicture`] landed. The app drops the channel's cached picture and refetches
+    /// through the normal avatar funnel, like a group's.
+    ChannelPictureChanged {
+        /// Channel JID.
+        jid: String,
+    },
+    /// A [`BackendCommand::SetChannelPicture`] failed; the channel's picture is unchanged.
+    ChannelPictureFailed {
+        /// Channel JID.
+        jid: String,
+        /// Why the change failed, in user words.
+        message: String,
+    },
+    /// A [`BackendCommand::TransferChannelOwnership`] landed: the named account owns the channel now and
+    /// this account stays on as an admin.
+    ChannelOwnershipTransferred {
+        /// Channel JID.
+        jid: String,
+        /// JID of the new owner.
+        user_jid: String,
+    },
+    /// A [`BackendCommand::TransferChannelOwnership`] failed; this account still owns the channel.
+    ChannelOwnershipTransferFailed {
+        /// Channel JID.
+        jid: String,
+        /// Why the transfer failed, in user words.
+        message: String,
+    },
+    /// A [`BackendCommand::DemoteChannelAdmin`] landed: the named account follows the channel as a plain follower
+    /// again.
+    ChannelAdminDemoted {
+        /// Channel JID.
+        jid: String,
+        /// JID of the demoted admin.
+        user_jid: String,
+    },
+    /// A [`BackendCommand::DemoteChannelAdmin`] failed; the named account keeps its admin role.
+    ChannelAdminDemoteFailed {
+        /// Channel JID.
+        jid: String,
+        /// Why the demotion failed, in user words.
+        message: String,
+    },
+    /// A [`BackendCommand::SetChannelFollowerMuted`] landed.
+    ChannelFollowerMuteSet {
+        /// Channel JID.
+        jid: String,
+        /// The mute state now in effect.
+        muted: bool,
+    },
+    /// A [`BackendCommand::SetChannelFollowerMuted`] failed; the follower-activity mute state is unchanged.
+    ChannelFollowerMuteFailed {
+        /// Channel JID.
+        jid: String,
+        /// Why the change failed, in user words.
+        message: String,
+    },
+    /// A [`BackendCommand::PostTextStatus`] never reached the server: the text was empty, the audience was empty or
     /// unusable, or the send itself failed. The app keeps its
     /// previous status state and shows `message` where the post
     /// was attempted. Deliberately not the generic [`BackendEvent::Error`], for the same reason as
@@ -527,15 +586,12 @@ pub enum BackendEvent {
         /// Why the post failed, in user words.
         message: String,
     },
-    /// A vote landed on a poll. Votes arrive on the wire as
-    /// separate encrypted messages; the backend decrypts them
+    /// A vote landed on a poll. Votes arrive on the wire as separate encrypted messages; the backend decrypts them
     /// with the poll's creation secret and reports the voter's
     /// full current selection (last-vote-wins: a later event for
-    /// the same voter replaces the earlier one wholesale, and an
-    /// empty selection means the voter cleared their vote).
+    /// the same voter replaces the earlier one wholesale, and an empty selection means the voter cleared their vote).
     /// Aggregating the selections into tallies is the app's job.
-    /// A vote whose poll secret the backend does not know cannot
-    /// be decrypted and is never reported.
+    /// A vote whose poll secret the backend does not know cannot be decrypted and is never reported.
     PollVote {
         /// Chat JID.
         chat_jid: String,
@@ -543,16 +599,13 @@ pub enum BackendEvent {
         message_id: String,
         /// JID of the voter.
         voter_jid: String,
-        /// True when the vote is the account's own (cast from
-        /// this or another of the account's devices).
+        /// True when the vote is the account's own (cast from this or another of the account's devices).
         from_me: bool,
         /// Option indices the voter currently selects.
         selected: Vec<usize>,
     },
-    /// A [`BackendCommand::VotePoll`] never reached the
-    /// server: the poll's creation secret is unavailable on
-    /// this device, an address was invalid, or the send
-    /// itself failed. The app rolls the optimistic vote back
+    /// A [`BackendCommand::VotePoll`] never reached the server: the poll's creation secret is unavailable on
+    /// this device, an address was invalid, or the send itself failed. The app rolls the optimistic vote back
     /// to the selection it replaced and shows `message` as the notice. The poll counterpart of
     /// [`BackendEvent::StarFailed`], with the same contract.
     PollVoteFailed {
@@ -563,14 +616,10 @@ pub enum BackendEvent {
         /// Why the vote failed, in user words.
         message: String,
     },
-    /// A response to an event landed. Responses arrive on the
-    /// wire as separate encrypted messages; the backend
-    /// decrypts them with the event's creation secret and
-    /// reports the responder's current answer (last-response-
-    /// wins: a later event for the same responder replaces the
-    /// earlier one wholesale). Aggregating the answers into
-    /// tallies is the app's job. A response whose event secret
-    /// the backend does not know cannot be decrypted and is
+    /// A response to an event landed. Responses arrive on the wire as separate encrypted messages; the backend
+    /// decrypts them with the event's creation secret and reports the responder's current answer (last-response-
+    /// wins: a later event for the same responder replaces the earlier one wholesale). Aggregating the answers into
+    /// tallies is the app's job. A response whose event secret the backend does not know cannot be decrypted and is
     /// never reported. The event counterpart of [`BackendEvent::PollVote`].
     EventResponse {
         /// Chat JID.
@@ -579,18 +628,15 @@ pub enum BackendEvent {
         message_id: String,
         /// JID of the responder.
         responder_jid: String,
-        /// True when the response is the account's own (cast
-        /// from this or another of the account's devices).
+        /// True when the response is the account's own (cast from this or another of the account's devices).
         from_me: bool,
         /// The responder's current answer.
         response: EventRsvp,
         /// Extra guests the responder is bringing, when stated.
         extra_guest_count: Option<i32>,
     },
-    /// A [`BackendCommand::RespondEvent`] never reached the
-    /// server: the event's creation secret is unavailable on
-    /// this device, an address was invalid, or the send itself
-    /// failed. The app rolls the optimistic response back to
+    /// A [`BackendCommand::RespondEvent`] never reached the server: the event's creation secret is unavailable on
+    /// this device, an address was invalid, or the send itself failed. The app rolls the optimistic response back to
     /// the answer it replaced and shows `message` as the notice. The event counterpart of
     /// [`BackendEvent::PollVoteFailed`], with the same contract.
     EventRespondFailed {
@@ -601,12 +647,10 @@ pub enum BackendEvent {
         /// Why the response failed, in user words.
         message: String,
     },
-    /// An event was edited by its organizer (a cancellation is
-    /// an edit with `canceled` set). The edit replaces the
+    /// An event was edited by its organizer (a cancellation is an edit with `canceled` set). The edit replaces the
     /// whole event payload, so every field rides along, in the
     /// same shape as [`LiveMessageKind::Event`]. Own edits made
-    /// from another of the account's devices arrive here too;
-    /// the app applies the payload as the event's new state.
+    /// from another of the account's devices arrive here too; the app applies the payload as the event's new state.
     EventEdited {
         /// Chat JID.
         chat_jid: String,
@@ -631,8 +675,7 @@ pub enum BackendEvent {
         /// The organizer cancelled the event with this edit.
         canceled: bool,
     },
-    /// A [`BackendCommand::EditEvent`] never reached the
-    /// server: the event's creation secret is unavailable on
+    /// A [`BackendCommand::EditEvent`] never reached the server: the event's creation secret is unavailable on
     /// this device, an address was invalid, or the send itself
     /// failed. The app restores the event's previous fields and
     /// shows `message` as the notice. The event counterpart of
@@ -661,8 +704,7 @@ pub enum BackendEvent {
         /// Protocol ID of the revoked message.
         message_id: String,
     },
-    /// A [`BackendCommand::EditMessage`] never reached the
-    /// server. The app restores the message's previous body
+    /// A [`BackendCommand::EditMessage`] never reached the server. The app restores the message's previous body
     /// and shows `message` as the notice. The edit counterpart
     /// of [`BackendEvent::StarFailed`], with the same contract.
     EditMessageFailed {
@@ -673,10 +715,8 @@ pub enum BackendEvent {
         /// Why the edit failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::RevokeMessage`] never reached the
-    /// server: the message was not deleted for anyone. The app
-    /// restores the message's not-deleted state and shows
-    /// `message` as the notice. The revoke counterpart of
+    /// A [`BackendCommand::RevokeMessage`] never reached the server: the message was not deleted for anyone. The app
+    /// restores the message's not-deleted state and shows `message` as the notice. The revoke counterpart of
     /// [`BackendEvent::StarFailed`], with the same contract.
     RevokeMessageFailed {
         /// Chat JID.
@@ -687,16 +727,14 @@ pub enum BackendEvent {
         message: String,
     },
     /// A chat's disappearing-messages timer changed: set from this client (the echo of
-    /// [`BackendCommand::SetDisappearingTimer`]) or by another
-    /// participant / device. `duration_secs` is `0` for off.
+    /// [`BackendCommand::SetDisappearingTimer`]) or by another participant / device. `duration_secs` is `0` for off.
     DisappearingChanged {
         /// Chat JID.
         chat_jid: String,
         /// New timer in seconds (`0` is off).
         duration_secs: u32,
     },
-    /// The account-wide default disappearing-messages timer
-    /// changed on another device (the phone included): the
+    /// The account-wide default disappearing-messages timer changed on another device (the phone included): the
     /// server pushes it as an account sync notification, and the
     /// app adopts it the way it adopts a fetched privacy setting.
     /// There is no fetch for this value; this event is the only
@@ -706,41 +744,31 @@ pub enum BackendEvent {
         /// New default timer in seconds (`0` is off).
         duration_secs: u32,
     },
-    /// The account's link-previews preference changed on
-    /// another device (the phone included): app-state sync
+    /// The account's link-previews preference changed on another device (the phone included): app-state sync
     /// carries it as `setting_disableLinkPreviews`, and the app
     /// adopts it into the persisted toggle the way it adopts a
-    /// pushed default timer. There is no fetch for this value;
-    /// this event is the only reconciliation channel, so a
-    /// change made while this client was offline is adopted
-    /// when the sync delivers it.
+    /// pushed default timer. There is no fetch for this value; this event is the only reconciliation channel, so a
+    /// change made while this client was offline is adopted when the sync delivers it.
     LinkPreviewsChanged {
         /// True when outgoing link previews are generated.
         enabled: bool,
     },
-    /// A chat's mute state changed on the server: muted or
-    /// unmuted from another device, or the account state as a
+    /// A chat's mute state changed on the server: muted or unmuted from another device, or the account state as a
     /// full sync reports it. This is the authoritative path for
     /// mute changes made elsewhere; a mute set from this client
-    /// goes out as [`BackendCommand::ChatAction`] and applies
-    /// locally at once, without waiting for this event.
+    /// goes out as [`BackendCommand::ChatAction`] and applies locally at once, without waiting for this event.
     MuteChanged {
         /// Chat JID.
         chat_jid: String,
-        /// Whether the chat is muted now. A timed mute whose
-        /// end has passed reports `false`.
+        /// Whether the chat is muted now. A timed mute whose end has passed reports `false`.
         muted: bool,
-        /// Unix second at which a timed mute ends; `0` when
-        /// unmuted or muted indefinitely.
+        /// Unix second at which a timed mute ends; `0` when unmuted or muted indefinitely.
         mute_until: i64,
     },
     /// A status author's mute state changed on the server:
-    /// muted or unmuted from another device, or the account
-    /// state as a full sync reports it (the library dispatches
-    /// the app-state user-status-mute action as its own
-    /// event). This is the authoritative path for status
-    /// mutes made elsewhere; a mute set from this client goes
-    /// out as [`BackendCommand::SetStatusMute`] and applies
+    /// muted or unmuted from another device, or the account state as a full sync reports it (the library dispatches
+    /// the app-state user-status-mute action as its own event). This is the authoritative path for status
+    /// mutes made elsewhere; a mute set from this client goes out as [`BackendCommand::SetStatusMute`] and applies
     /// locally at once, without waiting for this event.
     StatusMuteChanged {
         /// Status author JID.
@@ -748,11 +776,9 @@ pub enum BackendEvent {
         /// Whether the author's statuses are muted now.
         muted: bool,
     },
-    /// A chat's pin state changed on the server: pinned or
-    /// unpinned from another device, or the account state as a
+    /// A chat's pin state changed on the server: pinned or unpinned from another device, or the account state as a
     /// full sync reports it. This is the authoritative path for
-    /// pin changes made elsewhere; a pin set from this client
-    /// goes out as [`BackendCommand::ChatAction`] and applies
+    /// pin changes made elsewhere; a pin set from this client goes out as [`BackendCommand::ChatAction`] and applies
     /// locally at once, without waiting for this event.
     PinChanged {
         /// Chat JID.
@@ -760,8 +786,7 @@ pub enum BackendEvent {
         /// Whether the chat is pinned now.
         pinned: bool,
     },
-    /// A chat's archive state changed on the server: archived
-    /// or unarchived from another device, or the account state
+    /// A chat's archive state changed on the server: archived or unarchived from another device, or the account state
     /// as a full sync reports it. This is the authoritative
     /// path for archive changes made elsewhere; an archive set from this client goes out as
     /// [`BackendCommand::ChatAction`] and applies locally at once, without waiting for this event.
@@ -771,10 +796,8 @@ pub enum BackendEvent {
         /// Whether the chat is archived now.
         archived: bool,
     },
-    /// A chat's lock state changed on the server: locked or
-    /// unlocked from another device, or the account state as
-    /// a full sync reports it (the link-time delivery of the
-    /// phone's locked set rides this path). This is the
+    /// A chat's lock state changed on the server: locked or unlocked from another device, or the account state as
+    /// a full sync reports it (the link-time delivery of the phone's locked set rides this path). This is the
     /// authoritative path for lock changes made elsewhere; a lock set from this client goes out as
     /// [`BackendCommand::ChatAction`] and applies locally at once, without waiting for this event.
     LockChanged {
@@ -787,8 +810,7 @@ pub enum BackendEvent {
     /// unstarred from another device, or the account state as a
     /// full sync reports it. This is the authoritative path for
     /// star changes made elsewhere; a star set from this client
-    /// goes out as [`BackendCommand::StarMessage`] and applies
-    /// locally at once, without waiting for this event.
+    /// goes out as [`BackendCommand::StarMessage`] and applies locally at once, without waiting for this event.
     StarChanged {
         /// Chat JID the message belongs to.
         chat_jid: String,
@@ -800,8 +822,7 @@ pub enum BackendEvent {
     /// A chat's read state changed on the server: marked read or
     /// marked unread from another device, or the account state
     /// as a full sync reports it. This is state adoption only:
-    /// the device that made the change already sent any read
-    /// receipts, so the app must never answer this event with
+    /// the device that made the change already sent any read receipts, so the app must never answer this event with
     /// [`BackendCommand::MarkAsRead`]. A read set from this
     /// client goes out as that command (the receipt path) and clears the badge locally at once.
     ChatReadChanged {
@@ -809,27 +830,21 @@ pub enum BackendEvent {
         chat_jid: String,
         /// Whether the chat is read now.
         read: bool,
-        /// Unread count to adopt when `read` is false: the
-        /// number of messages the sync action's message range
-        /// lists as unread (0 when it lists none). Ignored when
-        /// `read` is true; the count is 0 then.
+        /// Unread count to adopt when `read` is false: the number of messages the sync action's message range
+        /// lists as unread (0 when it lists none). Ignored when `read` is true; the count is 0 then.
         unread_count: u32,
     },
-    /// A chat was deleted on the server (deleted on the phone,
-    /// or this client's own [`BackendCommand::DeleteChat`]
+    /// A chat was deleted on the server (deleted on the phone, or this client's own [`BackendCommand::DeleteChat`]
     /// confirmed back). The app removes the chat from its list,
-    /// its session mirror and its archive. A deletion made from
-    /// this client applies locally only when this event
+    /// its session mirror and its archive. A deletion made from this client applies locally only when this event
     /// confirms it: nothing is destroyed on a command whose outcome is not yet known.
     ChatDeleted {
         /// Chat JID.
         chat_jid: String,
     },
     /// A chat's messages were cleared on the server (cleared on the phone, or this client's own
-    /// [`BackendCommand::ClearChat`] confirmed back; the chat
-    /// itself stays in the list). The app removes the cleared
-    /// messages from its session mirror and its archive; the
-    /// chat, its list position and its settings are untouched.
+    /// [`BackendCommand::ClearChat`] confirmed back; the chat itself stays in the list). The app removes the cleared
+    /// messages from its session mirror and its archive; the chat, its list position and its settings are untouched.
     /// A clearing made from this client applies locally only
     /// when this event confirms it, for the same reason as [`BackendEvent::ChatDeleted`].
     ChatCleared {
@@ -838,19 +853,14 @@ pub enum BackendEvent {
         /// Whether the clear deleted starred messages too
         /// (the clearing device's choice). When this is false, starred messages survive the clear.
         delete_starred: bool,
-        /// The clear's bound, from the sync action's message
-        /// range: messages stamped at or before this Unix
-        /// timestamp (seconds) are cleared; later messages
-        /// are not the clear's to remove. `None` when the
+        /// The clear's bound, from the sync action's message range: messages stamped at or before this Unix
+        /// timestamp (seconds) are cleared; later messages are not the clear's to remove. `None` when the
         /// action carries no bound; the clear then covers the whole chat.
         last_message_timestamp: Option<i64>,
     },
-    /// One message was deleted for the account on the server
-    /// (deleted with "delete for me" on the phone): it is
-    /// gone from the account's own view but was not revoked
-    /// for anyone else. The app removes it from its session
-    /// mirror and its archive. A delete made from this client
-    /// goes out as [`BackendCommand::DeleteMessageForMe`] and
+    /// One message was deleted for the account on the server (deleted with "delete for me" on the phone): it is
+    /// gone from the account's own view but was not revoked for anyone else. The app removes it from its session
+    /// mirror and its archive. A delete made from this client goes out as [`BackendCommand::DeleteMessageForMe`] and
     /// applies locally at once through the same adoption, without waiting for this event.
     MessageDeletedForMe {
         /// Chat JID the message belongs to.
@@ -858,10 +868,8 @@ pub enum BackendEvent {
         /// Protocol ID of the message.
         message_id: String,
     },
-    /// A [`BackendCommand::ChatAction`] never reached the
-    /// server. The app rolls the chat's archive/pin/mute state
-    /// back to the snapshot it took when the action was sent
-    /// and shows `message` as the notice. The chat-action
+    /// A [`BackendCommand::ChatAction`] never reached the server. The app rolls the chat's archive/pin/mute state
+    /// back to the snapshot it took when the action was sent and shows `message` as the notice. The chat-action
     /// counterpart of [`BackendEvent::StarFailed`], with the same contract.
     ChatActionFailed {
         /// Chat JID.
@@ -871,30 +879,24 @@ pub enum BackendEvent {
         /// Why the action failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::ClearChat`] never reached the
-    /// server. Nothing was cleared anywhere: the app staged
-    /// no local deletion for the command, so there is nothing
-    /// to restore; it only shows `message` as the notice.
+    /// A [`BackendCommand::ClearChat`] never reached the server. Nothing was cleared anywhere: the app staged
+    /// no local deletion for the command, so there is nothing to restore; it only shows `message` as the notice.
     ClearChatFailed {
         /// Chat JID.
         chat_jid: String,
         /// Why the clear failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::DeleteChat`] never reached the
-    /// server. Nothing was deleted anywhere: the app staged
-    /// no local deletion for the command, so there is nothing
-    /// to restore; it only shows `message` as the notice.
+    /// A [`BackendCommand::DeleteChat`] never reached the server. Nothing was deleted anywhere: the app staged
+    /// no local deletion for the command, so there is nothing to restore; it only shows `message` as the notice.
     DeleteChatFailed {
         /// Chat JID.
         chat_jid: String,
         /// Why the delete failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::DeleteMessageForMe`] never reached
-    /// the server. The app restores the message it removed
-    /// optimistically (its archive row included) and shows
-    /// `message` as the notice. The delete-for-me counterpart
+    /// A [`BackendCommand::DeleteMessageForMe`] never reached the server. The app restores the message it removed
+    /// optimistically (its archive row included) and shows `message` as the notice. The delete-for-me counterpart
     /// of [`BackendEvent::StarFailed`], with the same contract.
     DeleteForMeFailed {
         /// Chat JID the message belongs to.
@@ -904,8 +906,7 @@ pub enum BackendEvent {
         /// Why the delete failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::MarkChatUnread`] never reached the
-    /// server. The app removes the unread badge it set
+    /// A [`BackendCommand::MarkChatUnread`] never reached the server. The app removes the unread badge it set
     /// optimistically and shows `message` as the notice.
     MarkUnreadFailed {
         /// Chat JID.
@@ -913,8 +914,7 @@ pub enum BackendEvent {
         /// Why marking unread failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::MarkChatRead`] never reached the
-    /// server. The chat stays read in this app (the read really
+    /// A [`BackendCommand::MarkChatRead`] never reached the server. The chat stays read in this app (the read really
     /// happened here); only the sync to the account's other
     /// devices failed, so the app shows `message` as the notice and changes nothing else.
     MarkReadFailed {
@@ -923,8 +923,7 @@ pub enum BackendEvent {
         /// Why marking read failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::BlockContact`] never reached the
-    /// server. The app restores the blocked set (and its
+    /// A [`BackendCommand::BlockContact`] never reached the server. The app restores the blocked set (and its
     /// persisted copy) to the state before the toggle and shows `message` as the notice.
     BlockFailed {
         /// JID of the contact the toggle named.
@@ -932,8 +931,7 @@ pub enum BackendEvent {
         /// Why the toggle failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::SetGroupInfo`] was accepted by the
-    /// server: every field the command carried is saved. The
+    /// A [`BackendCommand::SetGroupInfo`] was accepted by the server: every field the command carried is saved. The
     /// app applies the new title and shows its saved notice
     /// only from this event, never at click time.
     GroupInfoSaved {

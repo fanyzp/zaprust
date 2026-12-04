@@ -29,6 +29,7 @@
 
 mod business;
 mod calls;
+mod channel_admin;
 mod channels;
 mod chats;
 mod community;
@@ -55,7 +56,7 @@ use png::*;
 use profile::*;
 
 pub use business::scripted_business_messages;
-pub use channels::{scripted_channel_history, scripted_discoverable_channel};
+pub use channels::{scripted_channel_history, scripted_discoverable_channel, FAKE_OWN_CHANNEL_JID};
 pub use chats::scripted_chats;
 pub use contacts::scripted_saved_contacts;
 pub use directory::{FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY};

@@ -46,6 +46,8 @@ mod business;
 mod call_ui;
 #[path = "panels/calls.rs"]
 mod calls;
+#[path = "panels/channel_admin.rs"]
+mod channel_admin;
 #[path = "panels/channels.rs"]
 mod channels;
 #[path = "chatlist/mod.rs"]

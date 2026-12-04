@@ -12850,6 +12850,7 @@ pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge
         verified: true,
         role: backend::LiveChannelRole::Guest,
         muted: false,
+        follower_muted: false,
         invite_code: None,
         created_at: 0,
     });
@@ -12943,6 +12944,7 @@ pub(super) fn channel_info_dialog_keeps_a_long_name_fully_on_screen() {
             verified: true,
             role: backend::LiveChannelRole::Guest,
             muted: false,
+            follower_muted: false,
             invite_code: None,
             created_at: 0,
         },
@@ -13032,6 +13034,7 @@ pub(super) fn channel_info_dialog_keeps_the_invite_link_on_screen() {
             verified: true,
             role: backend::LiveChannelRole::Guest,
             muted: false,
+            follower_muted: false,
             invite_code: Some("WeekendBuildsDemo".to_owned()),
             created_at: 0,
         },
@@ -13209,17 +13212,7 @@ pub(super) fn channel_info_dialog_keeps_the_follower_sample_on_screen() {
     .unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHANNEL_JID);
-    let channel = backend::LiveChannel {
-        jid: CHANNEL_JID.to_owned(),
-        name: NAME.to_owned(),
-        description: String::new(),
-        followers: 42,
-        verified: false,
-        role: backend::LiveChannelRole::Owner,
-        muted: false,
-        invite_code: None,
-        created_at: 0,
-    };
+    let channel = super::groups::channel_admin::follower_sample_channel(CHANNEL_JID, NAME);
     app.session.live.as_mut().unwrap().channel_meta.insert(CHANNEL_JID.to_owned(), channel.clone());
     app.session.live.as_mut().unwrap().channel_infos.insert(
         CHANNEL_JID.to_owned(),

@@ -348,11 +348,17 @@ statefield PanelState add_member_open
 statefield PanelState add_participant_input
 statefield PanelState block_picker_open
 statefield PanelState business
+statefield PanelState channel_admin_target
 statefield PanelState channel_create_desc
 statefield PanelState channel_create_error
 statefield PanelState channel_create_error_reportable
 statefield PanelState channel_create_name
 statefield PanelState channel_create_open
+statefield PanelState channel_edit_desc
+statefield PanelState channel_edit_name
+statefield PanelState channel_edit_seed_desc
+statefield PanelState channel_edit_seed_name
+statefield PanelState channel_edit_seeded_for
 statefield PanelState channel_find_open
 statefield PanelState channel_find_text
 statefield PanelState channel_found

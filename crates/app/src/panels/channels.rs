@@ -714,6 +714,28 @@ impl App {
     }
 }
 
+/// Resolves the admin target field into the JID the
+/// backend commands carry: an address typed with its
+/// domain passes as it is, a bare phone number (the form
+/// the group participant ops accept) gains the WhatsApp
+/// user domain, and anything else is not an address.
+pub(crate) fn channel_admin_jid(input: &str) -> Option<String> {
+    let trimmed = input.trim();
+    if trimmed.contains('@') {
+        let (local, domain) = trimmed.split_once('@')?;
+        if local.is_empty() || domain.is_empty() {
+            return None;
+        }
+        return Some(trimmed.to_owned());
+    }
+    let digits: String = trimmed.chars().filter(char::is_ascii_digit).collect();
+    if (7..=15).contains(&digits.len()) {
+        Some(format!("{digits}@s.whatsapp.net"))
+    } else {
+        None
+    }
+}
+
 /// Whether the guest notice must stack instead of sitting
 /// on one row: text plus gap plus the follow button measure
 /// 328 px in the widest locale, so below 344 the centered
@@ -863,7 +885,9 @@ impl crate::state::App {
             let jid = s.jids.get(&chat_id)?;
             s.channel_infos.get(jid).cloned()
         });
+        crate::channel_admin::seed_channel_edit_form(self, chat_id, meta.as_ref());
         let mut close = false;
+        let mut admin_picks = crate::channel_admin::ChannelAdminPicks::default();
         egui::Window::new(crate::i18n::t("channels.info_title"))
             .title_bar(false)
             .collapsible(false)
@@ -941,78 +965,27 @@ impl crate::state::App {
                 // breathing margin.
                 let body_max = (ui.ctx().content_rect().height() - 76.0).max(140.0);
                 egui::ScrollArea::vertical().max_height(body_max).show(ui, |ui| {
+                    crate::channel_admin::draw_channel_info_facts(
+                        ui,
+                        t,
+                        meta.as_ref(),
+                        info.as_ref(),
+                    );
                     if let Some(m) = &meta {
-                        ui.label(
-                            RichText::new(followers_text(m.followers))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
+                        crate::channel_admin::draw_channel_admin_section(
+                            ui,
+                            t,
+                            &mut self.panels,
+                            m,
+                            &mut admin_picks,
                         );
-                        if !m.description.is_empty() {
-                            ui.add_space(SP_1);
-                            ui.label(
-                                RichText::new(&m.description)
-                                    .size(12.0)
-                                    .color(rgb(t.text_secondary)),
-                            );
-                        }
-                        let role_note = match m.role {
-                            backend::LiveChannelRole::Owner => {
-                                Some(crate::i18n::t("channels.role_owner"))
-                            }
-                            backend::LiveChannelRole::Admin => {
-                                Some(crate::i18n::t("channels.role_admin"))
-                            }
-                            _ => None,
-                        };
-                        if let Some(note) = role_note {
-                            ui.add_space(SP_1);
-                            ui.label(RichText::new(note).size(12.0).color(rgb(t.accent)));
-                        }
-                        if let Some(code) = &m.invite_code {
-                            ui.add_space(SP_2);
-                            info_row(
-                                ui,
-                                t,
-                                &crate::i18n::t("channels.info_invite"),
-                                &format!("https://whatsapp.com/channel/{code}"),
-                            );
-                        }
-                        if m.created_at > 0 {
-                            info_row(
-                                ui,
-                                t,
-                                &crate::i18n::t("channels.info_created"),
-                                &crate::live::fmt_day(m.created_at),
-                            );
-                        }
-                    }
-                    if let Some(info) = &info {
-                        if let Some(admins) = info.admin_count {
-                            ui.add_space(SP_2);
-                            info_row(
-                                ui,
-                                t,
-                                &crate::i18n::t("channels.info_admins"),
-                                &admins.to_string(),
-                            );
-                        }
-                        if !info.follower_names.is_empty() {
-                            ui.add_space(SP_2);
-                            ui.label(
-                                RichText::new(crate::i18n::t("channels.info_followers_sample"))
-                                    .size(12.0)
-                                    .color(rgb(t.text_secondary)),
-                            );
-                            for name in &info.follower_names {
-                                ui.label(RichText::new(name).size(12.0).color(rgb(t.text_primary)));
-                            }
-                        }
                     }
                 });
             });
         if close {
             self.panels.channel_info_for = None;
         }
+        crate::channel_admin::apply_channel_admin_picks(self, chat_id, meta.as_ref(), &admin_picks);
     }
 
     /// The channel poll composer: question, options, the
@@ -1145,7 +1118,7 @@ impl crate::state::App {
 }
 
 /// One label/value row in the channel info dialog.
-fn info_row(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str) {
+pub(crate) fn info_row(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str) {
     ui.horizontal(|ui| {
         // The value is a truncating galley bounded by
         // the row's width minus the label's painted
@@ -1197,7 +1170,20 @@ enum ChannelPick {
 
 #[cfg(test)]
 mod tests {
-    use super::guest_notice_stacks;
+    use super::{channel_admin_jid, guest_notice_stacks};
+
+    #[test]
+    fn admin_targets_resolve_from_numbers_and_addresses() {
+        assert_eq!(
+            channel_admin_jid("+1 (555) 123-4567").as_deref(),
+            Some("15551234567@s.whatsapp.net")
+        );
+        assert_eq!(channel_admin_jid("15551234567@lid").as_deref(), Some("15551234567@lid"));
+        assert_eq!(channel_admin_jid("not an address"), None);
+        assert_eq!(channel_admin_jid("123"), None);
+        assert_eq!(channel_admin_jid("@s.whatsapp.net"), None);
+        assert_eq!(channel_admin_jid(""), None);
+    }
 
     #[test]
     fn the_guest_notice_stacks_only_below_the_row_width() {

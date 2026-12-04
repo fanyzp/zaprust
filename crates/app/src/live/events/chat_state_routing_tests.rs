@@ -12860,6 +12860,10 @@ pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge
         Some(NAME),
         "control: the found channel carries the long server name"
     );
+    // Since the channels discovery rework the found card
+    // paints on the Find channels page (the only place a
+    // lookup can start), so the pass opens that page.
+    app.panels.channel_find_page_open = true;
     app.settings.motion = crate::motion::MotionSetting::Off;
     app.shell.single_pane = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));

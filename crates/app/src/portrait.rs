@@ -446,11 +446,7 @@ fn bottom_tab(
             );
         }
     }
-    let color = if selected {
-        rgb(t.nav_selected_glyph)
-    } else {
-        rgb(t.text_secondary)
-    };
+    let color = if selected { rgb(t.nav_selected_glyph) } else { rgb(t.text_secondary) };
     // The rail's two-style language: outline at rest, filled
     // while hovered or selected.
     if selected || response.hovered() {

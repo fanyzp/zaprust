@@ -4444,7 +4444,9 @@ mod tests {
     /// window, and any milder rectangle, is not portrait.
     #[test]
     fn layout_mode_switches_at_the_breakpoint() {
-        use super::{layout_mode_for_size, LayoutMode, PORTRAIT_MIN_ASPECT, SINGLE_PANE_BREAKPOINT};
+        use super::{
+            layout_mode_for_size, LayoutMode, PORTRAIT_MIN_ASPECT, SINGLE_PANE_BREAKPOINT,
+        };
         // The breakpoint is the width budget's floor: rail +
         // list at its fixed width + conversation at its minimum.
         assert_eq!(SINGLE_PANE_BREAKPOINT, 76.0 + 532.0 + 550.0);

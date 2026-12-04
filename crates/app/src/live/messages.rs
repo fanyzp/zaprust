@@ -2071,6 +2071,27 @@ mod reaction_tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(Args::parse(), &ctx);
+        // App::new starts a real live session against this
+        // machine's data dir (Args defaults to live), and that
+        // start kicks off the deferred archive load on a worker
+        // thread. The harness installs its own session below, so
+        // the startup session is dropped first and the load is
+        // settled here, while it can only land on no session and
+        // be discarded: keyed on the load's own completion state
+        // (the pending load clearing), never a frame count. After
+        // this the load can never land mid-test and swap the
+        // harness session's store, chat list and mirror for the
+        // machine archive's contents, whatever the timing.
+        app.session.live = None;
+        app.session.archive_reopen = None;
+        for _ in 0..30_000 {
+            if app.session.archive_load.is_none() {
+                break;
+            }
+            app.poll_archive_load();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(app.session.archive_load.is_none(), "the startup archive load did not settle");
         app.session.live_start_error = None;
         app.session.logged_out = false;
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<BackendCommand>();
@@ -2162,7 +2183,15 @@ mod reaction_tests {
     pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
         for _ in 0..512 {
             app.poll_backend(ctx);
-            if app.session.event_queue.is_empty() && !app.session.event_batch.flush_pending {
+            // Quiescent also requires no deferred archive load in
+            // flight or staging: its landing swaps the session's
+            // store and chat list and seeds the mirror, so a drain
+            // that returned earlier would let assertions race it.
+            if app.session.archive_load.is_none()
+                && app.session.live.as_ref().is_none_or(|s| s.pending_archive.is_none())
+                && app.session.event_queue.is_empty()
+                && !app.session.event_batch.flush_pending
+            {
                 return;
             }
             // Yield between polls: the deferred archive load

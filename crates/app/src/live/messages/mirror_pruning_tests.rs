@@ -112,7 +112,15 @@ pub(super) fn live_app() -> (
 pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
     for _ in 0..512 {
         app.poll_backend(ctx);
-        if app.session.event_queue.is_empty() && !app.session.event_batch.flush_pending {
+        // Quiescent also requires no deferred archive load in
+        // flight or staging: its landing swaps the session's
+        // store and chat list and seeds the mirror, so a drain
+        // that returned earlier would let assertions race it.
+        if app.session.archive_load.is_none()
+            && app.session.live.as_ref().is_none_or(|s| s.pending_archive.is_none())
+            && app.session.event_queue.is_empty()
+            && !app.session.event_batch.flush_pending
+        {
             return;
         }
         // Yield between polls: the deferred archive load

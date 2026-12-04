@@ -45,10 +45,16 @@ pub(super) fn apply_contact_info_failed(app: &mut App, chat_jid: &str) {
 /// A username lookup answered that no account uses the
 /// handle.
 pub(super) fn apply_username_not_found(app: &mut App, username: String) {
+    // The outcome releases the in-flight slot it names,
+    // even when the picker has closed since: the worker
+    // has finished either way, and a stranded slot would
+    // refuse every later lookup.
+    if app.session.username_lookup_in_flight.as_deref() == Some(username.as_str()) {
+        app.session.username_lookup_in_flight = None;
+    }
     // Only the dialog's own outstanding username
     // check moves, like the number outcomes.
     if app.panels.new_chat.username_checking.as_deref() == Some(username.as_str()) {
-        app.session.username_lookup_in_flight = None;
         app.panels.new_chat.username_checking = None;
         app.panels.new_chat.username_not_found = Some(username);
         app.panels.new_chat.username_error = None;
@@ -62,8 +68,13 @@ pub(super) fn apply_username_key_required(
     username: String,
     server_username: Option<String>,
 ) {
-    if app.panels.new_chat.username_checking.as_deref() == Some(username.as_str()) {
+    // The outcome releases the in-flight slot it names,
+    // even when the picker has closed since (see
+    // `apply_username_not_found`).
+    if app.session.username_lookup_in_flight.as_deref() == Some(username.as_str()) {
         app.session.username_lookup_in_flight = None;
+    }
+    if app.panels.new_chat.username_checking.as_deref() == Some(username.as_str()) {
         app.panels.new_chat.username_checking = None;
         app.panels.new_chat.username_key_required = Some(server_username.unwrap_or(username));
         app.panels.new_chat.username_error = None;
@@ -72,8 +83,13 @@ pub(super) fn apply_username_key_required(
 
 /// A username lookup itself failed.
 pub(super) fn apply_username_lookup_failed(app: &mut App, username: String, message: String) {
-    if app.panels.new_chat.username_checking.as_deref() == Some(username.as_str()) {
+    // The outcome releases the in-flight slot it names,
+    // even when the picker has closed since (see
+    // `apply_username_not_found`).
+    if app.session.username_lookup_in_flight.as_deref() == Some(username.as_str()) {
         app.session.username_lookup_in_flight = None;
+    }
+    if app.panels.new_chat.username_checking.as_deref() == Some(username.as_str()) {
         app.panels.new_chat.username_checking = None;
         app.panels.new_chat.username_error = Some(message);
     }

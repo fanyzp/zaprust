@@ -4,6 +4,7 @@
 
 use super::*;
 
+mod pending_waits;
 mod session_mirrors;
 
 /// Whether the window is currently visible, as last
@@ -1172,14 +1173,7 @@ impl crate::state::App {
         self.panels.business.pending_chat_labels.clear();
         self.panels.business.pending_message_labels.clear();
         self.panels.business.pending_quick_saves.clear();
-        // The clear and delete waits are in-flight markers
-        // of the same family: their confirming reports
-        // belonged to the ended run, and a surviving entry
-        // would let the next run's first matching report
-        // settle (and clear the busy notice for) a wait it
-        // never began.
-        self.conversation.pending_clears.clear();
-        self.conversation.pending_chat_deletes.clear();
+        pending_waits::clear_pending_chat_waits(self);
         // A group create in flight belonged to the ended
         // run: the first group upsert of the next run
         // would otherwise claim the create's outcome and

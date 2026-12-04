@@ -1,7 +1,6 @@
 //! [`BackendCommand`]: every request the app can make of a
 //! backend.
 
-use super::events::EventRsvp;
 use super::types::*;
 
 /// A command from the UI to the backend. `PartialEq` only: the location command carries degree floats, which have no `Eq`.
@@ -1166,20 +1165,10 @@ pub enum BackendCommand {
         /// Archived re-download reference, when the caller has one.
         voice_ref: Option<VoiceRef>,
     },
-    /// Fetch a video message's bytes for playback. Answered with
-    /// `VideoReady` or `VideoFetchFailed`. A regular video is
-    /// streamed to a file in the app's video cache (videos are
-    /// far larger than photos or voice notes, so they are not
-    /// buffered whole in memory) and answered with `VideoReady`.
-    /// A view-once video is refused with `VideoFetchFailed`:
-    /// WhatsApp does not serve view-once content on linked
-    /// devices, so no byte of it moves here, in memory or into
-    /// the cache folder. The caller states the message's
-    /// view-once flag because a fetch served from the archived
-    /// reference alone has no protocol payload left to read it
-    /// from; the live backend also checks the cached payload
-    /// itself. When the message is no longer in the session's
-    /// protocol cache, the caller passes the archived
+    /// Fetch a video message's bytes for playback. Answered with `VideoReady` or `VideoFetchFailed`. A regular video is streamed to a file in the app's video cache (videos are far larger than photos
+    /// or voice notes, so they are not buffered whole in memory) and answered with `VideoReady`. A view-once video is refused with `VideoFetchFailed`: WhatsApp does not serve view-once content on
+    /// linked devices, so no byte of it moves here, in memory or into the cache folder. The caller states the message's view-once flag because a fetch served from the archived reference alone has no
+    /// protocol payload left to read it from; the live backend also checks the cached payload itself. When the message is no longer in the session's protocol cache, the caller passes the archived
     /// [`VideoRef`] it stored with the message; without either source the fetch fails.
     FetchVideo {
         /// Chat JID.
@@ -1369,6 +1358,17 @@ pub enum BackendCommand {
         /// book, not only to the WhatsApp contact list.
         save_on_primary: bool,
         /// The caller's save counter for this dispatch.
+        request_id: u64,
+    },
+    /// Remove a saved contact (the contact form's other half, answering the same surface that saves): writes the contact app-state REMOVE mutation the official clients write, so the saved entry
+    /// leaves the WhatsApp contact list on this and every linked device. The receiving side of that mutation drops the contact from the address book it syncs; this command carries no separate
+    /// phone-address-book operation. The chat itself, its messages and the person's account are untouched. The number is taken as typed, like [`BackendCommand::SaveContact`]. `request_id` is the
+    /// caller's per-session removal counter, echoed in the outcome so a late answer to an abandoned removal cannot be mistaken for a newer one. Answered with exactly one of
+    /// [`BackendEvent::ContactRemoved`] or [`BackendEvent::ContactRemoveFailed`]; removing a number that is not a saved contact fails.
+    RemoveContact {
+        /// The phone number as typed.
+        phone: String,
+        /// The caller's removal counter for this dispatch.
         request_id: u64,
     },
     /// Clear a chat's messages (the chat itself stays in the

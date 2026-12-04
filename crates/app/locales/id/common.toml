@@ -28,6 +28,7 @@
 "error.banner_title" = "Terjadi kesalahan"
 "notice.report_sent" = "Dilaporkan. Terima kasih telah memberi tahu kami tentang"
 "notice.group_created" = "Grup dibuat."
+"notice.contact_removed" = "Kontak dihapus."
 "notice.creating_poll" = "Membuat polling…"
 "notice.sending_contact" = "Mengirim kontak…"
 "notice.send_failed_timeout" = "Pengiriman gagal: terlalu lama. Periksa koneksi dan coba lagi."

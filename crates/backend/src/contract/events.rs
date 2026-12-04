@@ -4,17 +4,6 @@
 use super::types::*;
 use crate::send_failure::{AccountRestriction, SendFailure};
 
-/// One person's answer to an event invitation. Responses are encrypted per responder under the event's creation secret; the app aggregates the decrypted answers into the tallies on [`LiveMessageKind::Event`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum EventRsvp {
-    /// Attending.
-    Going,
-    /// Undecided.
-    Maybe,
-    /// Not attending.
-    NotGoing,
-}
-
 /// An event from the backend to the UI. Parity between backends (the real session and the fake) is defined over event shapes and state convergence: for the
 /// same command, every backend answers with the same typed events, applies the same refusal rules, and converges the app to the same state. Timing is deliberately NOT part of the contract: the real session's confirmations wait on the
 /// server (and the `*Changed` events below are the adoption channel for changes made elsewhere), while the fake simulates that echo at zero latency. A test that needs a specific failure uses the fake's failure injection; the connection-lifecycle events (pairing expiry, bans, transport
@@ -1732,6 +1721,23 @@ pub enum BackendEvent {
         /// The save counter of the dispatch it answers.
         request_id: u64,
     },
+    /// A saved contact was removed (answering [`BackendCommand::RemoveContact`]): the entry no longer stands in the saved set; the identity book's next saved-contacts report no longer carries it.
+    ContactRemoved {
+        /// The number that was removed, as typed.
+        phone: String,
+        /// The removal counter of the dispatch it answers.
+        request_id: u64,
+    },
+    /// Removing a saved contact failed (answering [`BackendCommand::RemoveContact`]): the number is not a saved contact, could not be one, the server refused the mutation, or the connection failed.
+    /// Nothing was removed.
+    ContactRemoveFailed {
+        /// The number that was to be removed, as typed.
+        phone: String,
+        /// Why the removal failed, in user words.
+        message: String,
+        /// The removal counter of the dispatch it answers.
+        request_id: u64,
+    },
     /// A media fetch recovered through the media-retry flow: the
     /// sender's device re-uploaded the media and the message's
     /// CDN path changed. The app persists the fresh path with
@@ -2074,18 +2080,10 @@ pub enum BackendEvent {
         /// True when this group is a community parent.
         is_parent: bool,
     },
-    /// A better display name was resolved for a chat (a contact
-    /// update arrived, group metadata supplied the subject, or
-    /// the LID-to-phone mapping identified a direct chat). With
-    /// `authoritative: false` the event is a heal: the host
-    /// applies it only where the current title is still a raw
-    /// identifier or the chat's own formatted phone number, and
-    /// a resolved name is never downgraded. With
-    /// `authoritative: true` the server has stated the chat's
-    /// current name (a saved contact renamed on a device, a
-    /// group subject change): the host replaces the title
-    /// outright, because the heal discipline would otherwise
-    /// freeze the first resolved name forever.
+    /// A better display name was resolved for a chat (a contact update arrived, group metadata supplied the subject, or the LID-to-phone mapping identified a direct chat). With `authoritative: false`
+    /// the event is a heal: the host applies it only where the current title is still a raw identifier or the chat's own formatted phone number, and a resolved name is never downgraded. With
+    /// `authoritative: true` the server has stated the chat's current name (a saved contact renamed on a device, a group subject change): the host replaces the title outright, because the heal
+    /// discipline would otherwise freeze the first resolved name forever.
     ChatRenamed {
         /// The chat whose title improved.
         chat_jid: String,

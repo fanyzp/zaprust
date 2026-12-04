@@ -416,6 +416,7 @@ pub(super) struct FakeCtx<'a> {
     pub(super) join_request_state: std::collections::HashMap<String, Vec<(String, String)>>,
     pub(super) chat_state: std::collections::HashMap<String, LiveChat>,
     pub(super) saved_directory: std::collections::HashMap<String, (String, String)>,
+    pub(super) removed_contacts: std::collections::HashSet<String>,
     pub(super) group_picture_state: std::collections::HashMap<String, Option<Vec<u8>>>,
     pub(super) blocked_state: std::collections::HashSet<String>,
     pub(super) favorites_state: Vec<String>,
@@ -576,6 +577,14 @@ impl Backend for FakeBackend {
         // app-state echo produces.
         let saved_directory: std::collections::HashMap<String, (String, String)> =
             std::collections::HashMap::new();
+        // Scripted saved contacts removed through
+        // RemoveContact this session, by number digits: the
+        // scripted set is rebuilt from the roster on every
+        // report, so a removal has to be remembered here or
+        // the removed person would reappear in the next
+        // report. A later save of the same number clears the
+        // mark, as the real book would stand saved again.
+        let removed_contacts: std::collections::HashSet<String> = std::collections::HashSet::new();
         // Group pictures changed through SetGroupPicture, keyed
         // by group JID: Some(bytes) after a set, None after a
         // remove. FetchAvatar consults this before its default
@@ -681,6 +690,7 @@ impl Backend for FakeBackend {
             join_request_state,
             chat_state,
             saved_directory,
+            removed_contacts,
             group_picture_state,
             blocked_state,
             favorites_state: Vec::new(),

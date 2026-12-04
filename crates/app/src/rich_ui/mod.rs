@@ -6,6 +6,7 @@
 //! share the same code paths wherever the backend supports them.
 
 mod channel_confirm;
+mod contact_confirm;
 pub(crate) mod emoji;
 mod event;
 pub(crate) mod group_join;
@@ -995,6 +996,7 @@ impl App {
                 crate::i18n::t("connect.start_fresh_body"),
                 crate::i18n::t("connect.start_fresh"),
             ),
+            UiConfirm::RemoveContact { name, .. } => contact_confirm::remove_contact_texts(name),
             UiConfirm::UnlinkCommunityGroup { name, .. } => (
                 crate::i18n::t("community.unlink_title"),
                 crate::i18n::tf("community.unlink_body", "name", name),
@@ -1188,6 +1190,9 @@ impl App {
             }
             Some(UiConfirm::DeleteChat { chat_id, .. }) => {
                 self.delete_chat(chat_id);
+            }
+            Some(UiConfirm::RemoveContact { chat_id, .. }) => {
+                crate::profile::remove_contact::remove_contact_confirmed(self, chat_id);
             }
             Some(UiConfirm::UnlinkCommunityGroup { parent_id, group_id, .. }) => {
                 self.unlink_community_group(parent_id, group_id);

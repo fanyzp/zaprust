@@ -84,26 +84,21 @@ pub(super) fn try_handle_contacts(
                 }),
                 Some(digits) => {
                     let jid = format!("{digits}@s.whatsapp.net");
+                    ctx.removed_contacts.remove(&digits);
                     ctx.saved_directory.insert(digits, (jid, full_name));
                     ctx.events.emit(BackendEvent::ContactSaved { phone, request_id });
-                    // The saved-contacts report the app-state echo produces on the real
-                    // backend: the scripted set with the session's saves merged over it (a
-                    // save under a scripted number renames that person).
-                    let mut contacts = scripted_saved_contacts();
-                    for (saved_jid, saved_name) in ctx.saved_directory.values() {
-                        if let Some(row) = contacts.iter_mut().find(|c| &c.jid == saved_jid) {
-                            row.name = saved_name.clone();
-                        } else {
-                            contacts.push(SavedContact {
-                                jid: saved_jid.clone(),
-                                name: saved_name.clone(),
-                                alt_jids: Vec::new(),
-                            });
-                        }
-                    }
+                    // The saved-contacts report the
+                    // app-state echo produces on the
+                    // real backend (see
+                    // `saved_contacts_report`).
+                    let contacts =
+                        saved_contacts_report(&ctx.saved_directory, &ctx.removed_contacts);
                     ctx.events.emit(BackendEvent::SavedContacts { contacts });
                 }
             }
+        }
+        BackendCommand::RemoveContact { phone, request_id } => {
+            handle_remove_contact(ctx, phone, request_id);
         }
         BackendCommand::ResolveTitles { jids } => {
             if let Some(log) = &ctx.command_log {
@@ -130,4 +125,69 @@ pub(super) fn try_handle_contacts(
         _ => return Err(cmd),
     }
     Ok(ArmFlow::Done)
+}
+
+/// The saved-contacts report the app-state echo produces
+/// on the real backend: the scripted set minus session
+/// removals, with the session's saves merged over it (a
+/// save under a scripted number renames that person).
+pub(super) fn saved_contacts_report(
+    saved_directory: &std::collections::HashMap<String, (String, String)>,
+    removed_contacts: &std::collections::HashSet<String>,
+) -> Vec<SavedContact> {
+    let mut contacts: Vec<SavedContact> = scripted_saved_contacts()
+        .into_iter()
+        .filter(|c| !removed_contacts.contains(c.jid.split('@').next().unwrap_or("")))
+        .collect();
+    for (saved_jid, saved_name) in saved_directory.values() {
+        if let Some(row) = contacts.iter_mut().find(|c| &c.jid == saved_jid) {
+            row.name = saved_name.clone();
+        } else {
+            contacts.push(SavedContact {
+                jid: saved_jid.clone(),
+                name: saved_name.clone(),
+                alt_jids: Vec::new(),
+            });
+        }
+    }
+    contacts
+}
+
+/// Handles one RemoveContact command for the fake: a
+/// number that is not a saved contact fails, a saved one
+/// is dropped (a scripted one is remembered as removed so
+/// later reports keep it out), and the outcome plus the
+/// fresh saved-contacts report are emitted.
+pub(super) fn handle_remove_contact(ctx: &mut FakeCtx<'_>, phone: String, request_id: u64) {
+    match crate::phone_digits(&phone) {
+        None => ctx.events.emit(BackendEvent::ContactRemoveFailed {
+            phone,
+            message: "That does not look like a phone number: \
+                      use the full international format, digits only."
+                .to_owned(),
+            request_id,
+        }),
+        Some(digits) => {
+            let jid = format!("{digits}@s.whatsapp.net");
+            let was_saved_this_session = ctx.saved_directory.remove(&digits).is_some();
+            let was_scripted = scripted_saved_contacts().iter().any(|c| c.jid == jid)
+                && !ctx.removed_contacts.contains(&digits);
+            if !was_saved_this_session && !was_scripted {
+                ctx.events.emit(BackendEvent::ContactRemoveFailed {
+                    phone,
+                    message: "That contact is not saved.".to_owned(),
+                    request_id,
+                });
+            } else {
+                if was_scripted {
+                    ctx.removed_contacts.insert(digits);
+                }
+                ctx.events.emit(BackendEvent::ContactRemoved { phone, request_id });
+                // The saved-contacts report the app-state
+                // echo produces on the real backend.
+                let contacts = saved_contacts_report(&ctx.saved_directory, &ctx.removed_contacts);
+                ctx.events.emit(BackendEvent::SavedContacts { contacts });
+            }
+        }
+    }
 }

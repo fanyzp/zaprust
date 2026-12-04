@@ -841,6 +841,12 @@ pub(crate) enum UiConfirm {
     /// its messages go, on every device. Nothing about it is
     /// recoverable from this client.
     DeleteChat { chat_id: u64, name: String },
+    /// Remove a saved contact (the contact info dock's
+    /// danger row, shown only for a saved contact): the
+    /// saved entry leaves the contact list on every device;
+    /// the chat and its messages stay, so it confirms like
+    /// the other destructive actions.
+    RemoveContact { chat_id: u64, name: String },
     /// Unfollow a channel (design standard section 24): the
     /// channel leaves the roster and its updates stop arriving;
     /// following again needs the invite link, so it confirms
@@ -2347,6 +2353,8 @@ impl App {
                 pending_favorites: std::collections::HashMap::new(),
                 pending_unread: std::collections::HashMap::new(),
                 pending_blocks: std::collections::HashMap::new(),
+                pending_contact_remove: None,
+                contact_remove_seq: 0,
                 pending_group_info: std::collections::HashMap::new(),
                 pending_leave: std::collections::HashMap::new(),
                 pending_timers: std::collections::HashMap::new(),

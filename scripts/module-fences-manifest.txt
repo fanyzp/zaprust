@@ -302,7 +302,9 @@ statefield ConversationState last_expiry_scan
 statefield ConversationState menu_choice
 statefield ConversationState message_info_id
 statefield ConversationState my_reactions
+statefield ConversationState contact_remove_seq
 statefield ConversationState pending_blocks
+statefield ConversationState pending_contact_remove
 statefield ConversationState pending_channel_reactions
 statefield ConversationState pending_chat_actions
 statefield ConversationState pending_chat_deletes

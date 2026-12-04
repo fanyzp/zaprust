@@ -197,6 +197,8 @@ mod presence_tests;
 #[cfg(test)]
 mod reaction_batch_tests;
 #[cfg(test)]
+mod remove_contact_tests;
+#[cfg(test)]
 mod restriction_tests;
 #[cfg(test)]
 mod settle_regression_tests;

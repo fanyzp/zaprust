@@ -65,7 +65,7 @@ impl App {
                 }
                 let frame = crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL)
                     .inner_margin(Margin::symmetric(12, 10))
-                    .fill(rgb(core::theme::elevated_step(t.bg_panel)));
+                    .fill(crate::theme::popup_fill(t));
                 frame.show(ui, |ui| {
                     ui.set_width(320.0);
                     ui.add_enabled_ui(!exiting, |ui| {

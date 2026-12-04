@@ -649,7 +649,7 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                let frame = self.popup_frame().fill(rgb(core::theme::elevated_step(t.bg_panel)));
+                let frame = self.popup_frame().fill(crate::theme::popup_fill(t));
                 show_popup(frame, t, ui, |ui| {
                     ui.set_width(280.0);
                     ui.add_enabled_ui(!exiting, |ui| match choice {

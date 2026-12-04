@@ -1189,7 +1189,7 @@ impl App {
                     ui.set_opacity(p);
                 }
                 let frame = crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL)
-                    .fill(rgb(core::theme::elevated_step(t.bg_panel)))
+                    .fill(crate::theme::popup_fill(t))
                     .inner_margin(Margin::symmetric(12, 10));
                 let _inner = frame.show(ui, |ui| {
                     ui.set_width(sheet_w - 24.0);
@@ -1333,11 +1333,11 @@ impl App {
                 // The popup frame the conversation popups use,
                 // rebuilt from the same theme helper (theirs is
                 // private to the rich UI module), with the
-                // opaque elevated fill the confirm modal uses:
+                // opaque popup fill the confirm modal uses:
                 // the glass fill let the conversation's text
                 // ghost through behind the picker's rows.
                 let frame = crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL)
-                    .fill(rgb(core::theme::elevated_step(t.bg_panel)))
+                    .fill(crate::theme::popup_fill(t))
                     .inner_margin(Margin::symmetric(12, 10));
                 let _inner = frame.show(ui, |ui| {
                     ui.set_width(sheet_w - 24.0);

@@ -1092,7 +1092,7 @@ impl App {
                 // the glass fill lets a bright surface behind
                 // ghost through, and nothing behind a Remove or
                 // Leave question may compete with its text.
-                let frame = self.popup_frame().fill(rgb(core::theme::elevated_step(t.bg_panel)));
+                let frame = self.popup_frame().fill(crate::theme::popup_fill(t));
                 show_popup(frame, t, ui, |ui| {
                     ui.set_width(320.0);
                     ui.add_enabled_ui(!exiting, |ui| {

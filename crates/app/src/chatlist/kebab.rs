@@ -13,6 +13,7 @@ pub(crate) enum KebabPick {
     None,
     NewGroup,
     Starred,
+    Labels,
     MarkAllRead,
     LockApp,
     LogOut,
@@ -25,7 +26,25 @@ pub(crate) enum KebabPick {
 /// The App lock row exists only while a lock code is
 /// set: with no code there is nothing to lock behind,
 /// and the row would be dead.
-pub(crate) fn list_kebab(ui: &mut egui::Ui, t: Tokens, has_lock_code: bool) -> KebabPick {
+///
+/// A business account's native menu carries extra rows
+/// above and between these (Business tools, Advertise,
+/// Business broadcast, Catalog, Orders, Quick replies,
+/// Select chats). None of them has a destination in the
+/// app today, so none is drawn: a row that opens
+/// nothing is worse than its absence. The one business
+/// row with a real destination is Labels, drawn in its
+/// native slot (after Starred, before Mark all as read)
+/// only while the account is known to be a business
+/// account; until the own-profile answer lands the menu
+/// is the personal one, so a business row never shows
+/// on a guess.
+pub(crate) fn list_kebab(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    has_lock_code: bool,
+    is_business: bool,
+) -> KebabPick {
     let mut pick = KebabPick::None;
     let kebab = crate::widgets::panel_kebab(ui, t, &crate::i18n::t("conversation.more_options"));
     egui::Popup::menu(&kebab)
@@ -54,6 +73,19 @@ pub(crate) fn list_kebab(ui: &mut egui::Ui, t: Tokens, has_lock_code: bool) -> K
             .clicked()
             {
                 pick = KebabPick::Starred;
+                ui.close();
+            }
+            if is_business
+                && crate::widgets::menu_item_icon(
+                    ui,
+                    t,
+                    Some(crate::icons::Icon::Label),
+                    &crate::i18n::t("nav.labels"),
+                    None,
+                )
+                .clicked()
+            {
+                pick = KebabPick::Labels;
                 ui.close();
             }
             if crate::widgets::menu_item_icon(

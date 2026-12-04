@@ -116,6 +116,15 @@ impl App {
                     // nothing to lock behind, and the row
                     // would be dead.
                     let has_lock_code = self.session.lock_code.is_some();
+                    // The business variant of the list menu
+                    // keys off the account's own business
+                    // profile; ask for it here so the answer
+                    // is on hand when the menu opens (the
+                    // ask latches: one fetch per session,
+                    // live sessions only).
+                    self.ensure_own_business_profile();
+                    let is_business =
+                        matches!(self.panels.business.own_profile, Some(Some(_)));
                     ui.horizontal(|ui| {
                         // The brand is the title, not a localized
                         // string: the reference client's panel
@@ -137,7 +146,7 @@ impl App {
                                 self.panels.new_chat.open = true;
                             }
                             ui.add_space(SP_1);
-                            pick = kebab::list_kebab(ui, t, has_lock_code);
+                            pick = kebab::list_kebab(ui, t, has_lock_code, is_business);
                         });
                     });
                     match pick {
@@ -153,6 +162,11 @@ impl App {
                             if self.shell.screen.is_list_screen() {
                                 self.chatlist.filter = self.shell.screen.filter();
                             }
+                        }
+                        kebab::KebabPick::Labels => {
+                            // The labels entry row's own
+                            // destination: the labels panel.
+                            self.shell.screen = crate::state::Screen::Labels;
                         }
                         kebab::KebabPick::MarkAllRead => {
                             crate::live::readmarks::mark_all_chats_read(self);

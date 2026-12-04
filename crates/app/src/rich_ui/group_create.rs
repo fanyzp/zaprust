@@ -41,7 +41,7 @@ pub(crate) fn start_new_group(app: &mut crate::state::App) {
     // flight, so its late outcome cannot act on the panel
     // (a resolved lookup would open the found chat over the
     // picker and discard the draft being started).
-    app.panels.new_chat.checking = None;
+    app.panels.new_chat.clear_lookup_state();
     app.panels.new_chat.saving = None;
     app.panels.new_chat.open = true;
     app.panels.new_chat.step = crate::state::NewChatStep::GroupParticipants;

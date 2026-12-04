@@ -894,11 +894,11 @@ pub enum BackendCommand {
     /// the server rather than from local roster state. Answered
     /// with a [`BackendEvent::ParticipatingCommunities`] event;
     /// the reported set replaces the app's locally derived set.
-    /// Failures surface as an `Error` event.
+    /// Failures surface as a `CommunityQueryFailed` event.
     FetchParticipatingCommunities,
     /// Fetch one community's subgroups from the server. Answered
     /// with a [`BackendEvent::CommunitySubgroups`] event, plus a
-    /// [`BackendEvent::ChatCommunity`] event per subgroup. Failures surface as an `Error` event.
+    /// [`BackendEvent::ChatCommunity`] event per subgroup. Failures surface as a `CommunityQueryFailed` event.
     FetchCommunitySubgroups {
         /// Community (parent group) JID.
         community_jid: String,
@@ -915,7 +915,7 @@ pub enum BackendCommand {
         subgroup_jid: String,
     },
     /// Fetch the participants across all of a community's linked groups. Answered with a
-    /// [`BackendEvent::CommunityLinkedParticipants`] event. Failures surface as an `Error` event.
+    /// [`BackendEvent::CommunityLinkedParticipants`] event. Failures surface as a `CommunityQueryFailed` event.
     FetchCommunityLinkedParticipants {
         /// Community (parent group) JID.
         community_jid: String,

@@ -279,7 +279,8 @@ pub(super) async fn fetch_participating(client: &whatsapp_rust::Client, events: 
                 .collect();
             events.emit(BackendEvent::ParticipatingCommunities { communities });
         }
-        Err(e) => events.emit(BackendEvent::Error {
+        Err(e) => events.emit(BackendEvent::CommunityQueryFailed {
+            community_jid: None,
             message: format!("Fetching the communities failed: {}", error_words(&e)),
         }),
     }
@@ -332,11 +333,13 @@ pub(super) async fn fetch_subgroups(
                     subgroups: infos,
                 });
             }
-            Err(e) => events.emit(BackendEvent::Error {
+            Err(e) => events.emit(BackendEvent::CommunityQueryFailed {
+                community_jid: Some(community_jid.clone()),
                 message: format!("Fetching the community groups failed: {}", error_words(&e)),
             }),
         },
-        Err(e) => events.emit(BackendEvent::Error {
+        Err(e) => events.emit(BackendEvent::CommunityQueryFailed {
+            community_jid: Some(community_jid.clone()),
             message: format!("Invalid community address: {}", error_words(&e)),
         }),
     }
@@ -427,11 +430,13 @@ pub(super) async fn fetch_linked(
                     members,
                 });
             }
-            Err(e) => events.emit(BackendEvent::Error {
+            Err(e) => events.emit(BackendEvent::CommunityQueryFailed {
+                community_jid: Some(community_jid.clone()),
                 message: format!("Fetching the community members failed: {}", error_words(&e)),
             }),
         },
-        Err(e) => events.emit(BackendEvent::Error {
+        Err(e) => events.emit(BackendEvent::CommunityQueryFailed {
+            community_jid: Some(community_jid.clone()),
             message: format!("Invalid community address: {}", error_words(&e)),
         }),
     }

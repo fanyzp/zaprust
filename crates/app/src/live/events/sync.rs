@@ -17,12 +17,9 @@ pub(super) fn try_apply(
             // QR rotation keeps running alongside a pair code flow on the same connection: a rotation
             // updates the QR payload but must not regress a session holding a pair code out of
             // CodeReady, or the QrExpired guard stops applying to the live code. The hold is
-            // the held code itself, not the shown latch:
-            // the latch is armed at click time, before any
-            // code exists, and a rotation landing while a
-            // request is still outstanding (after a
-            // connection loss, say) must still restore
-            // the waiting state.
+            // the held code itself, not the shown latch: the latch is armed at click time, before any
+            // code exists, and a rotation landing while a request is still outstanding (after a
+            // connection loss, say) must still restore the waiting state.
             if let Some(session) = &mut app.session.live {
                 if let Ok(matrix) = backend::qr_matrix(&payload) {
                     session.qr = Some(matrix);
@@ -34,8 +31,7 @@ pub(super) fn try_apply(
             }
         }
         BackendEvent::QrExpired => {
-            // A pair-code flow is outstanding while the
-            // shown latch is armed but no code has landed
+            // A pair-code flow is outstanding while the shown latch is armed but no code has landed
             // yet: the waiting panel is a pairing code on
             // screen, and that flow outlives the QR
             // rotation budget just as a held code does.
@@ -376,6 +372,10 @@ pub(super) fn try_apply(
             // same helper that teardown uses: its outcome
             // events can never arrive for any of it.
             app.release_in_flight_state();
+            // The dead run's community query latches go with
+            // it too: their answers died with the worker, so
+            // the new run must be free to ask again.
+            crate::community::community_query::reset_query_state(app);
             // The crash killed the call with its worker: the
             // call's handle is gone, so no event can ever
             // settle or end it, and a surviving card would

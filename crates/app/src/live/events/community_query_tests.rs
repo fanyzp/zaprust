@@ -162,3 +162,116 @@ pub(super) fn community_query_join_moves_the_group_into_the_roster() {
     assert!(communities[0].group_chat_ids.contains(&other_id), "and renders under your groups");
     assert!(communities[0].other_group_ids.is_empty(), "with no other groups left");
 }
+
+/// A failed community query releases its own latch (the
+/// CodeRabbit Major on PR #125): the participating latch and
+/// a community's query latch each release only on their own
+/// failure event, so reopening the surface asks again, and
+/// an unrelated query's latch stands.
+#[test]
+pub(super) fn community_query_failure_releases_the_query_latches() {
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    app.session.participating_requested = true;
+    let community_id = jid_id(backend::fake::FAKE_COMMUNITY_JID);
+    app.session.community_query_requested.insert(community_id);
+    tx.send(BackendEvent::CommunityQueryFailed {
+        community_jid: None,
+        message: "Fetching the communities failed: connection lost".to_owned(),
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(!app.session.participating_requested, "the participating latch releases");
+    assert!(
+        app.session.community_query_requested.contains(&community_id),
+        "the community's latch is a different query's and stands"
+    );
+    assert!(app.shell.notice.is_some(), "the failure surfaces as a notice");
+    tx.send(BackendEvent::CommunityQueryFailed {
+        community_jid: Some(backend::fake::FAKE_COMMUNITY_JID.to_owned()),
+        message: "Fetching the community groups failed: connection lost".to_owned(),
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(
+        !app.session.community_query_requested.contains(&community_id),
+        "the community latch releases on its own failure"
+    );
+}
+
+/// A created subgroup joins the parent's cached subgroup
+/// list (the second CodeRabbit Major on PR #125, second
+/// round): the derived home view takes membership from the
+/// cache alone once it exists, so the created group must be
+/// filed into it, and the unjoined subgroups the cache
+/// already carried must stay listed.
+#[test]
+pub(super) fn created_subgroup_joins_the_cached_subgroup_list() {
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    for chat in backend::fake::scripted_chats() {
+        tx.send(BackendEvent::ChatUpsert(chat)).unwrap();
+    }
+    drain_all(&mut app, &ctx);
+    // The participating answer lands first, so the derived
+    // view reads this community from the reported set.
+    tx.send(BackendEvent::ParticipatingCommunities {
+        communities: vec![backend::CommunityOverview {
+            jid: backend::fake::FAKE_COMMUNITY_JID.to_owned(),
+            name: Some("Weekend Community (live demo)".to_owned()),
+            description: None,
+            participant_count: Some(3),
+        }],
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    let community_id = jid_id(backend::fake::FAKE_COMMUNITY_JID);
+    app.session.community_subgroups.insert(
+        community_id,
+        vec![backend::CommunitySubgroupInfo {
+            jid: backend::fake::FAKE_COMMUNITY_OTHER_GROUP_JID.to_owned(),
+            subject: backend::fake::FAKE_COMMUNITY_OTHER_GROUP_TITLE.to_owned(),
+            participant_count: Some(12),
+            is_default_sub_group: false,
+            is_general_chat: false,
+            is_hidden_group: false,
+        }],
+    );
+    let new_jid = "10000000099@g.us";
+    tx.send(BackendEvent::CommunitySubgroupCreated {
+        community_jid: backend::fake::FAKE_COMMUNITY_JID.to_owned(),
+        group: LiveChat {
+            jid: new_jid.to_owned(),
+            title: "New Subgroup".to_owned(),
+            kind: LiveChatKind::Group,
+            preview: String::new(),
+            preview_sender: None,
+            timestamp: BASE_TS,
+            unread: 0,
+            unread_reported: false,
+            archived: false,
+            locked: false,
+            pinned: false,
+            ephemeral_secs: 0,
+            muted: false,
+            mute_until: 0,
+            parent_jid: Some(backend::fake::FAKE_COMMUNITY_JID.to_owned()),
+            is_parent: false,
+            from_history: false,
+        },
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    let cached = &app.session.community_subgroups[&community_id];
+    assert_eq!(cached.len(), 2, "the cache keeps the unjoined subgroup and gains the created one");
+    assert!(cached.iter().any(|sg| sg.jid == new_jid), "the created group is filed in the cache");
+    let communities = app.communities();
+    assert!(
+        communities[0].group_chat_ids.contains(&jid_id(new_jid)),
+        "the created group renders under your groups"
+    );
+    assert!(
+        communities[0]
+            .other_group_ids
+            .contains(&jid_id(backend::fake::FAKE_COMMUNITY_OTHER_GROUP_JID)),
+        "the unjoined subgroup stays listed under other groups"
+    );
+}

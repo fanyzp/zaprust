@@ -173,6 +173,19 @@ pub enum BackendEvent {
         /// Subgroup JID whose join is pending approval.
         subgroup_jid: String,
     },
+    /// A community query failed: the failure answer to
+    /// [`BackendCommand::FetchParticipatingCommunities`],
+    /// [`BackendCommand::FetchCommunitySubgroups`] and
+    /// [`BackendCommand::FetchCommunityLinkedParticipants`],
+    /// so the app can release the failed query's latch and
+    /// ask again instead of waiting out the session.
+    CommunityQueryFailed {
+        /// The community the query was about; `None` for the
+        /// participating fetch, which has no single community.
+        community_jid: Option<String>,
+        /// What failed, in words.
+        message: String,
+    },
     /// The participants across all of a community's linked groups (the answer to
     /// [`BackendCommand::FetchCommunityLinkedParticipants`]).
     /// Rows have the same shape as a `GroupMembers` answer.
@@ -1707,13 +1720,11 @@ pub enum BackendEvent {
         /// chat is addressed by phone number, or the reverse),
         /// when the lookup disclosed it. A person has two JID
         /// forms and the roster may already hold a chat under
-        /// the other one; the app checks it before creating a
-        /// second chat for the same person.
+        /// the other one; the app checks it before creating a second chat for the same person.
         alt_jid: Option<String>,
     },
     /// A number lookup completed and the number is not on
-    /// WhatsApp (answering [`BackendCommand::LookupContact`]).
-    /// An answer, not a failure.
+    /// WhatsApp (answering [`BackendCommand::LookupContact`]). An answer, not a failure.
     ContactNotFound {
         /// The number that was looked up, as typed.
         phone: String,
@@ -1721,16 +1732,14 @@ pub enum BackendEvent {
     /// A number lookup itself failed (answering
     /// [`BackendCommand::LookupContact`]): the number could
     /// not be one, the server refused the query, or the
-    /// connection failed. Never reported as "not on
-    /// WhatsApp".
+    /// connection failed. Never reported as "not on WhatsApp".
     ContactLookupFailed {
         /// The number that was looked up, as typed.
         phone: String,
         /// Why the lookup failed, in user words.
         message: String,
     },
-    /// A contact save landed (answering
-    /// [`BackendCommand::SaveContact`]): the contact stands
+    /// A contact save landed (answering [`BackendCommand::SaveContact`]): the contact stands
     /// under the saved name from here on; the identity book's
     /// next saved-contacts report carries it like any other saved contact.
     ContactSaved {
@@ -1739,10 +1748,8 @@ pub enum BackendEvent {
         /// The save counter of the dispatch it answers.
         request_id: u64,
     },
-    /// A contact save failed (answering
-    /// [`BackendCommand::SaveContact`]): the number could
-    /// not be one, the server refused the mutation, or the
-    /// connection failed. Nothing was saved.
+    /// A contact save failed (answering [`BackendCommand::SaveContact`]): the number could
+    /// not be one, the server refused the mutation, or the connection failed. Nothing was saved.
     ContactSaveFailed {
         /// The number that was to be saved, as typed.
         phone: String,
@@ -1771,8 +1778,7 @@ pub enum BackendEvent {
     },
     /// A sticker was favorited or unfavorited on a linked
     /// device (app-state sync). `filehash` is the sticker's
-    /// identity (the base64 SHA-256 of its decrypted file, the
-    /// index key the sync itself uses).
+    /// identity (the base64 SHA-256 of its decrypted file, the index key the sync itself uses).
     StickerFavoriteChanged {
         /// The sticker's filehash identity.
         filehash: String,
@@ -1786,20 +1792,16 @@ pub enum BackendEvent {
         /// The sticker's filehash identity.
         filehash: String,
     },
-    /// A business profile arrived, answering
-    /// [`BackendCommand::FetchBusinessProfile`]. `None`
-    /// means the account has no business profile: an
-    /// answer, not an error.
+    /// A business profile arrived, answering [`BackendCommand::FetchBusinessProfile`]. `None`
+    /// means the account has no business profile: an answer, not an error.
     BusinessProfileFetched {
         /// Chat JID of the business.
         chat_jid: String,
         /// The profile, when the account has one.
         profile: Option<LiveBusinessProfile>,
     },
-    /// A contact's About arrived, answering
-    /// [`BackendCommand::FetchContactAbout`]. Empty when the
-    /// contact has no About or their privacy refuses the
-    /// lookup (see the command's docs).
+    /// A contact's About arrived, answering [`BackendCommand::FetchContactAbout`]. Empty when the
+    /// contact has no About or their privacy refuses the lookup (see the command's docs).
     ContactAbout {
         /// Chat JID of the contact.
         chat_jid: String,
@@ -1855,8 +1857,7 @@ pub enum BackendEvent {
         bytes: Vec<u8>,
     },
     /// A product image fetch failed. Carries no message:
-    /// the surface falls back to its neutral tile and the
-    /// failure needs no words.
+    /// the surface falls back to its neutral tile and the failure needs no words.
     ProductImageFetchFailed {
         /// The URL that failed.
         url: String,
@@ -1942,8 +1943,7 @@ pub enum BackendEvent {
         /// Whether the message now carries the label.
         labeled: bool,
     },
-    /// A label was deleted, answering
-    /// [`BackendCommand::DeleteLabel`]. The app applies
+    /// A label was deleted, answering [`BackendCommand::DeleteLabel`]. The app applies
     /// the deletion (and prunes the label's associations)
     /// only on this answer.
     LabelDeleted {

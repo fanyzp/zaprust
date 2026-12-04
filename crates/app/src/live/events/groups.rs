@@ -40,6 +40,36 @@ pub(super) fn try_apply(
             // The roster entry carries its community parent,
             // so the plain upsert path files it under the community like any healed subgroup.
             app.apply_chat_upsert(&group);
+            // The cached subgroup list predates the creation and would hide the new group from the home (the
+            // derived view takes membership from the cache alone once it exists): file the created group
+            // into the parent's cached list, so it renders alongside the subgroups already reported,
+            // joined and unjoined alike.
+            if let Some(parent) = &group.parent_jid {
+                if let Some(subgroups) = app.session.community_subgroups.get_mut(&jid_id(parent)) {
+                    if !subgroups.iter().any(|sg| sg.jid == group.jid) {
+                        subgroups.push(backend::CommunitySubgroupInfo {
+                            jid: group.jid.clone(),
+                            subject: group.title.clone(),
+                            participant_count: None,
+                            is_default_sub_group: false,
+                            is_general_chat: false,
+                            is_hidden_group: false,
+                        });
+                    }
+                }
+            }
+        }
+        BackendEvent::CommunityQueryFailed { community_jid, message } => {
+            // A failed query releases its own latch, so reopening the surface asks again instead of
+            // waiting out the session; the failure itself surfaces like a backend error.
+            match &community_jid {
+                None => app.session.participating_requested = false,
+                Some(jid) => {
+                    app.session.community_query_requested.remove(&jid_id(jid));
+                }
+            }
+            let message = core::crash::scrub_for_display(&message);
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::CommunityParticipantsRemoved { .. } => {
             // The parent group's refreshed member list follows as a GroupMembers event and does the

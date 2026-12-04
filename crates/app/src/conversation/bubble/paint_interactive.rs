@@ -229,20 +229,18 @@ pub(super) fn paint_interactive(
                 painter.galley(Pos2::new(x, cy + 2.0), g, rgb(t.text_faint));
                 cy += line_h;
             }
-            if !button_label.is_empty() {
-                paint_action_row(
-                    ui,
-                    painter,
-                    frame,
-                    x,
-                    inner_w,
-                    cy,
-                    crate::icons::Icon::ListBulleted,
-                    button_label,
-                    if mine { secondary } else { rgb(t.accent) },
-                    !mine,
-                );
-            }
+            paint_action_row(
+                ui,
+                painter,
+                frame,
+                x,
+                inner_w,
+                cy,
+                crate::icons::Icon::ListBulleted,
+                &list_opener_label(button_label),
+                if mine { secondary } else { rgb(t.accent) },
+                !mine,
+            );
         }
         MessageKind::Unsupported { .. } => {
             // The explicit not-supported line alone, in the

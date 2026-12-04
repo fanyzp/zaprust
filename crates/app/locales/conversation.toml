@@ -43,6 +43,7 @@
 "conversation.editing_message" = "Editing message"
 "conversation.type_message" = "Type a message"
 "conversation.unsupported" = "This message is not supported"
+"conversation.list_open" = "View list"
 
 # ---- composer hint bar ----
 # ---- attach menu and composer attachments ----

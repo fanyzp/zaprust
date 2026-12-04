@@ -332,6 +332,13 @@ pub struct MsgButton {
     /// still reads back.
     #[serde(default)]
     pub action: Option<ButtonAction>,
+    /// The button's position in the wire button list, as
+    /// the backend's `LiveButton` recorded it: a template
+    /// answer names the picked button by this index.
+    /// Defaulted so data written before the field existed
+    /// still reads back.
+    #[serde(default)]
+    pub index: u32,
 }
 
 /// One pickable row of a [`MessageKind::ListMsg`] section.

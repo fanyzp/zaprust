@@ -593,6 +593,16 @@ pub struct LiveButton {
     pub id: String,
     /// The label shown on the button.
     pub text: String,
+    /// The button's position in the wire button list it
+    /// arrived in, counted before any button was dropped
+    /// (an unknown kind, an empty label): a template answer
+    /// names the picked button by this index, so it must be
+    /// the wire position, not the position among the
+    /// buttons that survived translation. Defaulted so rows
+    /// archived before the field existed still read back
+    /// (they answer with index 0, as they did before).
+    #[serde(default)]
+    pub index: u32,
     /// The button's action payload, when it carries one;
     /// `None` is the plain quick reply an answer names by id.
     /// Defaulted so rows archived before the field existed still read back.

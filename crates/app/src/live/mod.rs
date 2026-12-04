@@ -2657,6 +2657,7 @@ pub(crate) fn to_kind(kind: &backend::LiveMessageKind) -> MessageKind {
                 .map(|b| core::model::MsgButton {
                     id: b.id.clone(),
                     text: b.text.clone(),
+                    index: b.index,
                     action: b.action.as_ref().map(|action| match action {
                         backend::LiveButtonAction::Url(url) => {
                             core::model::ButtonAction::Url(url.clone())

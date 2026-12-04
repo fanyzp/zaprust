@@ -12,7 +12,7 @@ mod services;
 mod session;
 pub(crate) use new_chat::NewChatState;
 pub(crate) use services::Services;
-pub(crate) use session::SessionState;
+pub(crate) use session::{InteractiveAnswer, SessionState};
 
 mod chatlist;
 mod conversation;
@@ -2742,6 +2742,7 @@ impl App {
                 privacy_exceptions_open: None,
                 protocol_ids: std::collections::HashMap::new(),
                 sender_jids: std::collections::HashMap::new(),
+                interactive_answers: std::collections::HashMap::new(),
                 sender_msgs: std::collections::HashMap::new(),
                 unread_live: std::collections::HashMap::new(),
                 self_read_adopted: std::collections::HashSet::new(),

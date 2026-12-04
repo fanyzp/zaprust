@@ -78,9 +78,9 @@ pub fn card_soft(t: Tokens) -> Color32 {
 /// dark palette puts every floating surface on that rung
 /// (#1D1F1F), the same step the rail rests on, not a step
 /// derived from the panel they float over. The light scheme
-/// keeps the elevated step off its white panel: its floating
-/// surfaces are unmeasured (see `Tokens::native_light`), so
-/// the derivation that already renders them white stands.
+/// keeps the elevated step off its white panel: the step
+/// renders white, which is the WDS light elevated surface
+/// (#FFFFFF, the surface default of `Tokens::native_light`).
 pub fn popup_fill(t: Tokens) -> Color32 {
     if t.is_light() {
         rgb(core::theme::elevated_step(t.bg_panel))

@@ -660,10 +660,10 @@ impl App {
                     // from the Starred messages row: this chat's
                     // starred entries only, read from the same
                     // message source the info body's counts use
-                    // (the open conversation's working copy).
-                    let mut source = chat.clone();
-                    source.messages = self.profile_count_source(&chat).to_vec();
-                    super::subpages::starred_dock_body(ui, t, &source, &mut subpage_actions);
+                    // (the open conversation's working copy),
+                    // borrowed, not cloned per repaint.
+                    let source = self.profile_count_source(&chat);
+                    super::subpages::starred_dock_body(ui, t, source, &mut subpage_actions);
                     return;
                 }
                 if self.panels.profile_chat_lock {

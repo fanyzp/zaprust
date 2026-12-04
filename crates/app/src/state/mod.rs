@@ -669,13 +669,18 @@ pub(crate) const SINGLE_PANE_BREAKPOINT: f32 = RAIL_WIDTH + LIST_PANEL_WIDTH + C
 /// The phone-shape gate for the portrait mode: the height
 /// must clear the width by this factor before the window
 /// counts as a phone (the owner's ruling, 4 Dec 2026: the
-/// bottom bar belongs to 9:16-class windows only; a square
+/// bottom bar belongs to true 9:16 windows only; a square
 /// window or an ordinary rectangle, portrait or landscape,
-/// keeps the rail). 9:16 itself is 1.78; the 1.6 cutoff is
-/// the engineering choice that admits the graded phone
-/// sizes (480x800 is 1.67) while excluding the milder
-/// portrait rectangles (3:2 is 1.5, 4:3 is 1.33).
-pub(crate) const PORTRAIT_MIN_ASPECT: f32 = 1.6;
+/// keeps the rail). 9:16 itself is 16/9 = 1.7778; the 1.75
+/// cutoff (7/4) sits a small tolerance under it, so a real
+/// 9:16 size clears the gate with room for integer
+/// rounding (720x1280: 720 * 1.75 = 1260, under its 1280
+/// height), while the wider sizes the owner ruled still
+/// wide stay out with margin: 480x800 is 5:3 = 1.6667 and
+/// falls a full 40 points short (480 * 1.75 = 840 against
+/// its 800 height), and the milder portrait rectangles
+/// (3:2 is 1.5, 4:3 is 1.33) are further out still.
+pub(crate) const PORTRAIT_MIN_ASPECT: f32 = 1.75;
 
 /// The layout mode for a window of `width` by `height`: the
 /// pure decision the shell re-evaluates every frame. Portrait
@@ -4461,23 +4466,26 @@ mod tests {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::TwoPane, "{w}x{h}");
         }
         // The owner's matrix (4 Dec 2026): the bar belongs to
-        // phone-shaped windows only. The two phone shapes go
-        // portrait; the square, the 4:3 landscape and the
-        // milder landscape rectangle stay single-pane (rail,
-        // no bar), and so does a mild portrait rectangle
-        // (4:3 stood up, 1.33) under the gate.
-        for (w, h) in [(480.0, 800.0), (720.0, 1280.0)] {
+        // true 9:16 windows only. 720x1280 is exactly 9:16
+        // (1.7778) and goes portrait; 480x800 is 5:3 (1.6667),
+        // which the owner ruled still counts as wide, so it
+        // keeps the rail together with the square, the 4:3
+        // landscape, the milder landscape rectangle and the
+        // mild portrait rectangle (4:3 stood up, 1.33).
+        for (w, h) in [(720.0, 1280.0)] {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::Portrait, "{w}x{h}");
         }
-        for (w, h) in [(800.0, 800.0), (1024.0, 768.0), (900.0, 700.0), (768.0, 1024.0)] {
+        for (w, h) in
+            [(480.0, 800.0), (800.0, 800.0), (1024.0, 768.0), (900.0, 700.0), (768.0, 1024.0)]
+        {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::SinglePane, "{w}x{h}");
         }
         // The portrait boundary is the aspect gate itself:
         // exactly at it the window is a phone, one point
         // shorter it is not, and equal sides never are.
-        assert_eq!(PORTRAIT_MIN_ASPECT, 1.6);
-        assert_eq!(layout_mode_for_size(500.0, 800.0), LayoutMode::Portrait);
-        assert_eq!(layout_mode_for_size(500.0, 799.0), LayoutMode::SinglePane);
+        assert_eq!(PORTRAIT_MIN_ASPECT, 1.75);
+        assert_eq!(layout_mode_for_size(400.0, 700.0), LayoutMode::Portrait);
+        assert_eq!(layout_mode_for_size(400.0, 699.0), LayoutMode::SinglePane);
         assert_eq!(layout_mode_for_size(500.0, 500.0), LayoutMode::SinglePane);
         assert_eq!(layout_mode_for_size(500.0, 501.0), LayoutMode::SinglePane);
         // The two-pane switch happens exactly at the breakpoint

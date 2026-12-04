@@ -13251,7 +13251,13 @@ pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row(
         "control: the author's three statuses are in the feed"
     );
     app.settings.motion = crate::motion::MotionSetting::Off;
-    app.shell.single_pane = true;
+    // The feed row under test is the desktop panel's row.
+    // Since the portrait Updates composition landed, the
+    // single-pane surface paints the phone composition
+    // (Status as a card row) instead, so this pass paints
+    // the panel form; the 320-wide root clips the panel to
+    // the same row budget the single-pane row had.
+    app.shell.single_pane = false;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {

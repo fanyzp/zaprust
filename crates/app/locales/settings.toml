@@ -125,3 +125,5 @@
 "privacy.two_step_note" = "Two-step verification is managed on your phone in WhatsApp > Settings."
 "notifications.tray" = "Keep WhatsHeaven in the system tray"
 "notifications.tray_caption" = "Closing the window hides WhatsHeaven to the tray instead of quitting, while a tray host is running"
+"notifications.autostart" = "Start at login"
+"notifications.autostart_caption" = "Launch WhatsHeaven automatically when you sign in to this computer"

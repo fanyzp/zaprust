@@ -264,22 +264,22 @@ impl App {
             self.session.app_locked_now = true;
         }
         // Tray residence is on by default: the constructor
-        // default is true, so the
-        // loader fallback must agree; a settings file written
-        // without this key must not silently turn it off. A
+        // default is true, so the loader fallback must agree; a settings
+        // file written without this key must not silently turn it off. A
         // stored false is honored only from a stamped
         // document: builds before the stamp
         // emitted the key unconditionally from a default-off
         // constructor and rewrote the document on ordinary
         // settings changes, so an unstamped false is the old
-        // default persisted by accident, not a choice, and it
-        // reads as unset. A stamped false is a choice this
+        // default persisted by accident, not a choice. A
+        // stamped false is a choice this
         // build's user actually made, and it keeps winning.
         let stamped = v["doc_version"].as_u64().is_some_and(|n| n >= SETTINGS_DOC_VERSION);
         self.services.tray_residence = match v["tray_residence"].as_bool() {
             Some(stored) if stamped => stored,
             _ => true,
         };
+        self.services.autostart = v["autostart"].as_bool().unwrap_or(false);
         // Legacy blocked-contact copy: older builds
         // persisted the blocked set here, as
         // chat ids; the set's home is now the encrypted
@@ -436,7 +436,7 @@ impl App {
             "lock_salt": self.session.lock_code.as_ref().map(|c| c.salt()),
             "lock_hash": self.session.lock_code.as_ref().map(|c| c.digest()),
             "app_lock_enabled": self.session.app_lock_enabled,
-            "tray_residence": self.services.tray_residence,
+            "tray_residence": self.services.tray_residence, "autostart": self.services.autostart,
             // No "blocked_chats" here: the set persists in the
             // encrypted archive store, not in this plaintext file.
             // Omitting the field also scrubs

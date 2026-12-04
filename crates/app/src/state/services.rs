@@ -20,6 +20,12 @@ pub(crate) struct Services {
     /// where a tray backend exists, and only while a tray
     /// host answers).
     pub(crate) tray_residence: bool,
+    /// Whether WhatsHeaven starts at login (Settings >
+    /// Notifications): the stored half of the autostart
+    /// reconcile. The OS entry itself is written by
+    /// `crate::autostart::sync_autostart`. Off by default:
+    /// autostart is opt-in, unlike tray residence.
+    pub(crate) autostart: bool,
     /// A real quit was chosen (the tray menu's Quit): window
     /// close stops hiding to the tray and closes for real.
     /// Shared with the tray thread, which sets it from the

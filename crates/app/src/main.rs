@@ -40,6 +40,7 @@
 
 mod anim;
 mod attach;
+mod autostart;
 #[path = "conversation/bubble/mod.rs"]
 mod bubble;
 mod business;
@@ -268,6 +269,11 @@ fn main() -> eframe::Result {
     // desktop_install for why a bare binary must.
     #[cfg(target_os = "linux")]
     desktop_install::ensure_desktop_integration();
+    // Autostart and protocol registration reconcile against the
+    // stored setting on every platform, silently: a moved or
+    // updated binary repairs its own entries here instead of
+    // leaving the OS pointing at a deleted path.
+    crate::autostart::reconcile_startup();
     // Pasted-image temp files from earlier sessions are
     // orphans by construction (the stage is in-memory only);
     // clear them before anything can stage a new paste.

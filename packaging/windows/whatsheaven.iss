@@ -68,5 +68,13 @@ Type: files; Name: "{userdesktop}\WhatsHaven.lnk"
 Name: "{userprograms}\WhatsHeaven"; Filename: "{app}\whatsheaven.exe"; IconFilename: "{app}\whatsheaven.ico"
 Name: "{userdesktop}\WhatsHeaven"; Filename: "{app}\whatsheaven.exe"; IconFilename: "{app}\whatsheaven.ico"; Tasks: desktopicon
 
+[Registry]
+; The app writes this Run value itself when the start at login
+; setting is on (see autostart.rs; the value name there and here
+; are a matched pair, pinned by an app test). The installer owns
+; the cleanup, so uninstalling removes the value even though the
+; running app created it.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "WhatsHeaven"; ValueData: """{app}\whatsheaven.exe"""; Flags: uninsdeletevalue
+
 [Run]
 Filename: "{app}\whatsheaven.exe"; Description: "Launch WhatsHeaven"; Flags: nowait postinstall skipifsilent

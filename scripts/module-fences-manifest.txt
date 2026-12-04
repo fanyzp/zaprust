@@ -393,6 +393,7 @@ statefield PanelState settings_blocked_open
 statefield PanelState starred_memo
 statefield PanelState starred_search
 statefield PanelState updates
+statefield Services autostart
 statefield Services egui_ctx
 statefield Services quit_requested
 statefield Services tray

@@ -211,6 +211,15 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Keep in system tray",
         keywords: "tray minimize close hide",
     },
+    // Autostart exists on all three platforms (XDG entry,
+    // Run key, LaunchAgent), so this entry is not cfg-gated
+    // the way the tray entry above is.
+    SettingEntry {
+        id: "notifications.autostart",
+        tab: "Notifications",
+        title_en: "Start at login",
+        keywords: "autostart startup login launch boot",
+    },
     SettingEntry {
         id: "privacy.blocked",
         tab: "Privacy & Security",

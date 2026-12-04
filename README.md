@@ -18,7 +18,7 @@
 - Quick replies
 - Dark and light themes in WhatsHeaven's own dusk palette, plus generated themes from a single seed color
 - Desktop notifications
-- Chat lock and app lock, a blocked contacts page, system tray residence, and keyboard shortcuts
+- Chat lock and app lock, a blocked contacts page, system tray residence, start at login, and keyboard shortcuts
 - Arabic and Hebrew text with proper shaping and reading order
 
 ## Install

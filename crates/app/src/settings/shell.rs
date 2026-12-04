@@ -258,19 +258,27 @@ impl App {
     }
 
     /// Applies the Edit profile panel's intents after its
-    /// draw (the pattern the modal host used): the photo
-    /// picker and the save run through their existing App
-    /// paths, and the back arrow's close intent returns to
-    /// the settings landing by clearing the open flag.
-    /// `remove_photo` needs nothing here: the state already
-    /// reflects the removal, and it takes effect with the
-    /// next save.
+    /// draw (the pattern the modal host used). The panel
+    /// has no save button: a committed field editor raises
+    /// `save`, a photo removal raises `remove_photo`, and
+    /// a photo pick that actually landed raises it too;
+    /// all three persist at once through the in-place
+    /// save, and the panel stays open. The back arrow's
+    /// close intent returns to the settings landing by
+    /// clearing the open flag.
     fn apply_my_profile_intents(&mut self, intents: crate::profile::MyProfileIntents) {
         if intents.pick_photo {
+            let picked_before = self.panels.my_profile.picked_photo.clone();
+            let path_before = self.panels.my_profile.photo_path.clone();
             self.pick_my_profile_photo();
+            let landed = self.panels.my_profile.picked_photo != picked_before
+                || self.panels.my_profile.photo_path != path_before;
+            if landed {
+                self.save_my_profile_in_place();
+            }
         }
-        if intents.save {
-            self.save_my_profile();
+        if intents.save || intents.remove_photo {
+            self.save_my_profile_in_place();
         }
         if intents.close {
             self.panels.my_profile_open = false;

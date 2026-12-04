@@ -1040,7 +1040,7 @@ pub(super) fn own_profile_save_sends_changed_fields_and_resolves_on_the_read_bac
     drain_all(&mut app, &ctx);
 
     app.panels.my_profile.name = "New Name".to_owned();
-    app.save_my_profile();
+    app.save_my_profile_in_place();
     assert_eq!(app.panels.my_profile.save_phase, crate::profile::SavePhase::Saving);
     assert_eq!(
         cmd_rx.try_recv().unwrap(),
@@ -1070,7 +1070,7 @@ pub(super) fn an_own_profile_save_on_a_dead_channel_does_not_strand_saving() {
     drain_all(&mut app, &ctx);
     app.panels.my_profile.name = "New Name".to_owned();
     drop(cmd_rx);
-    app.save_my_profile();
+    app.save_my_profile_in_place();
     assert_ne!(
         app.panels.my_profile.save_phase,
         crate::profile::SavePhase::Saving,
@@ -1080,7 +1080,7 @@ pub(super) fn an_own_profile_save_on_a_dead_channel_does_not_strand_saving() {
 
 /// At the 320x480 minimum window the profile
 /// panel fits: the title and the back button stay on
-/// screen, and the form's Save row is reachable by
+/// screen, and the form's Phone section is reachable by
 /// scrolling the form.
 #[test]
 pub(super) fn the_my_profile_panel_fits_the_minimum_window() {
@@ -1109,7 +1109,7 @@ pub(super) fn the_my_profile_panel_fits_the_minimum_window() {
                     tokens,
                     &mut app.panels.my_profile,
                     mode,
-                    Default::default(),
+                    crate::profile::MyProfileRows { username: None, phone: Some("+10000000000") },
                 );
             });
         });
@@ -1128,7 +1128,7 @@ pub(super) fn the_my_profile_panel_fits_the_minimum_window() {
             _ => None,
         })
     };
-    let title = text_rect(&out, "Edit profile").expect("the title paints");
+    let title = text_rect(&out, "Profile").expect("the title paints");
     assert!(
         title.top() >= 0.0 && title.bottom() <= 480.0,
         "the title {title:?} escapes the 320x480 window"
@@ -1151,10 +1151,10 @@ pub(super) fn the_my_profile_panel_fits_the_minimum_window() {
             },
         ]);
     }
-    let save = text_rect(&out, "Save profile").expect("the Save row paints");
+    let phone = text_rect(&out, "+10000000000").expect("the Phone row paints");
     assert!(
-        save.top() >= 0.0 && save.bottom() <= 480.0,
-        "the Save row {save:?} is not reachable inside the 320x480 window"
+        phone.top() >= 0.0 && phone.bottom() <= 480.0,
+        "the Phone row {phone:?} is not reachable inside the 320x480 window"
     );
 }
 
@@ -1169,7 +1169,7 @@ pub(super) fn own_profile_save_failure_reverts_and_reports() {
     drain_all(&mut app, &ctx);
 
     app.panels.my_profile.name = "Rejected Name".to_owned();
-    app.save_my_profile();
+    app.save_my_profile_in_place();
     tx.send(BackendEvent::OwnProfileSaveFailed {
         message: "Profile change failed: the name cannot be empty.".to_owned(),
     })
@@ -1203,7 +1203,7 @@ pub(super) fn own_profile_save_is_refused_until_linked() {
     app.session.live.as_mut().unwrap().status = LinkStatus::WaitingQr;
     assert_eq!(app.my_profile_mode(), crate::profile::MyProfileMode::NotLinked);
     app.panels.my_profile.name = "New Name".to_owned();
-    app.save_my_profile();
+    app.save_my_profile_in_place();
     assert!(cmd_rx.try_recv().is_err(), "no command leaves while unlinked");
     assert_eq!(app.panels.my_profile.save_phase, crate::profile::SavePhase::Idle);
 }

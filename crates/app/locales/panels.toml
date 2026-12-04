@@ -233,7 +233,7 @@
 
 # ---- my profile (own profile editing) ----
 "profile.my_title" = "My profile"
-"profile.my_edit_title" = "Edit profile"
+"profile.my_edit_title" = "Profile"
 "profile.my_username" = "Reserved username"
 "profile.my_name" = "Name"
 "profile.my_name_hint" = "This is the name other people see for you."
@@ -241,6 +241,9 @@
 "profile.my_about_hint" = "A short line shown under your name on your profile."
 "profile.my_name_placeholder" = "Your name"
 "profile.my_about_placeholder" = "Hey there, I am using WhatsHeaven"
+"profile.my_about_prompt" = "Share a thought"
+"profile.my_about_duration" = "Until I change it"
+"profile.my_phone" = "Phone"
 "profile.my_save" = "Save profile"
 "profile.my_saved" = "Profile saved."
 "profile.my_change_photo" = "Change photo"

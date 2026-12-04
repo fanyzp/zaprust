@@ -669,6 +669,20 @@ pub(super) async fn try_handle_channels(
         BackendCommand::SetChannelMuted { jid, muted } => {
             super::channels::set_channel_muted(&ctx.client, &ctx.events, &jid, muted).await;
         }
+        _ => return try_handle_channel_admin(ctx, cmd).await,
+    }
+    Ok(())
+}
+
+/// The channel admin and metadata operations (edit info,
+/// picture, ownership transfer, admin demotion, follower
+/// mute), split out of `try_handle_channels` so each
+/// handler stays within the function fence.
+pub(super) async fn try_handle_channel_admin(
+    ctx: &mut super::session::SessionCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<(), BackendCommand> {
+    match cmd {
         BackendCommand::UpdateChannelInfo { jid, name, description } => {
             super::channels::update_channel_info(
                 &ctx.client,

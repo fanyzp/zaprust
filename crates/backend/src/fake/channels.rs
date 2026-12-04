@@ -162,20 +162,24 @@ pub fn scripted_channel_history() -> Vec<LiveMessage> {
     vec![first, photo, third, poll, fifth, own_first, own_second]
 }
 
+/// The channel admin and metadata operations live in
+/// their own module (fake/channel_admin.rs); it answers
+/// true when the command was one of its kinds.
+fn try_handle_channel_admin(ctx: &mut FakeCtx<'_>, cmd: &BackendCommand) -> bool {
+    super::channel_admin::handle_channel_admin_command(
+        cmd,
+        &mut ctx.channel_state,
+        &ctx.events,
+        &mut |kind| take_failure(&mut ctx.fail_next, kind),
+    )
+}
+
 #[allow(clippy::result_large_err)]
 pub(super) fn try_handle_channels(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,
 ) -> Result<ArmFlow, BackendCommand> {
-    // The channel admin and metadata operations live in
-    // their own module (fake/channel_admin.rs); it answers
-    // true when the command was one of its kinds.
-    if super::channel_admin::handle_channel_admin_command(
-        &cmd,
-        &mut ctx.channel_state,
-        &ctx.events,
-        &mut |kind| take_failure(&mut ctx.fail_next, kind),
-    ) {
+    if try_handle_channel_admin(ctx, &cmd) {
         return Ok(ArmFlow::Done);
     }
     match cmd {

@@ -275,8 +275,7 @@ pub enum BackendCommand {
         text: String,
     },
     /// Revoke (delete for everyone) an own channel update.
-    /// Answered with [`BackendEvent::ChannelUpdateRevoked`]
-    /// or [`BackendEvent::ChannelUpdateRevokeFailed`].
+    /// Answered with [`BackendEvent::ChannelUpdateRevoked`] or [`BackendEvent::ChannelUpdateRevokeFailed`].
     RevokeChannelUpdate {
         /// Channel JID.
         jid: String,
@@ -298,12 +297,9 @@ pub enum BackendCommand {
         /// True to mute.
         muted: bool,
     },
-    /// Edit a channel's name and/or description (admins and
-    /// owners). A `None` field keeps its current value; an
-    /// empty description clears it. Answered with
-    /// [`BackendEvent::ChannelInfoUpdated`] carrying the
-    /// channel's refreshed metadata, or
-    /// [`BackendEvent::ChannelInfoUpdateFailed`].
+    /// Edit a channel's name and/or description (admins and owners). A `None` field keeps its current value; an
+    /// empty description clears it. Answered with [`BackendEvent::ChannelInfoUpdated`] carrying the
+    /// channel's refreshed metadata, or [`BackendEvent::ChannelInfoUpdateFailed`].
     UpdateChannelInfo {
         /// Channel JID.
         jid: String,
@@ -313,10 +309,8 @@ pub enum BackendCommand {
         description: Option<String>,
     },
     /// Set or remove a channel's picture (admins and owners).
-    /// `Some` sets the picture to the given JPEG bytes (the
-    /// caller crops and sizes them, exactly like a group's
-    /// picture); `None` removes it. Answered with
-    /// [`BackendEvent::ChannelPictureChanged`] or
+    /// `Some` sets the picture to the given JPEG bytes (the caller crops and sizes them, exactly like a group's
+    /// picture); `None` removes it. Answered with [`BackendEvent::ChannelPictureChanged`] or
     /// [`BackendEvent::ChannelPictureFailed`].
     SetChannelPicture {
         /// Channel JID.
@@ -324,10 +318,8 @@ pub enum BackendCommand {
         /// New picture bytes, or `None` to remove the picture.
         image: Option<Vec<u8>>,
     },
-    /// Transfer a channel's ownership to another account
-    /// (owner only). The previous owner stays on as an admin.
-    /// Answered with
-    /// [`BackendEvent::ChannelOwnershipTransferred`] or
+    /// Transfer a channel's ownership to another account (owner only). The previous owner stays on as an admin.
+    /// Answered with [`BackendEvent::ChannelOwnershipTransferred`] or
     /// [`BackendEvent::ChannelOwnershipTransferFailed`].
     TransferChannelOwnership {
         /// Channel JID.
@@ -335,29 +327,24 @@ pub enum BackendCommand {
         /// JID of the account taking over ownership.
         user_jid: String,
     },
-    /// Demote one of a channel's admins back to follower
-    /// (owner only). Answered with
-    /// [`BackendEvent::ChannelAdminDemoted`] or
-    /// [`BackendEvent::ChannelAdminDemoteFailed`].
+    /// Demote one of a channel's admins back to follower (owner only). Answered with
+    /// [`BackendEvent::ChannelAdminDemoted`] or [`BackendEvent::ChannelAdminDemoteFailed`].
     DemoteChannelAdmin {
         /// Channel JID.
         jid: String,
         /// JID of the admin being demoted.
         user_jid: String,
     },
-    /// Mute or unmute a channel's follower-activity
-    /// notifications (admins and owners; the channel's own
+    /// Mute or unmute a channel's follower-activity notifications (admins and owners; the channel's own
     /// updates keep the separate [`BackendCommand::SetChannelMuted`]).
-    /// Answered with [`BackendEvent::ChannelFollowerMuteSet`]
-    /// or [`BackendEvent::ChannelFollowerMuteFailed`].
+    /// Answered with [`BackendEvent::ChannelFollowerMuteSet`] or [`BackendEvent::ChannelFollowerMuteFailed`].
     SetChannelFollowerMuted {
         /// Channel JID.
         jid: String,
         /// True to mute.
         muted: bool,
     },
-    /// Start an outgoing 1:1 call to a chat. `video` asks for a
-    /// video call; backends without video wiring report that
+    /// Start an outgoing 1:1 call to a chat. `video` asks for a video call; backends without video wiring report that
     /// honestly instead of silently placing a voice call.
     StartCall {
         /// Chat JID of the person to call.
@@ -376,14 +363,12 @@ pub enum BackendCommand {
         /// True to mute the microphone.
         muted: bool,
     },
-    /// Route call audio to the speaker (alternate output device)
-    /// or back to the default output.
+    /// Route call audio to the speaker (alternate output device) or back to the default output.
     SetCallSpeaker {
         /// True for the alternate (speaker) output device.
         speaker: bool,
     },
-    /// Start an outgoing group call bound to a group chat: the
-    /// group's current members are rung. Answered like
+    /// Start an outgoing group call bound to a group chat: the group's current members are rung. Answered like
     /// [`BackendCommand::StartCall`], with the call's phases on
     /// [`BackendEvent::CallChanged`] and its roster on [`BackendEvent::CallParticipants`].
     StartGroupCall {
@@ -394,8 +379,7 @@ pub enum BackendCommand {
     },
     /// Turn the local camera on or off in the current call. On a
     /// call that started as voice this upgrades it to video. The confirmed state answers on
-    /// [`BackendEvent::CallVideoState`]; a failure answers with
-    /// [`BackendEvent::CallControlFailed`].
+    /// [`BackendEvent::CallVideoState`]; a failure answers with [`BackendEvent::CallControlFailed`].
     SetCallVideo {
         /// True to start sending video, false to stop.
         on: bool,
@@ -433,8 +417,7 @@ pub enum BackendCommand {
     },
     /// Join a call through a call link. The call then behaves like a group call: phases on
     /// [`BackendEvent::CallChanged`], roster on [`BackendEvent::CallParticipants`]. When the link's
-    /// waiting room requires approval, the call sits in
-    /// Connecting until the host admits this device; a denial
+    /// waiting room requires approval, the call sits in Connecting until the host admits this device; a denial
     /// or a join failure ends it with the reason on the Ended phase change.
     JoinCallLink {
         /// The link's URL or bare token.
@@ -458,8 +441,7 @@ pub enum BackendCommand {
     /// Turn the current call's waiting-room approval on or off (host side). A failure answers with
     /// [`BackendEvent::CallControlFailed`].
     SetCallApproval {
-        /// True to require approval, false to let link guests
-        /// in directly.
+        /// True to require approval, false to let link guests in directly.
         enabled: bool,
     },
     /// Create a poll in a chat.
@@ -483,12 +465,10 @@ pub enum BackendCommand {
         options: Vec<usize>,
     },
     /// Hand the backend a poll creation secret the app kept in
-    /// its archive, so a poll created or received in an earlier
-    /// session stays votable and its incoming votes stay
+    /// its archive, so a poll created or received in an earlier session stays votable and its incoming votes stay
     /// decryptable in this one. The backend's own secret cache is
     /// session-scoped (it learns secrets from creations it makes
-    /// or receives); this command is how the archived copy gets
-    /// back in. Registering is silent: no event answers it.
+    /// or receives); this command is how the archived copy gets back in. Registering is silent: no event answers it.
     RegisterPollSecret {
         /// Chat JID.
         chat_jid: String,
@@ -498,14 +478,11 @@ pub enum BackendCommand {
         creator_jid: String,
         /// The creation secret bytes.
         secret: Vec<u8>,
-        /// Option labels, in poll order (votes refer to options
-        /// by index into this list).
+        /// Option labels, in poll order (votes refer to options by index into this list).
         options: Vec<String>,
     },
-    /// Create an event in a chat. The event itself arrives
-    /// back through the ordinary message flow (its creation
-    /// carries the secret RSVPs are encrypted under, like a
-    /// poll's); a refused creation answers the generic
+    /// Create an event in a chat. The event itself arrives back through the ordinary message flow (its creation
+    /// carries the secret RSVPs are encrypted under, like a poll's); a refused creation answers the generic
     /// [`BackendEvent::Error`], like [`BackendCommand::CreatePoll`].
     CreateEvent {
         /// Chat JID.
@@ -527,14 +504,10 @@ pub enum BackendCommand {
         /// Extra guests are allowed.
         extra_guests: bool,
     },
-    /// Answer an event invitation (RSVP). The answer is
-    /// encrypted under the event's creation secret, so it
-    /// needs the secret the session cached when the event was
-    /// created or received, or that the app re-registered from
-    /// its archive. A response that cannot be sent answers
-    /// [`BackendEvent::EventRespondFailed`]; a landed one is
-    /// reported back as [`BackendEvent::EventResponse`] with
-    /// `from_me` set, like a poll vote's echo.
+    /// Answer an event invitation (RSVP). The answer is encrypted under the event's creation secret, so it
+    /// needs the secret the session cached when the event was created or received, or that the app re-registered from
+    /// its archive. A response that cannot be sent answers [`BackendEvent::EventRespondFailed`]; a landed one is
+    /// reported back as [`BackendEvent::EventResponse`] with `from_me` set, like a poll vote's echo.
     RespondEvent {
         /// Chat JID.
         chat_jid: String,
@@ -542,14 +515,11 @@ pub enum BackendCommand {
         message_id: String,
         /// The response.
         response: EventRsvp,
-        /// Extra guests I am bringing, when the event allows
-        /// them (only meaningful with a Going response).
+        /// Extra guests I am bringing, when the event allows them (only meaningful with a Going response).
         extra_guest_count: Option<i32>,
     },
-    /// Hand the backend an event creation secret the app kept
-    /// in its archive, so an event from an earlier session
-    /// stays answerable and its incoming responses stay
-    /// decryptable in this one. The event counterpart of
+    /// Hand the backend an event creation secret the app kept in its archive, so an event from an earlier session
+    /// stays answerable and its incoming responses stay decryptable in this one. The event counterpart of
     /// [`BackendCommand::RegisterPollSecret`]; registering is silent: no event answers it.
     RegisterEventSecret {
         /// Chat JID.
@@ -561,15 +531,11 @@ pub enum BackendCommand {
         /// The creation secret bytes.
         secret: Vec<u8>,
     },
-    /// Edit one of my own events, or cancel it. An event edit
-    /// replaces the whole event payload (the protocol has no
-    /// field-level patch), so every field rides along; a
-    /// cancellation is the same edit with `canceled` set. The
+    /// Edit one of my own events, or cancel it. An event edit replaces the whole event payload (the protocol has no
+    /// field-level patch), so every field rides along; a cancellation is the same edit with `canceled` set. The
     /// edit is encrypted under the event's creation secret, so it needs the secret the same way
-    /// [`BackendCommand::RespondEvent`] does. A landed edit is
-    /// reported back as [`BackendEvent::EventEdited`] with
-    /// `from_me` semantics through the message flow; a refused
-    /// one answers [`BackendEvent::EventEditFailed`].
+    /// [`BackendCommand::RespondEvent`] does. A landed edit is reported back as [`BackendEvent::EventEdited`] with
+    /// `from_me` semantics through the message flow; a refused one answers [`BackendEvent::EventEditFailed`].
     EditEvent {
         /// Chat JID.
         chat_jid: String,
@@ -609,12 +575,9 @@ pub enum BackendCommand {
     },
     /// Mark incoming messages as read (blue ticks for the sender).
     /// The app always sends this once the user has really read
-    /// the messages; whether the sender is told is the library's
-    /// call, because the library holds the account's
-    /// read-receipts privacy and downgrades a direct chat's
-    /// receipt to a read-self one (syncing the user's own
-    /// devices only) when receipts are off. Group receipts are
-    /// always sent in full, and for them `sender_jid` carries
+    /// the messages; whether the sender is told is the library's call, because the library holds the account's
+    /// read-receipts privacy and downgrades a direct chat's receipt to a read-self one (syncing the user's own
+    /// devices only) when receipts are off. Group receipts are always sent in full, and for them `sender_jid` carries
     /// the message sender, one command per sender.
     MarkAsRead {
         /// Chat JID.
@@ -626,8 +589,7 @@ pub enum BackendCommand {
     },
     /// Mark incoming voice or video notes as played (the played
     /// receipt for the sender). Like [`BackendCommand::MarkAsRead`]
-    /// this is never gated by the read-receipts toggle in the
-    /// app: the library applies the same played-self downgrade
+    /// this is never gated by the read-receipts toggle in the app: the library applies the same played-self downgrade
     /// for direct chats when receipts are off.
     MarkAsPlayed {
         /// Chat JID.
@@ -648,8 +610,7 @@ pub enum BackendCommand {
     /// Send (or stop) a "recording audio" chat-state for a chat,
     /// the voice-note counterpart of [`BackendCommand::SetTyping`].
     /// The app sends this while a voice note is being recorded in
-    /// the composer, following the same lifecycle: recording on
-    /// start, paused on send or cancel.
+    /// the composer, following the same lifecycle: recording on start, paused on send or cancel.
     SetRecording {
         /// Chat JID.
         chat_jid: String,
@@ -659,22 +620,18 @@ pub enum BackendCommand {
     /// Publish this account's own presence: available while the
     /// app is in the foreground, unavailable when it leaves it.
     /// The app owns every transition (the library is built with
-    /// a manual presence policy, so it never announces on its
-    /// own) and only asks for `available` when the account's
+    /// a manual presence policy, so it never announces on its own) and only asks for `available` when the account's
     /// stored `online` privacy value allows being seen online;
-    /// the server additionally enforces that privacy setting for
-    /// every watcher.
+    /// the server additionally enforces that privacy setting for every watcher.
     SetOwnPresence {
         /// True = available (online), false = unavailable.
         available: bool,
     },
     /// Subscribe to (or unsubscribe from) a contact's presence
     /// updates. The app watches exactly one contact at a time:
-    /// the DM conversation currently open. While subscribed,
-    /// the backend reports the contact's availability as
+    /// the DM conversation currently open. While subscribed, the backend reports the contact's availability as
     /// [`BackendEvent::PresenceReceived`] events, starting with
-    /// their current state. Presence exists only for DM chats;
-    /// the app never sends this for groups or channels.
+    /// their current state. Presence exists only for DM chats; the app never sends this for groups or channels.
     SetPresenceSubscription {
         /// Chat JID (the contact).
         chat_jid: String,
@@ -691,8 +648,7 @@ pub enum BackendCommand {
         new_body: String,
     },
     /// Delete a message for everyone. My own messages revoke as
-    /// the sender; another member's message in a group revokes
-    /// as a group admin delete, which the protocol refuses
+    /// the sender; another member's message in a group revokes as a group admin delete, which the protocol refuses
     /// unless the account actually holds admin rights there.
     RevokeMessage {
         /// Chat JID.
@@ -718,14 +674,11 @@ pub enum BackendCommand {
         from_me: bool,
         /// Whether the message's media goes with it.
         delete_media: bool,
-        /// The message's timestamp (unix seconds), when the
-        /// archive knows it.
+        /// The message's timestamp (unix seconds), when the archive knows it.
         message_timestamp: Option<i64>,
     },
-    /// Keep (or stop keeping) a disappearing message: a kept
-    /// message is exempt from its chat's disappearing timer.
-    /// Failures answer with [`BackendEvent::KeepFailed`] so the
-    /// app can roll the optimistic kept state back.
+    /// Keep (or stop keeping) a disappearing message: a kept message is exempt from its chat's disappearing timer.
+    /// Failures answer with [`BackendEvent::KeepFailed`] so the app can roll the optimistic kept state back.
     KeepMessage {
         /// Chat JID.
         chat_jid: String,
@@ -739,31 +692,24 @@ pub enum BackendCommand {
         keep: bool,
     },
     /// Set a WhatsApp privacy option (live mode; the values are the protocol spellings: `all`, `contacts`, `none`,
-    /// `contact_blacklist`, `match_last_seen`, `known`). The
-    /// backend validates the value against the category and
+    /// `contact_blacklist`, `match_last_seen`, `known`). The backend validates the value against the category and
     /// refuses pairs the category does not accept, and refuses
     /// `contact_blacklist` outright: it names an exception list this command cannot carry (that is
     /// [`BackendCommand::SetPrivacyExceptions`]' job).
     SetPrivacy {
-        /// One of: `last`, `online`, `profile`, `status`,
-        /// `groupadd`, `readreceipts`.
+        /// One of: `last`, `online`, `profile`, `status`, `groupadd`, `readreceipts`.
         category: String,
         /// The privacy value spelling.
         value: String,
     },
-    /// Set one privacy category's exception list: the category
-    /// becomes `contact_blacklist` with exactly this list of
-    /// contacts excepted. Only the categories the protocol
-    /// gives a disallowed list are accepted (`last`, `profile`,
+    /// Set one privacy category's exception list: the category becomes `contact_blacklist` with exactly this list of
+    /// contacts excepted. Only the categories the protocol gives a disallowed list are accepted (`last`, `profile`,
     /// `status`, `groupadd`); anything else is refused with an
     /// [`BackendEvent::Error`]. Answered like [`BackendCommand::SetPrivacy`]: a fresh
     /// [`BackendEvent::PrivacyState`] on success, an error and
-    /// the re-asserted state on failure, carrying the confirmed
-    /// exception lists (see [`BackendEvent::PrivacyState`]).
-    /// The list is the full desired list, not a delta: the
-    /// backend diffs it against the list it last set this session
-    /// and sends the adds and removes, addressed the way the
-    /// library's update requires (LID form, PN alongside).
+    /// the re-asserted state on failure, carrying the confirmed exception lists (see [`BackendEvent::PrivacyState`]).
+    /// The list is the full desired list, not a delta: the backend diffs it against the list it last set this session
+    /// and sends the adds and removes, addressed the way the library's update requires (LID form, PN alongside).
     SetPrivacyExceptions {
         /// The privacy category.
         category: String,
@@ -773,12 +719,10 @@ pub enum BackendCommand {
     /// Fetch the signed-in account's own profile (push name,
     /// About, profile picture) from the server. Answered with an
     /// [`BackendEvent::OwnProfile`] event. The real backend also
-    /// fetches unasked at connect; this command is the refresh
-    /// for when the UI opens the profile editor.
+    /// fetches unasked at connect; this command is the refresh for when the UI opens the profile editor.
     FetchOwnProfile,
     /// Change the signed-in account's own profile on the server.
-    /// Each field is independent: `None` leaves that part of the
-    /// profile untouched, so one Save in the editor is one
+    /// Each field is independent: `None` leaves that part of the profile untouched, so one Save in the editor is one
     /// command carrying exactly the fields the user changed.
     /// The backend applies the given fields and answers with a
     /// fresh [`BackendEvent::OwnProfile`] re-read; on failure it
@@ -788,11 +732,9 @@ pub enum BackendCommand {
         /// New push name (display name), when changed. An empty
         /// or all-whitespace name is refused: WhatsApp requires a name.
         name: Option<String>,
-        /// New About / text status, when changed. An empty
-        /// string clears the About.
+        /// New About / text status, when changed. An empty string clears the About.
         about: Option<String>,
-        /// New profile picture, when changed: `Some(Some(jpeg))`
-        /// sets the picture to the given JPEG bytes (the caller
+        /// New profile picture, when changed: `Some(Some(jpeg))` sets the picture to the given JPEG bytes (the caller
         /// crops and sizes it, the protocol carries it as is), `Some(None)` removes the picture.
         photo: Option<Option<Vec<u8>>>,
     },

@@ -47,41 +47,35 @@ pub(crate) fn followers_text(count: u64) -> String {
 /// emoji; the popup closes on the pick.
 fn channel_emoji_pick(t: Tokens, anchor: &egui::Response) -> Option<String> {
     let mut picked: Option<String> = None;
-    egui::Popup::menu(anchor)
-        .frame(crate::theme::popup_frame(t))
-        .width(272.0)
-        .show(|ui| {
-            egui::ScrollArea::vertical()
-                .max_height(264.0)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    for group in crate::rich_ui::emoji::GROUPS {
-                        ui.label(
-                            RichText::new(crate::i18n::t(group.label_key))
-                                .size(10.0)
-                                .strong()
-                                .color(rgb(t.text_secondary)),
+    egui::Popup::menu(anchor).frame(crate::theme::popup_frame(t)).width(272.0).show(|ui| {
+        egui::ScrollArea::vertical().max_height(264.0).auto_shrink([false, false]).show(ui, |ui| {
+            for group in crate::rich_ui::emoji::GROUPS {
+                ui.label(
+                    RichText::new(crate::i18n::t(group.label_key))
+                        .size(10.0)
+                        .strong()
+                        .color(rgb(t.text_secondary)),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::splat(2.0);
+                    for (emoji, _) in group.emoji {
+                        let cell = ui.add(
+                            egui::Button::new(RichText::new(*emoji).size(19.0))
+                                .frame(false)
+                                .min_size(Vec2::splat(33.0)),
                         );
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::splat(2.0);
-                            for (emoji, _) in group.emoji {
-                                let cell = ui.add(
-                                    egui::Button::new(RichText::new(*emoji).size(19.0))
-                                        .frame(false)
-                                        .min_size(Vec2::splat(33.0)),
-                                );
-                                if cell.clicked() {
-                                    picked = Some((*emoji).to_owned());
-                                }
-                            }
-                        });
-                        ui.add_space(SP_2);
+                        if cell.clicked() {
+                            picked = Some((*emoji).to_owned());
+                        }
                     }
                 });
-            if picked.is_some() {
-                ui.close();
+                ui.add_space(SP_2);
             }
         });
+        if picked.is_some() {
+            ui.close();
+        }
+    });
     picked
 }
 
@@ -227,7 +221,7 @@ impl App {
                 }
                 let mut clicked: Option<u64> = None;
                 let mut row_pick: Option<(u64, ChannelPick)> = None;
-                crate::widgets::show_scroll_area(
+                crate::widgets::show_scroll_area_at_panel_edge(
                     ui,
                     "channels_list",
                     egui::ScrollArea::vertical().auto_shrink([false, false]),

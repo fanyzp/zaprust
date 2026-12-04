@@ -26,6 +26,7 @@ impl App {
         let channels_unread = core::filter::channels_has_unread(&self.chatlist.chats);
         let panel = egui::Panel::left("rail")
             .exact_size(RAIL_WIDTH)
+            .resizable(false)
             .frame(egui::Frame::new().fill(rgb(t.bg_app)))
             .show(root, |ui| {
                 ui.vertical_centered(|ui| {

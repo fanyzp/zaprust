@@ -581,7 +581,7 @@ pub fn community_home(
 ) -> CommunityIntents {
     let mut intents = CommunityIntents::default();
     let total_groups = community.group_chat_ids.len() + community.other_group_ids.len();
-    crate::widgets::show_scroll_area(
+    crate::widgets::show_scroll_area_at_panel_edge(
         ui,
         "community_home",
         egui::ScrollArea::vertical().vertical_scroll_offset(scroll_offset),
@@ -1363,7 +1363,7 @@ impl App {
                     });
                 });
                 ui.add_space(SP_3);
-                crate::widgets::show_scroll_area(
+                crate::widgets::show_scroll_area_at_panel_edge(
                     ui,
                     "communities_list",
                     egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(

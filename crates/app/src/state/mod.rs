@@ -639,20 +639,22 @@ pub(crate) enum LayoutMode {
 /// native selected circle and the count badges.
 pub(crate) const RAIL_WIDTH: f32 = 76.0;
 /// The list panel's fixed width, in points: the native
-/// client's measured panel width, settled from the owner's
-/// reference screenshots of the native Windows client by
-/// the panel-to-rail ratio (6.8 to 7.0 across the wide
-/// shots; the independent re-measurement's median drawn
-/// ratio is 7.04), which is the portable quantity: the raw
-/// seam readings (548 to 574 screenshot px) are not app
-/// points, since each shot's display scaling is unknown.
-/// Applied to this shell's 76 point rail, the top of the
-/// band settles at 532 points (7.0 x 76). The owner's
-/// layout ruling (1 Dec 2026) fixes the panel at this
-/// width: it is not draggable and no stored split position
-/// survives. The value is provisional until the owner's
-/// own-window check confirms it.
-pub(crate) const LIST_PANEL_WIDTH: f32 = 532.0;
+/// client's measured panel width. The owner's captures of
+/// the native Windows client and of this app come from
+/// the same machine at the same 125 percent display
+/// scaling (this app's 76 point rail renders 95 px there),
+/// so the native panel reads directly in points: across
+/// the native settings, account and privacy captures the
+/// panel spans 550 screenshot px, which is 440 points. An
+/// earlier settle took 532 by multiplying the native
+/// panel-to-rail ratio by this shell's rail width; that
+/// anchor was circular, because the native rail is 64
+/// points, not 76, and the owner's side-by-side check
+/// caught the panel rendering about 92 points too wide.
+/// The owner's layout ruling (1 Dec 2026) fixes the panel
+/// at this width: it is not draggable and no stored split
+/// position survives.
+pub(crate) const LIST_PANEL_WIDTH: f32 = 440.0;
 /// The conversation column's minimum width.
 pub(crate) const CHAT_MIN_WIDTH: f32 = 550.0;
 
@@ -4511,7 +4513,7 @@ mod tests {
         };
         // The breakpoint is the width budget's floor: rail +
         // list at its fixed width + conversation at its minimum.
-        assert_eq!(SINGLE_PANE_BREAKPOINT, 76.0 + 532.0 + 550.0);
+        assert_eq!(SINGLE_PANE_BREAKPOINT, 76.0 + 440.0 + 550.0);
         // The graded set, as (width, height) pairs.
         for (w, h) in [(360.0, 800.0), (390.0, 844.0)] {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::Portrait, "{w}x{h}");
@@ -4590,19 +4592,19 @@ mod tests {
     }
 
     /// The list panel's width is the fixed measured native
-    /// width: the pin guards the settled value (532 points,
-    /// the panel-to-rail ratio of the native reference shots
-    /// applied to this shell's rail; see the constant's doc)
+    /// width: the pin guards the settled value (440 points,
+    /// the native panel's 550 screenshot px at the owner's
+    /// 125 percent display scaling; see the constant's doc)
     /// against silent drift, and the width the shell hands
     /// the panel is that constant at every window width, with
     /// the conversation taking whatever remains.
     #[test]
     fn list_panel_width_is_the_fixed_measured_native_width() {
         use super::{LIST_PANEL_WIDTH, RAIL_WIDTH};
-        assert_eq!(LIST_PANEL_WIDTH, 532.0, "the settled native panel width");
+        assert_eq!(LIST_PANEL_WIDTH, 440.0, "the settled native panel width");
         // At the screenshot proof size the conversation
         // keeps a readable column beside the fixed panel.
-        assert_eq!(1280.0 - RAIL_WIDTH - LIST_PANEL_WIDTH, 672.0);
+        assert_eq!(1280.0 - RAIL_WIDTH - LIST_PANEL_WIDTH, 764.0);
     }
 
     /// The mode is decided on the window's PHYSICAL size: the

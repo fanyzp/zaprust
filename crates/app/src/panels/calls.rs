@@ -771,7 +771,7 @@ impl App {
                                     .color(rgb(t.text_primary)),
                             );
                             ui.add_space(SP_1);
-                            let scroll_out = crate::widgets::show_scroll_area(
+                            let scroll_out = crate::widgets::show_scroll_area_at_panel_edge(
                                 ui,
                                 "calls_recent_panel",
                                 egui::ScrollArea::vertical()
@@ -889,7 +889,7 @@ impl App {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("calls.favorites"));
                 });
                 ui.add_space(SP_2);
-                crate::widgets::show_scroll_area(
+                crate::widgets::show_scroll_area_at_panel_edge(
                     ui,
                     "calls_favorites_page",
                     egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(
@@ -1028,7 +1028,7 @@ impl App {
                             .color(rgb(t.text_primary)),
                     );
                     ui.add_space(SP_1);
-                    crate::widgets::show_scroll_area(
+                    crate::widgets::show_scroll_area_at_panel_edge(
                         ui,
                         "calls_recent_page",
                         egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(

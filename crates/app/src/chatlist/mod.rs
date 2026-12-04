@@ -137,8 +137,7 @@ impl App {
                     // ask latches: one fetch per session,
                     // live sessions only).
                     self.ensure_own_business_profile();
-                    let is_business =
-                        matches!(self.panels.business.own_profile, Some(Some(_)));
+                    let is_business = matches!(self.panels.business.own_profile, Some(Some(_)));
                     ui.horizontal(|ui| {
                         // The brand is the title, not a localized
                         // string: the reference client's panel
@@ -806,7 +805,7 @@ impl App {
                 } else {
                     std::collections::HashMap::new()
                 };
-                crate::widgets::show_scroll_rows_variable(
+                crate::widgets::show_scroll_rows_variable_at_panel_edge(
                     ui,
                     "chat_rows",
                     scroll,
@@ -1559,7 +1558,7 @@ impl App {
         let photos = self.search_photos(ui.ctx());
         let hits = std::mem::take(&mut self.panels.global_search.hits);
         let mut open: Option<(u64, u64)> = None;
-        crate::widgets::show_scroll_area(
+        crate::widgets::show_scroll_area_at_panel_edge(
             ui,
             "global_search_results",
             egui::ScrollArea::vertical().auto_shrink([false, false]),

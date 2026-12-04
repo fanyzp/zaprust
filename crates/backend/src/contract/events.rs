@@ -1927,6 +1927,18 @@ pub enum BackendEvent {
         /// Why the save failed, in user words.
         message: String,
     },
+    /// The business category directory arrived,
+    /// answering [`BackendCommand::FetchBusinessCategories`].
+    BusinessCategoriesFetched {
+        /// The directory, flattened from the wire's tree
+        /// into pickable id and name pairs.
+        categories: Vec<LiveBusinessCategory>,
+    },
+    /// The business category directory fetch failed.
+    BusinessCategoriesFetchFailed {
+        /// Why the fetch failed, in user words.
+        message: String,
+    },
     /// A label was created, renamed, recolored, or
     /// deleted, reported by app-state sync (a change made
     /// on another linked device, the pairing-time full

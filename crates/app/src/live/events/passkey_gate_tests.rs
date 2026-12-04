@@ -300,10 +300,7 @@ pub(super) fn passkey_ceremony_pin_round_trip() {
         assert!(!pending.prompt.set_new);
         session.passkey_ceremony.pin_draft = "2468".to_owned();
     }
-    assert!(crate::live::answer_passkey_pin(
-        &mut app,
-        Some("2468".to_owned())
-    ));
+    assert!(crate::live::answer_passkey_pin(&mut app, Some("2468".to_owned())));
     assert!(app.session.live.as_ref().unwrap().passkey_ceremony.pin_draft.is_empty());
     let mut submitted = false;
     poll_ceremony_until(&mut app, |_| {

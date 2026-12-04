@@ -3508,7 +3508,7 @@ mod tests {
             time: Some(1.0),
             ..Default::default()
         };
-        let out = ctx.run_ui(input, |ctx| {
+        let mut out = ctx.run_ui(input, |ctx| {
             let mut root = egui::Ui::new(
                 ctx.clone(),
                 egui::Id::unique("portrait_updates_test_root"),
@@ -3517,6 +3517,11 @@ mod tests {
             );
             app.draw_updates(&mut root);
         });
+        // The headless frame's texture deltas (the font
+        // atlas on a fresh context) have no renderer to
+        // apply them; clear them, as the other frame
+        // drivers do, so the drop does not panic.
+        out.textures_delta.clear();
         painted_texts(&out.shapes)
     }
 
@@ -3573,7 +3578,7 @@ mod tests {
             time: Some(1.0),
             ..Default::default()
         };
-        let out = ctx.run_ui(input, |ctx| {
+        let mut out = ctx.run_ui(input, |ctx| {
             let mut root = egui::Ui::new(
                 ctx.clone(),
                 egui::Id::unique("portrait_updates_cover_test_root"),
@@ -3582,6 +3587,7 @@ mod tests {
             );
             app.draw_updates(&mut root);
         });
+        out.textures_delta.clear();
         let cover = egui::Color32::from_rgb(0x00, 0xA8, 0x84);
         let found = out.shapes.iter().any(|s| match &s.shape {
             egui::Shape::Rect(r) => {

@@ -20,6 +20,54 @@ pub(crate) enum GallerySection {
     Docs,
 }
 
+/// The Find channels page's directory filter: WA Web's
+/// NewsletterDirectoryFilterType set, the menu the page's
+/// filter icon opens. The labels are the native ones
+/// (channels.filter_* in the locale).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ChannelFindFilter {
+    /// Recommended in the native enum, labelled Explore.
+    #[default]
+    Explore,
+    /// Trending in the native enum, labelled Most active.
+    MostActive,
+    Featured,
+    /// New in the native enum, labelled New.
+    New,
+    Popular,
+    /// Country in the native enum, labelled Region.
+    Region,
+}
+
+impl ChannelFindFilter {
+    /// Every filter, in the native menu's order.
+    pub(crate) const ALL: [Self; 6] =
+        [Self::Explore, Self::MostActive, Self::Featured, Self::New, Self::Popular, Self::Region];
+
+    /// Whether the channel metadata this build receives can
+    /// honour the filter. The metadata carries follower
+    /// counts and creation times, but no activity signal, no
+    /// featured flag, and no region, so Most active, Featured,
+    /// and Region cannot order anything: the menu shows them
+    /// disabled rather than offer a selection that changes
+    /// nothing.
+    pub(crate) fn supported(self) -> bool {
+        matches!(self, Self::Explore | Self::New | Self::Popular)
+    }
+
+    /// The locale key of this filter's native label.
+    pub(crate) fn label_key(self) -> &'static str {
+        match self {
+            Self::Explore => "channels.filter_explore",
+            Self::MostActive => "channels.filter_most_active",
+            Self::Featured => "channels.filter_featured",
+            Self::New => "channels.filter_new",
+            Self::Popular => "channels.filter_popular",
+            Self::Region => "channels.filter_region",
+        }
+    }
+}
+
 /// The global media hub's session state: the cross-chat
 /// Media overlay the rail's gallery entry opens. It is a
 /// session, not a screen: the overlay floats over whatever
@@ -149,14 +197,29 @@ pub(crate) struct PanelState {
     /// back to that home while it is set and the open chat still
     /// belongs to the community.
     pub(crate) community_origin: Option<u64>,
-    /// The Channels panel's find-by-invite form is open.
-    pub(crate) channel_find_open: bool,
-    /// The Channels panel's search pill text: filters the
-    /// followed channel rows by name, the native panel's
-    /// search construction.
-    pub(crate) channel_search: String,
-    /// The find-by-invite form's input (a link or a bare code).
-    pub(crate) channel_find_text: String,
+    /// The Find channels page is open in the Channels panel:
+    /// the native discovery page the panel's Explore more
+    /// button opens.
+    pub(crate) channel_find_page_open: bool,
+    /// The Find channels page's search text: it filters the
+    /// suggested rows by name; a channel link or code runs
+    /// the invite lookup instead.
+    pub(crate) channel_find_query: String,
+    /// The Find channels page's active directory filter (the
+    /// native filter menu's selection).
+    pub(crate) channel_find_filter: ChannelFindFilter,
+    /// Whether the Find channels page is still waiting for
+    /// the channel list answer it asked for on open: the
+    /// page shows the native skeleton rows meanwhile.
+    pub(crate) channel_find_loading: bool,
+    /// Channels whose Follow command has been sent and not
+    /// yet answered by its outcome event: their Follow pill
+    /// rests disabled meanwhile, so a second click cannot
+    /// send a duplicate join request for the same channel.
+    pub(crate) channel_follow_pending: std::collections::HashSet<String>,
+    /// When the Find channels page was opened, for the
+    /// loading state's timeout fallback.
+    pub(crate) channel_find_opened_at: Option<std::time::Instant>,
     /// The channel the last invite lookup found, shown as a
     /// preview card in the Channels panel until it is followed
     /// or the form closes.

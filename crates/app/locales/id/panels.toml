@@ -7,7 +7,6 @@
 # Buat komunitas).
 
 "updates.empty" = "Belum ada pembaruan status"
-"channels.empty" = "Belum ada saluran. Temukan melalui tautan undangan atau buat saluran Anda sendiri."
 "communities.empty" = "Belum ada komunitas"
 "starred.empty" = "Belum ada yang dibintangi. Bintangi pesan dan pesan itu akan muncul di sini."
 "groups.new_title" = "Grup baru"
@@ -50,6 +49,5 @@
 "empty.status_media" = "Foto dan video"
 "empty.channels_title" = "Temukan saluran"
 "empty.channels_sub" = "Hiburan, olahraga, berita, gaya hidup, tokoh publik, dan lainnya. Ikuti saluran yang menarik bagi Anda."
-"empty.channels_explore" = "Jelajahi saluran"
 "empty.communities_title" = "Buat komunitas"
 "empty.communities_sub" = "Kumpulkan anggota dalam grup berbasis topik dan kirim pengumuman admin dengan mudah."

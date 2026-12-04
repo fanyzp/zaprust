@@ -768,7 +768,7 @@ impl App {
                                 None,
                                 t.text_primary,
                             );
-                            ephemeral_menu(t, &resp, chat.ephemeral_secs, &mut intents);
+                            ephemeral_menu(t, &resp, chat.ephemeral_secs, &mut intents, ui.ctx());
                             if dock_info_row(
                                 ui,
                                 t,

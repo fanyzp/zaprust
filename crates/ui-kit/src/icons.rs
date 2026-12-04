@@ -203,7 +203,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::CalendarMonth => '\u{ebcc}',       // calendar_month
         Icon::Reply => '\u{e15e}',               // reply
         Icon::OpenInNew => '\u{e89e}',           // open_in_new
-        Icon::ListBulleted => '\u{e242}',        // format_list_bulleted
+        Icon::ListBulleted => '\u{e241}',        // format_list_bulleted
         Icon::Copy => '\u{e14d}',                // content_copy
         Icon::Edit => '\u{f097}',                // edit
         Icon::Delete => '\u{e92e}',              // delete

@@ -238,7 +238,7 @@ impl App {
             let (anim_slot, key_slot, _) = self.slide_slots(family);
             *key_slot = Some((key, depth));
             *anim_slot = None;
-            return body(self, ui);
+            return self.slide_scoped(ui, ui.max_rect(), 0.0, body);
         }
         let mut start_run = false;
         {
@@ -266,18 +266,45 @@ impl App {
             crate::motion::ease_wa_signature,
         );
         let dir = *dir_slot;
-        if p >= 0.999 {
-            return body(self, ui);
-        }
         let rect = ui.max_rect();
+        if p >= 0.999 {
+            return self.slide_scoped(ui, rect, 0.0, body);
+        }
         let dx = dir * (1.0 - p) * rect.width();
+        self.slide_scoped(ui, rect, dx, body)
+    }
+
+    /// Runs a slide body in a child scope over `rect`,
+    /// translated by `dx`, then reserves the space the body
+    /// actually used in the parent, with the translation
+    /// removed. Every slide branch (disabled, resting, moving)
+    /// goes through here, so the body's widgets keep one scope
+    /// identity whatever the phase (a scope change mid-visit
+    /// would re-key the page's scroll state and visibly jump
+    /// it when the slide completes), and a hosting scroll area
+    /// keeps the body's full extent even mid-slide: a child
+    /// scope alone allocates nothing in its parent, so without
+    /// the reservation a long page loses its scrollable extent
+    /// until it comes to rest.
+    fn slide_scoped<R>(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        dx: f32,
+        body: impl FnOnce(&mut Self, &mut egui::Ui) -> R,
+    ) -> R {
         let shifted = rect.translate(egui::vec2(dx, 0.0));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(shifted).layout(*ui.layout()));
         // Clip to the page's own rect, never wider than the
         // clip the caller already had (a scroll area's viewport
         // must keep clipping the sliding content).
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
-        body(self, &mut child)
+        let out = body(self, &mut child);
+        let used = child.min_rect().translate(egui::vec2(-dx, 0.0));
+        if used.is_positive() {
+            ui.allocate_rect(used, egui::Sense::hover());
+        }
+        out
     }
 }
 

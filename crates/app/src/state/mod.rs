@@ -180,6 +180,9 @@ pub(crate) struct Args {
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
     error_notice: bool,
+    /// QA hook (--empty-communities): report no communities
+    /// at all (screenshots of the Communities empty state).
+    empty_communities: bool,
 }
 
 impl Args {
@@ -240,6 +243,7 @@ impl Args {
             new_chat_open: false,
             new_contact_form: false,
             error_notice: false,
+            empty_communities: false,
             saturation: 1.0,
             contrast: 1.0,
             treatment_override: TreatmentOverride::default(),
@@ -350,6 +354,9 @@ impl Args {
                 }
                 "--error-notice" => {
                     args.error_notice = true;
+                }
+                "--empty-communities" => {
+                    args.empty_communities = true;
                 }
                 "--demo" => {
                     // Offline demo dataset, no network, no backend.
@@ -2580,6 +2587,7 @@ impl App {
                 session_communities: Vec::new(),
                 participating_communities: Vec::new(),
                 participating_loaded: false,
+                qa_empty_communities: args.empty_communities,
                 participating_requested: false,
                 community_subgroups: std::collections::HashMap::new(),
                 community_query_requested: std::collections::HashSet::new(),

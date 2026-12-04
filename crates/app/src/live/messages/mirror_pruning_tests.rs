@@ -49,6 +49,8 @@ pub(super) fn live_app() -> (
         jids: HashMap::new(),
         messages: HashMap::new(),
         times: HashMap::new(),
+        passkey: None,
+        passkey_ceremony: Default::default(),
         fake: true,
         logout_requested: false,
         flags: HashMap::new(),

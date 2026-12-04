@@ -334,6 +334,15 @@ impl App {
                         let pulse = if !self.settings.motion.fades() {
                             0.55
                         } else {
+                            // The glimmer advances on input
+                            // time, and nothing else repaints
+                            // while a synced tile waits for its
+                            // texture, so the animated branch
+                            // asks for the next frame itself; the
+                            // frozen branch above never does.
+                            ui.ctx().request_repaint_after(
+                                std::time::Duration::from_millis(50),
+                            );
                             let step = hash.bytes().map(u32::from).sum::<u32>() % 10;
                             0.25 + 0.60 * crate::motion::glimmer_factor(now, -0.1 * f64::from(step))
                         };

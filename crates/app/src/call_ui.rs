@@ -832,13 +832,25 @@ impl App {
     /// chat (live and test mode only). A group chat's button
     /// starts a group call: the call belongs to the group.
     pub(crate) fn start_call_from_header(&mut self) {
+        self.start_header_call(false);
+    }
+
+    /// The header video button: the video twin of the
+    /// header phone button, on the same group detection.
+    pub(crate) fn start_video_call_from_header(&mut self) {
+        self.start_header_call(true);
+    }
+
+    /// The shared header start: a group chat's call
+    /// belongs to the group, any other chat's is 1:1.
+    fn start_header_call(&mut self, video: bool) {
         let group = self
             .chatlist
             .chats
             .iter()
             .find(|c| c.id == self.chatlist.selected_chat)
             .is_some_and(|c| c.kind == core::model::ChatKind::Group);
-        self.start_call_inner(false, group);
+        self.start_call_inner(video, group);
     }
 
     /// Starts a 1:1 call of the given kind to the open chat.

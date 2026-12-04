@@ -1055,22 +1055,6 @@ impl App {
                                     self.chatlist.header_menu_open =
                                         !self.chatlist.header_menu_open;
                                 }
-                                // Channels cannot be called:
-                                // the call action is not
-                                // offered on a channel header.
-                                if chat.kind != core::model::ChatKind::Channel
-                                    && crate::widgets::icon_button(
-                                        ui,
-                                        t,
-                                        crate::icons::Icon::Phone,
-                                        28.0,
-                                        &crate::i18n::t("conversation.voice_call"),
-                                        None,
-                                    )
-                                    .clicked()
-                                {
-                                    self.start_call_from_header();
-                                }
                                 if crate::widgets::icon_button(
                                     ui,
                                     t,
@@ -1083,6 +1067,48 @@ impl App {
                                 {
                                     self.conversation.chat_search.open = true;
                                     self.conversation.chat_search.focus_armed = true;
+                                }
+                                // Channels cannot be called:
+                                // the call actions are not
+                                // offered on a channel header.
+                                if chat.kind != core::model::ChatKind::Channel {
+                                    // The hairline native draws
+                                    // between the call actions
+                                    // and the search and menu
+                                    // actions.
+                                    let (rule, _) = ui.allocate_exact_size(
+                                        egui::vec2(9.0, 24.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    ui.painter().vline(
+                                        rule.center().x,
+                                        rule.y_range(),
+                                        Stroke::new(1.0_f32, rgb(t.border)),
+                                    );
+                                    if crate::widgets::icon_button(
+                                        ui,
+                                        t,
+                                        crate::icons::Icon::Phone,
+                                        28.0,
+                                        &crate::i18n::t("conversation.voice_call"),
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        self.start_call_from_header();
+                                    }
+                                    if crate::widgets::icon_button(
+                                        ui,
+                                        t,
+                                        crate::icons::Icon::Video,
+                                        28.0,
+                                        &crate::i18n::t("conversation.video_call"),
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        self.start_video_call_from_header();
+                                    }
                                 }
                             });
                         });

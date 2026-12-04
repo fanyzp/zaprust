@@ -17,6 +17,7 @@
 "conversation.disappearing_off_notice" = "Disappearing messages turned off."
 "conversation.more_options" = "More options"
 "conversation.voice_call" = "Voice call"
+"conversation.video_call" = "Video call"
 "conversation.view_profile" = "View profile"
 "conversation.contact_info" = "Contact info"
 "conversation.search_chat" = "Search"

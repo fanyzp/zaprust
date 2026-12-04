@@ -7,6 +7,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::Duration;
 
+use backend::fake::{FAKE_DEXTER_JID, FAKE_DM_JID, FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY};
 use backend::{
     spawn_backend, AccountRestriction, AccountRestrictionKind, BackendChannels, BackendCommand,
     BackendConfig, BackendEvent, FakeBackend,
@@ -2231,5 +2232,140 @@ fn unrestricted_fake_reports_no_restriction() {
     assert!(matches!(next(&ch, "qr code"), BackendEvent::QrCode { .. }));
     assert!(matches!(next(&ch, "connected"), BackendEvent::Connected { .. }));
     assert!(matches!(next(&ch, "sync completed"), BackendEvent::SyncCompleted));
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+#[test]
+fn contact_info_and_username_lookups_resolve_the_fixtures() {
+    let (ch, _log) = linked_backend();
+    // Drain the linked script until it is quiet, like the
+    // fake suite's own linked helper: the script's last
+    // word is the scripted incoming call.
+    let _ = collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::IncomingCall { .. }));
+    while ch.events.recv_timeout(Duration::from_millis(300)).is_ok() {}
+    // A roster contact's public identity: username and
+    // About ride the one answer.
+    ch.commands
+        .send(BackendCommand::FetchContactInfo { chat_jid: FAKE_DEXTER_JID.to_owned() })
+        .unwrap();
+    match next(&ch, "contact info") {
+        BackendEvent::ContactInfo { info: Some(info), .. } => {
+            assert_eq!(info.jid, FAKE_DEXTER_JID);
+            assert_eq!(info.username.as_deref(), Some("dexter.morgan"));
+            assert!(info.about.as_deref().is_some_and(|a| a.contains("Blood spatter")));
+            assert!(!info.is_business);
+        }
+        other => panic!("expected contact info, got {other:?}"),
+    }
+    // An address the fake does not know: no entry, an
+    // answer rather than a failure.
+    ch.commands
+        .send(BackendCommand::FetchContactInfo {
+            chat_jid: "99999999999@s.whatsapp.net".to_owned(),
+        })
+        .unwrap();
+    assert!(
+        matches!(next(&ch, "no-entry contact info"), BackendEvent::ContactInfo { info: None, .. }),
+        "an unknown contact answers with no info"
+    );
+    // A username with the display `@` resolves to the
+    // person, roster chat or not.
+    ch.commands
+        .send(BackendCommand::LookupUsername {
+            username: "@emma.wilson".to_owned(),
+            username_key: None,
+        })
+        .unwrap();
+    match next(&ch, "username resolution") {
+        BackendEvent::ContactResolved { chat, .. } => {
+            assert_eq!(chat.jid, "10000000007@s.whatsapp.net");
+            assert_eq!(chat.title, "Emma Wilson");
+        }
+        other => panic!("expected a resolution, got {other:?}"),
+    }
+    ch.commands
+        .send(BackendCommand::LookupUsername {
+            username: "sarah.miller".to_owned(),
+            username_key: None,
+        })
+        .unwrap();
+    match next(&ch, "roster username resolution") {
+        BackendEvent::ContactResolved { chat, .. } => {
+            assert_eq!(chat.jid, FAKE_DM_JID);
+        }
+        other => panic!("expected the roster chat, got {other:?}"),
+    }
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
+#[test]
+fn username_lookup_failures_and_key_gate_stay_distinct() {
+    let (ch, _log) = linked_backend();
+    // Drain the linked script until it is quiet, like the
+    // fake suite's own linked helper: the script's last
+    // word is the scripted incoming call.
+    let _ = collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::IncomingCall { .. }));
+    while ch.events.recv_timeout(Duration::from_millis(300)).is_ok() {}
+    // A handle nobody owns: not found, not a failure.
+    ch.commands
+        .send(BackendCommand::LookupUsername {
+            username: "@nobody.here".to_owned(),
+            username_key: None,
+        })
+        .unwrap();
+    assert!(
+        matches!(next(&ch, "unowned handle"), BackendEvent::UsernameNotFound { .. }),
+        "an unowned handle is a plain not-found"
+    );
+    // A handle that cannot be one: a failed lookup,
+    // never a not-found.
+    ch.commands
+        .send(BackendCommand::LookupUsername { username: "@ab".to_owned(), username_key: None })
+        .unwrap();
+    assert!(
+        matches!(next(&ch, "malformed handle"), BackendEvent::UsernameLookupFailed { .. }),
+        "a malformed handle fails the lookup"
+    );
+    // The key-protected handle withholds its identity
+    // without the key and with a wrong key, and resolves
+    // with the right one.
+    ch.commands
+        .send(BackendCommand::LookupUsername {
+            username: FAKE_LOCKED_HANDLE.to_owned(),
+            username_key: None,
+        })
+        .unwrap();
+    assert!(
+        matches!(
+            next(&ch, "key-required without the key"),
+            BackendEvent::UsernameKeyRequired { .. }
+        ),
+        "no key means key-required"
+    );
+    ch.commands
+        .send(BackendCommand::LookupUsername {
+            username: FAKE_LOCKED_HANDLE.to_owned(),
+            username_key: Some("9999".to_owned()),
+        })
+        .unwrap();
+    assert!(
+        matches!(
+            next(&ch, "key-required with a wrong key"),
+            BackendEvent::UsernameKeyRequired { .. }
+        ),
+        "a wrong key stays key-required"
+    );
+    ch.commands
+        .send(BackendCommand::LookupUsername {
+            username: FAKE_LOCKED_HANDLE.to_owned(),
+            username_key: Some(FAKE_USERNAME_KEY.to_owned()),
+        })
+        .unwrap();
+    match next(&ch, "key resolution") {
+        BackendEvent::ContactResolved { chat, .. } => {
+            assert_eq!(chat.jid, "10000000004@s.whatsapp.net");
+            assert_eq!(chat.title, "Mike Johnson");
+        }
+        other => panic!("expected a resolution with the key, got {other:?}"),
+    }
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }

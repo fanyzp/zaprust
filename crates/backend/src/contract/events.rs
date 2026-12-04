@@ -4,8 +4,7 @@
 use super::types::*;
 use crate::send_failure::{AccountRestriction, SendFailure};
 
-/// One person's answer to an event invitation. Responses are encrypted per responder under the event's creation
-/// secret; the app aggregates the decrypted answers into the tallies on [`LiveMessageKind::Event`].
+/// One person's answer to an event invitation. Responses are encrypted per responder under the event's creation secret; the app aggregates the decrypted answers into the tallies on [`LiveMessageKind::Event`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum EventRsvp {
     /// Attending.
@@ -16,12 +15,9 @@ pub enum EventRsvp {
     NotGoing,
 }
 
-/// An event from the backend to the UI.
-/// Parity between backends (the real session and the fake) is defined over event shapes and state convergence: for the
-/// same command, every backend answers with the same typed events, applies the same refusal rules, and converges the
-/// app to the same state. Timing is deliberately NOT part of the contract: the real session's confirmations wait on the
-/// server (and the `*Changed` events below are the adoption channel for changes made elsewhere), while the fake
-/// simulates that echo at zero latency. A test that needs a specific failure uses the fake's failure injection; the connection-lifecycle events (pairing expiry, bans, transport
+/// An event from the backend to the UI. Parity between backends (the real session and the fake) is defined over event shapes and state convergence: for the
+/// same command, every backend answers with the same typed events, applies the same refusal rules, and converges the app to the same state. Timing is deliberately NOT part of the contract: the real session's confirmations wait on the
+/// server (and the `*Changed` events below are the adoption channel for changes made elsewhere), while the fake simulates that echo at zero latency. A test that needs a specific failure uses the fake's failure injection; the connection-lifecycle events (pairing expiry, bans, transport
 /// loss, crashes) are produced only by a real transport or the process supervisor and are not simulated by any backend.
 #[derive(Debug, Clone, PartialEq)]
 // The PrivacyState payload (a settings map) makes this enum
@@ -29,44 +25,35 @@ pub enum EventRsvp {
 // deliberately: boxing the hot variants would tax every message.
 #[allow(clippy::large_enum_variant)]
 pub enum BackendEvent {
-    /// A QR payload to render (replaces the previous one, payloads
-    /// rotate while waiting for a scan).
+    /// A QR payload to render (replaces the previous one, payloads rotate while waiting for a scan).
     QrCode {
         /// The raw QR payload string.
         payload: String,
-        /// How long this payload stays valid, as reported by the protocol library when it issued the code. A payload past
-        /// its window is dead even if it is still on screen, so consumers must stop presenting it as scannable.
+        /// How long this payload stays valid, as reported by the protocol library when it issued the code. A payload past its window is dead even if it is still on screen, so consumers must stop presenting it as scannable.
         valid_for: std::time::Duration,
     },
-    /// Every QR payload for this session has expired unscanned. The protocol library stops issuing codes at this point (and
-    /// closes the connection unless a pairing-code flow is still outstanding), so any code still held is dead.
+    /// Every QR payload for this session has expired unscanned. The protocol library stops issuing codes at this point (and closes the connection unless a pairing-code flow is still outstanding), so any code still held is dead.
     QrExpired,
     /// A pairing code to show the user (8 characters).
     PairCode {
         /// The pairing code.
         code: String,
     },
-    /// The account is linked and connected. The server gated this link behind a passkey check
-    /// (SHORTCAKE_PASSKEY): before the link can proceed, an authenticator holding a passkey already registered to the
-    /// account must sign the server's WebAuthn request options. Carries the verbatim `PublicKeyCredentialRequestOptions`
-    /// JSON; the answer is [`BackendCommand::SubmitPasskeyAssertion`].
+    /// The account is linked and connected. The server gated this link behind a passkey check (SHORTCAKE_PASSKEY): before the link can proceed, an authenticator holding a passkey already registered to the
+    /// account must sign the server's WebAuthn request options. Carries the verbatim `PublicKeyCredentialRequestOptions` JSON; the answer is [`BackendCommand::SubmitPasskeyAssertion`].
     PasskeyRequired {
         /// The server's WebAuthn request options, verbatim JSON.
         request_options_json: String,
     },
-    /// The passkey link reached the verification stage: show `code` and let the user confirm it matches the primary
-    /// device, then send [`BackendCommand::ConfirmPasskeyLink`]. When `skip_handoff_ux` is set, continuity was already
-    /// proven by the handoff proof and the code need not be shown; the confirmation command is still required from
-    /// the host in the manually driven flow.
+    /// The passkey link reached the verification stage: show `code` and let the user confirm it matches the primary device, then send [`BackendCommand::ConfirmPasskeyLink`]. When `skip_handoff_ux` is set, continuity was already
+    /// proven by the handoff proof and the code need not be shown; the confirmation command is still required from the host in the manually driven flow.
     PasskeyConfirmation {
         /// The 8-character (dashed) verification code.
         code: String,
-        /// Whether the code display may be skipped (re-link with
-        /// proven continuity).
+        /// Whether the code display may be skipped (re-link with proven continuity).
         skip_handoff_ux: bool,
     },
-    /// The passkey link failed. `continuation` distinguishes a
-    /// failure at the verification stage (`true`) from one at the
+    /// The passkey link failed. `continuation` distinguishes a failure at the verification stage (`true`) from one at the
     /// initial assertion stage (`false`).
     PasskeyFailed {
         /// Human-readable failure description.
@@ -76,8 +63,7 @@ pub enum BackendEvent {
     },
     /// The account is linked and connected.
     Connected {
-        /// Human-readable account label (never a phone number in UI
-        /// copy beyond what the protocol itself reports).
+        /// Human-readable account label (never a phone number in UI copy beyond what the protocol itself reports).
         account: String,
     },
     /// The device was logged out (by the phone or the server).
@@ -87,26 +73,22 @@ pub enum BackendEvent {
         /// Server ban reason code.
         code: u32,
     },
-    /// The account itself is under a WhatsApp reachout restriction right now (see
-    /// [`AccountRestriction`]). The backend reports this only from the server's own restriction
-    /// state, read back after a restriction-shaped send failure or once at session connect; it is
-    /// never inferred from a generic send error.
+    /// The account itself is under a WhatsApp reachout restriction right now (see [`AccountRestriction`]). The backend reports this only from the server's own restriction
+    /// state, read back after a restriction-shaped send failure or once at session connect; it is never inferred from a generic send error.
     AccountRestricted {
         /// The confirmed restriction.
         restriction: AccountRestriction,
     },
     /// A chat appeared or changed.
     ChatUpsert(LiveChat),
-    /// A community was created by this client (the answer to [`BackendCommand::CreateCommunity`]). The community's
-    /// announcement group shares the community JID, so the JID doubles as the announcement chat's address.
+    /// A community was created by this client (the answer to [`BackendCommand::CreateCommunity`]). The community's announcement group shares the community JID, so the JID doubles as the announcement chat's address.
     CommunityCreated {
         /// JID of the new community (also its announcement group).
         jid: String,
         /// The community's name, as created.
         name: String,
     },
-    /// Groups were linked into a community (the answer to
-    /// [`BackendCommand::LinkCommunityGroups`]).
+    /// Groups were linked into a community (the answer to [`BackendCommand::LinkCommunityGroups`]).
     CommunityGroupsLinked {
         /// Community (parent group) JID.
         community_jid: String,
@@ -115,8 +97,7 @@ pub enum BackendEvent {
         /// Groups the server refused, as (group JID, server error code) pairs.
         failed: Vec<(String, u32)>,
     },
-    /// Groups were unlinked from a community (the answer to
-    /// [`BackendCommand::UnlinkCommunityGroups`]).
+    /// Groups were unlinked from a community (the answer to [`BackendCommand::UnlinkCommunityGroups`]).
     CommunityGroupsUnlinked {
         /// Community (parent group) JID.
         community_jid: String,
@@ -125,55 +106,47 @@ pub enum BackendEvent {
         /// Groups the server refused, as (group JID, server error code) pairs.
         failed: Vec<(String, u32)>,
     },
-    /// A subgroup was created inside a community (the answer to
-    /// [`BackendCommand::CreateCommunitySubgroup`]). The roster entry carries its community parent.
+    /// A subgroup was created inside a community (the answer to [`BackendCommand::CreateCommunitySubgroup`]). The roster entry carries its community parent.
     CommunitySubgroupCreated {
         /// Community (parent group) JID.
         community_jid: String,
         /// The new subgroup's roster entry.
         group: LiveChat,
     },
-    /// Participants were removed from a community (the answer to
-    /// [`BackendCommand::RemoveCommunityParticipants`]).
+    /// Participants were removed from a community (the answer to [`BackendCommand::RemoveCommunityParticipants`]).
     CommunityParticipantsRemoved {
         /// Community (parent group) JID.
         community_jid: String,
         /// Participant JIDs that were removed.
         participants: Vec<String>,
     },
-    /// A community was deactivated (the answer to [`BackendCommand::DeactivateCommunity`]). Its subgroups
-    /// survive as ordinary groups; the host clears their parent tags and drops the parent chat locally.
+    /// A community was deactivated (the answer to [`BackendCommand::DeactivateCommunity`]). Its subgroups survive as ordinary groups; the host clears their parent tags and drops the parent chat locally.
     CommunityDeactivated {
         /// Community (parent group) JID.
         community_jid: String,
     },
-    /// The communities this account participates in (the answer to
-    /// [`BackendCommand::FetchParticipatingCommunities`]). This is the server's set: the host
+    /// The communities this account participates in (the answer to [`BackendCommand::FetchParticipatingCommunities`]). This is the server's set: the host
     /// replaces its locally derived community set with exactly these entries.
     ParticipatingCommunities {
         /// One overview per participating community.
         communities: Vec<CommunityOverview>,
     },
-    /// One community's subgroups (the answer to
-    /// [`BackendCommand::FetchCommunitySubgroups`]). The list is
-    /// the server's current list for the community; whether the
-    /// account belongs to a subgroup is read off the host's roster, not carried here.
+    /// One community's subgroups (the answer to [`BackendCommand::FetchCommunitySubgroups`]). The list is
+    /// the server's current list for the community; whether the account belongs to a subgroup is read off the host's roster, not carried here.
     CommunitySubgroups {
         /// Community (parent group) JID.
         community_jid: String,
         /// The community's subgroups, in server order.
         subgroups: Vec<CommunitySubgroupInfo>,
     },
-    /// A subgroup join landed (the answer to [`BackendCommand::JoinCommunitySubgroup`]). The roster
-    /// entry carries its community parent.
+    /// A subgroup join landed (the answer to [`BackendCommand::JoinCommunitySubgroup`]). The roster entry carries its community parent.
     CommunitySubgroupJoined {
         /// Community (parent group) JID.
         community_jid: String,
         /// The joined subgroup's roster entry.
         group: LiveChat,
     },
-    /// A subgroup join was received but requires membership approval (the answer to
-    /// [`BackendCommand::JoinCommunitySubgroup`]): the account
+    /// A subgroup join was received but requires membership approval (the answer to [`BackendCommand::JoinCommunitySubgroup`]): the account
     /// is not in the group yet and no roster entry follows unless an admin approves the request.
     CommunitySubgroupJoinApprovalRequired {
         /// Community (parent group) JID.
@@ -181,21 +154,16 @@ pub enum BackendEvent {
         /// Subgroup JID whose join is pending approval.
         subgroup_jid: String,
     },
-    /// A community query failed: the failure answer to
-    /// [`BackendCommand::FetchParticipatingCommunities`],
-    /// [`BackendCommand::FetchCommunitySubgroups`] and
-    /// [`BackendCommand::FetchCommunityLinkedParticipants`],
-    /// so the app can release the failed query's latch and
-    /// ask again instead of waiting out the session.
+    /// A community query failed: the failure answer to [`BackendCommand::FetchParticipatingCommunities`],
+    /// [`BackendCommand::FetchCommunitySubgroups`] and [`BackendCommand::FetchCommunityLinkedParticipants`],
+    /// so the app can release the failed query's latch and ask again instead of waiting out the session.
     CommunityQueryFailed {
-        /// The community the query was about; `None` for the
-        /// participating fetch, which has no single community.
+        /// The community the query was about; `None` for the participating fetch, which has no single community.
         community_jid: Option<String>,
         /// What failed, in words.
         message: String,
     },
-    /// The participants across all of a community's linked groups (the answer to
-    /// [`BackendCommand::FetchCommunityLinkedParticipants`]).
+    /// The participants across all of a community's linked groups (the answer to [`BackendCommand::FetchCommunityLinkedParticipants`]).
     /// Rows have the same shape as a `GroupMembers` answer.
     CommunityLinkedParticipants {
         /// Community (parent group) JID.
@@ -205,26 +173,19 @@ pub enum BackendEvent {
     },
     /// A message appeared or changed.
     MessageUpsert(LiveMessage),
-    /// A message this client sent was accepted by the server, with the protocol ID it went out under: the caller-minted
-    /// `send_id` when the command carried one, otherwise the ID the library assigned at dispatch. The UI binds its
-    /// pending local echo to this ID, so the backend's own upsert and later receipts find the message directly instead of
-    /// guessing by content.
+    /// A message this client sent was accepted by the server, with the protocol ID it went out under: the caller-minted `send_id` when the command carried one, otherwise the ID the library assigned at dispatch. The UI binds its
+    /// pending local echo to this ID, so the backend's own upsert and later receipts find the message directly instead of guessing by content.
     MessageSent {
         /// Chat JID the message went to.
         chat_jid: String,
         /// Protocol ID assigned to the sent message.
         message_id: String,
     },
-    /// A message this client tried to send to a chat never reached the server: a text, media, location, contact,
-    /// interactive, or interactive-response send failed. The event names the send's protocol ID (`message_id`: the
-    /// caller-minted [`BackendCommand`] `send_id` when one was supplied, otherwise the ID the backend minted at
-    /// dispatch), so the app binds the failure to that exact echo rather than guessing by order. The failure means
-    /// UNCONFIRMED, not never sent: a failure after the stanza was written (a timeout at the write stage) can still
-    /// have landed, which is why the app keeps the echo's ID bound and lets a later upsert or receipt for the same
-    /// ID reconcile it. The app renders its own localized sentence from `failure`. Deliberately not the generic
-    /// [`BackendEvent::Error`]: that path carries every backend failure, so the app had to guess from the message text
-    /// which errors were send failures; this event is that answer, typed. The raw library error is in the backend's
-    /// log with its stage, never in this event.
+    /// A message this client tried to send to a chat never reached the server: a text, media, location, contact, interactive, or interactive-response send failed. The event names the send's protocol ID (`message_id`: the
+    /// caller-minted [`BackendCommand`] `send_id` when one was supplied, otherwise the ID the backend minted at dispatch), so the app binds the failure to that exact echo rather than guessing by order. The failure means
+    /// UNCONFIRMED, not never sent: a failure after the stanza was written (a timeout at the write stage) can still have landed, which is why the app keeps the echo's ID bound and lets a later upsert or receipt for the same
+    /// ID reconcile it. The app renders its own localized sentence from `failure`. Deliberately not the generic [`BackendEvent::Error`]: that path carries every backend failure, so the app had to guess from the message text
+    /// which errors were send failures; this event is that answer, typed. The raw library error is in the backend's log with its stage, never in this event.
     MessageSendFailed {
         /// Chat JID the message was addressed to.
         chat_jid: String,
@@ -233,8 +194,7 @@ pub enum BackendEvent {
         /// The structured failure (kind and stage).
         failure: SendFailure,
     },
-    /// A delivery/read receipt. Most kinds report on
-    /// outgoing messages; the self kinds instead report the
+    /// A delivery/read receipt. Most kinds report on outgoing messages; the self kinds instead report the
     /// account holder reading incoming messages on another device.
     Receipt {
         /// Chat JID.
@@ -245,12 +205,10 @@ pub enum BackendEvent {
         kind: ReceiptKind,
         /// Unix timestamp (seconds) of the receipt.
         at: i64,
-        /// JID of the receipt actor, when the wire names one.
-        /// In a group, one member's receipt must not advance a message to Read for everyone.
+        /// JID of the receipt actor, when the wire names one. In a group, one member's receipt must not advance a message to Read for everyone.
         actor: Option<String>,
     },
-    /// Someone reacted to a message (full per-sender mapping is the
-    /// app's job; this carries one actor's current emoji).
+    /// Someone reacted to a message (full per-sender mapping is the app's job; this carries one actor's current emoji).
     ReactionUpdate {
         /// Chat JID.
         chat_jid: String,
@@ -261,10 +219,8 @@ pub enum BackendEvent {
         /// Their current emoji; empty means removed.
         emoji: String,
     },
-    /// A [`BackendCommand::React`] never reached the server: the target was invalid (a group target
-    /// without its author) or the send itself failed. The app rolls the optimistic reaction back to
-    /// the last state the server confirmed and shows `message` as the notice. Deliberately not the
-    /// generic [`BackendEvent::Error`]: that path also fails pending message echoes, which a
+    /// A [`BackendCommand::React`] never reached the server: the target was invalid (a group target without its author) or the send itself failed. The app rolls the optimistic reaction back to
+    /// the last state the server confirmed and shows `message` as the notice. Deliberately not the generic [`BackendEvent::Error`]: that path also fails pending message echoes, which a
     /// refused reaction must not touch.
     ReactionFailed {
         /// Chat JID.
@@ -274,12 +230,9 @@ pub enum BackendEvent {
         /// Why the reaction failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::StarMessage`] never reached the server: the target was invalid (a group
-    /// target without its author) or the send itself failed. The app rolls the optimistic star back
-    /// to the last state the server confirmed and shows `message` as the notice. Deliberately not
-    /// the generic [`BackendEvent::Error`], for the same reason as
-    /// [`BackendEvent::ReactionFailed`]: that path also fails pending message echoes, which a
-    /// refused star must not touch, and it cannot name the message to roll back.
+    /// A [`BackendCommand::StarMessage`] never reached the server: the target was invalid (a group target without its author) or the send itself failed. The app rolls the optimistic star back
+    /// to the last state the server confirmed and shows `message` as the notice. Deliberately not the generic [`BackendEvent::Error`], for the same reason as
+    /// [`BackendEvent::ReactionFailed`]: that path also fails pending message echoes, which a refused star must not touch, and it cannot name the message to roll back.
     StarFailed {
         /// Chat JID.
         chat_jid: String,
@@ -288,8 +241,7 @@ pub enum BackendEvent {
         /// Why the star failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::PinMessage`] never reached the server: the pin counterpart of
-    /// [`BackendEvent::StarFailed`], with the same contract.
+    /// A [`BackendCommand::PinMessage`] never reached the server: the pin counterpart of [`BackendEvent::StarFailed`], with the same contract.
     /// The app rolls the optimistic pin back and shows `message` as the notice.
     PinFailed {
         /// Chat JID.
@@ -299,8 +251,7 @@ pub enum BackendEvent {
         /// Why the pin failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::KeepMessage`] never reached the server: the keep counterpart of
-    /// [`BackendEvent::StarFailed`], with the same contract.
+    /// A [`BackendCommand::KeepMessage`] never reached the server: the keep counterpart of [`BackendEvent::StarFailed`], with the same contract.
     /// The app rolls the optimistic kept state back and shows `message` as the notice.
     KeepFailed {
         /// Chat JID.
@@ -310,10 +261,8 @@ pub enum BackendEvent {
         /// Why the keep failed, in user words.
         message: String,
     },
-    /// A message's kept state changed on the server: kept or
-    /// un-kept from another device (a keep made on the phone
-    /// arrives as a keep add-on message, which the backend
-    /// translates into this event instead of a bubble). A keep set from this client goes out as
+    /// A message's kept state changed on the server: kept or un-kept from another device (a keep made on the phone
+    /// arrives as a keep add-on message, which the backend translates into this event instead of a bubble). A keep set from this client goes out as
     /// [`BackendCommand::KeepMessage`] and applies locally at once, without waiting for this event.
     MessageKept {
         /// Chat JID.
@@ -328,27 +277,22 @@ pub enum BackendEvent {
         /// Chat JID the reported message belongs to.
         chat_jid: String,
     },
-    /// A [`BackendCommand::ReportSpam`] never reached the
-    /// server, or the server refused it. The app shows
+    /// A [`BackendCommand::ReportSpam`] never reached the server, or the server refused it. The app shows
     /// `message` as the notice; nothing was reported.
     SpamReportFailed {
         /// Why the report failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::PostTextStatus`] reached the server:
-    /// the text status is posted. The app adopts `text` as its
-    /// current status for the rest of the session, and keeps
-    /// `message_id` so the post can be revoked with [`BackendCommand::DeleteStatus`].
+    /// A [`BackendCommand::PostTextStatus`] reached the server: the text status is posted. The app adopts `text` as its
+    /// current status for the rest of the session, and keeps `message_id` so the post can be revoked with [`BackendCommand::DeleteStatus`].
     StatusPosted {
         /// The status text that was posted.
         text: String,
         /// Protocol ID of the posted status.
         message_id: String,
     },
-    /// A [`BackendCommand::PostMediaStatus`] reached the server:
-    /// the photo or video status is posted. Carries the full
-    /// [`LiveStatus`] so the app adopts the post into My Status
-    /// exactly like a received one: viewable in this session and deletable by its protocol ID.
+    /// A [`BackendCommand::PostMediaStatus`] reached the server: the photo or video status is posted. Carries the full
+    /// [`LiveStatus`] so the app adopts the post into My Status exactly like a received one: viewable in this session and deletable by its protocol ID.
     StatusMediaPosted {
         /// The posted status.
         status: Box<LiveStatus>,
@@ -1739,6 +1683,35 @@ pub enum BackendEvent {
         /// Why the lookup failed, in user words.
         message: String,
     },
+    /// A username lookup completed and no account answers
+    /// to the handle (answering
+    /// [`BackendCommand::LookupUsername`]). An answer, not
+    /// a failure.
+    UsernameNotFound {
+        /// The username that was looked up, as typed.
+        username: String,
+    },
+    /// A username exists but the server withheld the
+    /// identity behind it (answering
+    /// [`BackendCommand::LookupUsername`]): the lookup has
+    /// to be repeated with the account's username key.
+    UsernameKeyRequired {
+        /// The username that was looked up, as typed.
+        username: String,
+        /// The username as the server spelled it back,
+        /// when it did.
+        server_username: Option<String>,
+    },
+    /// A username lookup itself failed (answering
+    /// [`BackendCommand::LookupUsername`]): the handle
+    /// could not be one, the server refused the query, or
+    /// the connection failed. Never reported as not found.
+    UsernameLookupFailed {
+        /// The username that was looked up, as typed.
+        username: String,
+        /// Why the lookup failed, in user words.
+        message: String,
+    },
     /// A contact save landed (answering [`BackendCommand::SaveContact`]): the contact stands
     /// under the saved name from here on; the identity book's
     /// next saved-contacts report carries it like any other saved contact.
@@ -1807,6 +1780,28 @@ pub enum BackendEvent {
         chat_jid: String,
         /// The contact's About text.
         about: String,
+    },
+    /// A contact's public identity arrived, answering
+    /// [`BackendCommand::FetchContactInfo`]. `None` means
+    /// the server holds no entry for the address: an
+    /// answer, not an error.
+    ContactInfo {
+        /// Chat JID of the contact.
+        chat_jid: String,
+        /// The contact's public identity, when the
+        /// server holds one.
+        info: Option<crate::ContactUserInfo>,
+    },
+    /// A contact identity fetch failed (answering
+    /// [`BackendCommand::FetchContactInfo`]): the address
+    /// could not be one, the server refused the query, or
+    /// the connection failed. Nothing is known about the
+    /// contact, so the caller may ask again.
+    ContactInfoFailed {
+        /// Chat JID of the contact.
+        chat_jid: String,
+        /// Why the fetch failed, in user words.
+        message: String,
     },
     /// A business profile fetch failed.
     BusinessProfileFetchFailed {

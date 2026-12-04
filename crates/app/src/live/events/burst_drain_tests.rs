@@ -1,7 +1,7 @@
 use super::*;
 use crate::state::{App, Args};
 use std::path::PathBuf;
-
+mod username_tests;
 const CHAT_JID: &str = "6281234567890@s.whatsapp.net";
 const BASE_TS: i64 = 1_700_000_000;
 

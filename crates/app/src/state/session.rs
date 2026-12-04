@@ -99,6 +99,30 @@ pub(crate) struct SessionState {
     /// this session, so the profile panel asks once, not once
     /// per frame.
     pub(crate) contact_about_requested: std::collections::HashSet<String>,
+    /// Per-contact public identities fetched this session
+    /// (contact JID -> identity), filled by
+    /// `BackendEvent::ContactInfo` answers. Session-scoped
+    /// like the About cache: the profile panel asks once
+    /// per contact per session and reads the answer from
+    /// here (its username line, and its About when the
+    /// identity carries one).
+    pub(crate) contact_info: std::collections::HashMap<String, backend::ContactUserInfo>,
+    /// Contact JIDs whose identity fetch is in flight or
+    /// done this session, so the profile panel asks once,
+    /// not once per frame. A failed fetch releases its
+    /// mark, so a later opening asks again.
+    pub(crate) contact_info_requested: std::collections::HashSet<String>,
+    /// The username whose backend lookup task is in flight,
+    /// if any: the session-level record the dialog's own
+    /// `username_checking` is checked against, because the
+    /// dialog state is cleared when the picker closes while
+    /// the backend task keeps running. A `ContactResolved`
+    /// success carries no input back, so it is accepted as a
+    /// username answer only while this slot names the same
+    /// handle the dialog is checking; the slot is cleared by
+    /// the lookup's own outcomes and by a success consumed
+    /// or dropped as stale, never by the dialog closing.
+    pub(crate) username_lookup_in_flight: Option<String>,
     /// Privacy exception lists this client set this session
     /// (category → contact JIDs), the editing state behind the
     /// Privacy page's exception pickers. Session-scoped: the

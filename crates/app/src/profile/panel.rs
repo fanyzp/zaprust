@@ -317,14 +317,8 @@ impl App {
         } else {
             None
         };
-        if kind == ProfileKind::User && self.session.live_mode {
-            if let Some(jid) = &user_id_line {
-                if self.session.contact_about_requested.insert(jid.clone()) {
-                    dock_commands
-                        .push(backend::BackendCommand::FetchContactAbout { chat_jid: jid.clone() });
-                }
-            }
-        }
+        let user_username =
+            super::identity::contact_username_fetch(self, kind, &user_id_line, &mut dock_commands);
         let ai_description: String = if self.session.live_mode {
             crate::i18n::t("profile.meta_ai_desc")
         } else {
@@ -621,6 +615,7 @@ impl App {
                             ui,
                             t,
                             user_id_line.as_deref(),
+                            user_username.as_deref(),
                             user_about.as_deref(),
                             (media_count, link_count, doc_count),
                             chat.favorite,
@@ -1728,13 +1723,10 @@ impl App {
                 }
                 continue;
             }
-            if let backend::BackendCommand::FetchContactAbout { chat_jid } = &cmd {
-                let chat_jid = chat_jid.clone();
-                if !self.send_backend_outcome(cmd) {
-                    self.session.contact_about_requested.remove(&chat_jid);
-                }
-                continue;
-            }
+            let cmd = match super::identity::dispatch_contact_fetch(self, cmd) {
+                Some(cmd) => cmd,
+                None => continue,
+            };
             self.send_backend(cmd);
         }
     }

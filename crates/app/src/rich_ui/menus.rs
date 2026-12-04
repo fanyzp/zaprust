@@ -33,6 +33,9 @@ fn menu_placement(
 
 use super::*;
 
+mod new_chat;
+use new_chat::{new_chat_section_key, new_chat_seed};
+
 /// One message-info state row: the receipt's glyph from the
 /// shared icon font beside its word, never a text checkmark.
 fn receipt_state_row(
@@ -1427,6 +1430,8 @@ impl App {
         let mut message = false;
         let mut save = false;
         let mut dial_start = false;
+        let mut lookup_username = false;
+        let mut retry_username_key = false;
         if root.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
             // Escape leaves one level at a time: a sub-step
             // returns to the picker, the picker closes.
@@ -1530,6 +1535,8 @@ impl App {
                         &mut open_community,
                         &mut open_self,
                         &mut picked,
+                        &mut lookup_username,
+                        &mut retry_username_key,
                     ),
                     crate::state::NewChatStep::ContactForm => {
                         let width = ui.available_width() + 20.0;
@@ -1571,32 +1578,16 @@ impl App {
         if let Some(contact) = picked {
             self.open_new_chat_contact(&contact);
         }
-        if message {
-            self.do_new_contact_message();
-        }
-        if save {
-            self.do_new_contact_save();
-        }
-        if dial_start {
-            // The dialpad's confirm: the same start-by-number
-            // lookup the contact form's Message action runs.
-            self.do_new_contact_message();
-        }
-        if back {
-            // Back abandons what the sub-step started: an
-            // in-flight check or save loses its claim, so a
-            // late outcome cannot open a chat or move the
-            // picker after the user left the step.
-            self.panels.new_chat.step = crate::state::NewChatStep::Picker;
-            self.panels.new_chat.checking = None;
-            self.panels.new_chat.saving = None;
-            self.panels.new_chat.not_found = None;
-            self.panels.new_chat.error = None;
-            self.panels.new_chat.save_error = None;
-        }
-        if close {
-            self.close_new_chat();
-        }
+        new_chat::apply_new_chat_outcomes(
+            self,
+            lookup_username,
+            retry_username_key,
+            message,
+            save,
+            dial_start,
+            back,
+            close,
+        );
     }
 
     /// The profile photo for one picker contact row,
@@ -1639,6 +1630,8 @@ impl App {
         open_community: &mut bool,
         open_self: &mut bool,
         picked: &mut Option<crate::state::NewChatContact>,
+        lookup_username: &mut bool,
+        retry_username_key: &mut bool,
     ) {
         crate::widgets::search_pill(
             ui,
@@ -1648,6 +1641,13 @@ impl App {
             &mut self.panels.new_chat.search,
         );
         ui.add_space(SP_1_5);
+        new_chat::username_lookup_block(
+            ui,
+            t,
+            &mut self.panels.new_chat,
+            lookup_username,
+            retry_username_key,
+        );
         if new_chat_action_row(
             ui,
             t,
@@ -2190,27 +2190,6 @@ fn new_chat_contact_row(
         row.rect.width() - 86.0,
     );
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-}
-
-/// The alphabetical section key for one picker contact: '#' for a name
-/// starting with a digit or symbol (a raw-number contact included),
-/// else the uppercased first letter.
-fn new_chat_section_key(name: &str) -> char {
-    match name.chars().next() {
-        Some(c) if c.is_alphabetic() => c.to_uppercase().next().unwrap_or('#'),
-        _ => '#',
-    }
-}
-
-/// The avatar color seed for a picker row: a stable hash of
-/// the person's name and number, so a contact wears the
-/// same disc color in every frame and session.
-fn new_chat_seed(name: &str, phone: &str) -> u8 {
-    let mut hash: u32 = 0;
-    for byte in name.bytes().chain(phone.bytes()) {
-        hash = hash.wrapping_mul(31).wrapping_add(u32::from(byte));
-    }
-    (hash % 251) as u8
 }
 
 #[cfg(test)]

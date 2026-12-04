@@ -4,21 +4,17 @@
 use super::events::EventRsvp;
 use super::types::*;
 
-/// A command from the UI to the backend. `PartialEq` only: the
-/// location command carries degree floats, which have no `Eq`.
+/// A command from the UI to the backend. `PartialEq` only: the location command carries degree floats, which have no `Eq`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BackendCommand {
-    /// Start (or continue) the QR linking flow. When the account is
-    /// already linked this simply reconnects.
+    /// Start (or continue) the QR linking flow. When the account is already linked this simply reconnects.
     ConnectQr,
-    /// Request an 8-character pairing code for a phone number in
-    /// international format, digits only (no `+`, no spaces).
+    /// Request an 8-character pairing code for a phone number in international format, digits only (no `+`, no spaces).
     ConnectPairCode {
         /// Phone number, digits only.
         phone: String,
     },
-    /// Answer a [`BackendEvent::PasskeyRequired`]: hand the protocol library the WebAuthn assertion the account's authenticator produced for the
-    /// server's request options. `assertion_json` is the WhatsApp-shaped assertion JSON (assembled from an authenticator's raw components);
+    /// Answer a [`BackendEvent::PasskeyRequired`]: hand the protocol library the WebAuthn assertion the account's authenticator produced for the server's request options. `assertion_json` is the WhatsApp-shaped assertion JSON (assembled from an authenticator's raw components);
     /// `credential_id` is the raw credential ID bytes. The backend forwards both verbatim; it never sees passkey key material.
     SubmitPasskeyAssertion {
         /// The assertion JSON bytes.
@@ -26,8 +22,7 @@ pub enum BackendCommand {
         /// The raw credential ID bytes.
         credential_id: Vec<u8>,
     },
-    /// Finish a passkey link after the user confirmed the
-    /// [`BackendEvent::PasskeyConfirmation`] code matches what the primary
+    /// Finish a passkey link after the user confirmed the [`BackendEvent::PasskeyConfirmation`] code matches what the primary
     /// device shows. Without it the link stays open at the verification stage.
     ConfirmPasskeyLink,
     /// Log the linked device out and stop.
@@ -36,27 +31,23 @@ pub enum BackendCommand {
     SendText {
         /// Chat JID, e.g. `"12345@s.whatsapp.net"` or `"…@g.us"`.
         chat_jid: String,
-        /// Caller-minted protocol ID for this send (see [`mint_message_id`]): the app files its local echo
-        /// under this ID and the backend sends with it, so a retry reuses the same ID instead of minting a second
+        /// Caller-minted protocol ID for this send (see [`mint_message_id`]): the app files its local echo under this ID and the backend sends with it, so a retry reuses the same ID instead of minting a second
         /// one. `None` lets the backend mint at dispatch (call sites that file no echo of their own).
         send_id: Option<String>,
         /// Message body.
         body: String,
         /// Quote context when this message replies to another.
         quoted: Option<QuotedRef>,
-        /// Disappearing-messages timer of the chat, in seconds:
-        /// the message carries this expiration on the wire. `0`
+        /// Disappearing-messages timer of the chat, in seconds: the message carries this expiration on the wire. `0`
         /// sends a normal, non-expiring message.
         ephemeral_secs: u32,
     },
-    /// Upload and send a media message to a chat. The backend encrypts and uploads `data`, builds the typed media message,
-    /// and sends it; failures surface as a [`BackendEvent::MessageSendFailed`] event (an empty
+    /// Upload and send a media message to a chat. The backend encrypts and uploads `data`, builds the typed media message, and sends it; failures surface as a [`BackendEvent::MessageSendFailed`] event (an empty
     /// payload is rejected up front and never uploaded).
     SendMedia {
         /// Chat JID, e.g. `"12345@s.whatsapp.net"` or `"…@g.us"`.
         chat_jid: String,
-        /// Caller-minted protocol ID for this send, with the
-        /// same contract as [`BackendCommand::SendText`]'s.
+        /// Caller-minted protocol ID for this send, with the same contract as [`BackendCommand::SendText`]'s.
         send_id: Option<String>,
         /// Which media kind to send.
         kind: MediaKind,
@@ -64,8 +55,7 @@ pub enum BackendCommand {
         data: Vec<u8>,
         /// MIME type of `data`, e.g. `"image/webp"`, `"video/mp4"`.
         mime: String,
-        /// Caption for photo/video/document (may be empty; ignored
-        /// for stickers and voice notes).
+        /// Caption for photo/video/document (may be empty; ignored for stickers and voice notes).
         caption: String,
         /// File name for documents.
         file_name: Option<String>,
@@ -73,40 +63,32 @@ pub enum BackendCommand {
         gif_playback: bool,
         /// Duration in seconds for video/voice (0 when unknown).
         seconds: u32,
-        /// Wrap the media in a view-once wrapper (photos and
-        /// videos only; ignored for other kinds).
+        /// Wrap the media in a view-once wrapper (photos and videos only; ignored for other kinds).
         view_once: bool,
-        /// Disappearing-messages timer of the chat, in seconds:
-        /// the message carries this expiration on the wire. `0`
+        /// Disappearing-messages timer of the chat, in seconds: the message carries this expiration on the wire. `0`
         /// sends a normal, non-expiring message.
         ephemeral_secs: u32,
     },
-    /// Warm the send caches for one chat ahead of any send: for a direct chat, the recipient's LID mapping and
-    /// device list; for a group, its routing metadata. A send to a cold chat pays those preparatory queries inline
-    /// (each bounded by the library's per-IQ budget), so the app sends this when a chat is opened and for the open
-    /// chat during sync. Fire-and-forget: there is no answer event, every failure is ignored (a later send simply
-    /// pays the cold cost itself), and warming never changes how a send is addressed when a mapping is already
-    /// cached.
+    /// Warm the send caches for one chat ahead of any send: for a direct chat, the recipient's LID mapping and device list; for a group, its routing metadata. A send to a cold chat pays those preparatory queries inline
+    /// (each bounded by the library's per-IQ budget), so the app sends this when a chat is opened and for the open chat during sync. Fire-and-forget: there is no answer event, every failure is ignored (a later send simply
+    /// pays the cold cost itself), and warming never changes how a send is addressed when a mapping is already cached.
     WarmChatCache {
         /// Chat JID, e.g. `"12345@s.whatsapp.net"` or `"…@g.us"`.
         chat_jid: String,
     },
-    /// Set a chat's disappearing-messages timer (`0` turns it off). Direct chats and groups take different protocol
-    /// paths; the backend picks the right one from the JID. The result comes back as a [`BackendEvent::DisappearingChanged`]
+    /// Set a chat's disappearing-messages timer (`0` turns it off). Direct chats and groups take different protocol paths; the backend picks the right one from the JID. The result comes back as a [`BackendEvent::DisappearingChanged`]
     /// echo, and remote changes arrive through the same event.
     SetDisappearingTimer {
         /// Chat JID.
         chat_jid: String,
-        /// New timer in seconds (`0`, `86400`, `604800` or
-        /// `7776000`).
+        /// New timer in seconds (`0`, `86400`, `604800` or `7776000`).
         duration_secs: u32,
     },
     /// Send a location message to a chat.
     SendLocation {
         /// Chat JID.
         chat_jid: String,
-        /// Caller-minted protocol ID for this send, with the
-        /// same contract as [`BackendCommand::SendText`]'s.
+        /// Caller-minted protocol ID for this send, with the same contract as [`BackendCommand::SendText`]'s.
         send_id: Option<String>,
         /// Display name of the place (may be empty).
         name: String,
@@ -114,45 +96,30 @@ pub enum BackendCommand {
         latitude: f64,
         /// Longitude in degrees.
         longitude: f64,
-        /// Disappearing-messages timer of the chat, in seconds
-        /// (`0` sends a normal, non-expiring message).
+        /// Disappearing-messages timer of the chat, in seconds (`0` sends a normal, non-expiring message).
         ephemeral_secs: u32,
     },
-    /// Post a text status (story) update. Status posts are sender-key fan-outs, so the caller supplies the audience:
-    /// the JIDs the status is encrypted for. The app passes the audience its status-privacy setting computes (see
-    /// [`BackendCommand::SetStatusPrivacy`]). Answered with [`BackendEvent::StatusPosted`] on success
-    /// and [`BackendEvent::StatusPostFailed`] on failure. An empty text or an empty recipient list is refused by the
-    /// backends with `StatusPostFailed`, never posted. A WhatsApp Business account is refused the same way:
-    /// adding status is not supported on linked devices for Business accounts.
+    /// Post a text status (story) update. Status posts are sender-key fan-outs, so the caller supplies the audience: the JIDs the status is encrypted for. The app passes the audience its status-privacy setting computes (see
+    /// [`BackendCommand::SetStatusPrivacy`]). Answered with [`BackendEvent::StatusPosted`] on success and [`BackendEvent::StatusPostFailed`] on failure. An empty text or an empty recipient list is refused by the
+    /// backends with `StatusPostFailed`, never posted. A WhatsApp Business account is refused the same way: adding status is not supported on linked devices for Business accounts.
     PostTextStatus {
         /// The status text.
         text: String,
-        /// Audience JIDs (the recipients the caller's status
-        /// privacy setting computes from the saved contacts).
+        /// Audience JIDs (the recipients the caller's status privacy setting computes from the saved contacts).
         recipients: Vec<String>,
-        /// The status privacy setting for this post, in the
-        /// library's spellings: `contacts`, `allowlist` (only
-        /// share with) or `denylist` (my contacts except). It
-        /// sets the stanza's `status_setting` only; the caller
+        /// The status privacy setting for this post, in the library's spellings: `contacts`, `allowlist` (only
+        /// share with) or `denylist` (my contacts except). It sets the stanza's `status_setting` only; the caller
         /// still supplies the matching recipient list.
         privacy: String,
     },
-    /// Post a photo or video status update. Like
-    /// [`BackendCommand::PostTextStatus`] the caller supplies
-    /// the audience; the media bytes travel with the command,
-    /// the way [`BackendCommand::SendMedia`] carries them. The
-    /// caller also supplies the JPEG thumbnail the receiving
-    /// clients present (the photo itself at preview fidelity,
-    /// or a real frame of the video); an empty thumbnail is
-    /// accepted and simply leaves the post without a preview
-    /// image. Answered with [`BackendEvent::StatusMediaPosted`]
-    /// on success and [`BackendEvent::StatusPostFailed`] on
-    /// failure (the one failure event for every status post, so
-    /// a refused post of either kind settles the same composer).
-    /// An empty payload, an unsupported kind, or an empty
-    /// recipient list is refused with `StatusPostFailed`, never
-    /// posted. A WhatsApp Business account is refused the same
-    /// way, as for [`BackendCommand::PostTextStatus`].
+    /// Post a photo or video status update. Like [`BackendCommand::PostTextStatus`] the caller supplies
+    /// the audience; the media bytes travel with the command, the way [`BackendCommand::SendMedia`] carries them. The
+    /// caller also supplies the JPEG thumbnail the receiving clients present (the photo itself at preview fidelity,
+    /// or a real frame of the video); an empty thumbnail is accepted and simply leaves the post without a preview
+    /// image. Answered with [`BackendEvent::StatusMediaPosted`] on success and [`BackendEvent::StatusPostFailed`] on
+    /// failure (the one failure event for every status post, so a refused post of either kind settles the same composer).
+    /// An empty payload, an unsupported kind, or an empty recipient list is refused with `StatusPostFailed`, never
+    /// posted. A WhatsApp Business account is refused the same way, as for [`BackendCommand::PostTextStatus`].
     PostMediaStatus {
         /// Photo or video; every other kind is refused.
         kind: MediaKind,
@@ -162,22 +129,17 @@ pub enum BackendCommand {
         mime: String,
         /// Caption, may be empty.
         caption: String,
-        /// JPEG thumbnail bytes, may be empty (see the command
-        /// docs).
+        /// JPEG thumbnail bytes, may be empty (see the command docs).
         thumbnail: Vec<u8>,
         /// Duration in seconds for a video; ignored for a photo.
         seconds: u32,
-        /// Audience JIDs (the recipients the caller's status
-        /// privacy setting computes from the saved contacts).
+        /// Audience JIDs (the recipients the caller's status privacy setting computes from the saved contacts).
         recipients: Vec<String>,
-        /// The status privacy setting for this post, in the
-        /// library's spellings (see [`BackendCommand::PostTextStatus`]).
+        /// The status privacy setting for this post, in the library's spellings (see [`BackendCommand::PostTextStatus`]).
         privacy: String,
     },
-    /// Mute or unmute one author's status updates. The setting
-    /// is an account-level app-state action, so it follows the
-    /// user across devices; the app keeps its own session
-    /// mirror for the feed's muted section. No event answers
+    /// Mute or unmute one author's status updates. The setting is an account-level app-state action, so it follows the
+    /// user across devices; the app keeps its own session mirror for the feed's muted section. No event answers
     /// it: a failure surfaces as [`BackendEvent::Error`].
     SetStatusMute {
         /// The status author's JID.
@@ -185,10 +147,8 @@ pub enum BackendCommand {
         /// True to mute, false to unmute.
         muted: bool,
     },
-    /// Set the account's status privacy: who may see my status
-    /// updates. Persisted through the library's app-state
-    /// status-privacy action (the same record the phone edits),
-    /// and answered like [`BackendCommand::SetPrivacy`]: a
+    /// Set the account's status privacy: who may see my status updates. Persisted through the library's app-state
+    /// status-privacy action (the same record the phone edits), and answered like [`BackendCommand::SetPrivacy`]: a
     /// fresh [`BackendEvent::PrivacyState`] carrying the
     /// `statusprivacy` and `statusprivacy_list` keys alongside
     /// the privacy categories, or an [`BackendEvent::Error`].
@@ -1358,6 +1318,29 @@ pub enum BackendCommand {
         /// The phone number as typed.
         phone: String,
     },
+    /// Resolve a Meta username (an `@handle`) to the account
+    /// behind it so a chat can be started with someone known
+    /// only by username. The handle is taken as typed (a
+    /// leading `@` is display-only and stripped). Some
+    /// accounts protect their username with a key: callers
+    /// pass it as `username_key` when the user supplied one.
+    /// Answered with exactly one of
+    /// [`BackendEvent::ContactResolved`] (the username
+    /// resolved; the chat is ready to open, titled with the
+    /// certified business name when one came back, else the
+    /// `@handle`), [`BackendEvent::UsernameNotFound`] (no
+    /// account answers to the handle: an answer, not an
+    /// error), [`BackendEvent::UsernameKeyRequired`] (the
+    /// account exists but withheld its identity until the
+    /// lookup repeats with its username key), or
+    /// [`BackendEvent::UsernameLookupFailed`] (the lookup
+    /// itself failed; never reported as not found).
+    LookupUsername {
+        /// The username as typed, with or without `@`.
+        username: String,
+        /// The account's username key, when supplied.
+        username_key: Option<String>,
+    },
     /// Save a contact under a name (the new-contact form's
     /// Save action): writes the contact app-state mutation
     /// the official clients write, so the name syncs to the user's other linked devices and, when
@@ -1472,6 +1455,18 @@ pub enum BackendCommand {
     /// failed: the three are indistinguishable on the wire and
     /// the panel simply shows no About section for all of them.
     FetchContactAbout {
+        /// Chat JID of the contact.
+        chat_jid: String,
+    },
+    /// Fetch one contact's public identity (the contacts
+    /// facade's user-info query): About, picture id, business
+    /// flag and certified name, username, and the person's
+    /// other address forms, in one round trip. Answered with
+    /// [`BackendEvent::ContactInfo`] (whose info is `None`
+    /// when the server holds no entry for the address: an
+    /// answer, not an error) or
+    /// [`BackendEvent::ContactInfoFailed`].
+    FetchContactInfo {
         /// Chat JID of the contact.
         chat_jid: String,
     },

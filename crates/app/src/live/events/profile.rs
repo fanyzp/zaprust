@@ -3,6 +3,8 @@
 use super::*;
 use crate::state::App;
 
+mod identity;
+
 /// Routes a number lookup's resolution to the surface
 /// that owns the check: the new-chat dialog (its answer
 /// opens the conversation) or the Calls dial sheet (its
@@ -19,11 +21,34 @@ fn apply_lookup_resolved(app: &mut App, chat: backend::LiveChat, alt_jid: Option
         let outstanding = app.panels.new_chat.checking.clone();
         if outstanding.is_some_and(|phone| lookup_matches(&phone, &chat, alt_jid.as_deref())) {
             app.apply_contact_resolved(chat, alt_jid);
+        } else if app.session.username_lookup_in_flight.is_some() {
+            // A username lookup's success carries no input
+            // back (the event names only the resolved chat),
+            // so it is correlated through the session's
+            // in-flight slot: the success answers the lookup
+            // only while the slot names the very handle the
+            // dialog is still checking. Any other success
+            // while a lookup is in flight is that lookup's
+            // stale answer (the dialog has moved on, or was
+            // closed and reopened): it frees the slot and
+            // opens nothing.
+            let in_flight = app.session.username_lookup_in_flight.take();
+            if in_flight.is_some() && in_flight == app.panels.new_chat.username_checking {
+                app.apply_contact_resolved(chat, alt_jid);
+            }
         }
     } else if let Some(phone) = app.calls.dial.checking.clone() {
         if lookup_matches(&phone, &chat, alt_jid.as_deref()) {
             app.apply_call_dial_resolved(chat, alt_jid);
+        } else {
+            // No standing check answers this success: if a
+            // username lookup is in flight, this is its
+            // stale answer landing after the dialog closed;
+            // free the slot so a later lookup can start.
+            app.session.username_lookup_in_flight = None;
         }
+    } else {
+        app.session.username_lookup_in_flight = None;
     }
 }
 
@@ -67,7 +92,6 @@ fn apply_lookup_failed(app: &mut App, phone: String, message: String) {
         app.apply_call_dial_failed(message);
     }
 }
-
 /// Applies one event of this family to the app. Returns the
 /// event back when it belongs to another family; the sets are
 /// disjoint and together cover every `BackendEvent` variant
@@ -282,6 +306,12 @@ pub(super) fn try_apply(
             // subtitle.
             app.session.contact_about.insert(chat_jid, about);
         }
+        BackendEvent::ContactInfo { chat_jid, info } => {
+            identity::apply_contact_info(app, chat_jid, info);
+        }
+        BackendEvent::ContactInfoFailed { chat_jid, .. } => {
+            identity::apply_contact_info_failed(app, &chat_jid);
+        }
         BackendEvent::BusinessProfileFetchFailed { chat_jid, message } => {
             app.apply_business_profile_fetch_failed(chat_jid, message);
         }
@@ -322,43 +352,7 @@ pub(super) fn try_apply(
             app.apply_own_business_save_failed(message);
         }
         BackendEvent::Blocklist(jids) => {
-            // The server's list is the source of truth for
-            // blocks: adopt it wholesale, replacing the
-            // persisted copy that covered the time before
-            // this fetch landed. Chat ids are JID hashes, so
-            // the adoption needs no chat list. The adopted
-            // set is written through to the persisted copy
-            // (the encrypted archive store, privacy audit
-            // A6), so the stored truth is the server's, not
-            // merely the last local toggle's.
-            app.session.blocked_chats = jids.iter().map(|j| jid_id(j)).collect();
-            app.persist_blocked_chats();
-            // A pending toggle this list confirms is settled
-            // here, and only here does its success get
-            // announced: at click time nothing was claimed.
-            let confirmed: Vec<u64> = app
-                .conversation
-                .pending_blocks
-                .keys()
-                .filter(|id| {
-                    // The toggle's intent was the opposite of
-                    // the state it replaced: it is confirmed
-                    // when the adopted set now holds the chat
-                    // exactly when the toggle blocked it.
-                    let was_blocked = app.conversation.pending_blocks[*id];
-                    app.session.blocked_chats.contains(id) != was_blocked
-                })
-                .copied()
-                .collect();
-            for chat_id in confirmed {
-                app.conversation.pending_blocks.remove(&chat_id);
-                app.shell.notice =
-                    Some(Notice::info(if app.session.blocked_chats.contains(&chat_id) {
-                        "Contact blocked.".to_owned()
-                    } else {
-                        "Contact unblocked.".to_owned()
-                    }));
-            }
+            identity::apply_blocklist(app, jids);
         }
         BackendEvent::VerifiedNameResult { jid, name } => {
             if let Some(session) = &mut app.session.live {
@@ -439,6 +433,15 @@ pub(super) fn try_apply(
         }
         BackendEvent::ContactLookupFailed { phone, message } => {
             apply_lookup_failed(app, phone, message);
+        }
+        BackendEvent::UsernameNotFound { username } => {
+            identity::apply_username_not_found(app, username);
+        }
+        BackendEvent::UsernameKeyRequired { username, server_username } => {
+            identity::apply_username_key_required(app, username, server_username);
+        }
+        BackendEvent::UsernameLookupFailed { username, message } => {
+            identity::apply_username_lookup_failed(app, username, message);
         }
         BackendEvent::ContactSaved { phone, request_id } => {
             // Only the form's own outstanding save moves:

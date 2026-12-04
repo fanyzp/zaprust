@@ -17,24 +17,15 @@ pub fn scripted_saved_contacts() -> Vec<SavedContact> {
         .collect()
 }
 
-/// The fake's contact directory for number lookups: the numbers
-/// test mode knows, mapped to the person behind them. Sarah is
-/// already a roster chat; Emma and Mike resolve to chats the
-/// roster does not have yet.
-pub(super) fn directory_person(digits: &str) -> Option<(&'static str, &'static str)> {
-    match digits {
-        "10000000001" => Some(("10000000001@s.whatsapp.net", "Sarah Miller")),
-        "10000000004" => Some(("10000000004@s.whatsapp.net", "Mike Johnson")),
-        "10000000007" => Some(("10000000007@s.whatsapp.net", "Emma Wilson")),
-        _ => None,
-    }
-}
-
 #[allow(clippy::result_large_err)]
 pub(super) fn try_handle_contacts(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,
 ) -> Result<ArmFlow, BackendCommand> {
+    let cmd = match super::directory::try_answer_identity_command(ctx, cmd) {
+        Ok(()) => return Ok(ArmFlow::Done),
+        Err(cmd) => cmd,
+    };
     match cmd {
         BackendCommand::LookupContact { phone } => match crate::phone_digits(&phone) {
             None => ctx.events.emit(BackendEvent::ContactLookupFailed {
@@ -48,7 +39,7 @@ pub(super) fn try_handle_contacts(
                 .get(&digits)
                 .map(|(jid, name)| (jid.clone(), name.clone(), true))
                 .or_else(|| {
-                    directory_person(&digits)
+                    super::directory::directory_person(&digits)
                         .map(|(jid, name)| (jid.to_owned(), name.to_owned(), false))
                 }) {
                 Some((jid, name, from_save)) => {
@@ -71,12 +62,9 @@ pub(super) fn try_handle_contacts(
                         is_parent: false,
                         from_history: false,
                     });
-                    // A contact saved this session
-                    // resolves under its saved name even
-                    // when the chat already exists in the
-                    // scripted roster (a rename), the
-                    // convergence the real backend's
-                    // identity book produces.
+                    // A contact saved this session resolves under its saved name even
+                    // when the chat already exists in the scripted roster (a rename), the
+                    // convergence the real backend's identity book produces.
                     if from_save {
                         chat.title = name;
                     }
@@ -98,12 +86,9 @@ pub(super) fn try_handle_contacts(
                     let jid = format!("{digits}@s.whatsapp.net");
                     ctx.saved_directory.insert(digits, (jid, full_name));
                     ctx.events.emit(BackendEvent::ContactSaved { phone, request_id });
-                    // The saved-contacts report the
-                    // app-state echo produces on the real
-                    // backend: the scripted set with the
-                    // session's saves merged over it (a
-                    // save under a scripted number renames
-                    // that person).
+                    // The saved-contacts report the app-state echo produces on the real
+                    // backend: the scripted set with the session's saves merged over it (a
+                    // save under a scripted number renames that person).
                     let mut contacts = scripted_saved_contacts();
                     for (saved_jid, saved_name) in ctx.saved_directory.values() {
                         if let Some(row) = contacts.iter_mut().find(|c| &c.jid == saved_jid) {

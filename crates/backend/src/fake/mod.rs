@@ -33,6 +33,7 @@ mod channels;
 mod chats;
 mod community;
 mod contacts;
+mod directory;
 mod download;
 mod env;
 mod group_permissions;
@@ -57,6 +58,7 @@ pub use business::scripted_business_messages;
 pub use channels::{scripted_channel_history, scripted_discoverable_channel};
 pub use chats::scripted_chats;
 pub use contacts::scripted_saved_contacts;
+pub use directory::{FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY};
 pub use messages::{
     demo_script, scripted_bidi_fixture_messages, scripted_easter_egg_messages,
     scripted_lock_fixture_messages, scripted_marathon_messages, scripted_messages,

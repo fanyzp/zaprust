@@ -681,29 +681,6 @@ pub(super) fn profile_counts_section(
     });
 }
 
-/// The phone-number block under a contact's name: the small
-/// "Phone number" caption and the number itself, at the dock's
-/// left edge the way the native contact info panel prints it.
-/// The number is the user part of the chat's live JID; demo
-/// chats carry no address, so the block is absent there rather
-/// than invented.
-pub(super) fn phone_block(ui: &mut egui::Ui, t: Tokens, jid: &str) {
-    let number = jid.split(['@', ':']).next().unwrap_or(jid);
-    let formatted = if number.starts_with('+') || !number.chars().all(|c| c.is_ascii_digit()) {
-        number.to_owned()
-    } else {
-        format!("+{number}")
-    };
-    ui.add_space(SP_3);
-    ui.label(
-        RichText::new(crate::i18n::t("profile.phone_number"))
-            .size(12.0)
-            .color(rgb(t.text_secondary)),
-    );
-    ui.add_space(SP_1);
-    ui.label(RichText::new(formatted).size(14.0).color(rgb(t.text_primary)));
-}
-
 /// The shared settings rows of the native info panels, in
 /// native order: Starred messages, Disappearing messages
 /// (value under the label, picker on click), Chat lock (state
@@ -889,7 +866,9 @@ pub(super) enum InfoDanger {
 }
 
 /// The user (DM contact) body in the native contact-info
-/// structure: the phone-number block, the About text when the
+/// structure: the phone-number block, the contact's
+/// `@username` line when their public identity carries one,
+/// the About text when the
 /// contact carries one, the single Media, links, and docs row
 /// with its total count, the settings rows, and the bottom
 /// action group. (The native Chat theme row is deferred in
@@ -899,6 +878,7 @@ pub(crate) fn profile_user_body(
     ui: &mut egui::Ui,
     t: Tokens,
     id_line: Option<&str>,
+    username: Option<&str>,
     about: Option<&str>,
     counts: (usize, usize, usize),
     favorite: bool,
@@ -908,7 +888,10 @@ pub(crate) fn profile_user_body(
     intents: &mut ProfileIntents,
 ) {
     if let Some(line) = id_line {
-        phone_block(ui, t, line);
+        super::identity::phone_block(ui, t, line);
+    }
+    if let Some(username) = username {
+        super::identity::username_line(ui, t, username);
     }
     if let Some(about) = about {
         dock_card_section(ui, t, &crate::i18n::t("profile.about"), None, |ui| {

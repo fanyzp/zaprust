@@ -4,21 +4,16 @@
 
 use super::*;
 
+pub(crate) mod username_lookup;
+
 impl crate::state::App {
-    /// Applies a favorite toggle for one chat: the mirror flips
-    /// at once, in live mode the flag is written through to the
-    /// archive so it survives restarts, and the change goes out
-    /// through the backend as a chat action: favorites are an
-    /// account property carried by one app-state record holding
-    /// the complete list, which the backend rewrites with this
-    /// chat added or removed (refusing, as a ChatActionFailed,
-    /// when this session has not received the account's
-    /// favorites sync yet, so a rewrite can never drop favorites
-    /// set on other devices). The confirming report is the
-    /// FavoritesSync the rewrite echoes back as; a
-    /// ChatActionFailed restores the flag from the pending
-    /// snapshot. In demo mode there is no session and no
-    /// archive: the toggle is the in-memory fixture flip only,
+    /// Applies a favorite toggle for one chat: the mirror flips at once, in live mode the flag is written through to the
+    /// archive so it survives restarts, and the change goes out through the backend as a chat action: favorites are an
+    /// account property carried by one app-state record holding the complete list, which the backend rewrites with this
+    /// chat added or removed (refusing, as a ChatActionFailed, when this session has not received the account's
+    /// favorites sync yet, so a rewrite can never drop favorites set on other devices). The confirming report is the
+    /// FavoritesSync the rewrite echoes back as; a ChatActionFailed restores the flag from the pending
+    /// snapshot. In demo mode there is no session and no archive: the toggle is the in-memory fixture flip only,
     /// like every other demo interaction.
     pub(crate) fn apply_favorite(&mut self, chat_id: u64, favorite: bool) {
         if !super::favorites::begin_favorite_toggle(self, chat_id, favorite) {
@@ -56,12 +51,9 @@ impl crate::state::App {
         }
     }
 
-    /// Applies the archive's recorded favorite flags to the
-    /// chat mirror. The chat conversion cannot carry them (the
-    /// synced chat row has no favorite field), so a live session
-    /// overlays them from the archive's own record when it loads
-    /// the chat list; every chat the archive does not flag is
-    /// set unfavorited, so the mirror never inherits a flag from
+    /// Applies the archive's recorded favorite flags to the chat mirror. The chat conversion cannot carry them (the
+    /// synced chat row has no favorite field), so a live session overlays them from the archive's own record when it loads
+    /// the chat list; every chat the archive does not flag is set unfavorited, so the mirror never inherits a flag from
     /// anywhere else (least of all from demo fixtures).
     pub(crate) fn apply_stored_favorites(&mut self) {
         let favorites: std::collections::HashSet<u64> = self
@@ -1044,11 +1036,20 @@ impl crate::state::App {
         chat: backend::LiveChat,
         alt_jid: Option<String>,
     ) {
-        self.panels.new_chat.checking = None;
-        self.panels.new_chat.not_found = None;
-        self.panels.new_chat.error = None;
+        self.panels.new_chat.clear_lookup_state();
         let target = self.resolve_contact_chat(&chat, alt_jid.as_deref());
+        // A locked target stays behind the locked folder's
+        // gate, exactly as the contact list treats it: the
+        // lookup must not route around the gate by opening
+        // the chat directly. The dialog closes with no
+        // selection made; the chat opens from the folder
+        // once the folder itself is unlocked.
+        let target_locked = chat.locked
+            || self.chatlist.chats.iter().find(|c| c.id == target).is_some_and(|c| c.locked);
         self.close_new_chat();
+        if target_locked && !self.session.folder_unlocked {
+            return;
+        }
         self.select_chat_now(target);
     }
 
@@ -1062,9 +1063,7 @@ impl crate::state::App {
         self.panels.new_chat.step = crate::state::NewChatStep::Picker;
         self.panels.new_chat.search.clear();
         self.panels.new_chat.phone.clear();
-        self.panels.new_chat.checking = None;
-        self.panels.new_chat.not_found = None;
-        self.panels.new_chat.error = None;
+        self.panels.new_chat.clear_lookup_state();
         self.panels.new_chat.first_name.clear();
         self.panels.new_chat.surname.clear();
         self.panels.new_chat.also_save = true;

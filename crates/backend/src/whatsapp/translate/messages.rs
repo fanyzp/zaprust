@@ -1676,7 +1676,9 @@ fn interactive_kind(
     let buttons = flow
         .buttons
         .iter()
-        .filter_map(|button| native_flow_button(button.name.as_deref()?, button.button_params_json.as_deref()?))
+        .filter_map(|button| {
+            native_flow_button(button.name.as_deref()?, button.button_params_json.as_deref()?)
+        })
         .collect();
     Some(LiveMessageKind::Buttons {
         footer: interactive.footer.as_option().and_then(|f| f.text.clone()).unwrap_or_default(),
@@ -1696,7 +1698,9 @@ fn interactive_kind(
 fn native_flow_button(name: &str, params_json: &str) -> Option<crate::LiveButton> {
     let params: serde_json::Value = serde_json::from_str(params_json).ok()?;
     let text = params.get("display_text")?.as_str().filter(|t| !t.trim().is_empty())?.to_owned();
-    let field = |key: &str| params.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+    let field = |key: &str| {
+        params.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned()
+    };
     let (id, action) = match name {
         "quick_reply" => (field("id"), None),
         "cta_url" => (String::new(), Some(crate::LiveButtonAction::Url(field("url")))),

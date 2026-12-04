@@ -617,16 +617,14 @@ impl App {
             // them alongside, so the exit animation still has
             // the rows after the state clears.
             if let crate::state::MenuChoice::ListPick { msg_id, .. } = choice {
-                let data = self
-                    .conversation
-                    .conversation
-                    .iter()
-                    .find(|m| m.id == msg_id)
-                    .and_then(|m| match &m.kind {
-                        core::model::MessageKind::ListMsg { sections, .. } => {
-                            Some((m.body.clone(), sections.clone()))
+                let data =
+                    self.conversation.conversation.iter().find(|m| m.id == msg_id).and_then(|m| {
+                        match &m.kind {
+                            core::model::MessageKind::ListMsg { sections, .. } => {
+                                Some((m.body.clone(), sections.clone()))
+                            }
+                            _ => None,
                         }
-                        _ => None,
                     });
                 if let Some(data) = data {
                     ctx.data_mut(|d| {
@@ -654,9 +652,9 @@ impl App {
         let mut pin_pick: Option<backend::PinDuration> = None;
         let mut list_pick: Option<(String, String)> = None;
         let list_data = ctx.data(|d| {
-            d.get_temp::<(String, Vec<core::model::MsgListSection>)>(
-                egui::Id::unique("menu_choice_list"),
-            )
+            d.get_temp::<(String, Vec<core::model::MsgListSection>)>(egui::Id::unique(
+                "menu_choice_list",
+            ))
         });
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;

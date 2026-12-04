@@ -2579,9 +2579,7 @@ pub(crate) fn to_kind(kind: &backend::LiveMessageKind) -> MessageKind {
             flavor: match flavor {
                 backend::LiveButtonsFlavor::Buttons => core::model::ButtonsFlavor::Buttons,
                 backend::LiveButtonsFlavor::Template => core::model::ButtonsFlavor::Template,
-                backend::LiveButtonsFlavor::Interactive => {
-                    core::model::ButtonsFlavor::Interactive
-                }
+                backend::LiveButtonsFlavor::Interactive => core::model::ButtonsFlavor::Interactive,
             },
             buttons: buttons
                 .iter()

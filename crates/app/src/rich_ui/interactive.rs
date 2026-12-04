@@ -41,11 +41,7 @@ impl App {
         // index, and the quote names the original's sender
         // (the chat's title in a DM, where messages carry no
         // sender name of their own) over its body.
-        let original = self
-            .conversation
-            .conversation
-            .iter()
-            .find(|m| m.id == msg_id);
+        let original = self.conversation.conversation.iter().find(|m| m.id == msg_id);
         let (flavor, choice_index, quoted_sender, quoted_body) = match original {
             Some(orig) => {
                 let (flavor, index) = match &orig.kind {
@@ -60,11 +56,7 @@ impl App {
                     _ => (core::model::ButtonsFlavor::Buttons, 0),
                 };
                 let sender = orig.sender.clone().or_else(|| {
-                    self.chatlist
-                        .chats
-                        .iter()
-                        .find(|c| c.id == chat_id)
-                        .map(|c| c.title.clone())
+                    self.chatlist.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone())
                 });
                 (flavor, index, sender, Some(orig.body.clone()))
             }

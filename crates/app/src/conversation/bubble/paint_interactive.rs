@@ -299,7 +299,8 @@ fn paint_action_row(
     let t = frame.t;
     let bubble_left = x - frame.pad_x;
     let bubble_w = inner_w + 2.0 * frame.pad_x;
-    let row = Rect::from_min_size(Pos2::new(bubble_left, cy), Vec2::new(bubble_w, BUTTON_ROW_PITCH));
+    let row =
+        Rect::from_min_size(Pos2::new(bubble_left, cy), Vec2::new(bubble_w, BUTTON_ROW_PITCH));
     if live && ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| row.contains(p)) {
         painter.rect_filled(row, 0.0, rgb(t.bg_panel_alt));
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

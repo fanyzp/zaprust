@@ -2060,10 +2060,7 @@ pub(super) fn try_handle_messages(
                     .find(|m| m.id == message_id && m.chat_jid == chat_jid);
                 if let Some(original) = original {
                     echo.quoted_sender = original.sender.clone().or_else(|| {
-                        scripted_chats()
-                            .into_iter()
-                            .find(|c| c.jid == chat_jid)
-                            .map(|c| c.title)
+                        scripted_chats().into_iter().find(|c| c.jid == chat_jid).map(|c| c.title)
                     });
                     echo.quoted_body = Some(original.body.clone());
                 }

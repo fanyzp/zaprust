@@ -471,10 +471,8 @@ pub(super) fn measure_kind(
             // the wider inner_max it wraps to fewer lines than
             // the paint pass gives it, and the bubble comes up
             // short.
-            let opener_w =
-                measure_text(ui, button_label, FontId::proportional(15.0)) + 26.0;
-            content_w =
-                content_w.max(body_galley.size().x.max((opener_w + 24.0).min(inner_max)));
+            let opener_w = measure_text(ui, button_label, FontId::proportional(15.0)) + 26.0;
+            content_w = content_w.max(body_galley.size().x.max((opener_w + 24.0).min(inner_max)));
             let wrap_w = content_w.min(inner_max);
             let desc_h = if description.is_empty() {
                 0.0
@@ -491,16 +489,13 @@ pub(super) fn measure_kind(
                     None,
                 )
                 .size()
-                .y
-                    + 4.0
+                .y + 4.0
             };
             let footer_h = if footer.is_empty() {
                 0.0
             } else {
                 interactive_line_h(
-                    layout_text(ui, footer, FontId::proportional(12.0), secondary, wrap_w)
-                        .size()
-                        .y,
+                    layout_text(ui, footer, FontId::proportional(12.0), secondary, wrap_w).size().y,
                 )
             };
             kind_h = body_galley.size().y + desc_h + 6.0 + list_block_h(footer_h);

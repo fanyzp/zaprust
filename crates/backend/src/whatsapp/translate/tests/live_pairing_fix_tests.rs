@@ -1536,10 +1536,7 @@ fn native_flow_interactive_keeps_its_buttons() {
         buttons[1].action,
         Some(crate::LiveButtonAction::Url("https://www.im3.id".to_owned()))
     );
-    assert_eq!(
-        buttons[2].action,
-        Some(crate::LiveButtonAction::Call("+6281234567890".to_owned()))
-    );
+    assert_eq!(buttons[2].action, Some(crate::LiveButtonAction::Call("+6281234567890".to_owned())));
     assert_eq!(
         body_for(&kind, false, structured_text(&msg).as_deref()),
         "Informasi penggunaan paket kamu"

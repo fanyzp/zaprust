@@ -991,9 +991,9 @@ pub(crate) fn message_bubble(
 mod tests {
     use super::{
         album_grid, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, doc_card_h,
-        doc_dl_rect, human_size, is_placeholder_time, meta_display_text,
-        meta_glyph_reserve, poll_option_row_h, preview_site, reaction_strip_layout, tail_points,
-        tick_span, view_once_special_size, voice_dl_rect, voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H,
+        doc_dl_rect, human_size, is_placeholder_time, meta_display_text, meta_glyph_reserve,
+        poll_option_row_h, preview_site, reaction_strip_layout, tail_points, tick_span,
+        view_once_special_size, voice_dl_rect, voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H,
         ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE, CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X,
         DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, MAX_BUBBLE_W, META_GLYPH_SIZE, TAIL_HALF_DIAGONAL,
     };

@@ -38,6 +38,10 @@ pub(super) enum RowPick {
     SetMuted(bool),
     /// Mark the chat as unread (section 24).
     MarkUnread,
+    /// Mark the chat as read (section 24): the state inverse
+    /// of [`RowPick::MarkUnread`], offered while the chat
+    /// stands unread.
+    MarkRead,
     /// Open the clear-chat confirmation for the chat.
     ClearChat,
     /// Open the delete-chat confirmation for the chat.

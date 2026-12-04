@@ -2,7 +2,7 @@
 //! context menu (archiving lives here, on the left).
 
 use crate::state::App;
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_HALF};
 use crate::widgets::chip;
 use core::filter::ChatFilter;
 use core::model::ChatKind;
@@ -21,6 +21,7 @@ pub(crate) use crate::widgets::{
 
 mod filters;
 mod header;
+mod kebab;
 mod rows;
 
 use filters::{filter_label_key, VerifiedBadgeMemo};
@@ -62,9 +63,12 @@ impl App {
                 // Header row: the product name as the big
                 // title, then the header actions on the right
                 // (kebab, new chat), the reference client's
-                // construction. The kebab carries the list
-                // destinations that have no rail entry (Starred,
-                // Locked, Labels) plus Settings. No profile
+                // construction. The kebab carries the native
+                // chat-list menu (New group, Starred messages,
+                // Select chats, Mark all as read, App lock,
+                // Log out); Select chats is the one member not
+                // drawn, because this client has no chat-list
+                // multi-select mode for it to enter. No profile
                 // avatar here: the rail's bottom avatar is the
                 // single profile entry (owner's ruling: a second
                 // one above the search was redundant).
@@ -106,8 +110,12 @@ impl App {
                         self.chatlist.filter = ChatFilter::All;
                     }
                 } else {
-                    let mut go: Option<crate::state::Screen> = None;
-                    let mut open_locked = false;
+                    let mut pick = kebab::KebabPick::None;
+                    // The App lock row exists only while a
+                    // lock code is set: with no code there is
+                    // nothing to lock behind, and the row
+                    // would be dead.
+                    let has_lock_code = self.session.lock_code.is_some();
                     ui.horizontal(|ui| {
                         // The brand is the title, not a localized
                         // string: the reference client's panel
@@ -129,85 +137,39 @@ impl App {
                                 self.panels.new_chat.open = true;
                             }
                             ui.add_space(SP_1);
-                            // The header kebab: the doors to the
-                            // list destinations the rail does not
-                            // carry, in the portrait header's menu
-                            // construction.
-                            let kebab = crate::widgets::panel_kebab(
-                                ui,
-                                t,
-                                &crate::i18n::t("conversation.more_options"),
-                            );
-                            egui::Popup::menu(&kebab)
-                                .frame(crate::theme::glass_panel_frame(
-                                    t,
-                                    crate::theme::RADIUS_PANEL,
-                                ))
-                                .width(220.0)
-                                .show(|ui| {
-                                    if crate::widgets::menu_item_icon(
-                                        ui,
-                                        t,
-                                        Some(crate::icons::Icon::Star),
-                                        &crate::i18n::t("nav.starred"),
-                                        None,
-                                    )
-                                    .clicked()
-                                    {
-                                        go = Some(crate::state::Screen::Starred);
-                                        ui.close();
-                                    }
-                                    if crate::widgets::menu_item_icon(
-                                        ui,
-                                        t,
-                                        Some(crate::icons::Icon::Lock),
-                                        &crate::i18n::t("nav.locked"),
-                                        None,
-                                    )
-                                    .clicked()
-                                    {
-                                        open_locked = true;
-                                        ui.close();
-                                    }
-                                    if crate::widgets::menu_item_icon(
-                                        ui,
-                                        t,
-                                        Some(crate::icons::Icon::Label),
-                                        &crate::i18n::t("nav.labels"),
-                                        None,
-                                    )
-                                    .clicked()
-                                    {
-                                        go = Some(crate::state::Screen::Labels);
-                                        ui.close();
-                                    }
-                                    if crate::widgets::menu_item_icon(
-                                        ui,
-                                        t,
-                                        Some(crate::icons::Icon::Settings),
-                                        &crate::i18n::t("nav.settings"),
-                                        None,
-                                    )
-                                    .clicked()
-                                    {
-                                        go = Some(crate::state::Screen::Settings);
-                                        ui.close();
-                                    }
-                                });
-                            crate::anim::stock_popup_enter(
-                                ui.ctx(),
-                                egui::Popup::default_response_id(&kebab),
-                                kebab.rect.center(),
-                            );
+                            pick = kebab::list_kebab(ui, t, has_lock_code);
                         });
                     });
-                    if open_locked {
-                        self.request_locked_folder();
-                    }
-                    if let Some(screen) = go {
-                        self.shell.screen = screen;
-                        if screen.is_list_screen() {
-                            self.chatlist.filter = screen.filter();
+                    match pick {
+                        kebab::KebabPick::None => {}
+                        kebab::KebabPick::NewGroup => {
+                            // The same flag the New Chat
+                            // picker's New group row sets: one
+                            // entry point, one flow behind it.
+                            self.panels.groups.create_open = true;
+                        }
+                        kebab::KebabPick::Starred => {
+                            self.shell.screen = crate::state::Screen::Starred;
+                            if self.shell.screen.is_list_screen() {
+                                self.chatlist.filter = self.shell.screen.filter();
+                            }
+                        }
+                        kebab::KebabPick::MarkAllRead => {
+                            crate::live::readmarks::mark_all_chats_read(self);
+                        }
+                        kebab::KebabPick::LockApp => {
+                            if self.session.lock_code.is_some() {
+                                // The Lock app shortcut's own
+                                // move: engage the lock and
+                                // clear the code entry state
+                                // behind it.
+                                self.session.app_locked_now = true;
+                                self.session.code_entry.clear();
+                                self.session.code_error = None;
+                            }
+                        }
+                        kebab::KebabPick::LogOut => {
+                            self.shell.ui_confirm = Some(crate::state::UiConfirm::LogOut);
                         }
                     }
                 }
@@ -1022,6 +984,19 @@ impl App {
                                     row_action.set(Some((chat.id, RowPick::MarkUnread)));
                                     ui.close();
                                 }
+                                if chat.unread > 0
+                                    && crate::widgets::menu_item_icon(
+                                        ui,
+                                        t,
+                                        Some(crate::icons::Icon::DoneAll),
+                                        &crate::i18n::t("conversation.mark_read"),
+                                        None,
+                                    )
+                                    .clicked()
+                                {
+                                    row_action.set(Some((chat.id, RowPick::MarkRead)));
+                                    ui.close();
+                                }
                                 if crate::widgets::menu_item_danger(
                                     ui,
                                     t,
@@ -1151,6 +1126,9 @@ impl App {
                         }
                         RowPick::MarkUnread => {
                             self.mark_chat_unread(id);
+                        }
+                        RowPick::MarkRead => {
+                            crate::live::readmarks::mark_chat_read(self, id);
                         }
                         RowPick::ClearChat => {
                             self.shell.clear_keep_starred = true;

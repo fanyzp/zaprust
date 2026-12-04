@@ -14,12 +14,9 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Stroke, Vec2,
 };
 
-/// Connect layout constants (layout C, centered minimal): the
-/// screen is one centered column, and its widths come from this
-/// table, not from per-call literals, so the card, the stepper,
-/// the status slot, and the pairing fields can never drift out
-/// of alignment with each other.
-/// The centered column's width; the card, stepper, and status
+/// Connect layout constants (layout C, centered minimal): the screen is one centered column, and its widths come from this
+/// table, not from per-call literals, so the card, the stepper, the status slot, and the pairing fields can never drift out
+/// of alignment with each other. The centered column's width; the card, stepper, and status
 /// slot all span exactly it.
 const COL_W: f32 = 360.0;
 /// The wide card's width at desktop widths: instructions on the
@@ -28,42 +25,31 @@ const WIDE_W: f32 = 720.0;
 /// The instruction pane's width inside the wide card; the code
 /// pane takes what remains after the card margins and the gap.
 const WIDE_STEPS_W: f32 = 296.0;
-/// The screen's one outer margin: the same 16 step as the
-/// list inset token (design standard, section 7). The header
-/// row, the card column, and the footer all respect it, so
-/// nothing sits in the raw window corners.
+/// The screen's one outer margin: the same 16 step as the list inset token (design standard, section 7). The header
+/// row, the card column, and the footer all respect it, so nothing sits in the raw window corners.
 const PAGE_MARGIN: f32 = 16.0;
 
-/// Whether a window of this width gets the wide two-part
-/// connect card. Below it the screen keeps the single centered
-/// column, which is the only arrangement a portrait or narrow
-/// window can hold without crushing either part. The threshold
-/// is the card's own width plus the page margin on both sides:
-/// below it the wide card would overhang the window and squeeze
+/// Whether a window of this width gets the wide two-part connect card. Below it the screen keeps the single centered
+/// column, which is the only arrangement a portrait or narrow window can hold without crushing either part. The threshold
+/// is the card's own width plus the page margin on both sides: below it the wide card would overhang the window and squeeze
 /// the QR slot under its spec size.
 fn connect_wide(width: f32) -> bool {
     width >= WIDE_W + 2.0 * PAGE_MARGIN
 }
 /// The QR slot's edge: a square that holds the plate, its 10pt
 /// margin, the quiet zone, and the code (see `qr_layout`).
-const QR_SLOT: f32 = 248.0;
+pub(crate) const QR_SLOT: f32 = 248.0;
 /// The pairing form's width: the country selector, the number
 /// field, and the primary button all span exactly it.
-const FIELD_W: f32 = 258.0;
+pub(crate) const FIELD_W: f32 = 258.0;
 
 impl App {
-    /// Full-window connect screen (layout "C, centered minimal"):
-    /// a slim topbar carrying a real Cancel
-    /// button (no brand row; the window chrome carries the
-    /// brand), then the link flow. At
-    /// desktop widths the flow is one wide card, instructions on
-    /// the left and the QR (or pairing entry) on the right; at
-    /// narrower widths it is ONE centered column: the glass card,
-    /// a horizontal 3-step stepper that doubles as the reserved
-    /// state slot, the status line, and the pairing-mode switch
-    /// as a real secondary button. Every link state renders in
-    /// the same arrangement, so the layout never shifts while
-    /// pairing progresses.
+    /// Full-window connect screen (layout "C, centered minimal"): a slim topbar carrying a real Cancel
+    /// button (no brand row; the window chrome carries the brand), then the link flow. At
+    /// desktop widths the flow is one wide card, instructions on the left and the QR (or pairing entry) on the right; at
+    /// narrower widths it is ONE centered column: the glass card, a horizontal 3-step stepper that doubles as the reserved
+    /// state slot, the status line, and the pairing-mode switch as a real secondary button. Every link state renders in
+    /// the same arrangement, so the layout never shifts while pairing progresses.
     pub(crate) fn draw_connect(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
@@ -284,6 +270,15 @@ impl App {
     /// the wide card's right pane, so both arrangements present
     /// exactly the same states.
     fn connect_card_main(&mut self, ui: &mut egui::Ui, t: Tokens) {
+        // A passkey gate owns the card in either pair mode: the
+        // server interrupted the pairing with a check the
+        // QR/code content cannot answer, so that content steps
+        // aside until the gate resolves (its state underneath
+        // is untouched).
+        if let Some(stage) = self.session.live.as_ref().and_then(|s| s.passkey.clone()) {
+            crate::connect_passkey::connect_passkey_panel(self, ui, t, &stage);
+            return;
+        }
         match self.session.pair_mode {
             PairMode::Qr => {
                 // The failed-start panel sizes by its content
@@ -337,8 +332,7 @@ impl App {
         let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(
             egui::Layout::left_to_right(egui::Align::Center).with_main_align(egui::Align::Center),
         ));
-        // A failed live start owns the line in both pair modes:
-        // nothing is waiting to be scanned or entered.
+        // A failed live start owns the line in both pair modes: nothing is waiting to be scanned or entered.
         if self.session.live_start_error.is_some() {
             slot.label(
                 RichText::new(crate::i18n::t("connect.could_not_connect_dot"))
@@ -381,14 +375,15 @@ impl App {
                 } else {
                     (status_label, t.accent)
                 };
-                // Logging out is a wait too: the
-                // line reads "Logging out..." while the backend
-                // tears the session down, and it spins like the
-                // other waits instead of sitting static.
+                // Logging out is a wait too: the line reads "Logging out..." while
+                // the backend tears the session down, and it spins like the other
+                // waits instead of sitting static.
                 let waiting = matches!(
                     session.status,
                     crate::live::LinkStatus::Starting
                         | crate::live::LinkStatus::WaitingQr
+                        | crate::live::LinkStatus::PasskeyRequired
+                        | crate::live::LinkStatus::PasskeyConfirm
                         | crate::live::LinkStatus::LoggingOut
                 );
                 if waiting {
@@ -602,53 +597,7 @@ impl App {
                 Some(pairing_code(&self.session.pair_phone))
             };
             let tiles = pair_code_tiles(code.as_deref());
-            ui.vertical_centered(|ui| {
-                for row in 0..2 {
-                    ui.horizontal(|ui| {
-                        for i in 0..4 {
-                            let ch = tiles[row * 4 + i];
-                            let (rect, _) =
-                                ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
-                            ui.painter().rect_filled(
-                                rect,
-                                CornerRadius::same(12),
-                                rgb(t.bg_panel_alt),
-                            );
-                            // The tiles sit inside one flat card,
-                            // so their frame takes the softened
-                            // inset form (the border token at the
-                            // shared separator alpha), not the
-                            // full-contrast stroke of a floating
-                            // surface.
-                            let bc = rgb(t.border);
-                            ui.painter().rect_stroke(
-                                rect,
-                                CornerRadius::same(12),
-                                Stroke::new(
-                                    1.0_f32,
-                                    Color32::from_rgba_unmultiplied(bc.r(), bc.g(), bc.b(), 100),
-                                ),
-                                egui::StrokeKind::Inside,
-                            );
-                            if let Some(ch) = ch {
-                                ui.painter().text(
-                                    rect.center(),
-                                    Align2::CENTER_CENTER,
-                                    ch.to_string(),
-                                    FontId::proportional(23.0),
-                                    rgb(t.text_primary),
-                                );
-                            }
-                            // The gap lives between tiles only, so
-                            // the row's outer edges stay flush.
-                            if i < 3 {
-                                ui.add_space(SP_HALF);
-                            }
-                        }
-                    });
-                    ui.add_space(SP_2);
-                }
-            });
+            draw_pair_code_tiles(ui, t, tiles);
             let caption = if self.session.live_mode {
                 match self.session.live.as_ref().and_then(|s| s.pair_code_at) {
                     Some(at) => {
@@ -1476,11 +1425,58 @@ fn waiting_line_key(
     }
 }
 
+/// The eight code tiles in two rows of four, shared by the
+/// pairing code panel and the passkey verification panel: one
+/// flat-card tile per character, empty while no code exists.
+pub(crate) fn draw_pair_code_tiles(ui: &mut egui::Ui, t: Tokens, tiles: [Option<char>; 8]) {
+    ui.vertical_centered(|ui| {
+        for row in 0..2 {
+            ui.horizontal(|ui| {
+                for i in 0..4 {
+                    let ch = tiles[row * 4 + i];
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
+                    ui.painter().rect_filled(rect, CornerRadius::same(12), rgb(t.bg_panel_alt));
+                    // The tiles sit inside one flat card, so
+                    // their frame takes the softened inset form
+                    // (the border token at the shared separator
+                    // alpha), not the full-contrast stroke of a
+                    // floating surface.
+                    let bc = rgb(t.border);
+                    ui.painter().rect_stroke(
+                        rect,
+                        CornerRadius::same(12),
+                        Stroke::new(
+                            1.0_f32,
+                            Color32::from_rgba_unmultiplied(bc.r(), bc.g(), bc.b(), 100),
+                        ),
+                        egui::StrokeKind::Inside,
+                    );
+                    if let Some(ch) = ch {
+                        ui.painter().text(
+                            rect.center(),
+                            Align2::CENTER_CENTER,
+                            ch.to_string(),
+                            FontId::proportional(23.0),
+                            rgb(t.text_primary),
+                        );
+                    }
+                    // The gap lives between tiles only, so the
+                    // row's outer edges stay flush.
+                    if i < 3 {
+                        ui.add_space(SP_HALF);
+                    }
+                }
+            });
+            ui.add_space(SP_2);
+        }
+    });
+}
+
 /// The eight pairing tiles' contents: the code's characters
 /// when a real code exists, and empty tiles while the flow is
 /// still waiting for one, so nothing on screen pretends a code
 /// has arrived before it has.
-fn pair_code_tiles(code: Option<&str>) -> [Option<char>; 8] {
+pub(crate) fn pair_code_tiles(code: Option<&str>) -> [Option<char>; 8] {
     let mut tiles = [None; 8];
     if let Some(code) = code {
         for (tile, ch) in tiles.iter_mut().zip(code.chars()) {
@@ -1563,7 +1559,11 @@ fn qr_layout(rect: egui::Rect, modules: usize) -> (egui::Rect, f32) {
     (inner, inner.width() / (modules + 8) as f32)
 }
 
-fn draw_qr_matrix(painter: &egui::Painter, rect: egui::Rect, matrix: &backend::QrMatrix) {
+pub(crate) fn draw_qr_matrix(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    matrix: &backend::QrMatrix,
+) {
     painter.rect_filled(rect, crate::theme::RADIUS_SMALL, Color32::WHITE);
     let (inner, cell) = qr_layout(rect, matrix.size);
     let black = Color32::from_rgb(0x11, 0x1B, 0x21);

@@ -104,6 +104,14 @@ pub(super) fn answer_fetch_contact_info(
     }
 }
 
+/// Answers the fake's public-identity fetch from a
+/// handler context: rolls the caller's injected failure
+/// for the command and answers from the fixtures.
+pub(super) fn answer_fetch_contact_info_ctx(ctx: &mut super::FakeCtx<'_>, chat_jid: String) {
+    let failed = super::take_failure(&mut ctx.fail_next, "FetchContactInfo");
+    answer_fetch_contact_info(&ctx.events, &ctx.chat_state, ctx.demo_script, failed, chat_jid);
+}
+
 /// Answers the fake's username lookup from the username
 /// directory: a known handle resolves, the key-protected
 /// handle withholds its identity until the key matches,

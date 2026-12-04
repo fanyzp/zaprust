@@ -58,12 +58,9 @@ pub(super) fn try_handle_contacts(
                         is_parent: false,
                         from_history: false,
                     });
-                    // A contact saved this session
-                    // resolves under its saved name even
-                    // when the chat already exists in the
-                    // scripted roster (a rename), the
-                    // convergence the real backend's
-                    // identity book produces.
+                    // A contact saved this session resolves under its saved name even
+                    // when the chat already exists in the scripted roster (a rename), the
+                    // convergence the real backend's identity book produces.
                     if from_save {
                         chat.title = name;
                     }
@@ -85,12 +82,9 @@ pub(super) fn try_handle_contacts(
                     let jid = format!("{digits}@s.whatsapp.net");
                     ctx.saved_directory.insert(digits, (jid, full_name));
                     ctx.events.emit(BackendEvent::ContactSaved { phone, request_id });
-                    // The saved-contacts report the
-                    // app-state echo produces on the real
-                    // backend: the scripted set with the
-                    // session's saves merged over it (a
-                    // save under a scripted number renames
-                    // that person).
+                    // The saved-contacts report the app-state echo produces on the real
+                    // backend: the scripted set with the session's saves merged over it (a
+                    // save under a scripted number renames that person).
                     let mut contacts = scripted_saved_contacts();
                     for (saved_jid, saved_name) in ctx.saved_directory.values() {
                         if let Some(row) = contacts.iter_mut().find(|c| &c.jid == saved_jid) {
@@ -130,13 +124,7 @@ pub(super) fn try_handle_contacts(
             }
         }
         BackendCommand::FetchContactInfo { chat_jid } => {
-            super::directory::answer_fetch_contact_info(
-                &ctx.events,
-                &ctx.chat_state,
-                ctx.demo_script,
-                take_failure(&mut ctx.fail_next, "FetchContactInfo"),
-                chat_jid,
-            );
+            super::directory::answer_fetch_contact_info_ctx(ctx, chat_jid);
         }
         BackendCommand::LookupUsername { username, username_key } => {
             super::directory::answer_lookup_username(&ctx.events, &ctx.chat_state, username, username_key);

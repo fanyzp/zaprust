@@ -492,11 +492,22 @@ impl App {
             }
             return;
         }
-        if self.connect_gate_holds() {
-            return;
-        }
         let fired = ctx.input(fired_shortcut);
         let Some(action) = fired else { return };
+        // While the connect gate holds, only the chords that
+        // switch screens are suppressed (see connect_gate_holds);
+        // the rest keep their own gates (BlockChat answers only
+        // with a conversation open, which the gate state never
+        // has), so no chord becomes a back door and none is
+        // swallowed wider than the bypass it could open.
+        if self.connect_gate_holds()
+            && matches!(
+                action,
+                ShortcutAction::FocusSearch | ShortcutAction::OpenSettings
+            )
+        {
+            return;
+        }
         match action {
             ShortcutAction::NewChat => {
                 self.panels.new_chat.open = true;

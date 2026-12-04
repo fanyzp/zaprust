@@ -252,6 +252,11 @@ impl App {
                     .collect()
             })
             .unwrap_or_default();
+        // The user variant's identifier line: the live JID
+        // when live, nothing otherwise (demo data has no
+        // address to show, and no caption stands in for one).
+        let user_id_line: Option<String> =
+            if kind == ProfileKind::User { self.live_jid(chat.id) } else { None };
         // Header status line + variant inputs, resolved per kind.
         let subtitle = match kind {
             ProfileKind::Group => {
@@ -274,14 +279,17 @@ impl App {
                 }
             }
             ProfileKind::Ai => crate::i18n::t("profile.meta_ai_line"),
-            // The same line the conversation header shows: the
-            // chat's own in demo mode, the watched contact's
-            // real presence in live mode.
-            ProfileKind::User => self.header_subtitle(&chat),
+            // Native prints the contact's number centered
+            // under the name; presence stays in the
+            // conversation header, where it belongs. Demo
+            // chats carry no address, so their line stays the
+            // header line (the fixture's status text).
+            ProfileKind::User => match &user_id_line {
+                Some(jid) => super::identity::format_phone_number(jid),
+                None => self.header_subtitle(&chat),
+            },
         };
-        // The user variant's identifier line and About text: the
-        // live JID when live, nothing otherwise (demo data has
-        // no address to show, and no caption stands in for one).
+        // The user variant's About text.
         // In live mode the About is the contact's fetched About
         // (the backend's USync read), never the header subtitle:
         // the subtitle is presence ("online", "last seen ..."),
@@ -293,8 +301,6 @@ impl App {
         // fetch, so its About stays the fixture's status line:
         // the section appears when the subtitle is a status line
         // rather than a presence line.
-        let user_id_line: Option<String> =
-            if kind == ProfileKind::User { self.live_jid(chat.id) } else { None };
         let user_about: Option<String> = if kind == ProfileKind::User {
             if self.session.live_mode {
                 user_id_line
@@ -319,6 +325,53 @@ impl App {
         };
         let user_username =
             super::identity::contact_username_fetch(self, kind, &user_id_line, &mut dock_commands);
+        // Groups in common with this contact, from real
+        // membership data: live mode matches the contact's
+        // number against each group's fetched member rows
+        // (a group whose members were never fetched shows
+        // nothing rather than a guess); demo mode reads the
+        // fixture's member lists (see contact.rs).
+        let common_groups: Vec<super::contact::CommonGroup> = if kind == ProfileKind::User {
+            let shared: Vec<(u64, String, Option<String>, String)> =
+                if let Some(jid) = &user_id_line {
+                    let number = jid.split(['@', ':']).next().unwrap_or(jid);
+                    self.chatlist
+                        .chats
+                        .iter()
+                        .filter(|c| c.kind == core::model::ChatKind::Group)
+                        .filter_map(|c| {
+                            let rows = self.panels.groups.live_members.get(&c.id)?;
+                            let names: Vec<&str> =
+                                rows.iter().map(|r| r.label.as_str()).collect();
+                            rows.iter().any(|r| r.address == number).then(|| {
+                                (c.id, c.title.clone(), c.community.clone(), names.join(", "))
+                            })
+                        })
+                        .collect()
+                } else {
+                    let first = chat.title.split_whitespace().next().unwrap_or("");
+                    super::contact::demo_common_groups(&self.chatlist.chats, first)
+                };
+            shared
+                .into_iter()
+                .filter_map(|(id, _, _, members_line)| {
+                    self.chatlist.chats.iter().find(|c| c.id == id).map(|group| {
+                        super::contact::CommonGroup {
+                            chat: group.clone(),
+                            caption: group.community.clone(),
+                            members_line,
+                            photo: self.chat_avatar(group),
+                        }
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let contact_rows = super::dock::ContactRows {
+            name: chat.title.clone(),
+            blocked: self.session.blocked_chats.contains(&chat.id),
+        };
         let ai_description: String = if self.session.live_mode {
             crate::i18n::t("profile.meta_ai_desc")
         } else {
@@ -614,14 +667,15 @@ impl App {
                         profile_user_body(
                             ui,
                             t,
-                            user_id_line.as_deref(),
                             user_username.as_deref(),
                             user_about.as_deref(),
                             (media_count, link_count, doc_count),
                             chat.favorite,
                             chat.locked,
                             chat.ephemeral_secs,
-                            biz_profile.as_ref().map(|_| chat.muted),
+                            chat.muted,
+                            &common_groups,
+                            &contact_rows,
                             &mut intents,
                         );
                     }
@@ -814,6 +868,7 @@ impl App {
                                 t,
                                 chat.favorite,
                                 InfoDanger::ExitGroup,
+                                None,
                                 &mut intents,
                             );
                         } else {
@@ -1542,6 +1597,15 @@ impl App {
         }
         if intents.toggle_favorite {
             self.apply_favorite(chat.id, !chat.favorite);
+        }
+        if intents.open_labels {
+            // The Add to list row opens the same label
+            // checklist the chat row menu's Labels entry opens.
+            self.panels.business.label_picker =
+                Some(crate::state::LabelPickerTarget::Chat(chat.id));
+        }
+        if let Some(id) = intents.open_chat {
+            open_sibling = Some(id);
         }
         if intents.toggle_lock {
             self.request_lock_chat(chat.id, !chat.locked);

@@ -179,6 +179,11 @@
 "profile.block" = "Block"
 "profile.unblock" = "Unblock"
 "profile.report" = "Report"
+"profile.block_named" = "Block {name}"
+"profile.unblock_named" = "Unblock {name}"
+"profile.report_named" = "Report {name}"
+"profile.add_to_list" = "Add to list"
+"profile.groups_in_common" = "{count} groups in common"
 
 # ---- community home ----
 "community.announcements" = "Announcements"

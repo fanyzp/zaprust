@@ -4503,12 +4503,20 @@ pub(super) fn a_trim_during_a_deferred_flush_keeps_survivor_edits_fresh() {
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     app.session.event_batch.active = true;
+    // The drained message stamps BELOW the surviving newest
+    // filler (BASE_TS + 258): the trim drops it from the mirror
+    // only, never from the archive, so a stamp above the
+    // survivor's would keep it the chat's newest message and
+    // the flush's preview recheck would rightly restore its
+    // preview over the survivor's edit (the archive-only newer
+    // row owns the preview; see
+    // a_lone_older_upsert_keeps_the_archive_only_newer_preview).
     app.apply_message_upsert(&LiveMessage::text(
         "trim-memo-newest",
         CHAT_JID,
         Some("Sender".to_owned()),
         "newest body",
-        BASE_TS + 1000,
+        BASE_TS + 100,
         false,
     ));
     {

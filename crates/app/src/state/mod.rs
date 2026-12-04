@@ -2656,6 +2656,7 @@ impl App {
                 channel_find_query: String::new(),
                 channel_find_filter: crate::state::ChannelFindFilter::Explore,
                 channel_find_loading: false,
+                channel_follow_pending: std::collections::HashSet::new(),
                 channel_find_opened_at: None,
                 channel_found: None,
                 channel_panel_notice: None,

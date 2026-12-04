@@ -43,6 +43,18 @@ pub fn green_circle_button(
 /// hairline ring and the plus glyph in the primary tone.
 /// Returns true on click.
 pub fn outline_plus_circle(ui: &mut egui::Ui, t: Tokens, key: &'static str, tooltip: &str) -> bool {
+    outline_plus_circle_response(ui, t, key, tooltip).clicked()
+}
+
+/// The outline plus circle with its response exposed, for
+/// headers whose plus carries a popup menu (the Status
+/// header's create menu).
+pub fn outline_plus_circle_response(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    key: &'static str,
+    tooltip: &str,
+) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("outline_plus", key), resp.hovered());
     let base = core::theme::mix(t.bg_search, core::theme::hover_step(t.bg_search), hov);
@@ -56,7 +68,7 @@ pub fn outline_plus_circle(ui: &mut egui::Ui, t: Tokens, key: &'static str, tool
         rgb(t.text_primary),
         rgb(base),
     );
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip).clicked()
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip)
 }
 
 /// The panel header's kebab: the shared icon button at header

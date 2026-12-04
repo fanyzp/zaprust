@@ -7,6 +7,11 @@
 # Buat komunitas).
 
 "updates.empty" = "Belum ada pembaruan status"
+"updates.add_prompt" = "Klik untuk membuat pembaruan status"
+"updates.privacy_pill" = "Privasi"
+"updates.menu_photos_videos" = "Foto & Video"
+"updates.menu_text" = "Teks"
+"channels.empty" = "Belum ada saluran. Temukan melalui tautan undangan atau buat saluran Anda sendiri."
 "communities.empty" = "Belum ada komunitas"
 "starred.empty" = "Belum ada yang dibintangi. Bintangi pesan dan pesan itu akan muncul di sini."
 "groups.new_title" = "Grup baru"
@@ -45,8 +50,6 @@
 "empty.calls_dial" = "Telepon nomor"
 "empty.status_title" = "Bagikan status"
 "empty.status_sub" = "Bagikan foto, video, dan teks yang hilang setelah 24 jam."
-"empty.status_text" = "Status teks"
-"empty.status_media" = "Foto dan video"
 "empty.channels_title" = "Temukan saluran"
 "empty.channels_sub" = "Hiburan, olahraga, berita, gaya hidup, tokoh publik, dan lainnya. Ikuti saluran yang menarik bagi Anda."
 "empty.communities_title" = "Buat komunitas"

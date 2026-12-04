@@ -32,7 +32,7 @@
 
 use crate::state::upsert_status;
 use crate::state::{App, Notice, PhotoFetchState, StagedStatusMedia, StatusEntry, StatusViewer};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_4};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3};
 use eframe::egui::{self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
 /// A status's lifetime: it leaves the feed 24 hours after it
@@ -120,16 +120,12 @@ impl App {
 
     /// The Status destination's own right side, per the native
     /// catalogue: the grey status glyph, the "Share status"
-    /// title and one subtitle line, then two dark circular
-    /// actions (text status, photo and video). Both actions are
-    /// real: text opens the composer, photo and video runs the
-    /// composer's media picker and opens the composer on the
-    /// staged file. The surface is the right side's ladder rung
-    /// (the rail token), not the chat ground.
+    /// title and one subtitle line, nothing else. Creation
+    /// lives in the panel header's plus menu, not here. The
+    /// surface is the right side's ladder rung (the rail
+    /// token), not the chat ground.
     fn draw_status_placeholder(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let mut text_status = false;
-        let mut media_status = false;
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
             root,
             |ui| {
@@ -156,74 +152,9 @@ impl App {
                             .size(14.0)
                             .color(rgb(t.text_secondary)),
                     );
-                    ui.add_space(SP_4);
-                    ui.horizontal(|ui| {
-                        ui.add_space((ui.available_width() / 2.0 - 76.0).max(0.0));
-                        for (icon, key) in [
-                            (crate::icons::Icon::Edit, "updates.text_status"),
-                            (crate::icons::Icon::PhotoCamera, "updates.photo_video"),
-                        ] {
-                            ui.vertical(|ui| {
-                                // The reference action buttons are
-                                // wide ovals, about 75 by 63 px
-                                // (critique pass 3 zoom measure),
-                                // not circles: an ellipse at the
-                                // same aspect and height.
-                                let (rect, resp) =
-                                    ui.allocate_exact_size(Vec2::new(67.0, 56.0), Sense::click());
-                                let ellipse: Vec<Pos2> = (0..24)
-                                    .map(|i| {
-                                        let a = std::f32::consts::TAU * (i as f32 / 24.0);
-                                        Pos2::new(
-                                            rect.center().x + 33.5 * a.cos(),
-                                            rect.center().y + 28.0 * a.sin(),
-                                        )
-                                    })
-                                    .collect();
-                                ui.painter().add(egui::Shape::convex_polygon(
-                                    ellipse,
-                                    rgb(t.bg_search),
-                                    egui::Stroke::NONE,
-                                ));
-                                crate::icons::draw(
-                                    ui.painter(),
-                                    icon,
-                                    rect.center(),
-                                    24.0,
-                                    rgb(t.text_primary),
-                                    rgb(t.bg_search),
-                                );
-                                ui.add_space(SP_1);
-                                ui.label(
-                                    RichText::new(crate::i18n::t(key))
-                                        .size(12.0)
-                                        .color(rgb(t.text_secondary)),
-                                );
-                                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                    if key == "updates.text_status" {
-                                        text_status = true;
-                                    } else {
-                                        media_status = true;
-                                    }
-                                }
-                            });
-                            ui.add_space(SP_3);
-                        }
-                    });
                 });
             },
         );
-        if text_status {
-            self.panels.updates.composer_open = true;
-            self.panels.updates.error = None;
-        }
-        if media_status {
-            self.pick_status_media();
-            if self.panels.updates.staged.is_some() {
-                self.panels.updates.composer_open = true;
-                self.panels.updates.error = None;
-            }
-        }
     }
 
     /// The Updates content, shared by the panel and the
@@ -238,23 +169,56 @@ impl App {
         self.prune_statuses();
         // Header: the shared panel treatment (destination
         // title at semibold 22), the kebab, and the outline
-        // plus circle that opens the status composer, the
-        // reference panel's construction. The kebab carries
-        // the composer's door again plus Status privacy, which
+        // plus circle, the reference panel's construction. The
+        // plus opens the native create menu (Photos & videos,
+        // Text); the kebab carries Status privacy alone, which
         // lives on the Settings privacy page.
         let mut header_composer = false;
+        let mut header_media = false;
         let mut header_privacy = false;
         ui.horizontal(|ui| {
             crate::widgets::panel_title(ui, t, &crate::i18n::t("updates.title"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if crate::widgets::outline_plus_circle(
+                let plus = crate::widgets::outline_plus_circle_response(
                     ui,
                     t,
                     "status_header_plus",
                     &crate::i18n::t("updates.composer_title"),
-                ) {
-                    header_composer = true;
-                }
+                );
+                egui::Popup::menu(&plus)
+                    .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
+                    .width(220.0)
+                    .show(|ui| {
+                        if crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            None,
+                            &crate::i18n::t("updates.menu_photos_videos"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            header_media = true;
+                            ui.close();
+                        }
+                        if crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            None,
+                            &crate::i18n::t("updates.menu_text"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            header_composer = true;
+                            ui.close();
+                        }
+                    });
+                crate::anim::stock_popup_enter(
+                    ui.ctx(),
+                    egui::Popup::default_response_id(&plus),
+                    plus.rect.center(),
+                );
                 ui.add_space(SP_1);
                 let kebab = crate::widgets::panel_kebab(
                     ui,
@@ -265,18 +229,6 @@ impl App {
                     .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
                     .width(220.0)
                     .show(|ui| {
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::Plus),
-                            &crate::i18n::t("updates.composer_title"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            header_composer = true;
-                            ui.close();
-                        }
                         if crate::widgets::menu_item_icon(
                             ui,
                             t,
@@ -301,6 +253,13 @@ impl App {
             self.panels.updates.composer_open = true;
             self.panels.updates.error = None;
         }
+        if header_media {
+            self.pick_status_media();
+            if self.panels.updates.staged.is_some() {
+                self.panels.updates.composer_open = true;
+                self.panels.updates.error = None;
+            }
+        }
         if header_privacy {
             // Status privacy lives on the Settings privacy
             // page: land there, not on the Settings root.
@@ -318,6 +277,7 @@ impl App {
         // I have none (the reference client's split).
         let mut open_composer = false;
         let mut open_mine = false;
+        let mut open_privacy = false;
         {
             // The My Status row is a shared list row, on the
             // shared grid like every other panel row.
@@ -343,21 +303,40 @@ impl App {
                     egui::Stroke::new(2.0, rgb(t.accent)),
                 );
             }
-            // The add badge: an accent disc on the avatar's
-            // lower right, ringed in the panel color so it reads
-            // as sitting on the avatar, not beside it.
+            // The add badge: a near-white disc on the avatar's
+            // lower right with a dark plus, the native badge's
+            // measured colors (#FAFAFA disc, near-black glyph),
+            // ringed in the panel color so it reads as sitting
+            // on the avatar, not beside it.
             let badge_center = avatar_center + Vec2::new(17.0, 17.0);
             painter.circle_filled(badge_center, 10.0, rgb(t.bg_panel));
-            painter.circle_filled(badge_center, 8.5, rgb(t.accent));
+            painter.circle_filled(badge_center, 8.5, egui::Color32::from_rgb(250, 250, 250));
             crate::icons::draw(
                 painter,
                 crate::icons::Icon::Plus,
                 badge_center,
                 crate::icons::SIZE_BADGE,
-                rgb(t.on_accent()),
-                rgb(t.accent),
+                egui::Color32::from_rgb(18, 18, 18),
+                egui::Color32::from_rgb(250, 250, 250),
             );
             let text_left = row.text_left();
+            // The Privacy pill at the row's right edge, the
+            // native list area's trailing control: a lock glyph
+            // and the Privacy label on a quiet filled pill,
+            // routing to the same Status privacy destination
+            // as the header kebab. Its width comes off the
+            // subtitle's ellipsis budget.
+            let pill_label = crate::i18n::t("updates.privacy_pill");
+            let pill_font = crate::theme::medium(13.0);
+            let pill_text_w = painter
+                .layout_no_wrap(pill_label.clone(), pill_font.clone(), rgb(t.text_primary))
+                .size()
+                .x;
+            let pill_w = 12.0 + 14.0 + 5.0 + pill_text_w + 12.0;
+            let pill_rect = egui::Rect::from_min_size(
+                Pos2::new(rect.right() - 8.0 - pill_w, rect.center().y - 14.0),
+                Vec2::new(pill_w, 28.0),
+            );
             painter.text(
                 Pos2::new(text_left, rect.top() + crate::widgets::TITLE_DY),
                 Align2::LEFT_CENTER,
@@ -369,7 +348,7 @@ impl App {
                 ui,
                 &self.my_status_subtitle(),
                 FontId::proportional(14.0),
-                (rect.right() - 8.0 - text_left).max(0.0),
+                (rect.right() - 16.0 - pill_w - text_left).max(0.0),
             );
             painter.text(
                 Pos2::new(text_left, rect.top() + crate::widgets::SNIPPET_DY),
@@ -378,14 +357,33 @@ impl App {
                 FontId::proportional(14.0),
                 rgb(t.text_secondary),
             );
+            painter.rect_filled(pill_rect, CornerRadius::same(14), rgb(t.bg_search));
+            crate::icons::draw(
+                painter,
+                crate::icons::Icon::Lock,
+                Pos2::new(pill_rect.left() + 19.0, pill_rect.center().y),
+                14.0,
+                rgb(t.text_primary),
+                rgb(t.bg_search),
+            );
+            painter.text(
+                Pos2::new(pill_rect.left() + 31.0, pill_rect.center().y),
+                Align2::LEFT_CENTER,
+                pill_label,
+                pill_font,
+                rgb(t.text_primary),
+            );
             let pointer_pos = resp.interact_pointer_pos();
             if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 if let Some(pos) = pointer_pos {
-                    // The badge zone always opens the composer;
-                    // the rest of the row opens the viewer, or
-                    // the composer when there is nothing of mine
-                    // to view yet.
-                    if pos.x < rect.left() + 64.0 || self.panels.updates.mine.is_empty() {
+                    // The pill is its own control inside the
+                    // row's bounds; the badge zone always opens
+                    // the composer; the rest of the row opens
+                    // the viewer, or the composer when there is
+                    // nothing of mine to view yet.
+                    if pill_rect.contains(pos) {
+                        open_privacy = true;
+                    } else if pos.x < rect.left() + 64.0 || self.panels.updates.mine.is_empty() {
                         open_composer = true;
                     } else {
                         open_mine = true;
@@ -399,6 +397,15 @@ impl App {
         }
         if open_mine {
             self.open_status_viewer(None, true, 0);
+        }
+        if open_privacy {
+            // The pill takes the header kebab's Status privacy
+            // route: the Settings privacy page, not the root.
+            self.shell.screen = crate::state::Screen::Settings;
+            self.settings.settings_tab = "Privacy & Security";
+            self.shell.settings_page_open = true;
+            self.shell.settings_dest_open = true;
+            self.shell.conversation_open = false;
         }
         ui.add_space(SP_3);
         // The feed, grouped by author. Recent holds the

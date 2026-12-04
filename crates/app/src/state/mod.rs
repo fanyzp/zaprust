@@ -2119,8 +2119,7 @@ impl App {
             }
             // Demo presentation seeds: a few archived chats (so the
             // Archived screen and its rail badge have real content) and a few starred messages (so the Starred screen is not
-            // empty). Chat 4 keeps unread 2 and chat 12 unread 1, so
-            // the archived unread badge counts 2; chat 11 has none.
+            // empty). Chat 4 keeps unread 2 and chat 12 unread 1, so the archived unread badge counts 2; chat 11 has none.
             // Channels stay unarchived so that screen stays populated.
             for chat in &mut chats {
                 if matches!(chat.id, 4 | 11 | 12) {
@@ -2606,6 +2605,13 @@ impl App {
                 zip_gather: None,
                 zip_export_rx: None,
                 session_communities: Vec::new(),
+                participating_communities: Vec::new(),
+                participating_loaded: false,
+                participating_requested: false,
+                community_subgroups: std::collections::HashMap::new(),
+                community_query_requested: std::collections::HashSet::new(),
+                community_other_chats: Vec::new(),
+                community_linked_members: std::collections::HashMap::new(),
                 chat_parents: std::collections::HashMap::new(),
                 session_announcements: Vec::new(),
                 pending_notifications: Vec::new(),
@@ -2693,16 +2699,12 @@ impl App {
         if args.live {
             app.start_live(egui_ctx, args.fake_backend, args.fake_linked);
             if !args.screen_explicit {
-                // A plain launch lands on the link screen until
-                // the backend reports a linked session; the
-                // Connected event then moves to Chats on its own
-                // (see live.rs). An explicit --screen always wins.
+                // A plain launch lands on the link screen until the backend reports a linked session; the
+                // Connected event then moves to Chats on its own (see live.rs). An explicit --screen always wins.
                 app.shell.screen = Screen::Connect;
-                // Session-restore gate: with a stored session, the link
-                // screen's pairing composition must never paint, not even
-                // for one frame: the shell holds the first paint on the
-                // restoring spinner until the backend's outcome is known.
-                // A start failure owns the connect screen instead.
+                // Session-restore gate: with a stored session, the link screen's
+                // pairing composition must never paint, not even for one frame: the shell
+                // holds the first paint on the restoring spinner until the backend's outcome is known. A start failure owns the connect screen instead.
                 if app.session.stored_session
                     && app.session.live_start_error.is_none()
                     && app.session.live.is_some()
@@ -2712,8 +2714,8 @@ impl App {
             }
         }
         if let Some(id) = args.select_chat {
-            // The demo announcement chat can be selected directly
-            // (screenshots, debugging): it takes the detached slot, never a chat-list place.
+            // The demo announcement chat can be selected directly (screenshots,
+            // debugging): it takes the detached slot, never a chat-list place.
             if !app.session.live_mode && id == core::model::demo_announcement_chat().id {
                 let mut announcement = core::model::demo_announcement_chat();
                 announcement.messages = core::model::demo_announcement_messages();
@@ -2734,8 +2736,7 @@ impl App {
             if app.communities().iter().any(|c| c.id == id) {
                 app.panels.open_community = Some(id);
             } else if app.session.live_mode {
-                // Live communities derive from the chat list,
-                // which the deferred archive load fills after
+                // Live communities derive from the chat list, which the deferred archive load fills after
                 // startup; the load's completion resolves this.
                 app.chatlist.pending_community = Some(id);
             }
@@ -2745,8 +2746,7 @@ impl App {
             app.chatlist.search = query.clone();
         }
         if let Some(query) = &args.chat_search {
-            // QA hook: open the in-chat search strip with a
-            // query already typed. The session is bound to the
+            // QA hook: open the in-chat search strip with a query already typed. The session is bound to the
             // selected chat here, or its reset clears the query.
             app.conversation.chat_search.open = true;
             app.conversation.chat_search.chat_id = app.chatlist.selected_chat;
@@ -2786,10 +2786,8 @@ impl App {
         app
     }
 
-    /// Joins a community group offered in a community home's
-    /// Other groups section. A no-op when the group was already
-    /// joined or is already in the chat list. Otherwise the group
-    /// is recorded as joined and, when it is not listed yet, its
+    /// Joins a community group offered in a community home's Other groups section. A no-op when the group was already
+    /// joined or is already in the chat list. Otherwise the group is recorded as joined and, when it is not listed yet, its
     /// demo chat value is pushed with its demo messages so it
     /// behaves like any other listed group. Live mode has no
     /// other groups, so nothing resolves there.

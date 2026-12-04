@@ -138,6 +138,63 @@ pub enum BackendEvent {
         /// Community (parent group) JID.
         community_jid: String,
     },
+    /// The communities this account participates in (the answer
+    /// to [`BackendCommand::FetchParticipatingCommunities`]).
+    /// This is the server's set: the host replaces its locally
+    /// derived community set with exactly these entries.
+    ParticipatingCommunities {
+        /// One overview per participating community.
+        communities: Vec<CommunityOverview>,
+    },
+    /// One community's subgroups (the answer to
+    /// [`BackendCommand::FetchCommunitySubgroups`]). The list is
+    /// the server's current list for the community; whether the
+    /// account belongs to a subgroup is read off the host's roster, not carried here.
+    CommunitySubgroups {
+        /// Community (parent group) JID.
+        community_jid: String,
+        /// The community's subgroups, in server order.
+        subgroups: Vec<CommunitySubgroupInfo>,
+    },
+    /// A subgroup join landed (the answer to [`BackendCommand::JoinCommunitySubgroup`]). The roster
+    /// entry carries its community parent.
+    CommunitySubgroupJoined {
+        /// Community (parent group) JID.
+        community_jid: String,
+        /// The joined subgroup's roster entry.
+        group: LiveChat,
+    },
+    /// A subgroup join was received but requires membership approval (the answer to
+    /// [`BackendCommand::JoinCommunitySubgroup`]): the account
+    /// is not in the group yet and no roster entry follows unless an admin approves the request.
+    CommunitySubgroupJoinApprovalRequired {
+        /// Community (parent group) JID.
+        community_jid: String,
+        /// Subgroup JID whose join is pending approval.
+        subgroup_jid: String,
+    },
+    /// A community query failed: the failure answer to
+    /// [`BackendCommand::FetchParticipatingCommunities`],
+    /// [`BackendCommand::FetchCommunitySubgroups`] and
+    /// [`BackendCommand::FetchCommunityLinkedParticipants`],
+    /// so the app can release the failed query's latch and
+    /// ask again instead of waiting out the session.
+    CommunityQueryFailed {
+        /// The community the query was about; `None` for the
+        /// participating fetch, which has no single community.
+        community_jid: Option<String>,
+        /// What failed, in words.
+        message: String,
+    },
+    /// The participants across all of a community's linked groups (the answer to
+    /// [`BackendCommand::FetchCommunityLinkedParticipants`]).
+    /// Rows have the same shape as a `GroupMembers` answer.
+    CommunityLinkedParticipants {
+        /// Community (parent group) JID.
+        community_jid: String,
+        /// (jid, display name, is admin, member label) rows.
+        members: Vec<GroupMemberRow>,
+    },
     /// A message appeared or changed.
     MessageUpsert(LiveMessage),
     /// A message this client sent was accepted by the server, with the protocol ID it went out under: the caller-minted
@@ -947,8 +1004,7 @@ pub enum BackendEvent {
     },
     /// A [`BackendCommand::LeaveGroup`] never reached the
     /// server: the account is still a member. The app restores
-    /// the chat row it archived optimistically and shows
-    /// `message` as the notice.
+    /// the chat row it archived optimistically and shows `message` as the notice.
     LeaveGroupFailed {
         /// Chat JID of the group.
         chat_jid: String,
@@ -958,8 +1014,7 @@ pub enum BackendEvent {
     /// A [`BackendCommand::SetDisappearingTimer`] never
     /// reached the server. The app restores the chat's
     /// previous timer (mirror and archive, without a new
-    /// in-stream announcement) and shows `message` as the
-    /// notice.
+    /// in-stream announcement) and shows `message` as the notice.
     DisappearingTimerFailed {
         /// Chat JID.
         chat_jid: String,
@@ -969,8 +1024,7 @@ pub enum BackendEvent {
     /// A message was pinned or unpinned in a chat (a
     /// pin-in-chat protocol notice from any device): apply
     /// the state to the named message. The notice itself also
-    /// translates as a message and renders as the system line
-    /// that names the act.
+    /// translates as a message and renders as the system line that names the act.
     MessagePinChanged {
         /// Chat JID.
         chat_jid: String,
@@ -1021,13 +1075,10 @@ pub enum BackendEvent {
         group_jid: Option<String>,
     },
     /// An in-call audio toggle (mute, speaker) was applied by
-    /// the call engine: the confirmed state, answering
-    /// [`BackendCommand::SetCallMuted`] or
+    /// the call engine: the confirmed state, answering [`BackendCommand::SetCallMuted`] or
     /// [`BackendCommand::SetCallSpeaker`]. The app flips its
-    /// toggles optimistically and confirms them from this
-    /// event; a failure answers with
-    /// [`BackendEvent::CallAudioFailed`] and the app reverts
-    /// the flip.
+    /// toggles optimistically and confirms them from this event; a failure answers with
+    /// [`BackendEvent::CallAudioFailed`] and the app reverts the flip.
     CallAudioState {
         /// The confirmed microphone mute state, when this
         /// event answers the mute toggle.
@@ -1036,15 +1087,13 @@ pub enum BackendEvent {
         /// answers the speaker toggle.
         speaker: Option<bool>,
     },
-    /// An in-call audio toggle failed: the answering event
-    /// for [`BackendCommand::SetCallMuted`] and
+    /// An in-call audio toggle failed: the answering event for [`BackendCommand::SetCallMuted`] and
     /// [`BackendCommand::SetCallSpeaker`] when the call
     /// engine refuses or no call is in progress. It is typed,
     /// not the generic error, for the same reason
     /// [`BackendEvent::ReactionFailed`] is: the app must roll
     /// exactly one optimistic change back (the toggle's
-    /// backup pair), and an unrelated generic error must
-    /// never trip that revert.
+    /// backup pair), and an unrelated generic error must never trip that revert.
     CallAudioFailed {
         /// The toggle whose command failed.
         control: CallAudioControl,
@@ -1082,8 +1131,7 @@ pub enum BackendEvent {
         /// Chat JID of the caller (the 1:1 chat with them).
         chat_jid: String,
         /// When the call rang, unix seconds (the protocol
-        /// event's own timestamp; in the past for offline
-        /// replays).
+        /// event's own timestamp; in the past for offline replays).
         at: i64,
     },
     /// A call that rang this account ended on another of the
@@ -1118,8 +1166,7 @@ pub enum BackendEvent {
     },
     /// A participant's in-call reaction changed. Reactions ride
     /// the same channel as the roster but arrive on their own
-    /// events: they are transient display state, not roster
-    /// facts.
+    /// events: they are transient display state, not roster facts.
     CallReaction {
         /// JID of the participant reacting.
         jid: String,
@@ -1127,8 +1174,7 @@ pub enum BackendEvent {
         emoji: Option<String>,
     },
     /// The current call's waiting room, re-sent whole on every
-    /// change. Only a call with a waiting room (a hosted call
-    /// link) produces these.
+    /// change. Only a call with a waiting room (a hosted call link) produces these.
     CallWaitingRoom {
         /// This device hosts the call and may admit or deny.
         is_admin: bool,
@@ -1138,8 +1184,7 @@ pub enum BackendEvent {
         users: Vec<CallWaitingUser>,
     },
     /// The current call's video state, confirmed by the call
-    /// engine: answers [`BackendCommand::SetCallVideo`] and
-    /// reports the peer's side as it changes.
+    /// engine: answers [`BackendCommand::SetCallVideo`] and reports the peer's side as it changes.
     CallVideoState {
         /// My camera is sending.
         local_on: bool,
@@ -1155,12 +1200,10 @@ pub enum BackendEvent {
     /// for the call's video stage. Frames are the one event
     /// kind the backend may drop under pressure (see
     /// [`EventSink::try_emit`]): a stale frame is worthless
-    /// once the next one exists, and the decoder resyncs at
-    /// the next keyframe.
+    /// once the next one exists, and the decoder resyncs at the next keyframe.
     CallVideoAu {
         /// JID of the participant sending these frames, in a
-        /// group or link call; None on a 1:1 call, where the
-        /// sender is the peer by definition.
+        /// group or link call; None on a 1:1 call, where the sender is the peer by definition.
         sender: Option<String>,
         /// The access unit, Annex-B start codes included.
         data: Vec<u8>,
@@ -1203,29 +1246,23 @@ pub enum BackendEvent {
         /// Joining waits for the host to admit this device.
         waiting_room: bool,
     },
-    /// Creating or reading a call link failed: the answer to
-    /// [`BackendCommand::CreateCallLink`] and
+    /// Creating or reading a call link failed: the answer to [`BackendCommand::CreateCallLink`] and
     /// [`BackendCommand::PreviewCallLink`]. Typed, like
     /// [`BackendEvent::CallAudioFailed`], so the link dialog
-    /// can show the failure where the user is looking instead
-    /// of relying on the generic error path.
+    /// can show the failure where the user is looking instead of relying on the generic error path.
     CallLinkFailed {
         /// Why it failed, in user words.
         message: String,
     },
     /// An in-call control other than the audio toggles failed:
-    /// the answer to [`BackendCommand::SetCallVideo`],
-    /// [`BackendCommand::SendCallReaction`],
-    /// [`BackendCommand::SetCallHandRaised`],
-    /// [`BackendCommand::InviteCallParticipant`],
-    /// [`BackendCommand::AdmitWaitingUser`],
-    /// [`BackendCommand::DenyWaitingUser`] or
+    /// the answer to [`BackendCommand::SetCallVideo`], [`BackendCommand::SendCallReaction`],
+    /// [`BackendCommand::SetCallHandRaised`], [`BackendCommand::InviteCallParticipant`],
+    /// [`BackendCommand::AdmitWaitingUser`], [`BackendCommand::DenyWaitingUser`] or
     /// [`BackendCommand::SetCallApproval`] when the call
     /// engine refuses or no call is in progress. Typed for the
     /// same reason [`BackendEvent::CallAudioFailed`] is: the
     /// app flips the video and hand toggles optimistically and
-    /// must revert exactly those flips, and an unrelated
-    /// generic error must never trip that revert.
+    /// must revert exactly those flips, and an unrelated generic error must never trip that revert.
     CallControlFailed {
         /// The control whose command failed.
         control: CallControl,
@@ -1243,8 +1280,7 @@ pub enum BackendEvent {
     },
     /// A media download failed, reported per message (not
     /// as a global `Error`): a ZIP export waiting on a
-    /// document settles only from this event, which names
-    /// the message it belongs to.
+    /// document settles only from this event, which names the message it belongs to.
     MediaDownloadFailed {
         /// Chat JID the media belongs to.
         chat_jid: String,
@@ -1265,8 +1301,7 @@ pub enum BackendEvent {
     },
     /// A photo fetch for display failed. Reported per message
     /// (not as a global `Error`) so a chat full of unavailable
-    /// photos cannot flood the notice line; the message is in
-    /// user words.
+    /// photos cannot flood the notice line; the message is in user words.
     PhotoFetchFailed {
         /// Chat JID the photo belongs to.
         chat_jid: String,
@@ -1296,8 +1331,7 @@ pub enum BackendEvent {
         message: String,
     },
     /// A view-once video fetch for playback finished; the
-    /// decrypted bytes are carried in memory and were never
-    /// written to disk.
+    /// decrypted bytes are carried in memory and were never written to disk.
     VideoBytes {
         /// Chat JID the video belongs to.
         chat_jid: String,
@@ -1318,8 +1352,7 @@ pub enum BackendEvent {
         path: String,
     },
     /// A video poster fetch for display finished; the decrypted
-    /// bytes are carried in memory and were never written to
-    /// disk.
+    /// bytes are carried in memory and were never written to disk.
     VideoPosterBytes {
         /// Chat JID the video belongs to.
         chat_jid: String,
@@ -1329,8 +1362,7 @@ pub enum BackendEvent {
         bytes: Vec<u8>,
     },
     /// A video poster fetch for display failed. Reported per
-    /// message (not as a global `Error`); the message is in user
-    /// words.
+    /// message (not as a global `Error`); the message is in user words.
     VideoPosterFetchFailed {
         /// Chat JID the video belongs to.
         chat_jid: String,
@@ -1366,8 +1398,7 @@ pub enum BackendEvent {
         online: bool,
         /// When the contact was last seen, unix seconds, when
         /// the report carries it. `None` when the contact is
-        /// online, and also when their privacy settings hide
-        /// their last seen from this account.
+        /// online, and also when their privacy settings hide their last seen from this account.
         last_seen: Option<i64>,
     },
     /// A group's member list, answering `FetchGroupMembers`.
@@ -1379,8 +1410,7 @@ pub enum BackendEvent {
         /// for the participant, or empty when it rendered
         /// none; the host then resolves a label from its own
         /// data or masks the identifier. It is never the raw
-        /// phone number or LID. The member label is the
-        /// participant's own label in this group, or
+        /// phone number or LID. The member label is the participant's own label in this group, or
         /// `None` when they have not set one.
         members: Vec<GroupMemberRow>,
         /// Whether this account is itself an admin of the
@@ -1389,8 +1419,7 @@ pub enum BackendEvent {
         /// guesses its own role from names or row order). Gates
         /// the admin-only message actions in the UI.
         own_admin: bool,
-        /// The account's own member label in this group, read
-        /// off its own participant row: the app
+        /// The account's own member label in this group, read off its own participant row: the app
         /// cannot pick its own row out of the list, so the
         /// backend names the value. `None` when unset.
         own_label: Option<String>,
@@ -1409,8 +1438,7 @@ pub enum BackendEvent {
         /// The history share's own outcome.
         report: HistoryShareReport,
     },
-    /// The server refused part of a participant change
-    /// ([`BackendCommand::GroupParticipants`] or
+    /// The server refused part of a participant change ([`BackendCommand::GroupParticipants`] or
     /// [`BackendCommand::RemoveCommunityParticipants`]): each
     /// named participant was NOT changed, with the refusal in
     /// words. The server answers participant changes per
@@ -1443,8 +1471,7 @@ pub enum BackendEvent {
         message: String,
     },
     /// A group member's label changed, reported from the
-    /// member-label protocol message in the group.
-    /// `label` is `None` when the member cleared it.
+    /// member-label protocol message in the group. `label` is `None` when the member cleared it.
     MemberLabelChanged {
         /// Group JID.
         chat_jid: String,
@@ -1455,8 +1482,7 @@ pub enum BackendEvent {
     },
     /// A message was reported to the group's admins,
     /// answering `ReportMessageToAdmins`. The protocol answer
-    /// confirms the report went out; it says nothing about
-    /// which ids the server accepted.
+    /// confirms the report went out; it says nothing about which ids the server accepted.
     MessageReportedToAdmins {
         /// Group JID.
         chat_jid: String,
@@ -1504,8 +1530,7 @@ pub enum BackendEvent {
         enabled: bool,
     },
     /// A group's announcement and locked modes, answering
-    /// `FetchGroupMembers`, `SetGroupAnnounce` and
-    /// `SetGroupLocked`.
+    /// `FetchGroupMembers`, `SetGroupAnnounce` and `SetGroupLocked`.
     GroupModesState {
         /// Group JID.
         chat_jid: String,
@@ -1515,8 +1540,7 @@ pub enum BackendEvent {
         locked: bool,
     },
     /// A group's permission settings beyond announce and
-    /// locked, answering `FetchGroupMembers` and the
-    /// `SetGroup*` permission commands.
+    /// locked, answering `FetchGroupMembers` and the `SetGroup*` permission commands.
     GroupPermissionsState {
         /// Group JID.
         chat_jid: String,
@@ -1533,8 +1557,7 @@ pub enum BackendEvent {
         /// True when sharing outside the group is limited.
         limit_sharing: bool,
     },
-    /// What an invite link points at, answering
-    /// `FetchGroupInviteInfo`: the preview shown before
+    /// What an invite link points at, answering `FetchGroupInviteInfo`: the preview shown before
     /// joining.
     GroupInviteInfo {
         /// The link or code the info was fetched for, as sent.
@@ -1561,8 +1584,7 @@ pub enum BackendEvent {
         /// (jid, display name) rows. The protocol carries no
         /// name for a requester, so the real backend leaves the
         /// display name empty and the host resolves a label from
-        /// its own data or masks the identifier; it is never the
-        /// raw phone number or LID.
+        /// its own data or masks the identifier; it is never the raw phone number or LID.
         requests: Vec<(String, String)>,
     },
     /// A sticker's bytes, answering `FetchSticker`.
@@ -1617,8 +1639,7 @@ pub enum BackendEvent {
     /// The identity has no profile picture, or its privacy
     /// settings refuse the lookup; the avatar falls back to the
     /// initial disc. A transport failure does NOT produce this
-    /// event: it stays retryable instead of being cached as a
-    /// negative.
+    /// event: it stays retryable instead of being cached as a negative.
     AvatarMissing {
         /// JID that was looked up.
         jid: String,
@@ -1646,13 +1667,11 @@ pub enum BackendEvent {
         /// JID whose picture changed.
         jid: String,
     },
-    /// An older-history page requested with
-    /// [`BackendCommand::FetchOlderMessages`] has landed: its
+    /// An older-history page requested with [`BackendCommand::FetchOlderMessages`] has landed: its
     /// messages were already delivered as ordinary message
     /// upserts for the chat (and persisted by the app's normal
     /// path) before this event, so the app can clear the
-    /// chat's loading state against content that is already on
-    /// screen.
+    /// chat's loading state against content that is already on screen.
     HistoryPageFetched {
         /// Chat JID the page belongs to.
         chat_jid: String,
@@ -1661,15 +1680,13 @@ pub enum BackendEvent {
         /// True when the phone's history for this chat is
         /// exhausted (its transfer marker says no more messages
         /// remain, or the page carried nothing): the app
-        /// latches the chat's history state and never asks
-        /// again for this chat's older pages.
+        /// latches the chat's history state and never asks again for this chat's older pages.
         end_of_history: bool,
     },
     /// An older-history request ended without an answer: the
     /// send itself failed, or the phone never answered within
     /// the backend's watchdog window. The chat returns to idle
-    /// (a later scroll to the top may retry); this is never
-    /// reported as end-of-history.
+    /// (a later scroll to the top may retry); this is never reported as end-of-history.
     HistoryFetchFailed {
         /// Chat JID the request was for.
         chat_jid: String,
@@ -1679,17 +1696,14 @@ pub enum BackendEvent {
     /// A group's profile picture was set or removed by this
     /// client (answering [`BackendCommand::SetGroupPicture`]).
     /// The app drops the group's cached picture and refetches
-    /// through the normal avatar funnel, so every surface
-    /// repaints from the server's new state.
+    /// through the normal avatar funnel, so every surface repaints from the server's new state.
     GroupPictureChanged {
         /// Group JID.
         chat_jid: String,
     },
-    /// A group picture change never reached the server or was
-    /// refused by it (answering
+    /// A group picture change never reached the server or was refused by it (answering
     /// [`BackendCommand::SetGroupPicture`]). The picture the
-    /// app shows stays the server's; `message` says why, in
-    /// user words.
+    /// app shows stays the server's; `message` says why, in user words.
     GroupPictureFailed {
         /// Group JID.
         chat_jid: String,
@@ -1698,8 +1712,7 @@ pub enum BackendEvent {
     },
     /// A number lookup found its person (answering
     /// [`BackendCommand::LookupContact`]): the chat is ready
-    /// to open. The app upserts it through the normal path
-    /// (which persists it) and selects it.
+    /// to open. The app upserts it through the normal path (which persists it) and selects it.
     ContactResolved {
         /// The resolved person's chat.
         chat: LiveChat,
@@ -1707,13 +1720,11 @@ pub enum BackendEvent {
         /// chat is addressed by phone number, or the reverse),
         /// when the lookup disclosed it. A person has two JID
         /// forms and the roster may already hold a chat under
-        /// the other one; the app checks it before creating a
-        /// second chat for the same person.
+        /// the other one; the app checks it before creating a second chat for the same person.
         alt_jid: Option<String>,
     },
     /// A number lookup completed and the number is not on
-    /// WhatsApp (answering [`BackendCommand::LookupContact`]).
-    /// An answer, not a failure.
+    /// WhatsApp (answering [`BackendCommand::LookupContact`]). An answer, not a failure.
     ContactNotFound {
         /// The number that was looked up, as typed.
         phone: String,
@@ -1721,16 +1732,14 @@ pub enum BackendEvent {
     /// A number lookup itself failed (answering
     /// [`BackendCommand::LookupContact`]): the number could
     /// not be one, the server refused the query, or the
-    /// connection failed. Never reported as "not on
-    /// WhatsApp".
+    /// connection failed. Never reported as "not on WhatsApp".
     ContactLookupFailed {
         /// The number that was looked up, as typed.
         phone: String,
         /// Why the lookup failed, in user words.
         message: String,
     },
-    /// A contact save landed (answering
-    /// [`BackendCommand::SaveContact`]): the contact stands
+    /// A contact save landed (answering [`BackendCommand::SaveContact`]): the contact stands
     /// under the saved name from here on; the identity book's
     /// next saved-contacts report carries it like any other saved contact.
     ContactSaved {
@@ -1739,10 +1748,8 @@ pub enum BackendEvent {
         /// The save counter of the dispatch it answers.
         request_id: u64,
     },
-    /// A contact save failed (answering
-    /// [`BackendCommand::SaveContact`]): the number could
-    /// not be one, the server refused the mutation, or the
-    /// connection failed. Nothing was saved.
+    /// A contact save failed (answering [`BackendCommand::SaveContact`]): the number could
+    /// not be one, the server refused the mutation, or the connection failed. Nothing was saved.
     ContactSaveFailed {
         /// The number that was to be saved, as typed.
         phone: String,
@@ -1771,8 +1778,7 @@ pub enum BackendEvent {
     },
     /// A sticker was favorited or unfavorited on a linked
     /// device (app-state sync). `filehash` is the sticker's
-    /// identity (the base64 SHA-256 of its decrypted file, the
-    /// index key the sync itself uses).
+    /// identity (the base64 SHA-256 of its decrypted file, the index key the sync itself uses).
     StickerFavoriteChanged {
         /// The sticker's filehash identity.
         filehash: String,
@@ -1786,20 +1792,16 @@ pub enum BackendEvent {
         /// The sticker's filehash identity.
         filehash: String,
     },
-    /// A business profile arrived, answering
-    /// [`BackendCommand::FetchBusinessProfile`]. `None`
-    /// means the account has no business profile: an
-    /// answer, not an error.
+    /// A business profile arrived, answering [`BackendCommand::FetchBusinessProfile`]. `None`
+    /// means the account has no business profile: an answer, not an error.
     BusinessProfileFetched {
         /// Chat JID of the business.
         chat_jid: String,
         /// The profile, when the account has one.
         profile: Option<LiveBusinessProfile>,
     },
-    /// A contact's About arrived, answering
-    /// [`BackendCommand::FetchContactAbout`]. Empty when the
-    /// contact has no About or their privacy refuses the
-    /// lookup (see the command's docs).
+    /// A contact's About arrived, answering [`BackendCommand::FetchContactAbout`]. Empty when the
+    /// contact has no About or their privacy refuses the lookup (see the command's docs).
     ContactAbout {
         /// Chat JID of the contact.
         chat_jid: String,
@@ -1855,8 +1857,7 @@ pub enum BackendEvent {
         bytes: Vec<u8>,
     },
     /// A product image fetch failed. Carries no message:
-    /// the surface falls back to its neutral tile and the
-    /// failure needs no words.
+    /// the surface falls back to its neutral tile and the failure needs no words.
     ProductImageFetchFailed {
         /// The URL that failed.
         url: String,
@@ -1942,8 +1943,7 @@ pub enum BackendEvent {
         /// Whether the message now carries the label.
         labeled: bool,
     },
-    /// A label was deleted, answering
-    /// [`BackendCommand::DeleteLabel`]. The app applies
+    /// A label was deleted, answering [`BackendCommand::DeleteLabel`]. The app applies
     /// the deletion (and prunes the label's associations)
     /// only on this answer.
     LabelDeleted {

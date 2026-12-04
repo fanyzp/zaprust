@@ -1194,6 +1194,7 @@ impl crate::state::App {
         // The ended session takes the pair-code shown latch
         // with it.
         self.session.pair_code_shown = false;
+        crate::community::community_query::reset_query_state(self);
         // A staged send belongs to the account that staged
         // it: the staged files, their pending reads and the
         // send itself all die with this session, so a file

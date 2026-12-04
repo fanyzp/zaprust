@@ -1,6 +1,5 @@
 //! The contract's data types: everything a [`BackendCommand`]
-//! carries in and a [`BackendEvent`] carries out, in the app's
-//! own terms.
+// ! carries in and a [`BackendEvent`] carries out, in the app's ! own terms.
 
 use super::events::EventRsvp;
 
@@ -28,8 +27,7 @@ pub struct OwnProfile {
     /// The account's About / text status (empty when unset).
     pub about: String,
     /// The account's current profile picture as encoded image
-    /// bytes, or `None` when the account has no picture (or its
-    /// bytes could not be downloaded).
+    /// bytes, or `None` when the account has no picture (or its bytes could not be downloaded).
     pub photo: Option<Vec<u8>>,
 }
 
@@ -102,8 +100,7 @@ pub struct LiveBusinessHoursUpdate {
 /// untouched, `Some(None)` (text fields) or an empty list
 /// (list fields) clears it, and `Some(Some(text))` sets it.
 /// Only the fields the user actually changed are set by
-/// the caller, so a save can never clear a field the form
-/// did not show.
+/// the caller, so a save can never clear a field the form did not show.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LiveBusinessProfileUpdate {
     /// Description delta.
@@ -144,17 +141,14 @@ pub struct LiveProduct {
     /// ISO 4217 currency code of the prices.
     pub price_currency: Option<String>,
     /// Availability, wire spelling (`IN_STOCK`,
-    /// `OUT_OF_STOCK`, `AVAILABLE_FOR_ANOTHER_POSTCODE`, or
-    /// a later spelling carried verbatim).
+    /// `OUT_OF_STOCK`, `AVAILABLE_FOR_ANOTHER_POSTCODE`, or a later spelling carried verbatim).
     pub availability: Option<String>,
     /// Whether the merchant hides this product from
     /// customers. Hidden products are in the catalog data
-    /// but are not customer-facing; surfaces that present
-    /// the catalog to browse it skip them.
+    /// but are not customer-facing; surfaces that present the catalog to browse it skip them.
     pub hidden: bool,
     /// Image URL at display dimensions, when the product
-    /// has an image. The bytes are fetched separately
-    /// ([`BackendCommand::FetchProductImage`]).
+    /// has an image. The bytes are fetched separately ([`BackendCommand::FetchProductImage`]).
     pub image_url: Option<String>,
 }
 
@@ -163,8 +157,7 @@ pub struct LiveProduct {
 /// returns the first page inline and offers no cursor
 /// into a collection), so a collection whose product
 /// count reaches the fetch limit may hold more than it
-/// shows; the surface says so rather than dressing a
-/// prefix as the whole.
+/// shows; the surface says so rather than dressing a prefix as the whole.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LiveCollection {
     /// Collection id.
@@ -188,8 +181,7 @@ pub struct LiveOrderItem {
     /// Quantity ordered.
     pub quantity: Option<i64>,
     /// The chosen variant as (dimension, value) pairs
-    /// (size, colour, and the like); empty for a product
-    /// with no variants.
+    /// (size, colour, and the like); empty for a product with no variants.
     pub variant: Vec<(String, String)>,
 }
 
@@ -221,16 +213,13 @@ pub struct LiveLabel {
     /// clients draw from. The index is the synced truth;
     /// rendering maps it through the app's palette table.
     pub color: i32,
-    /// The predefined (built-in) label id this label
-    /// instantiates, when it is one of the protocol's
+    /// The predefined (built-in) label id this label instantiates, when it is one of the protocol's
     /// predefined labels.
     pub predefined_id: Option<i32>,
 }
 
-/// A label mutation that failed, carried on
-/// [`BackendEvent::LabelActionFailed`] so the app can roll
-/// back exactly the apply it made. Mirrors the command
-/// payloads one to one.
+/// A label mutation that failed, carried on [`BackendEvent::LabelActionFailed`] so the app can roll
+/// back exactly the apply it made. Mirrors the command payloads one to one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LabelAction {
     /// A label create or rename/recolor (one upsert on the
@@ -267,8 +256,7 @@ pub enum LabelAction {
 
 /// One synced business quick reply: a `/shortcut` and the
 /// text it expands to. Account state, synced between the
-/// phone and linked devices like labels; not related to
-/// any local text-expansion the app may offer.
+/// phone and linked devices like labels; not related to any local text-expansion the app may offer.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LiveQuickReply {
     /// Quick reply id (an opaque index key).
@@ -318,8 +306,7 @@ pub enum SendFailureKind {
     /// was not connected or logged in when the send ran.
     Offline,
     /// The server, the recipient's device list, or the
-    /// send's own arguments refused the message; nothing
-    /// was sent.
+    /// send's own arguments refused the message; nothing was sent.
     Rejected,
     /// Anything the classifier cannot name honestly.
     Other,
@@ -374,7 +361,6 @@ pub struct SendFailure {
 /// send options and validates only that it is non-empty, so the
 /// shape here is about being indistinguishable from a
 /// library-minted ID on the wire, not about passing a check.
-///
 /// The entropy mixes the OS-seeded standard hasher state with a
 /// process-wide counter, the wall clock and the process ID: the
 /// counter alone guarantees two IDs minted in the same nanosecond
@@ -433,8 +419,7 @@ pub enum LiveMessageKind {
     /// end, and responses from the invited. The tallies are
     /// the app's aggregation of the per-responder ballots on
     /// [`LiveMessage::event_ballots`] (last response wins,
-    /// like poll ballots); the backend reports responses, it
-    /// does not keep tally state.
+    /// like poll ballots); the backend reports responses, it does not keep tally state.
     Event {
         /// Event name.
         name: String,
@@ -446,8 +431,7 @@ pub enum LiveMessageKind {
         end_time: i64,
         /// Place label the payload states (may be empty). A
         /// label, not a map point: the payload's place name or
-        /// address, or its formatted coordinates when that is
-        /// all it states.
+        /// address, or its formatted coordinates when that is all it states.
         location: String,
         /// Join/call link (may be empty).
         join_link: String,
@@ -485,8 +469,7 @@ pub enum LiveMessageKind {
         order_id: String,
         /// Per-order token from the payload (may be empty
         /// when the payload carried none; the details fetch
-        /// then has nothing to authorize with and the card
-        /// offers no fetch).
+        /// then has nothing to authorize with and the card offers no fetch).
         token: String,
         /// Number of items the payload states.
         item_count: u32,
@@ -522,8 +505,7 @@ pub enum LiveMessageKind {
         /// The buttons, in wire order.
         buttons: Vec<LiveButton>,
     },
-    /// A list message: a title, a body (in
-    /// [`LiveMessage::body`]), and sections of pickable rows.
+    /// A list message: a title, a body (in [`LiveMessage::body`]), and sections of pickable rows.
     /// An answer names the row it picks by id.
     ListMsg {
         /// Description under the title (may be empty).
@@ -564,8 +546,7 @@ pub enum LiveMessageKind {
     /// carries no content at all: no body, nothing to quote,
     /// copy, or search. The app renders the standard
     /// undecryptable placeholder in its place, and a later
-    /// successful decryption upserts the real message over it
-    /// under the same protocol id.
+    /// successful decryption upserts the real message over it under the same protocol id.
     Unavailable,
 }
 
@@ -580,8 +561,7 @@ pub enum MediaKind {
     Voice,
     /// An audio file (a song, a recording sent as a file): the
     /// wire audio payload whose `ptt` flag is not set. It is a
-    /// file with a duration, not a voice note: no waveform
-    /// bubble, no voice-note styling.
+    /// file with a duration, not a voice note: no waveform bubble, no voice-note styling.
     Audio,
     /// File/document.
     Document,
@@ -592,8 +572,7 @@ pub enum MediaKind {
 /// What activating a [`LiveButton`] does when it is more than
 /// a quick reply: business template buttons carry their action
 /// with them (a link to open, a number to call, a code to
-/// copy), where a plain quick reply carries only the id an
-/// answer names.
+/// copy), where a plain quick reply carries only the id an answer names.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LiveButtonAction {
     /// Open this URL with the system handler.
@@ -614,8 +593,7 @@ pub struct LiveButton {
     pub text: String,
     /// The button's action payload, when it carries one;
     /// `None` is the plain quick reply an answer names by id.
-    /// Defaulted so rows archived before the field existed
-    /// still read back.
+    /// Defaulted so rows archived before the field existed still read back.
     #[serde(default)]
     pub action: Option<LiveButtonAction>,
 }
@@ -663,16 +641,14 @@ pub struct HistoryMessageRecord {
     /// JIDs the message mentions, in wire order.
     pub mentions: Vec<String>,
     /// Persisted delivery state for an outgoing message;
-    /// `None` for incoming messages (held by this device,
-    /// which the wire record states as read).
+    /// `None` for incoming messages (held by this device, which the wire record states as read).
     pub delivery: Option<DeliveryState>,
 }
 
 /// The truthful outcome of a group history share, mapped from
 /// the library's own outcome type. A share can fail after the
 /// members were added; the two halves are always reported
-/// separately, and nothing here claims a recipient read or
-/// received anything.
+/// separately, and nothing here claims a recipient read or received anything.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HistoryShareReport {
     /// The bundle was accepted by the server with complete
@@ -684,16 +660,13 @@ pub enum HistoryShareReport {
     /// No share was requested (nobody opted in).
     NotRequested,
     /// The library skipped the share; `reason` says why, in
-    /// words (sharing disabled, no eligible messages, the
-    /// sender may not share, and so on).
+    /// words (sharing disabled, no eligible messages, the sender may not share, and so on).
     Skipped {
         /// Why the share was skipped.
         reason: String,
     },
-    /// The share failed. `retryable` is true when the backend
-    /// kept the prepared share and a
-    /// [`BackendCommand::RetryGroupHistoryShare`] can resume
-    /// it without adding the members again.
+    /// The share failed. `retryable` is true when the backend kept the prepared share and a
+    /// [`BackendCommand::RetryGroupHistoryShare`] can resume it without adding the members again.
     Failed {
         /// What failed, in words.
         error: String,
@@ -704,8 +677,7 @@ pub enum HistoryShareReport {
 
 /// One message reported to a group's admins, as the admin
 /// fetch reports it. The reporting device may not
-/// hold the named message; the entry names it by id either
-/// way.
+/// hold the named message; the entry names it by id either way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportedMessageEntry {
     /// The reported message's protocol id.
@@ -717,15 +689,13 @@ pub struct ReportedMessageEntry {
 /// One participant in a group or call-link call, as the call
 /// engine's authoritative roster snapshot reports them. The
 /// backend re-sends the whole roster on every change
-/// ([`BackendEvent::CallParticipants`]); the app replaces its
-/// copy, never merges.
+/// ([`BackendEvent::CallParticipants`]); the app replaces its copy, never merges.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallParticipant {
     /// The participant's JID.
     pub jid: String,
     /// The roster's state word for them ("connected",
-    /// "ringing", "left", ...), in the protocol's own terms;
-    /// empty when the roster carries none.
+    /// "ringing", "left", ...), in the protocol's own terms; empty when the roster carries none.
     pub state: String,
     /// Their hand is raised.
     pub hand_raised: bool,
@@ -775,8 +745,7 @@ pub enum CallAudioControl {
 }
 
 /// Lifecycle of a voice/video call, in the terms the app renders.
-/// The real backend maps the protocol library's richer phase and
-/// event set onto these four.
+/// The real backend maps the protocol library's richer phase and event set onto these four.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallPhase {
     /// Outgoing: ringing at the peer.
@@ -804,8 +773,7 @@ pub struct LiveCard {
 
 /// An OpenGraph preview attached to a live message. For real backends
 /// it is read from the preview data embedded in the wire message
-/// itself; the app never fetches preview data from the network. The
-/// fake backend scripts it.
+/// itself; the app never fetches preview data from the network. The fake backend scripts it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LivePreview {
     /// Page title.
@@ -838,8 +806,7 @@ pub enum ReceiptKind {
     /// itself means the same), so the library classifies by
     /// author and the backend surfaces its verdict as this
     /// kind: it is the live signal that a chat was read
-    /// elsewhere, and the app adopts the named incoming
-    /// messages as read from it.
+    /// elsewhere, and the app adopts the named incoming messages as read from it.
     ReadSelf,
     /// Played by the account holder on another of their own
     /// devices; the played counterpart of [`ReceiptKind::ReadSelf`].
@@ -847,8 +814,7 @@ pub enum ReceiptKind {
 }
 
 /// Persisted delivery state of an outgoing message, as synced
-/// state (never a display constant). Ordered by rank: a stored
-/// state never moves backward.
+/// state (never a display constant). Ordered by rank: a stored state never moves backward.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
@@ -931,8 +897,7 @@ pub enum LiveChatKind {
 /// One completed call, as recorded in the call history. The app
 /// builds a record when a call ends (or when a
 /// [`BackendEvent::CallMissed`] arrives) and the archive store
-/// persists it, so the Calls panel renders the same history
-/// after a restart.
+/// persists it, so the Calls panel renders the same history after a restart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallRecord {
     /// Archive row ID, assigned by the store when the record is
@@ -952,8 +917,7 @@ pub struct CallRecord {
     /// The call rang this account and was never answered here:
     /// it rang out, or the caller gave up. A call the user
     /// declined is recorded with this false: declining is an
-    /// answer, and the entry renders as a normal incoming call
-    /// with no duration.
+    /// answer, and the entry renders as a normal incoming call with no duration.
     pub missed: bool,
     /// Talk time in seconds; 0 for calls that never connected.
     pub duration_secs: u32,
@@ -1725,6 +1689,42 @@ pub struct LiveChannelCounters {
 /// label the member set for themselves in this group
 /// when they set one.
 pub type GroupMemberRow = (String, String, bool, Option<String>);
+
+/// One community this account participates in, as the server
+/// reports it through the community query side. The name and
+/// description come from the community's full metadata; the
+/// participant count is the server-reported total when it sent
+/// one. Fields the server did not report stay `None` rather
+/// than being invented locally.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommunityOverview {
+    /// Community (parent group) JID.
+    pub jid: String,
+    /// The community's name, when the server reported one.
+    pub name: Option<String>,
+    /// The community's description, when it has one.
+    pub description: Option<String>,
+    /// Server-reported total participant count, when present.
+    pub participant_count: Option<u32>,
+}
+
+/// One subgroup of a community, as the server reports it
+/// through the community query side.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommunitySubgroupInfo {
+    /// Subgroup JID.
+    pub jid: String,
+    /// The subgroup's subject.
+    pub subject: String,
+    /// Server-reported participant count, when present.
+    pub participant_count: Option<u32>,
+    /// Whether this is the community's default subgroup.
+    pub is_default_sub_group: bool,
+    /// Whether this subgroup is the community's general chat.
+    pub is_general_chat: bool,
+    /// Whether this subgroup is hidden from non-members.
+    pub is_hidden_group: bool,
+}
 
 /// One saved contact in a [`BackendEvent::SavedContacts`]
 /// report. A person appears under two JID forms (phone number

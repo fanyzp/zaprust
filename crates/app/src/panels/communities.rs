@@ -38,8 +38,13 @@ use core::model::{
 use core::theme::Tokens;
 use eframe::egui::{self, CornerRadius, FontId, Pos2, RichText, Sense, Vec2};
 
-/// The center-crop UV rect for painting the demo photo (600x400) into a target rect of `target` size: the largest centered
-/// sub-rect of the source with the target's aspect ratio, in UV coordinates, so the photo fills the target without stretching.
+#[path = "community_query.rs"]
+pub(crate) mod community_query;
+
+/// The center-crop UV rect for painting the demo photo (600x400)
+/// into a target rect of `target` size: the largest centered
+/// sub-rect of the source with the target's aspect ratio, in UV
+/// coordinates, so the photo fills the target without stretching.
 fn center_crop_uv(target: Vec2) -> egui::Rect {
     const SRC_ASPECT: f32 = 600.0 / 400.0;
     let target_aspect = target.x / target.y.max(1.0);
@@ -119,34 +124,10 @@ pub struct CommunityAdmin<'a> {
     pub subgroup_name: &'a mut String,
 }
 
-/// A section caption on the community home ("Announcements",
-/// "Groups you're in").
-fn section_label(ui: &mut egui::Ui, t: Tokens, text: &str) {
-    ui.label(RichText::new(text).font(FontId::proportional(14.0)).color(rgb(t.text_secondary)));
-    ui.add_space(SP_1);
-}
-
 /// Characters of description shown while collapsed (about two
 /// lines at the identity block's width). Longer descriptions are
 /// cut on a word boundary with an ellipsis and a Read more toggle.
 const DESC_COLLAPSED_CHARS: usize = 140;
-
-fn collapsed_description(desc: &str) -> String {
-    if desc.chars().count() <= DESC_COLLAPSED_CHARS {
-        return desc.to_owned();
-    }
-    let cut = crate::widgets::truncate_chars(desc, DESC_COLLAPSED_CHARS);
-    // Back the cut up to the last word boundary inside it, so the
-    // ellipsis never lands mid-word. A single word longer than
-    // the whole budget has no boundary to back up to and keeps
-    // the hard char cut.
-    let cut = match cut.rfind(char::is_whitespace) {
-        Some(idx) => &cut[..idx],
-        None => &cut[..],
-    };
-    let cut = cut.trim_end();
-    format!("{cut}...")
-}
 
 /// One not-yet-joined group row: the shared chat row's metrics
 /// and avatar/title/snippet anatomy (chat_list.rs owns the
@@ -364,26 +345,9 @@ fn managed_group_row(
     action
 }
 
-/// The menu hairline before a danger item, in the standard
-/// soft form (design standard, hairline discipline): inset to
-/// the item text line at the soft alpha.
-fn menu_hairline(ui: &mut egui::Ui, t: Tokens) {
-    ui.add_space(SP_1);
-    let (line, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
-    let inset = crate::theme::LIST_PANEL_INSET_X as f32;
-    let c = rgb(t.border);
-    ui.painter().hline(
-        (line.left() + inset)..=(line.right() - inset),
-        line.center().y,
-        egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100)),
-    );
-    ui.add_space(SP_1);
-}
-
-/// The community home's member and management sections: the
-/// member list for every member, and for admins the invite
-/// link, the group management (link picker
+/// The community home's member and management sections:
+/// the member list for every member, and for
+/// admins the invite link, the group management (link picker
 /// and create-subgroup form) and the deactivate action. Pure
 /// rendering: every action leaves as a `CommunityIntents`
 /// field, and the destructive ones are confirmed by the caller.
@@ -396,7 +360,7 @@ fn draw_community_admin_sections(
 ) {
     if !admin.members.is_empty() {
         ui.add_space(SP_SECTION);
-        section_label(
+        community_query::section_label(
             ui,
             t,
             &format!("{} ({})", crate::i18n::t("profile.members"), admin.members.len()),
@@ -437,7 +401,7 @@ fn draw_community_admin_sections(
                             intents.member_op = Some((row.address.clone(), op));
                             ui.close();
                         }
-                        menu_hairline(ui, t);
+                        community_query::menu_hairline(ui, t);
                         if crate::widgets::menu_item_danger(
                             ui,
                             t,
@@ -472,7 +436,7 @@ fn draw_community_admin_sections(
     // Invite link: fetched on demand, like the group dock's;
     // copy and reset act on the last reported link.
     ui.add_space(SP_SECTION);
-    section_label(ui, t, &crate::i18n::t("community.invite"));
+    community_query::section_label(ui, t, &crate::i18n::t("community.invite"));
     match admin.invite_link {
         Some(link) => {
             ui.label(RichText::new(link).size(10.0).color(rgb(t.text_faint)));
@@ -515,7 +479,7 @@ fn draw_community_admin_sections(
     // Group management: the link picker and the
     // create-subgroup form.
     ui.add_space(SP_SECTION);
-    section_label(ui, t, &crate::i18n::t("community.manage_groups"));
+    community_query::section_label(ui, t, &crate::i18n::t("community.manage_groups"));
     if crate::widgets::button(
         ui,
         t,
@@ -653,8 +617,11 @@ pub fn community_home(
                 if let Some(desc) = &community.description {
                     ui.add_space(SP_2);
                     let needs_toggle = desc.chars().count() > DESC_COLLAPSED_CHARS;
-                    let shown =
-                        if desc_expanded { desc.clone() } else { collapsed_description(desc) };
+                    let shown = if desc_expanded {
+                        desc.clone()
+                    } else {
+                        community_query::collapsed_description(desc)
+                    };
                     ui.allocate_ui_with_layout(
                         Vec2::new(440.0_f32.min(ui.available_width()), 0.0),
                         egui::Layout::top_down(egui::Align::Center),
@@ -720,7 +687,11 @@ pub fn community_home(
                     // Announcement chat: the shared chat row with a
                     // megaphone avatar override, keeping its own unread
                     // badge.
-                    section_label(ui, t, &crate::i18n::t("community.announcements"));
+                    community_query::section_label(
+                        ui,
+                        t,
+                        &crate::i18n::t("community.announcements"),
+                    );
                     if crate::chat_list::chat_row(
                         ui,
                         announcement,
@@ -744,7 +715,7 @@ pub fn community_home(
                     // managed row (same metrics, a kebab at the right
                     // edge carrying the unlink action); everyone else
                     // gets the plain shared row.
-                    section_label(ui, t, &crate::i18n::t("community.your_groups"));
+                    community_query::section_label(ui, t, &crate::i18n::t("community.your_groups"));
                     let admin_view = admin.as_ref().is_some_and(|a| a.own_admin);
                     for group in groups {
                         if admin_view {
@@ -791,7 +762,11 @@ pub fn community_home(
                     // Groups of this community the user has not joined yet.
                     if !other_groups.is_empty() {
                         ui.add_space(SP_SECTION);
-                        section_label(ui, t, &crate::i18n::t("community.other_groups"));
+                        community_query::section_label(
+                            ui,
+                            t,
+                            &crate::i18n::t("community.other_groups"),
+                        );
                         for group in other_groups {
                             if other_group_row(
                                 ui,
@@ -823,6 +798,13 @@ impl App {
             let mut all = demo_communities();
             all.extend(self.session.session_communities.iter().cloned());
             return all;
+        }
+        if self.session.participating_loaded {
+            // The server's participating set is the source of
+            // truth once fetched: a community the fetch did not
+            // report is not offered, however the roster tags
+            // read.
+            return community_query::participating_derived(self);
         }
         let mut names: Vec<&str> = Vec::new();
         for chat in &self.chatlist.chats {
@@ -981,9 +963,12 @@ impl App {
             .filter_map(|id| self.chatlist.chats.iter().find(|c| c.id == *id).cloned())
             .collect();
         let groups: Vec<&Chat> = groups_owned.iter().collect();
-        // Other groups: not joined yet, demo data only.
+        // Other groups: not joined yet. Live mode resolves
+        // them from the query side's subgroup reports (held
+        // outside the chat list until joined); demo mode from
+        // the demo data.
         let other_owned: Vec<Chat> = if self.session.live_mode {
-            Vec::new()
+            community_query::live_other_groups(self, &community)
         } else {
             let all = demo_community_other_groups(community.id);
             community
@@ -1004,19 +989,8 @@ impl App {
         // and the role exists only once a group's members were
         // fetched.
         let announcement_id = community.announcement_chat_id;
-        if self.session.live_mode
-            && !self.panels.groups.members_requested.contains(&announcement_id)
-        {
-            if let Some(jid) = self.live_jid(announcement_id) {
-                // The fetch-once mark stands only when the
-                // fetch actually left.
-                if self.send_backend_outcome(backend::BackendCommand::FetchGroupMembers {
-                    chat_jid: jid,
-                }) {
-                    self.panels.groups.members_requested.insert(announcement_id);
-                }
-            }
-        }
+        community_query::send_community_query_fetches(self, announcement_id);
+        community_query::send_parent_members_fetch(self, announcement_id);
         if self.session.live_mode && self.panels.community_link_picker_open {
             let unknown: Vec<u64> = self
                 .chatlist
@@ -1043,7 +1017,7 @@ impl App {
         }
         let ctx = root.ctx().clone();
         let members_owned: Vec<crate::state::MemberRow> = if self.session.live_mode {
-            self.panels.groups.live_members.get(&announcement_id).cloned().unwrap_or_default()
+            community_query::linked_members_or_fallback(self, announcement_id)
         } else {
             Vec::new()
         };
@@ -1157,11 +1131,15 @@ impl App {
                 if desc_expanded { None } else { Some(community.id) };
         }
         if let Some(id) = intents.join_group {
-            let joined_title = other_owned.iter().find(|c| c.id == id).map(|c| c.title.clone());
-            self.join_community_group(id);
-            if let Some(title) = joined_title {
-                self.shell.notice =
-                    Some(Notice::info(crate::i18n::tf("community.joined", "name", &title)));
+            if self.session.live_mode {
+                community_query::handle_live_join(self, announcement_id, id, &other_owned);
+            } else {
+                let joined_title = other_owned.iter().find(|c| c.id == id).map(|c| c.title.clone());
+                self.join_community_group(id);
+                if let Some(title) = joined_title {
+                    self.shell.notice =
+                        Some(Notice::info(crate::i18n::tf("community.joined", "name", &title)));
+                }
             }
         }
         if let Some(id) = intents.open_chat {
@@ -1232,9 +1210,8 @@ impl App {
         let t = self.tokens();
         // The demo photo is demo-only; live rows resolve each
         // community's own picture below.
-        if !self.session.live_mode && self.media.photo_texture.is_none() {
-            self.media.photo_texture = Some(crate::media::demo_photo(root.ctx()));
-        }
+        community_query::ensure_demo_cover(self, root.ctx());
+        community_query::refresh_participating_once(self);
         let communities = self.communities();
         let cover = if self.session.live_mode { None } else { self.media.photo_texture.clone() };
         // Live mode: each community's own picture through the
@@ -1841,7 +1818,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{collapsed_description, DESC_COLLAPSED_CHARS};
+    use super::{community_query::collapsed_description, DESC_COLLAPSED_CHARS};
 
     #[test]
     fn short_description_is_unchanged() {

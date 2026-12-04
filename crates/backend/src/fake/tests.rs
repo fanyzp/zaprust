@@ -2017,3 +2017,122 @@ fn passkey_commands_fail_honestly_without_an_armed_gate() {
     assert!(matches!(next(&ch), BackendEvent::PasskeyFailed { continuation: true, .. }));
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
+
+/// Community query side: the participating set names the
+/// scripted community with its metadata, the subgroup list
+/// carries the joined and not-joined subgroups with their
+/// counts, the linked participants answer with the member
+/// rows, a join lands the not-joined subgroup in the
+/// roster, and the approval subgroup answers with the
+/// approval-required event instead of a join.
+#[test]
+fn community_query_side_round_trip() {
+    let ch = start(FakeBackend::auto());
+    linked(&ch);
+    ch.commands.send(BackendCommand::FetchParticipatingCommunities).unwrap();
+    let events =
+        collect_until(&ch, &|e| matches!(e, BackendEvent::ParticipatingCommunities { .. }));
+    match &events[events.len() - 1] {
+        BackendEvent::ParticipatingCommunities { communities } => {
+            assert_eq!(communities.len(), 1);
+            assert_eq!(communities[0].jid, FAKE_COMMUNITY_JID);
+            assert_eq!(communities[0].name.as_deref(), Some("Weekend Community (live demo)"));
+            assert!(communities[0].description.is_some());
+            assert_eq!(communities[0].participant_count, Some(3));
+        }
+        other => panic!("expected the participating answer, got {other:?}"),
+    }
+    ch.commands
+        .send(BackendCommand::FetchCommunitySubgroups {
+            community_jid: FAKE_COMMUNITY_JID.to_owned(),
+        })
+        .unwrap();
+    let events = collect_until(&ch, &|e| matches!(e, BackendEvent::CommunitySubgroups { .. }));
+    match &events[events.len() - 1] {
+        BackendEvent::CommunitySubgroups { subgroups, .. } => {
+            assert_eq!(subgroups.len(), 3);
+            let joined = &subgroups[0];
+            assert_eq!(joined.jid, FAKE_GROUP_JID);
+            assert_eq!(joined.participant_count, Some(3));
+            assert!(joined.is_general_chat);
+            let other = &subgroups[1];
+            assert_eq!(other.jid, FAKE_COMMUNITY_OTHER_GROUP_JID);
+            assert_eq!(other.subject, FAKE_COMMUNITY_OTHER_GROUP_TITLE);
+            assert_eq!(other.participant_count, Some(12));
+        }
+        other => panic!("expected the subgroups answer, got {other:?}"),
+    }
+    ch.commands
+        .send(BackendCommand::FetchCommunityLinkedParticipants {
+            community_jid: FAKE_COMMUNITY_JID.to_owned(),
+        })
+        .unwrap();
+    let events =
+        collect_until(&ch, &|e| matches!(e, BackendEvent::CommunityLinkedParticipants { .. }));
+    match &events[events.len() - 1] {
+        BackendEvent::CommunityLinkedParticipants { members, .. } => {
+            assert_eq!(members.len(), 3);
+            assert!(members
+                .iter()
+                .any(|(j, _, admin, _)| { j == "10000000001@s.whatsapp.net" && *admin }));
+        }
+        other => panic!("expected the linked participants answer, got {other:?}"),
+    }
+}
+
+/// Community query side, the joins: the approval subgroup
+/// answers with the approval-required event instead of a
+/// join, a plain join lands the not-joined subgroup in
+/// the roster, and an unknown subgroup join fails.
+#[test]
+fn community_query_side_joins() {
+    let ch = start(FakeBackend::auto());
+    linked(&ch);
+    ch.commands
+        .send(BackendCommand::JoinCommunitySubgroup {
+            community_jid: FAKE_COMMUNITY_JID.to_owned(),
+            subgroup_jid: FAKE_COMMUNITY_APPROVAL_GROUP_JID.to_owned(),
+        })
+        .unwrap();
+    let events = collect_until(&ch, &|e| {
+        matches!(e, BackendEvent::CommunitySubgroupJoinApprovalRequired { .. })
+    });
+    assert!(
+        matches!(
+            &events[events.len() - 1],
+            BackendEvent::CommunitySubgroupJoinApprovalRequired { subgroup_jid, .. }
+                if subgroup_jid == FAKE_COMMUNITY_APPROVAL_GROUP_JID
+        ),
+        "the approval subgroup answers approval-required: {events:?}"
+    );
+    ch.commands
+        .send(BackendCommand::JoinCommunitySubgroup {
+            community_jid: FAKE_COMMUNITY_JID.to_owned(),
+            subgroup_jid: FAKE_COMMUNITY_OTHER_GROUP_JID.to_owned(),
+        })
+        .unwrap();
+    let events = collect_until(&ch, &|e| matches!(e, BackendEvent::CommunitySubgroupJoined { .. }));
+    match &events[events.len() - 1] {
+        BackendEvent::CommunitySubgroupJoined { group, .. } => {
+            assert_eq!(group.jid, FAKE_COMMUNITY_OTHER_GROUP_JID);
+            assert_eq!(group.title, FAKE_COMMUNITY_OTHER_GROUP_TITLE);
+            assert_eq!(group.parent_jid.as_deref(), Some(FAKE_COMMUNITY_JID));
+        }
+        other => panic!("expected the joined answer, got {other:?}"),
+    }
+    // After the join, the subgroup is a roster chat: the
+    // participating set still names the one community, and
+    // an unknown subgroup join fails as an Error.
+    ch.commands
+        .send(BackendCommand::JoinCommunitySubgroup {
+            community_jid: FAKE_COMMUNITY_JID.to_owned(),
+            subgroup_jid: "99999999999@g.us".to_owned(),
+        })
+        .unwrap();
+    let events = collect_until(&ch, &|e| matches!(e, BackendEvent::Error { .. }));
+    assert!(
+        matches!(&events[events.len() - 1], BackendEvent::Error { .. }),
+        "an unknown subgroup join fails: {events:?}"
+    );
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}

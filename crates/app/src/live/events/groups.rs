@@ -40,6 +40,36 @@ pub(super) fn try_apply(
             // The roster entry carries its community parent,
             // so the plain upsert path files it under the community like any healed subgroup.
             app.apply_chat_upsert(&group);
+            // The cached subgroup list predates the creation and would hide the new group from the home (the
+            // derived view takes membership from the cache alone once it exists): file the created group
+            // into the parent's cached list, so it renders alongside the subgroups already reported,
+            // joined and unjoined alike.
+            if let Some(parent) = &group.parent_jid {
+                if let Some(subgroups) = app.session.community_subgroups.get_mut(&jid_id(parent)) {
+                    if !subgroups.iter().any(|sg| sg.jid == group.jid) {
+                        subgroups.push(backend::CommunitySubgroupInfo {
+                            jid: group.jid.clone(),
+                            subject: group.title.clone(),
+                            participant_count: None,
+                            is_default_sub_group: false,
+                            is_general_chat: false,
+                            is_hidden_group: false,
+                        });
+                    }
+                }
+            }
+        }
+        BackendEvent::CommunityQueryFailed { community_jid, message } => {
+            // A failed query releases its own latch, so reopening the surface asks again instead of
+            // waiting out the session; the failure itself surfaces like a backend error.
+            match &community_jid {
+                None => app.session.participating_requested = false,
+                Some(jid) => {
+                    app.session.community_query_requested.remove(&jid_id(jid));
+                }
+            }
+            let message = core::crash::scrub_for_display(&message);
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::CommunityParticipantsRemoved { .. } => {
             // The parent group's refreshed member list follows as a GroupMembers event and does the
@@ -47,6 +77,21 @@ pub(super) fn try_apply(
         }
         BackendEvent::CommunityDeactivated { community_jid } => {
             app.apply_community_deactivated(&community_jid);
+        }
+        BackendEvent::ParticipatingCommunities { communities } => {
+            apply_participating_communities(app, communities);
+        }
+        BackendEvent::CommunitySubgroups { community_jid, subgroups } => {
+            apply_community_subgroups(app, &community_jid, subgroups);
+        }
+        BackendEvent::CommunitySubgroupJoined { group, .. } => {
+            apply_community_subgroup_joined(app, &group);
+        }
+        BackendEvent::CommunitySubgroupJoinApprovalRequired { subgroup_jid, .. } => {
+            apply_subgroup_join_approval_required(app, &subgroup_jid);
+        }
+        BackendEvent::CommunityLinkedParticipants { community_jid, members } => {
+            apply_community_linked_participants(app, &community_jid, members);
         }
         BackendEvent::ChannelsListed { channels } => {
             if let Some(session) = &mut app.session.live {
@@ -497,52 +542,7 @@ pub(super) fn try_apply(
             app.panels.groups.join_link_error = Some(message);
         }
         BackendEvent::GroupHistoryReported { chat_jid, added, refused, report } => {
-            let chat_id = jid_id(&chat_jid);
-            // The outcome speaks in parts, each one only what the backend actually reported:
-            // who was added, who was refused and why, and what became of the history share itself.
-            let mut parts: Vec<String> = Vec::new();
-            if !added.is_empty() {
-                parts.push(crate::i18n::tf(
-                    "group.history_added",
-                    "count",
-                    &added.len().to_string(),
-                ));
-            }
-            for (address, reason) in &refused {
-                parts.push(
-                    crate::i18n::tf("group.history_refused", "address", address)
-                        .replace("{reason}", reason),
-                );
-            }
-            let mut failed = false;
-            match &report {
-                backend::HistoryShareReport::Shared { messages } => {
-                    parts.push(crate::i18n::tf(
-                        "group.history_shared",
-                        "count",
-                        &messages.to_string(),
-                    ));
-                    if app.panels.groups.history_retry_chat == Some(chat_id) {
-                        app.panels.groups.history_retry_chat = None;
-                    }
-                }
-                backend::HistoryShareReport::NotRequested => {}
-                backend::HistoryShareReport::Skipped { reason } => {
-                    parts.push(crate::i18n::tf("group.history_skipped", "reason", reason));
-                }
-                backend::HistoryShareReport::Failed { error, retryable } => {
-                    failed = true;
-                    parts.push(error.clone());
-                    if *retryable {
-                        app.panels.groups.history_retry_chat = Some(chat_id);
-                    }
-                }
-            }
-            if !parts.is_empty() {
-                let text = parts.join(" ");
-                app.shell.notice =
-                    Some(if failed { Notice::error(text) } else { Notice::info(text) });
-            }
+            apply_group_history_reported(app, &chat_jid, &added, &refused, &report);
         }
         BackendEvent::ParticipantsRefused { op, refused, .. } => {
             // A participant change the server answered per
@@ -721,4 +721,218 @@ pub(super) fn try_apply(
         event => return Some(event),
     }
     None
+}
+
+/// The group-history share outcome, spoken in parts: who was
+/// added, who was refused and why, and what became of the
+/// history share itself. Extracted from `try_apply` unchanged.
+fn apply_group_history_reported(
+    app: &mut App,
+    chat_jid: &str,
+    added: &[String],
+    refused: &[(String, String)],
+    report: &backend::HistoryShareReport,
+) {
+    let chat_id = jid_id(chat_jid);
+    // The outcome speaks in parts, each one only
+    // what the backend actually reported:
+    // who was added, who was refused and why, and
+    // what became of the history share itself.
+    let mut parts: Vec<String> = Vec::new();
+    if !added.is_empty() {
+        parts.push(crate::i18n::tf("group.history_added", "count", &added.len().to_string()));
+    }
+    for (address, reason) in refused {
+        parts.push(
+            crate::i18n::tf("group.history_refused", "address", address)
+                .replace("{reason}", reason),
+        );
+    }
+    let mut failed = false;
+    match report {
+        backend::HistoryShareReport::Shared { messages } => {
+            parts.push(crate::i18n::tf("group.history_shared", "count", &messages.to_string()));
+            if app.panels.groups.history_retry_chat == Some(chat_id) {
+                app.panels.groups.history_retry_chat = None;
+            }
+        }
+        backend::HistoryShareReport::NotRequested => {}
+        backend::HistoryShareReport::Skipped { reason } => {
+            parts.push(crate::i18n::tf("group.history_skipped", "reason", reason));
+        }
+        backend::HistoryShareReport::Failed { error, retryable } => {
+            failed = true;
+            parts.push(error.clone());
+            if *retryable {
+                app.panels.groups.history_retry_chat = Some(chat_id);
+            }
+        }
+    }
+    if !parts.is_empty() {
+        let text = parts.join(" ");
+        app.shell.notice = Some(if failed { Notice::error(text) } else { Notice::info(text) });
+    }
+}
+
+/// The reported participating set replaces the local one
+/// wholesale: it is the server's answer to who this account
+/// participates in, so a community missing from it stops being
+/// offered even if roster tags still mention it.
+fn apply_participating_communities(app: &mut App, communities: Vec<backend::CommunityOverview>) {
+    for overview in &communities {
+        let chat_id = jid_id(&overview.jid);
+        if let Some(session) = &mut app.session.live {
+            session.jids.insert(chat_id, overview.jid.clone());
+        }
+        app.session.chat_parents.insert(chat_id, chat_id);
+        // The announcement chat must resolve for the home even
+        // when the parent group never joined the roster: park
+        // it in the session announcement slot, outside the chat
+        // list, like a created community's announcement.
+        let known = app.chatlist.chats.iter().any(|c| c.id == chat_id)
+            || app.session.session_announcements.iter().any(|c| c.id == chat_id);
+        if !known {
+            if let Some(name) = overview.name.clone().filter(|n| !n.trim().is_empty()) {
+                let avatar_seed = name.bytes().fold(0u8, u8::wrapping_add);
+                app.session.session_announcements.push(core::model::Chat {
+                    id: chat_id,
+                    kind: core::model::ChatKind::Group,
+                    title: crate::i18n::t("community.announcements"),
+                    subtitle: "Community announcements".to_owned(),
+                    preview: String::new(),
+                    preview_sender: None,
+                    preview_mine: false,
+                    preview_delivery: None,
+                    preview_media: None,
+                    time: String::new(),
+                    unread: 0,
+                    mentions: 0,
+                    pinned: false,
+                    muted: false,
+                    mute_until: 0,
+                    favorite: false,
+                    avatar_seed,
+                    verified: false,
+                    meta_ai: false,
+                    community: Some(name),
+                    archived: false,
+                    locked: false,
+                    ephemeral_secs: 0,
+                    messages: Vec::new(),
+                });
+            }
+        }
+    }
+    app.session.participating_communities = communities;
+    app.session.participating_loaded = true;
+}
+
+/// One community's subgroup answer: subgroups the account has
+/// not joined are held outside the chat list, with the
+/// server-reported subject and count, until a join lands them
+/// in the roster.
+fn apply_community_subgroups(
+    app: &mut App,
+    community_jid: &str,
+    subgroups: Vec<backend::CommunitySubgroupInfo>,
+) {
+    let parent_id = jid_id(community_jid);
+    let parent_name = app
+        .session
+        .participating_communities
+        .iter()
+        .find(|o| o.jid == community_jid)
+        .and_then(|o| o.name.clone())
+        .or_else(|| app.chatlist.chats.iter().find(|c| c.id == parent_id).map(|c| c.title.clone()));
+    for info in &subgroups {
+        let sg_id = jid_id(&info.jid);
+        if let Some(session) = &mut app.session.live {
+            session.jids.insert(sg_id, info.jid.clone());
+        }
+        if !app.chatlist.chats.iter().any(|c| c.id == sg_id) && sg_id != parent_id {
+            let chat = core::model::Chat {
+                id: sg_id,
+                kind: core::model::ChatKind::Group,
+                title: info.subject.clone(),
+                subtitle: String::new(),
+                preview: match info.participant_count {
+                    Some(count) => {
+                        crate::i18n::tf("community.members_count", "count", &count.to_string())
+                    }
+                    None => String::new(),
+                },
+                preview_sender: None,
+                preview_mine: false,
+                preview_delivery: None,
+                preview_media: None,
+                time: String::new(),
+                unread: 0,
+                mentions: 0,
+                pinned: false,
+                muted: false,
+                mute_until: 0,
+                favorite: false,
+                avatar_seed: info.jid.bytes().fold(0u8, u8::wrapping_add),
+                verified: false,
+                meta_ai: false,
+                community: parent_name.clone(),
+                archived: false,
+                locked: false,
+                ephemeral_secs: 0,
+                messages: Vec::new(),
+            };
+            match app.session.community_other_chats.iter_mut().find(|c| c.id == sg_id) {
+                Some(existing) => *existing = chat,
+                None => app.session.community_other_chats.push(chat),
+            }
+        }
+    }
+    app.session.community_subgroups.insert(parent_id, subgroups);
+}
+
+/// A subgroup join landed: the roster entry carries its
+/// community parent, so the plain upsert path files it under
+/// the community; the not-joined holding entry goes.
+fn apply_community_subgroup_joined(app: &mut App, group: &backend::LiveChat) {
+    let chat_id = jid_id(&group.jid);
+    app.session.community_other_chats.retain(|c| c.id != chat_id);
+    app.panels.joined_community_groups.insert(chat_id);
+    let title = group.title.clone();
+    app.apply_chat_upsert(group);
+    app.shell.notice = Some(Notice::info(crate::i18n::tf("community.joined", "name", &title)));
+}
+
+/// A subgroup join that first needs membership approval: the
+/// account is not in the group, and the notice says the
+/// request is pending instead of claiming a join.
+fn apply_subgroup_join_approval_required(app: &mut App, subgroup_jid: &str) {
+    let chat_id = jid_id(subgroup_jid);
+    let title = app
+        .session
+        .community_other_chats
+        .iter()
+        .find(|c| c.id == chat_id)
+        .map(|c| c.title.clone())
+        .unwrap_or_default();
+    app.shell.notice =
+        Some(Notice::info(crate::i18n::tf("community.join_approval", "name", &title)));
+}
+
+/// The participants across a community's linked groups land
+/// as the community's member rows, with display names learned
+/// into the session name cache on the way.
+fn apply_community_linked_participants(
+    app: &mut App,
+    community_jid: &str,
+    members: Vec<backend::GroupMemberRow>,
+) {
+    if let Some(session) = &mut app.session.live {
+        for (jid, name, _admin, _label) in &members {
+            if !name.is_empty() && !is_unresolved_identifier(name) {
+                session.names.insert(jid.clone(), name.clone());
+            }
+        }
+    }
+    let rows = app.resolve_member_rows(members);
+    app.session.community_linked_members.insert(jid_id(community_jid), rows);
 }

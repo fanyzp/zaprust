@@ -118,8 +118,7 @@ pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
         // Quiescent means the queue is empty AND no budgeted
         // flush is still pending: a flush that deferred on
         // its frame budget holds unapplied work (including
-        // the deferred conversation rebuild) even when every
-        // event has left the queue.
+        // the deferred conversation rebuild) even when every event has left the queue.
         if app.session.event_queue.is_empty() && !app.session.event_batch.flush_pending {
             return;
         }
@@ -154,10 +153,8 @@ pub(super) fn viewed_status(id: &str, author_jid: &str) -> backend::LiveStatus {
     }
 }
 
-/// With read receipts off, viewing
-/// a status must not tell the author. The local viewed
-/// mark still lands, so the UI shows the status as seen,
-/// but no MarkAsRead command leaves the app.
+/// With read receipts off, viewing a status must not tell the author. The local viewed
+/// mark still lands, so the UI shows the status as seen, but no MarkAsRead command leaves the app.
 #[test]
 fn status_view_sends_no_receipt_when_read_receipts_are_off() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
@@ -7773,3 +7770,6 @@ pub(super) fn server_masked_phone_is_an_unresolved_placeholder() {
     assert!(!is_server_masked_phone("+6284444444444"), "a full number is not a mask");
     assert!(!is_unresolved_identifier("Deja Astana T_11261069"));
 }
+
+#[path = "community_query_tests.rs"]
+mod community_query_tests;

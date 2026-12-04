@@ -407,6 +407,10 @@ statefield SessionState archive_load_gen
 statefield SessionState archive_reopen
 statefield SessionState blocked_chats
 statefield SessionState chat_parents
+statefield SessionState community_linked_members
+statefield SessionState community_other_chats
+statefield SessionState community_query_requested
+statefield SessionState community_subgroups
 statefield SessionState code_entry
 statefield SessionState code_entry_repeat
 statefield SessionState code_error
@@ -436,6 +440,9 @@ statefield SessionState pair_code_shown
 statefield SessionState pair_country_iso
 statefield SessionState pair_mode
 statefield SessionState pair_national
+statefield SessionState participating_communities
+statefield SessionState participating_loaded
+statefield SessionState participating_requested
 statefield SessionState pair_phone
 statefield SessionState pending_notifications
 statefield SessionState presence_watch

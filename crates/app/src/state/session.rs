@@ -241,6 +241,35 @@ pub(crate) struct SessionState {
     /// event lands. They merge into the overview list and their
     /// homes resolve like any other community's.
     pub(crate) session_communities: Vec<core::model::Community>,
+    /// The participating communities the backend last reported
+    /// (BackendEvent::ParticipatingCommunities): the server's
+    /// set, which replaces the tag-derived set once loaded.
+    pub(crate) participating_communities: Vec<backend::CommunityOverview>,
+    /// Whether a participating-communities answer has landed
+    /// this session: before it does, the overview falls back to
+    /// the tag-derived set; after it, the reported set is the
+    /// whole truth and unreported communities drop out.
+    pub(crate) participating_loaded: bool,
+    /// Whether the participating-communities fetch has been
+    /// sent this session (the overview panel sends it once).
+    pub(crate) participating_requested: bool,
+    /// Subgroups per community chat id, as the backend last
+    /// reported them (BackendEvent::CommunitySubgroups).
+    pub(crate) community_subgroups:
+        std::collections::HashMap<u64, Vec<backend::CommunitySubgroupInfo>>,
+    /// Communities whose subgroup and linked-participant
+    /// fetches have been sent (the home sends them once per
+    /// community per session).
+    pub(crate) community_query_requested: std::collections::HashSet<u64>,
+    /// Not-yet-joined subgroup chats reported by the query
+    /// side, held outside the chat list like the demo other
+    /// groups: a subgroup joins the list only when joined.
+    pub(crate) community_other_chats: Vec<core::model::Chat>,
+    /// Participants across a community's linked groups, per
+    /// community chat id (BackendEvent::
+    /// CommunityLinkedParticipants): the home's member list
+    /// prefers these rows over the parent group's alone.
+    pub(crate) community_linked_members: std::collections::HashMap<u64, Vec<super::MemberRow>>,
     /// Live community structure by chat id: a subgroup maps to
     /// its parent community's chat id, a parent maps to itself.
     /// Learned from group metadata (BackendEvent::ChatCommunity

@@ -144,6 +144,14 @@ pub(crate) struct ConversationState {
     /// matches the intended state drops the entry and speaks
     /// the success notice; a BlockFailed restores the state.
     pub(crate) pending_blocks: std::collections::HashMap<u64, bool>,
+    /// The contact removal in flight, if any: the chat id,
+    /// the number as sent, and the removal counter the
+    /// outcome must echo for it to count (a late answer to
+    /// an abandoned removal is ignored, like a stale save).
+    pub(crate) pending_contact_remove: Option<(u64, String, u64)>,
+    /// Per-session counter for contact removals, handed to
+    /// each RemoveContact dispatch as its request id.
+    pub(crate) contact_remove_seq: u64,
     /// Live mode: a group's title before a group-info save,
     /// with the subjects of every save still unsettled for
     /// the chat, oldest first. A GroupInfoSaved applies the

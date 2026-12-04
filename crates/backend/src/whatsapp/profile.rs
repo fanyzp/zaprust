@@ -636,6 +636,28 @@ pub(super) async fn save_contact(
         .map_err(|e| format!("The contact could not be saved: {}", super::util::error_words(&e)))
 }
 
+/// Removes one saved contact (digits only, international
+/// form; the caller normalized it) through the chat-actions
+/// facade: the contact app-state REMOVE mutation the
+/// official clients write, syncing the removal to the
+/// user's other linked devices, whose receiving side drops
+/// the contact from the address book it syncs. The chat and
+/// its messages are untouched. The outcome is the removal's
+/// own: success, or the failure in user words.
+pub(super) async fn remove_contact(client: &Client, digits: &str) -> Result<(), String> {
+    let Ok(jid) = format!("{digits}@s.whatsapp.net").parse::<Jid>() else {
+        return Err(
+            "That does not look like a phone number: use the full international format, digits only."
+                .to_owned(),
+        );
+    };
+    client
+        .chat_actions()
+        .remove_contact(&jid)
+        .await
+        .map_err(|e| format!("The contact could not be removed: {}", super::util::error_words(&e)))
+}
+
 #[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_profile(
     ctx: &mut super::session::SessionCtx<'_>,
@@ -693,12 +715,20 @@ pub(super) async fn try_handle_profile(
             save_on_primary,
             request_id,
         } => {
-            // Contact save (see the command's docs): the
-            // command joins the ordered save queue (see
-            // its setup above), whose single drain task
-            // runs the app-state round trip and emits
-            // the outcome.
-            let _ = ctx.save_tx.send((phone, full_name, first_name, save_on_primary, request_id));
+            // Contact save (see the command's docs): the command joins the ordered
+            // contact queue, whose drain task runs the round trip and emits the outcome.
+            let _ = ctx.save_tx.send(super::contact_ops::ContactOp::Save(
+                phone,
+                full_name,
+                first_name,
+                save_on_primary,
+                request_id,
+            ));
+        }
+        BackendCommand::RemoveContact { phone, request_id } => {
+            // Contact removal (see the command's docs): it joins the same ordered
+            // contact queue as saves, whose drain task runs the round trip and emits the outcome.
+            let _ = ctx.save_tx.send(super::contact_ops::ContactOp::Remove(phone, request_id));
         }
         BackendCommand::FetchOwnProfile => {
             // Answered by a fresh read-back on the profile

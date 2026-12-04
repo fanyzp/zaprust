@@ -909,6 +909,7 @@ pub(crate) fn profile_user_body(
     counts: (usize, usize, usize),
     favorite: bool,
     locked: bool,
+    saved: bool,
     ephemeral_secs: u32,
     muted: bool,
     business: bool,
@@ -960,6 +961,7 @@ pub(crate) fn profile_user_body(
     dock_separator(ui, t);
     super::contact::common_groups_section(ui, t, common_groups, intents);
     info_bottom_rows(ui, t, favorite, InfoDanger::DeleteChat, Some(contact), intents);
+    super::remove_contact::remove_contact_row(ui, t, saved, intents);
 }
 
 /// The AI profile body, in the style of Meta AI's profile: a short

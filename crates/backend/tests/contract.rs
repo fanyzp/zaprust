@@ -167,8 +167,7 @@ fn invite_link_approval_and_join_requests_flow_through_the_fake() {
         })
         .expect("the reset link is reported");
     assert_ne!(link1, link2, "a reset must mint a fresh link");
-    // The scripted group starts with approval on; the member
-    // fetch reports it, and the toggle flips it.
+    // The scripted group starts with approval on; the member fetch reports it, and the toggle flips it.
     ch.commands.send(BackendCommand::FetchGroupMembers { chat_jid: group.to_owned() }).unwrap();
     let events =
         collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::GroupApprovalState { .. }));
@@ -186,8 +185,7 @@ fn invite_link_approval_and_join_requests_flow_through_the_fake() {
         events.iter().any(|e| matches!(e, BackendEvent::GroupApprovalState { enabled: false, .. })),
         "the new state is echoed: {events:?}"
     );
-    // Two scripted requests wait; approving one shrinks the list
-    // and lands the requester in the member list.
+    // Two scripted requests wait; approving one shrinks the list and lands the requester in the member list.
     ch.commands.send(BackendCommand::FetchJoinRequests { chat_jid: group.to_owned() }).unwrap();
     let events = collect_until(
         &ch.events,
@@ -338,8 +336,7 @@ fn auto_backend_connects_and_scripts_chats_and_rich_messages() {
 
 #[test]
 fn e2e_fake_backend_events_persist_in_the_archive_and_reload() {
-    // The app-level flow without a window: connect → linked →
-    // receive → write-through to the archive → restart → the
+    // The app-level flow without a window: connect → linked → receive → write-through to the archive → restart → the
     // archive still holds chats and messages.
     let dir = std::env::temp_dir().join(format!("whatsheaven-e2e-{}", std::process::id()));
     let db = dir.join("archive.db");
@@ -368,10 +365,8 @@ fn e2e_fake_backend_events_persist_in_the_archive_and_reload() {
     let store = store::Store::open(&db, &[5u8; 32]).unwrap();
     let chats = store.chats().unwrap();
     assert!(!chats.is_empty());
-    // The store orders chats by recency, and the roster's
-    // newest chat is not necessarily one whose messages were
-    // in the collected window: the survival claim is over the
-    // archive as a whole.
+    // The store orders chats by recency, and the roster's newest chat is not necessarily one whose messages were
+    // in the collected window: the survival claim is over the archive as a whole.
     let mut total_msgs = 0;
     for chat in &chats {
         total_msgs += store.messages(&chat.jid).unwrap().len();
@@ -456,8 +451,7 @@ fn presence_subscription_is_answered_with_the_contacts_presence() {
 #[test]
 fn fake_privacy_state_round_trips_through_set_privacy() {
     let (ch, _log) = linked_backend();
-    // The linked script reports the baseline privacy state, as
-    // the real backend reports its connect-time fetch.
+    // The linked script reports the baseline privacy state, as the real backend reports its connect-time fetch.
     let events = collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::PrivacyState(_)));
     let baseline = events.iter().find_map(|e| match e {
         BackendEvent::PrivacyState(map) => Some(map),
@@ -467,10 +461,8 @@ fn fake_privacy_state_round_trips_through_set_privacy() {
     assert_eq!(baseline.get("readreceipts").map(String::as_str), Some("all"));
     assert_eq!(baseline.get("last").map(String::as_str), Some("contacts"));
 
-    // A change is adopted by the fake account and the full
-    // updated state is re-emitted, mirroring the real backend's
-    // refetch after a successful SetPrivacy: the category the
-    // command did not touch is still reported.
+    // A change is adopted by the fake account and the full updated state is re-emitted, mirroring the real backend's
+    // refetch after a successful SetPrivacy: the category the command did not touch is still reported.
     ch.commands
         .send(BackendCommand::SetPrivacy {
             category: "readreceipts".to_owned(),
@@ -495,8 +487,7 @@ fn fake_privacy_state_round_trips_through_set_privacy() {
 #[test]
 fn fake_linked_script_reports_the_baseline_own_profile() {
     let (ch, _log) = linked_backend();
-    // The linked script reports the account's own profile, as
-    // the real backend reports its connect-time read-back.
+    // The linked script reports the account's own profile, as the real backend reports its connect-time read-back.
     let events = collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::OwnProfile(_)));
     let profile = events.iter().find_map(|e| match e {
         BackendEvent::OwnProfile(p) => Some(p),
@@ -523,8 +514,7 @@ fn own_profile_update_round_trips_through_the_fake() {
 
     // One save carrying a new name and a new picture: both are
     // adopted, the field the command did not carry (the About)
-    // is untouched, and the full updated profile is re-emitted,
-    // mirroring the real backend's re-read after a change.
+    // is untouched, and the full updated profile is re-emitted, mirroring the real backend's re-read after a change.
     ch.commands
         .send(BackendCommand::UpdateOwnProfile {
             name: Some("New Name".to_owned()),
@@ -542,8 +532,7 @@ fn own_profile_update_round_trips_through_the_fake() {
     assert_eq!(updated.about, "Available (test account)", "uncarried fields stay");
     assert_eq!(updated.photo.as_deref(), Some([1, 2, 3].as_slice()));
 
-    // A second save changing only the About (to empty: a clear)
-    // and removing the picture leaves the name alone.
+    // A second save changing only the About (to empty: a clear) and removing the picture leaves the name alone.
     ch.commands
         .send(BackendCommand::UpdateOwnProfile {
             name: None,
@@ -619,8 +608,7 @@ fn fake_baseline_includes_online_and_round_trips_it() {
     let baseline = baseline.expect("the linked script reports a privacy state");
     assert_eq!(baseline.get("online").map(String::as_str), Some("match_last_seen"));
 
-    // Setting Online re-emits the full map with the new value,
-    // like the real backend's refetch after a change.
+    // Setting Online re-emits the full map with the new value, like the real backend's refetch after a change.
     ch.commands
         .send(BackendCommand::SetPrivacy { category: "online".to_owned(), value: "all".to_owned() })
         .unwrap();
@@ -642,10 +630,8 @@ fn fake_baseline_includes_online_and_round_trips_it() {
 #[test]
 fn fake_baseline_carries_the_rowless_categories() {
     let (ch, _log) = linked_backend();
-    // The categories the Privacy page has no row for are part
-    // of the account state the real backend reports (audit
-    // finding D6), so the fake's baseline carries them too,
-    // with values their categories accept.
+    // The categories the Privacy page has no row for are part of the account state the real backend reports (audit
+    // finding D6), so the fake's baseline carries them too, with values their categories accept.
     let events = collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::PrivacyState(_)));
     let baseline = events.iter().find_map(|e| match e {
         BackendEvent::PrivacyState(map) => Some(map),
@@ -810,8 +796,7 @@ fn vote_poll_with_an_empty_set_retracts_my_vote() {
     // Contract: VotePoll replaces my previous vote set, so sending
     // an empty set after voting answers with a PollVote whose
     // selection is empty: the retraction. (The old fake applied
-    // the payload as toggle clicks, so an empty payload changed
-    // nothing and retraction was impossible.)
+    // the payload as toggle clicks, so an empty payload changed nothing and retraction was impossible.)
     let (ch, _log) = linked_backend();
     let poll_id = create_poll(&ch, "Retract poll?", false);
     vote(&ch, &poll_id, vec![0]);
@@ -839,8 +824,7 @@ fn vote_poll_multi_select_change_keeps_the_votes_it_replaces() {
 fn register_poll_secret_reaches_the_backend() {
     // Contract: a creation secret the app archived in an earlier
     // session is handed back with RegisterPollSecret, silently
-    // (no event answers it); the fake records it in the command
-    // log like every other command.
+    // (no event answers it); the fake records it in the command log like every other command.
     let (ch, log) = linked_backend();
     ch.commands
         .send(BackendCommand::RegisterPollSecret {
@@ -1288,8 +1272,7 @@ fn mute_and_unpin_chat_actions_round_trip() {
         |e| matches!(e, BackendEvent::MessageUpsert(m) if m.id == "fake-3"),
     );
     // Mute rides the chat row like archive and pin (and is also
-    // in the command log): the pin upsert below must report the
-    // chat as muted.
+    // in the command log): the pin upsert below must report the chat as muted.
     ch.commands
         .send(BackendCommand::ChatAction {
             chat_jid: "10000000001@s.whatsapp.net".to_owned(),
@@ -1510,8 +1493,7 @@ fn scripted_incoming_call_can_be_accepted_and_ended() {
 fn outgoing_call_rings_connects_and_ends_with_a_log_entry() {
     use backend::CallPhase;
     let (ch, log) = linked_backend();
-    // The scripted incoming call occupies the line; decline it so
-    // the outgoing call can start.
+    // The scripted incoming call occupies the line; decline it so the outgoing call can start.
     let _ = collect_until(&ch.events, 40, |e| matches!(e, BackendEvent::IncomingCall { .. }));
     ch.commands.send(BackendCommand::RejectCall).unwrap();
     let _ = collect_until(&ch.events, 10, |e| {
@@ -1633,8 +1615,7 @@ fn block_contact_is_logged_by_the_fake() {
 #[test]
 fn blocklist_is_emitted_at_connect_and_after_block_toggles() {
     let (ch, _log) = linked_backend();
-    // The connect script reports the baseline list (empty),
-    // like the real backend's connect-time fetch.
+    // The connect script reports the baseline list (empty), like the real backend's connect-time fetch.
     let events = collect_until(&ch.events, 10, |e| matches!(e, BackendEvent::Blocklist(_)));
     assert!(
         events.iter().any(|e| matches!(e, BackendEvent::Blocklist(jids) if jids.is_empty())),
@@ -1728,8 +1709,7 @@ fn clear_and_delete_chat_commands_apply_and_log() {
         3,
         |e| matches!(e, BackendEvent::MessageUpsert(m) if m.id == "fake-3"),
     );
-    // Star one message first: a clear that keeps starred
-    // messages must leave it in place.
+    // Star one message first: a clear that keeps starred messages must leave it in place.
     ch.commands
         .send(BackendCommand::StarMessage {
             chat_jid: "10000000001@s.whatsapp.net".to_owned(),
@@ -1758,8 +1738,7 @@ fn clear_and_delete_chat_commands_apply_and_log() {
         )),
         "the clear reports that starred messages were kept"
     );
-    // The starred message survived: keeping it (a command that
-    // requires the message to exist) still answers.
+    // The starred message survived: keeping it (a command that requires the message to exist) still answers.
     ch.commands
         .send(BackendCommand::KeepMessage {
             chat_jid: "10000000001@s.whatsapp.net".to_owned(),
@@ -2004,8 +1983,7 @@ fn favorite_actions_echo_the_complete_favorites_list() {
             None => panic!("expected FavoritesSync"),
         }
     };
-    // Each toggle echoes the whole list: favoriting a second
-    // chat keeps the first, unfavoriting removes only its
+    // Each toggle echoes the whole list: favoriting a second chat keeps the first, unfavoriting removes only its
     // target.
     assert_eq!(
         favorite(backend::FAKE_DM_JID, backend::ChatAction::Favorite),
@@ -2033,8 +2011,7 @@ fn group_permissions_start_off_and_first_setters_flip_alone_through_the_fake() {
         |e| matches!(e, BackendEvent::MessageUpsert(m) if m.id == "fake-3"),
     );
     let group = "10000000002@g.us";
-    // Permissions: all five start off, and each setter echoes
-    // the full set with only its own field flipped.
+    // Permissions: all five start off, and each setter echoes the full set with only its own field flipped.
     ch.commands.send(BackendCommand::FetchGroupMembers { chat_jid: group.to_owned() }).unwrap();
     let events =
         collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::GroupPermissionsState { .. }));
@@ -2216,8 +2193,7 @@ fn group_invite_preview_names_the_group_through_the_fake() {
             _ => None,
         })
         .expect("an invite link is reported");
-    // The invite preview names the group the link points at
-    // without joining it.
+    // The invite preview names the group the link points at without joining it.
     ch.commands.send(BackendCommand::FetchGroupInviteInfo { link: link1.clone() }).unwrap();
     let events =
         collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::GroupInviteInfo { .. }));
@@ -2272,13 +2248,11 @@ fn unrestricted_fake_reports_no_restriction() {
 #[test]
 fn contact_info_and_username_lookups_resolve_the_fixtures() {
     let (ch, _log) = linked_backend();
-    // Drain the linked script until it is quiet, like the
-    // fake suite's own linked helper: the script's last
+    // Drain the linked script until it is quiet, like the fake suite's own linked helper: the script's last
     // word is the scripted incoming call.
     let _ = collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::IncomingCall { .. }));
     while ch.events.recv_timeout(Duration::from_millis(300)).is_ok() {}
-    // A roster contact's public identity: username and
-    // About ride the one answer.
+    // A roster contact's public identity: username and About ride the one answer.
     ch.commands
         .send(BackendCommand::FetchContactInfo { chat_jid: FAKE_DEXTER_JID.to_owned() })
         .unwrap();
@@ -2291,8 +2265,7 @@ fn contact_info_and_username_lookups_resolve_the_fixtures() {
         }
         other => panic!("expected contact info, got {other:?}"),
     }
-    // An address the fake does not know: no entry, an
-    // answer rather than a failure.
+    // An address the fake does not know: no entry, an answer rather than a failure.
     ch.commands
         .send(BackendCommand::FetchContactInfo {
             chat_jid: "99999999999@s.whatsapp.net".to_owned(),
@@ -2302,8 +2275,7 @@ fn contact_info_and_username_lookups_resolve_the_fixtures() {
         matches!(next(&ch, "no-entry contact info"), BackendEvent::ContactInfo { info: None, .. }),
         "an unknown contact answers with no info"
     );
-    // A username with the display `@` resolves to the
-    // person, roster chat or not.
+    // A username with the display `@` resolves to the person, roster chat or not.
     ch.commands
         .send(BackendCommand::LookupUsername {
             username: "@emma.wilson".to_owned(),
@@ -2335,8 +2307,7 @@ fn contact_info_and_username_lookups_resolve_the_fixtures() {
 #[test]
 fn username_lookup_failures_and_key_gate_stay_distinct() {
     let (ch, _log) = linked_backend();
-    // Drain the linked script until it is quiet, like the
-    // fake suite's own linked helper: the script's last
+    // Drain the linked script until it is quiet, like the fake suite's own linked helper: the script's last
     // word is the scripted incoming call.
     let _ = collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::IncomingCall { .. }));
     while ch.events.recv_timeout(Duration::from_millis(300)).is_ok() {}
@@ -2351,8 +2322,7 @@ fn username_lookup_failures_and_key_gate_stay_distinct() {
         matches!(next(&ch, "unowned handle"), BackendEvent::UsernameNotFound { .. }),
         "an unowned handle is a plain not-found"
     );
-    // A handle that cannot be one: a failed lookup,
-    // never a not-found.
+    // A handle that cannot be one: a failed lookup, never a not-found.
     ch.commands
         .send(BackendCommand::LookupUsername { username: "@ab".to_owned(), username_key: None })
         .unwrap();
@@ -2360,8 +2330,7 @@ fn username_lookup_failures_and_key_gate_stay_distinct() {
         matches!(next(&ch, "malformed handle"), BackendEvent::UsernameLookupFailed { .. }),
         "a malformed handle fails the lookup"
     );
-    // The key-protected handle withholds its identity
-    // without the key and with a wrong key, and resolves
+    // The key-protected handle withholds its identity without the key and with a wrong key, and resolves
     // with the right one.
     ch.commands
         .send(BackendCommand::LookupUsername {

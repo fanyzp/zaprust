@@ -1375,7 +1375,7 @@ mod channel_tests {
     use crate::state::{App, Args};
 
     const CHANNEL_JID: &str = "10000000003@newsletter";
-    const OWN_JID: &str = "10000000008@newsletter";
+    pub(super) const OWN_JID: &str = "10000000008@newsletter";
 
     /// An app in live mode on a hand-fed backend channel, the
     /// same harness shape as the other live test modules.
@@ -1532,6 +1532,7 @@ mod channel_tests {
             verified: true,
             role,
             muted: false,
+            follower_muted: false,
             invite_code: Some("CityNewsDemo".to_owned()),
             created_at: 1_680_000_000,
         }
@@ -1800,27 +1801,6 @@ mod channel_tests {
         assert!(!app.conversation.my_reactions.contains_key(&mid), "my reaction is rolled back");
         let msg = mirror_message(&app, chat_id, mid);
         assert_eq!(msg.reactions, vec![("👍".to_owned(), 14)], "the counts are restored");
-    }
-
-    /// A created channel opens: the create form closes and
-    /// the new channel's chat becomes the selection.
-    #[test]
-    pub(super) fn channel_created_opens_the_new_channel() {
-        let (mut app, tx, ctx, _cmd_rx) = live_app();
-        app.panels.channel_create_open = true;
-        tx.send(channel_chat(OWN_JID, "Weekend Builds")).unwrap();
-        tx.send(BackendEvent::ChannelCreated {
-            channel: channel_meta(OWN_JID, backend::LiveChannelRole::Owner),
-        })
-        .unwrap();
-        drain_all(&mut app, &ctx);
-        assert!(!app.panels.channel_create_open, "the form closes");
-        assert_eq!(app.chatlist.selected_chat, jid_id(OWN_JID), "the new channel opens");
-        assert_eq!(
-            app.session.live.as_ref().unwrap().channel_meta.get(OWN_JID).map(|m| m.role),
-            Some(backend::LiveChannelRole::Owner),
-            "the created metadata is cached"
-        );
     }
 
     /// Following from the panel's preview card caches the
@@ -2148,3 +2128,6 @@ mod new_chat_tests {
         assert!(dialpad_can_submit("+62 812-3456"), "formatting does not count, digits do");
     }
 }
+
+#[cfg(test)]
+mod channel_admin_tests;

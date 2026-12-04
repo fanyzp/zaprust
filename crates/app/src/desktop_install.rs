@@ -26,8 +26,9 @@ pub(crate) fn desktop_entry(exec_path: &std::path::Path) -> String {
          Type=Application\n\
          Name=WhatsHeaven\n\
          Comment=A fast, native WhatsApp client\n\
-         Exec={}\n\
+         Exec={} %u\n\
          Icon=whatsheaven\n\
+         MimeType=x-scheme-handler/whatsheaven;x-scheme-handler/whatshaven;\n\
          Terminal=false\n\
          Categories=Network;InstantMessaging;Chat;\n\
          StartupWMClass=whatsheaven\n",
@@ -106,7 +107,10 @@ mod tests {
         let entry = desktop_entry(Path::new("/home/user/whatsheaven-linux-x86_64"));
         assert!(entry.contains("Icon=whatsheaven\n"));
         assert!(entry.contains("StartupWMClass=whatsheaven\n"));
-        assert!(entry.contains("Exec=/home/user/whatsheaven-linux-x86_64\n"));
+        assert!(entry.contains("Exec=/home/user/whatsheaven-linux-x86_64 %u\n"));
+        assert!(
+            entry.contains("MimeType=x-scheme-handler/whatsheaven;x-scheme-handler/whatshaven;\n")
+        );
         assert!(entry.contains("Name=WhatsHeaven\n"));
     }
 

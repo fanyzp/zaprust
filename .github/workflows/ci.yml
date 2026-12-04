@@ -221,6 +221,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Same OpenSSL setup as the x64 windows job above, with
+      # the arm64 triplet: libsqlite3-sys builds SQLCipher,
+      # which needs OpenSSL from the preinstalled vcpkg.
+      - name: OpenSSL (Windows)
+        shell: pwsh
+        run: |
+          vcpkg install openssl:arm64-windows
+          $dir = "$env:VCPKG_INSTALLATION_ROOT\installed\arm64-windows"
+          "OPENSSL_DIR=$dir" >> $env:GITHUB_ENV
+          "OPENSSL_LIB_DIR=$dir\lib" >> $env:GITHUB_ENV
+          "OPENSSL_INCLUDE_DIR=$dir\include" >> $env:GITHUB_ENV
+
       - name: Rust toolchain (stable)
         uses: dtolnay/rust-toolchain@stable
 

@@ -3,6 +3,8 @@
 use super::*;
 use crate::state::App;
 
+pub(super) mod channel_admin;
+
 /// Applies one event of this family to the app. Returns the
 /// event back when it belongs to another family; the sets are
 /// disjoint and together cover every `BackendEvent` variant
@@ -12,6 +14,8 @@ pub(super) fn try_apply(
     _ctx: &egui::Context,
     event: BackendEvent,
 ) -> Option<BackendEvent> {
+    let event = channel_admin::try_apply(app, event)
+        .and_then(|event| channel_admin::try_apply_mute(app, event))?;
     match event {
         BackendEvent::CommunityCreated { jid, name } => {
             app.register_created_community(&jid, &name);
@@ -346,22 +350,6 @@ pub(super) fn try_apply(
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel info failed: {message}");
             app.panels.channel_info_for = None;
-            app.shell.notice = Some(Notice::error(human_error(&message)));
-        }
-        BackendEvent::ChannelMuteSet { jid, muted } => {
-            let chat_id = jid_id(&jid);
-            if let Some(session) = &mut app.session.live {
-                if let Some(meta) = session.channel_meta.get_mut(&jid) {
-                    meta.muted = muted;
-                }
-            }
-            if let Some(chat) = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
-                chat.muted = muted;
-            }
-        }
-        BackendEvent::ChannelMuteFailed { message, .. } => {
-            let message = core::crash::scrub_for_display(&message);
-            tracing::warn!("channel mute failed: {message}");
             app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::GroupInfoSaved { chat_jid } => {

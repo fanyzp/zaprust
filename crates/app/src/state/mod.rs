@@ -191,6 +191,11 @@ pub(crate) struct Args {
     /// QA hook (--empty-communities): report no communities
     /// at all (screenshots of the Communities empty state).
     empty_communities: bool,
+    /// A deep link handed over by the OS as a positional
+    /// argument (a `whatsheaven://` or legacy `whatshaven://`
+    /// URL), captured raw; the link parser validates it at the
+    /// point of use.
+    pub(crate) deep_link: Option<String>,
 }
 
 impl Args {
@@ -254,6 +259,7 @@ impl Args {
             new_contact_form: false,
             error_notice: false,
             empty_communities: false,
+            deep_link: None,
             saturation: 1.0,
             contrast: 1.0,
             treatment_override: TreatmentOverride::default(),
@@ -534,7 +540,13 @@ impl Args {
                         i += 1;
                     }
                 }
-                _ => {}
+                _ => {
+                    // A positional token with a registered link
+                    // scheme is a deep link the OS handed over;
+                    // every other unknown token stays ignored,
+                    // exactly as before.
+                    crate::deep_link::capture_arg(&mut args.deep_link, &argv[i]);
+                }
             }
             i += 1;
         }
@@ -951,11 +963,31 @@ pub(crate) enum UiConfirm {
     /// its messages go, on every device. Nothing about it is
     /// recoverable from this client.
     DeleteChat { chat_id: u64, name: String },
+    /// Remove a saved contact (the contact info dock's
+    /// danger row, shown only for a saved contact): the
+    /// saved entry leaves the contact list on every device;
+    /// the chat and its messages stay, so it confirms like
+    /// the other destructive actions.
+    RemoveContact { chat_id: u64, name: String },
     /// Unfollow a channel (design standard section 24): the
     /// channel leaves the roster and its updates stop arriving;
     /// following again needs the invite link, so it confirms
     /// like the other destructive actions.
     UnfollowChannel { chat_id: u64, name: String },
+    /// Transfer a channel's ownership: the channel leaves
+    /// this account's ownership for good (the account stays
+    /// on as an admin), so it confirms like the other
+    /// destructive actions. Carries the target's address as
+    /// typed; the backend resolves it.
+    TransferChannelOwnership { chat_id: u64, user_jid: String, name: String },
+    /// Demote one of a channel's admins to follower: their
+    /// posting and management rights go at once, so it
+    /// confirms like the other destructive actions.
+    DemoteChannelAdmin { chat_id: u64, user_jid: String, name: String },
+    /// Remove a channel's picture (the group picture
+    /// removal's counterpart): the picture is gone for every
+    /// follower, so it confirms first.
+    RemoveChannelPicture { chat_id: u64, name: String },
     /// Cancel one of my events: every member sees
     /// the event as canceled, and this client cannot un-cancel
     /// it, so it confirms like the other destructive actions.
@@ -2529,6 +2561,8 @@ impl App {
                 pending_favorites: std::collections::HashMap::new(),
                 pending_unread: std::collections::HashMap::new(),
                 pending_blocks: std::collections::HashMap::new(),
+                pending_contact_remove: None,
+                contact_remove_seq: 0,
                 pending_group_info: std::collections::HashMap::new(),
                 pending_leave: std::collections::HashMap::new(),
                 pending_timers: std::collections::HashMap::new(),
@@ -2689,6 +2723,12 @@ impl App {
                 channel_create_desc: String::new(),
                 channel_create_error: None,
                 channel_create_error_reportable: false,
+                channel_edit_name: String::new(),
+                channel_edit_desc: String::new(),
+                channel_edit_seeded_for: None,
+                channel_edit_seed_name: String::new(),
+                channel_edit_seed_desc: String::new(),
+                channel_admin_target: String::new(),
                 channel_info_for: None,
                 channel_poll_for: None,
                 channel_poll_question: String::new(),
@@ -2812,6 +2852,8 @@ impl App {
             services: Services {
                 egui_ctx: Some(egui_ctx.clone()),
                 tray_residence: true,
+                autostart: false,
+                pending_link: args.deep_link.clone(),
                 quit_requested: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 tray_hide_notice_shown: false,
                 tray_hide_failed_notice_shown: false,
@@ -3981,6 +4023,28 @@ mod tests {
         }));
         assert!(reloaded.services.tray_residence);
         assert_eq!(reloaded.base_tokens(), Tokens::dark().adjust(1.0, 1.0).with_glow(false));
+    }
+
+    /// Autostart is off by default and opt-in: a document
+    /// without the key reads as off (no stamp migration, unlike
+    /// tray residence), a stored true is honored as written,
+    /// and the choice round-trips through settings_json.
+    #[test]
+    fn autostart_defaults_off_and_round_trips() {
+        let mut fresh = reload_from_document(&serde_json::json!({}));
+        assert!(!fresh.services.autostart, "a missing key keeps autostart off");
+
+        fresh.apply_settings_document(&serde_json::json!({ "autostart": true }));
+        assert!(fresh.services.autostart, "a stored true is honored without a stamp");
+
+        fresh.apply_settings_document(&serde_json::json!({ "autostart": false }));
+        assert!(!fresh.services.autostart, "a stored false is honored");
+
+        fresh.services.autostart = true;
+        let doc = fresh.settings_json();
+        assert_eq!(doc["autostart"], serde_json::json!(true));
+        let reloaded = reload_from_document(&doc);
+        assert!(reloaded.services.autostart, "the stored choice round-trips");
     }
 
     /// The stored language choice is the locale override:

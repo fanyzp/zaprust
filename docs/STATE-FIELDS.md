@@ -81,6 +81,8 @@ partitions land.
 | `app.export_rx` | `app.session.export_rx` |
 | `app.egui_ctx` | `app.services.egui_ctx` |
 | `app.tray_residence` | `app.services.tray_residence` |
+| `app.autostart` | `app.services.autostart` |
+| `app.pending_link` | `app.services.pending_link` |
 | `app.quit_requested` | `app.services.quit_requested` |
 | `app.tray_hide_notice_shown` | `app.services.tray_hide_notice_shown` |
 | `app.tray` | `app.services.tray` |
@@ -143,6 +145,8 @@ the store, and the clock are not root fields: they live inside
 | `app.pending_favorites` | `app.conversation.pending_favorites` |
 | `app.pending_unread` | `app.conversation.pending_unread` |
 | `app.pending_blocks` | `app.conversation.pending_blocks` |
+| `app.pending_contact_remove` | `app.conversation.pending_contact_remove` |
+| `app.contact_remove_seq` | `app.conversation.contact_remove_seq` |
 | `app.pending_group_info` | `app.conversation.pending_group_info` |
 | `app.pending_leave` | `app.conversation.pending_leave` |
 | `app.pending_timers` | `app.conversation.pending_timers` |
@@ -217,6 +221,12 @@ the store, and the clock are not root fields: they live inside
 | `app.channel_create_name` | `app.panels.channel_create_name` |
 | `app.channel_create_desc` | `app.panels.channel_create_desc` |
 | `app.channel_create_error` | `app.panels.channel_create_error` |
+| `app.channel_edit_name` | `app.panels.channel_edit_name` |
+| `app.channel_edit_desc` | `app.panels.channel_edit_desc` |
+| `app.channel_edit_seed_desc` | `app.panels.channel_edit_seed_desc` |
+| `app.channel_edit_seed_name` | `app.panels.channel_edit_seed_name` |
+| `app.channel_edit_seeded_for` | `app.panels.channel_edit_seeded_for` |
+| `app.channel_admin_target` | `app.panels.channel_admin_target` |
 | `app.channel_create_error_reportable` | `app.panels.channel_create_error_reportable` |
 | `app.channel_info_for` | `app.panels.channel_info_for` |
 | `app.channel_poll_for` | `app.panels.channel_poll_for` |

@@ -12,6 +12,7 @@
 "chats.connection_stopped" = "Koneksi berhenti."
 "chats.account_banned" = "Akun ini diblokir sementara."
 "chats.new_group" = "Grup baru"
+"chats.mark_all_read" = "Tandai semua sebagai sudah dibaca"
 "chats.new_chat" = "Obrolan baru"
 "chats.new_chat_title" = "Obrolan baru"
 "chats.checking_number" = "Memeriksa nomor..."
@@ -95,7 +96,6 @@
 "labels.on_message" = "Label pada pesan ini"
 
 # ---- mark all read + lists (post-catalog additions) ----
-"chats.mark_all_read" = "Tandai Semua Sudah Dibaca"
 "lists.new_entry" = "Daftar baru"
 "lists.intro_title" = "Kelola obrolan Anda dengan Daftar"
 "lists.intro_filters" = "Semua daftar yang Anda buat menjadi filter di bagian atas tab Chat."

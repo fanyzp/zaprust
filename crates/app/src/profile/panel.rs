@@ -790,6 +790,7 @@ impl App {
                             (media_count, link_count, doc_count),
                             chat.favorite,
                             chat.locked,
+                            super::remove_contact::is_saved_contact(self, chat.id),
                             chat.ephemeral_secs,
                             chat.muted,
                             biz_profile.is_some(),
@@ -1793,6 +1794,12 @@ impl App {
         if intents.exit_group {
             self.shell.ui_confirm =
                 Some(UiConfirm::LeaveGroup { chat_id: chat.id, name: chat.title.clone() });
+        }
+        if intents.remove_contact {
+            self.shell.ui_confirm = Some(UiConfirm::RemoveContact {
+                chat_id: chat.id,
+                name: self.display_chat_title(&chat),
+            });
         }
         if let Some(secs) = intents.ephemeral_pick {
             self.set_disappearing_timer(chat.id, secs);

@@ -5,6 +5,7 @@
 
 # ---- common actions ----
 "common.cancel" = "Batal"
+"common.ok" = "OKE"
 "common.edit" = "Edit"
 "common.actions" = "Tindakan"
 "common.close" = "Tutup"
@@ -24,8 +25,10 @@
 "error.copy_details" = "Salin detail kesalahan"
 "error.report" = "Laporkan"
 "error.copied" = "Detail kesalahan disalin ke clipboard."
+"error.banner_title" = "Terjadi kesalahan"
 "notice.report_sent" = "Dilaporkan. Terima kasih telah memberi tahu kami tentang"
 "notice.group_created" = "Grup dibuat."
+"notice.contact_removed" = "Kontak dihapus."
 "notice.creating_poll" = "Membuat polling…"
 "notice.sending_contact" = "Mengirim kontak…"
 "notice.send_failed_timeout" = "Pengiriman gagal: terlalu lama. Periksa koneksi dan coba lagi."
@@ -71,6 +74,3 @@
 "e2ee.communities_prefix" = "Pesan pribadi Anda di komunitas "
 "e2ee.phrase" = "terenkripsi secara end-to-end"
 
-# ---- error banner + shared confirm (post-catalog additions) ----
-"common.ok" = "OK"
-"error.banner_title" = "Terjadi kesalahan"

@@ -1327,6 +1327,28 @@ impl App {
     }
 }
 
+/// Resolves the admin target field into the JID the
+/// backend commands carry: an address typed with its
+/// domain passes as it is, a bare phone number (the form
+/// the group participant ops accept) gains the WhatsApp
+/// user domain, and anything else is not an address.
+pub(crate) fn channel_admin_jid(input: &str) -> Option<String> {
+    let trimmed = input.trim();
+    if trimmed.contains('@') {
+        let (local, domain) = trimmed.split_once('@')?;
+        if local.is_empty() || domain.is_empty() {
+            return None;
+        }
+        return Some(trimmed.to_owned());
+    }
+    let digits: String = trimmed.chars().filter(char::is_ascii_digit).collect();
+    if (7..=15).contains(&digits.len()) {
+        Some(format!("{digits}@s.whatsapp.net"))
+    } else {
+        None
+    }
+}
+
 /// Whether the guest notice must stack instead of sitting
 /// on one row: text plus gap plus the follow button measure
 /// 328 px in the widest locale, so below 344 the centered
@@ -1476,8 +1498,10 @@ impl crate::state::App {
             let jid = s.jids.get(&chat_id)?;
             s.channel_infos.get(jid).cloned()
         });
+        crate::channel_admin::seed_channel_edit_form(self, chat_id, meta.as_ref());
         let mut close = false;
         let mut copy_invite: Option<String> = None;
+        let mut admin_picks = crate::channel_admin::ChannelAdminPicks::default();
         egui::Window::new(crate::i18n::t("channels.info_title"))
             .title_bar(false)
             .collapsible(false)
@@ -1555,11 +1579,19 @@ impl crate::state::App {
                 // breathing margin.
                 let body_max = (ui.ctx().content_rect().height() - 76.0).max(140.0);
                 egui::ScrollArea::vertical().max_height(body_max).show(ui, |ui| {
+                    crate::channel_admin::draw_channel_info_facts(
+                        ui,
+                        t,
+                        meta.as_ref(),
+                        info.as_ref(),
+                    );
                     if let Some(m) = &meta {
-                        ui.label(
-                            RichText::new(followers_text(m.followers))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
+                        crate::channel_admin::draw_channel_admin_section(
+                            ui,
+                            t,
+                            &mut self.panels,
+                            m,
+                            &mut admin_picks,
                         );
                         if !m.description.is_empty() {
                             ui.add_space(SP_1);
@@ -1634,6 +1666,7 @@ impl crate::state::App {
             ctx.copy_text(url);
             self.shell.notice = Some(Notice::info(crate::i18n::t("profile.link_copied")));
         }
+        crate::channel_admin::apply_channel_admin_picks(self, chat_id, meta.as_ref(), &admin_picks);
     }
 
     /// The channel poll composer: question, options, the
@@ -1766,7 +1799,7 @@ impl crate::state::App {
 }
 
 /// One label/value row in the channel info dialog.
-fn info_row(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str) {
+pub(crate) fn info_row(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str) {
     info_row_impl(ui, t, label, value, false);
 }
 
@@ -1835,7 +1868,20 @@ enum ChannelPick {
 
 #[cfg(test)]
 mod tests {
-    use super::guest_notice_stacks;
+    use super::{channel_admin_jid, guest_notice_stacks};
+
+    #[test]
+    fn admin_targets_resolve_from_numbers_and_addresses() {
+        assert_eq!(
+            channel_admin_jid("+1 (555) 123-4567").as_deref(),
+            Some("15551234567@s.whatsapp.net")
+        );
+        assert_eq!(channel_admin_jid("15551234567@lid").as_deref(), Some("15551234567@lid"));
+        assert_eq!(channel_admin_jid("not an address"), None);
+        assert_eq!(channel_admin_jid("123"), None);
+        assert_eq!(channel_admin_jid("@s.whatsapp.net"), None);
+        assert_eq!(channel_admin_jid(""), None);
+    }
 
     /// One headless frame of the channel create page at a
     /// fixed screen size.

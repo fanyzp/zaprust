@@ -2,7 +2,8 @@
 Type=Application
 Name=WhatsHeaven
 Comment=A fast, native WhatsApp client
-Exec=whatsheaven
+Exec=whatsheaven %u
+MimeType=x-scheme-handler/whatsheaven;x-scheme-handler/whatshaven;
 Icon=whatsheaven
 Terminal=false
 Categories=Network;InstantMessaging;Chat;

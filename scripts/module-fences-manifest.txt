@@ -302,7 +302,9 @@ statefield ConversationState last_expiry_scan
 statefield ConversationState menu_choice
 statefield ConversationState message_info_id
 statefield ConversationState my_reactions
+statefield ConversationState contact_remove_seq
 statefield ConversationState pending_blocks
+statefield ConversationState pending_contact_remove
 statefield ConversationState pending_channel_reactions
 statefield ConversationState pending_chat_actions
 statefield ConversationState pending_chat_deletes
@@ -348,11 +350,17 @@ statefield PanelState add_member_open
 statefield PanelState add_participant_input
 statefield PanelState block_picker_open
 statefield PanelState business
+statefield PanelState channel_admin_target
 statefield PanelState channel_create_desc
 statefield PanelState channel_create_error
 statefield PanelState channel_create_error_reportable
 statefield PanelState channel_create_name
 statefield PanelState channel_create_open
+statefield PanelState channel_edit_desc
+statefield PanelState channel_edit_name
+statefield PanelState channel_edit_seed_desc
+statefield PanelState channel_edit_seed_name
+statefield PanelState channel_edit_seeded_for
 statefield PanelState channel_find_open
 statefield PanelState channel_find_text
 statefield PanelState channel_follow_pending
@@ -396,7 +404,9 @@ statefield PanelState settings_blocked_open
 statefield PanelState starred_memo
 statefield PanelState starred_search
 statefield PanelState updates
+statefield Services autostart
 statefield Services egui_ctx
+statefield Services pending_link
 statefield Services quit_requested
 statefield Services tray
 statefield Services tray_hide_failed_notice_shown

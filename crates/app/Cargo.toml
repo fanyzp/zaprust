@@ -130,6 +130,10 @@ libwebauthn = "0.11"
 # muda menus. Windows only here: Linux keeps ksni over
 # D-Bus, and macOS has its own section below.
 tray-icon = "0.27"
+# Autostart (the per-user Run key) and protocol self-registration
+# (the Classes keys for both link schemes), in autostart.rs.
+# Windows only: Linux and macOS register with plain file writes.
+winreg = "0.55"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # System tray residence (NSStatusItem via AppKit): created
@@ -138,3 +142,10 @@ tray-icon = "0.27"
 # default-features = false keeps tray-icon's Linux GTK
 # backend out; the macOS backend needs no extra features.
 tray-icon = { version = "0.27", default-features = false }
+# Deep link delivery: macOS sends registered-scheme URLs as
+# Apple Events, not argv, and the pinned winit/eframe surface
+# has no receiver for them, so the macos-url crate registers
+# an NSAppleEventManager handler that feeds the same
+# deep_link pipeline (see deep_link.rs). macOS only: other
+# platforms deliver through argv and the link inbox.
+macos-url = { path = "../macos-url" }

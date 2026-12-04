@@ -125,3 +125,5 @@
 "privacy.two_step_note" = "Verifikasi dua langkah dikelola di telepon Anda di WhatsApp > Pengaturan."
 "notifications.tray" = "Pertahankan WhatsHeaven di system tray"
 "notifications.tray_caption" = "Menutup jendela menyembunyikan WhatsHeaven ke tray alih-alih keluar, selama host tray berjalan"
+"notifications.autostart" = "Mulai saat login"
+"notifications.autostart_caption" = "Jalankan WhatsHeaven otomatis saat Anda masuk ke komputer ini"

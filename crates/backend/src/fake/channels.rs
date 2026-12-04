@@ -35,6 +35,7 @@ pub fn scripted_channels() -> Vec<LiveChannel> {
             verified: true,
             role: crate::LiveChannelRole::Follower,
             muted: false,
+            follower_muted: false,
             invite_code: Some(FAKE_CHANNEL_INVITE.to_owned()),
             created_at: 1_680_000_000,
         },
@@ -46,6 +47,7 @@ pub fn scripted_channels() -> Vec<LiveChannel> {
             verified: false,
             role: crate::LiveChannelRole::Owner,
             muted: false,
+            follower_muted: false,
             invite_code: Some(FAKE_OWN_INVITE.to_owned()),
             created_at: 1_690_000_000,
         },
@@ -64,6 +66,7 @@ pub fn scripted_discoverable_channel() -> LiveChannel {
         verified: false,
         role: crate::LiveChannelRole::Guest,
         muted: false,
+        follower_muted: false,
         invite_code: Some(FAKE_DISCOVERABLE_INVITE.to_owned()),
         created_at: 1_685_000_000,
     }
@@ -159,11 +162,26 @@ pub fn scripted_channel_history() -> Vec<LiveMessage> {
     vec![first, photo, third, poll, fifth, own_first, own_second]
 }
 
+/// The channel admin and metadata operations live in
+/// their own module (fake/channel_admin.rs); it answers
+/// true when the command was one of its kinds.
+fn try_handle_channel_admin(ctx: &mut FakeCtx<'_>, cmd: &BackendCommand) -> bool {
+    super::channel_admin::handle_channel_admin_commands(
+        cmd,
+        &mut ctx.channel_state,
+        &ctx.events,
+        &mut |kind| take_failure(&mut ctx.fail_next, kind),
+    )
+}
+
 #[allow(clippy::result_large_err)]
 pub(super) fn try_handle_channels(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,
 ) -> Result<ArmFlow, BackendCommand> {
+    if try_handle_channel_admin(ctx, &cmd) {
+        return Ok(ArmFlow::Done);
+    }
     match cmd {
         BackendCommand::FetchChannels => {
             if take_failure(&mut ctx.fail_next, "FetchChannels") {
@@ -293,6 +311,7 @@ pub(super) fn try_handle_channels(
                     verified: false,
                     role: crate::LiveChannelRole::Owner,
                     muted: false,
+                    follower_muted: false,
                     invite_code: None,
                     created_at: 1_700_000_400,
                 };
@@ -353,10 +372,8 @@ pub(super) fn try_handle_channels(
             }
         }
         BackendCommand::WatchChannel { .. } => {
-            // Counters in test mode arrive through the
-            // history fetch; the watch arms nothing and
-            // answers nothing, exactly the live
-            // contract's fire-and-forget shape.
+            // Counters in test mode arrive through the history fetch; the watch arms nothing and
+            // answers nothing, exactly the live contract's fire-and-forget shape.
         }
         BackendCommand::ReactToChannelUpdate { jid, server_id, emoji } => {
             let key = ctx
@@ -453,12 +470,9 @@ pub(super) fn try_handle_channels(
                         options: poll_options, my_votes, ..
                     } = &mut msg.kind
                     {
-                        // The server record moves
-                        // with my ballot: tallies gain
-                        // and lose my vote as the
-                        // selection changes, like the
-                        // real backend's next history
-                        // fetch reports.
+                        // The server record moves with my ballot: tallies gain
+                        // and lose my vote as the selection changes, like the
+                        // real backend's next history fetch reports.
                         let new_votes: Vec<usize> = poll_options
                             .iter()
                             .enumerate()

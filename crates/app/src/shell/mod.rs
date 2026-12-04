@@ -93,6 +93,9 @@ impl eframe::App for App {
         ctx.set_zoom_factor(effective_pixels_per_point(self.settings.zoom_percent, mode));
         self.poll_backend(&ctx);
         self.poll_workers(&ctx);
+        // Deep links: the pending cold-start link and any link
+        // a second process forwarded into the inbox.
+        crate::deep_link::poll_link_inbox(self, &ctx);
         // The device color-emoji font loads lazily behind the
         // first frames: this starts its read on
         // a worker and registers the face when the bytes land.

@@ -5,6 +5,8 @@
 //! `poll`. Everything here drives real state; demo and live
 //! share the same code paths wherever the backend supports them.
 
+mod channel_confirm;
+mod contact_confirm;
 pub(crate) mod emoji;
 mod event;
 pub(crate) mod group_join;
@@ -994,21 +996,7 @@ impl App {
                 crate::i18n::t("connect.start_fresh_body"),
                 crate::i18n::t("connect.start_fresh"),
             ),
-            UiConfirm::ClearChat { name, .. } => (
-                crate::i18n::t("chat.clear_title"),
-                crate::i18n::tf("chat.clear_body", "name", name),
-                crate::i18n::t("chat.clear_confirm"),
-            ),
-            UiConfirm::DeleteChat { name, .. } => (
-                crate::i18n::t("chat.delete_title"),
-                crate::i18n::tf("chat.delete_body", "name", name),
-                crate::i18n::t("common.delete"),
-            ),
-            UiConfirm::UnfollowChannel { name, .. } => (
-                crate::i18n::t("channels.unfollow_title"),
-                crate::i18n::tf("channels.unfollow_body", "name", name),
-                crate::i18n::t("channels.unfollow_confirm"),
-            ),
+            UiConfirm::RemoveContact { name, .. } => contact_confirm::remove_contact_texts(name),
             UiConfirm::UnlinkCommunityGroup { name, .. } => (
                 crate::i18n::t("community.unlink_title"),
                 crate::i18n::tf("community.unlink_body", "name", name),
@@ -1064,6 +1052,7 @@ impl App {
                 crate::i18n::tf("event.cancel_body", "name", name),
                 crate::i18n::t("event.cancel_confirm"),
             ),
+            _ => channel_confirm::pre_confirm_text(&confirm).unwrap(),
         };
         let mut decision: Option<bool> = None;
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1168,7 +1157,11 @@ impl App {
     /// Split from the modal's draw so a test can drive a
     /// confirmation without painting the modal.
     pub(crate) fn execute_ui_confirm(&mut self, ctx: &egui::Context) {
-        match self.shell.ui_confirm.take() {
+        let confirm = self.shell.ui_confirm.take();
+        if confirm.as_ref().is_some_and(|c| crate::channel_admin::apply_channel_confirm(self, c)) {
+            return;
+        }
+        match confirm {
             Some(UiConfirm::RemoveMember { chat_id, address, .. }) => {
                 self.group_participant_op(chat_id, Some(address), backend::ParticipantOp::Remove);
             }
@@ -1198,8 +1191,8 @@ impl App {
             Some(UiConfirm::DeleteChat { chat_id, .. }) => {
                 self.delete_chat(chat_id);
             }
-            Some(UiConfirm::UnfollowChannel { chat_id, .. }) => {
-                self.unfollow_channel(chat_id);
+            Some(UiConfirm::RemoveContact { chat_id, .. }) => {
+                crate::profile::remove_contact::remove_contact_confirmed(self, chat_id);
             }
             Some(UiConfirm::UnlinkCommunityGroup { parent_id, group_id, .. }) => {
                 self.unlink_community_group(parent_id, group_id);
@@ -1251,6 +1244,12 @@ impl App {
             }
             Some(UiConfirm::DeleteMessageForMe { msg_id }) => {
                 self.delete_for_me(msg_id);
+            }
+            Some(UiConfirm::UnfollowChannel { .. })
+            | Some(UiConfirm::TransferChannelOwnership { .. })
+            | Some(UiConfirm::DemoteChannelAdmin { .. })
+            | Some(UiConfirm::RemoveChannelPicture { .. }) => {
+                unreachable!("channel confirmations are executed before the match")
             }
             None => {}
         }

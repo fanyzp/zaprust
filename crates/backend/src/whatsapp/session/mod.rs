@@ -193,8 +193,8 @@ pub(super) struct SessionCtx<'a> {
     pub(super) event_secrets: super::util::EventSecrets,
     /// Prepared group history shares kept for a retry.
     pub(super) history_retries: super::groups::HistoryRetries,
-    /// The ordered contact-save queue's sender.
-    pub(super) save_tx: tokio::sync::mpsc::UnboundedSender<(String, String, String, bool, u64)>,
+    /// The ordered contact queue's sender (saves and removals).
+    pub(super) save_tx: tokio::sync::mpsc::UnboundedSender<super::contact_ops::ContactOp>,
     /// The own-profile fetch slot (see the session setup).
     pub(super) own_profile_fetch: super::util::LatestTask,
     /// Set when the session ends in a logout.
@@ -1004,13 +1004,14 @@ pub(super) async fn run_async(
     // no longer stalls sends to every other chat.
     let send_queues = std::sync::Arc::new(std::sync::Mutex::new(ChatSendQueues::new()));
 
-    // Contact saves run on one ordered queue, drained by a
-    // single task: saves then commit in dispatch order, so an
-    // earlier save for a number cannot land after a later one
-    // and silently revert the name the later save stored (the
-    // app discards the stale outcome event, which would
-    // otherwise hide the revert completely).
-    let save_tx = super::contact_ops::spawn_contact_save_queue(client.clone(), events.clone());
+    // Contact saves and removals run on one ordered queue,
+    // drained by a single task (see
+    // `contact_ops::spawn_contact_queue`): contact mutations
+    // then commit in dispatch order, so an earlier save for a
+    // number cannot land after a later removal of it (or the
+    // reverse) and silently undo the later action.
+    let save_tx =
+        super::contact_ops::spawn_contact_queue(client.clone(), events.clone(), identities.clone());
 
     // Dispatch contract: non-send commands run one at a time, in
     // arrival order, and chat sends run one at a time PER CHAT,

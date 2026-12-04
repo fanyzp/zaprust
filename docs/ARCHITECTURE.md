@@ -263,6 +263,10 @@ are provably identical with debug on or off.
 Gates: `cargo fmt --all` clean, `cargo clippy --workspace
 --all-targets -- -D warnings`, `cargo test --workspace`, and a
 release build, on Linux locally; Windows/macOS are covered by the
-CI matrix (build + test). See CONTRIBUTING.md.
+CI matrix (build + test). The workspace also cross-checks for
+`x86_64-pc-windows-gnu` from a Linux host (`cargo check
+--workspace --target x86_64-pc-windows-gnu`, see the Windows
+section of CONTRIBUTING.md); that GNU cross-check is compile-only
+and does not replace the MSVC release build. See CONTRIBUTING.md.
 
 Feature support status: see `docs/FEATURE-MATRIX.md`.

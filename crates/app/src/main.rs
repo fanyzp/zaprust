@@ -40,12 +40,15 @@
 
 mod anim;
 mod attach;
+mod autostart;
 #[path = "conversation/bubble/mod.rs"]
 mod bubble;
 mod business;
 mod call_ui;
 #[path = "panels/calls.rs"]
 mod calls;
+#[path = "panels/channel_admin.rs"]
+mod channel_admin;
 #[path = "panels/channels.rs"]
 mod channels;
 #[path = "chatlist/mod.rs"]
@@ -59,6 +62,7 @@ mod conversation;
 mod countries;
 mod crash_ui;
 mod debug_ui;
+mod deep_link;
 mod demo_avatars;
 mod desktop_install;
 mod doodle;
@@ -246,8 +250,21 @@ fn acquire_instance_lock_in(dir: &std::path::Path) -> LockOutcome {
 
 fn main() -> eframe::Result {
     install_panic_hook();
+    // macOS delivers registered-scheme URLs as Apple Events,
+    // never in argv, and neither winit nor eframe receives
+    // them: register the NSAppleEventManager handler before
+    // the event loop starts, so a link that cold-launches the
+    // app is queued for the first link poll instead of being
+    // dropped with the launch.
+    #[cfg(target_os = "macos")]
+    macos_url::install_url_handler();
     #[cfg(unix)]
     harden_data_dir();
+    // Arguments are parsed before the instance lock is taken:
+    // parsing only reads argv (no side effects), and the Held
+    // branch below needs the captured deep link, if any, so it
+    // can forward it to the running instance before exiting.
+    let args = Args::parse();
     // One instance per data directory: every instance
     // shares the archive, the session state, and the
     // linked account, so a second full instance would
@@ -257,6 +274,13 @@ fn main() -> eframe::Result {
     let _instance_lock = match acquire_instance_lock_in(&backend::data_dir()) {
         LockOutcome::Acquired(lock) => lock,
         LockOutcome::Held => {
+            // A link that launched this process is forwarded to
+            // the running instance through the link inbox
+            // (validated here; an invalid link writes nothing),
+            // then this process exits exactly as before.
+            if let Some(link) = &args.deep_link {
+                crate::deep_link::forward_link(&backend::data_dir(), link);
+            }
             eprintln!("WhatsHeaven is already running; not starting a second instance.");
             return Ok(());
         }
@@ -270,6 +294,15 @@ fn main() -> eframe::Result {
     // desktop_install for why a bare binary must.
     #[cfg(target_os = "linux")]
     desktop_install::ensure_desktop_integration();
+    // Autostart and protocol registration reconcile against the
+    // stored setting on every platform, silently: a moved or
+    // updated binary repairs its own entries here instead of
+    // leaving the OS pointing at a deleted path.
+    crate::autostart::reconcile_startup();
+    // The Windows protocol registration refreshes beside it
+    // (a no-op on Linux and macOS, where registration rides on
+    // the desktop entry and the bundle respectively).
+    crate::deep_link::sync_protocol_handler();
     // Pasted-image temp files from earlier sessions are
     // orphans by construction (the stage is in-memory only);
     // clear them before anything can stage a new paste.
@@ -277,7 +310,6 @@ fn main() -> eframe::Result {
     if std::env::args().any(|a| a == "--debug") {
         init_debug_tracing();
     }
-    let args = Args::parse();
     let mut viewport = eframe::egui::ViewportBuilder::default()
         // The default window is one of the standard capture
         // ratios (design standard section 12) and wide enough

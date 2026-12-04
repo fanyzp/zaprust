@@ -1,7 +1,16 @@
 //! The contract's data types: everything a [`BackendCommand`]
 // ! carries in and a [`BackendEvent`] carries out, in the app's ! own terms.
 
-use super::events::EventRsvp;
+/// One person's answer to an event invitation. Responses are encrypted per responder under the event's creation secret; the app aggregates the decrypted answers into the tallies on [`LiveMessageKind::Event`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum EventRsvp {
+    /// Attending.
+    Going,
+    /// Undecided.
+    Maybe,
+    /// Not attending.
+    NotGoing,
+}
 
 /// The signed-in account's own profile, as read back from the server: the
 /// values other people see, not a local copy. Emitted in
@@ -1652,6 +1661,10 @@ pub struct LiveChannel {
     pub role: LiveChannelRole,
     /// True when this account muted the channel's updates.
     pub muted: bool,
+    /// True when this account muted the channel's
+    /// follower-activity notifications. Only meaningful for
+    /// admins and owners, who are the ones who receive them.
+    pub follower_muted: bool,
     /// The invite code (`whatsapp.com/channel/<code>`), when
     /// the server reports one.
     pub invite_code: Option<String>,

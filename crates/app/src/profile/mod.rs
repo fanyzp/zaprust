@@ -29,11 +29,12 @@ pub(crate) mod members;
 mod members_panel;
 mod my_profile;
 mod panel;
+pub(crate) mod remove_contact;
 mod subpages;
 
 pub use my_profile::{
-    draw_my_profile_body, my_profile_sync_photo, paint_my_avatar_disc, AccountProfile,
-    MyProfileIntents, MyProfileMode, MyProfileRows, MyProfileState, SavePhase,
+    draw_my_profile_body, my_profile_sync_photo, paint_my_avatar_disc, prepare_profile_jpeg,
+    AccountProfile, MyProfileIntents, MyProfileMode, MyProfileRows, MyProfileState, SavePhase,
 };
 
 /// Which profile layout a chat gets. The signed-in user's own
@@ -77,6 +78,10 @@ pub(crate) struct ProfileIntents {
     pub close: bool,
     /// Toggle block on the contact (user variant danger rows).
     pub toggle_block: bool,
+    /// Remove the saved contact (user variant danger row,
+    /// only painted for a saved contact): parks the removal
+    /// confirmation.
+    pub remove_contact: bool,
     /// Report the contact (user variant danger rows): opens the
     /// spam-report confirmation for the chat's latest incoming
     /// message, the same flow the message menu's Report uses.

@@ -84,6 +84,24 @@ native dependencies; the rest is the usual egui/winit set, and
   them.
 - Then `cargo run -p app` from a developer prompt.
 
+The MSVC build above is the release path; its OpenSSL comes from
+vcpkg (see the release workflow). A compile-only cross-check of
+the Windows target from a Linux host uses the GNU target instead:
+
+```bash
+sudo apt-get install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 perl
+rustup target add x86_64-pc-windows-gnu
+export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
+export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc
+export CXX_x86_64_pc_windows_gnu=x86_64-w64-mingw32-g++
+cargo check --workspace --target x86_64-pc-windows-gnu
+```
+
+There is no system OpenSSL for that target on a Linux host, so
+`crates/store` vendors the OpenSSL its SQLCipher build needs for
+`cfg(all(windows, target_env = "gnu"))` only; the Linux build and
+the MSVC release build are unaffected.
+
 ### macOS
 
 ```bash

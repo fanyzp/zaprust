@@ -10099,6 +10099,12 @@ pub(super) fn a_default_timer_pick_on_a_dead_channel_does_not_flip_or_persist() 
     }
     let (mut app, _tx, ctx, cmd_rx) = live_app();
     app.settings.settings_tab = "Privacy & Security";
+    // The state the row clicks leave behind: the picked
+    // page open in the panel and the Privacy page drilled
+    // into its default-timer sub-page, where the duration
+    // radios live in the current settings anatomy.
+    app.shell.settings_dest_open = true;
+    app.panels.privacy_subpage = Some("timer");
     assert_eq!(app.settings.default_ephemeral_secs, 0, "control: the default timer starts off");
     let mut out = paint(&mut app, &ctx, Vec::new(), 0.05);
     for frame in 1..3 {

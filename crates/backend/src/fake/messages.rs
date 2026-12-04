@@ -1710,6 +1710,15 @@ pub(super) fn emit_linked_script(
         for msg in scripted_business_messages() {
             events.emit(BackendEvent::MessageUpsert(msg));
         }
+        // The business chat's history transfer reported the
+        // phone still holds older messages: the boundary the
+        // app draws the "use your phone" pill from, delivered
+        // the same way the real backend's history translation
+        // delivers it.
+        events.emit(BackendEvent::HistoryBoundary {
+            chat_jid: FAKE_BIZ_JID.to_owned(),
+            more_on_phone: true,
+        });
         // The account's synced labels and quick replies, as
         // the app-state sync delivers them at connect: the
         // definitions first, then the associations.

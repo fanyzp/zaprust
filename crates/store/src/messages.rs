@@ -276,6 +276,43 @@ impl Store {
             .my_reaction
             .clone()
             .or_else(|| stored_reactions.as_ref().and_then(|data| data.my_reaction.clone()));
+        // Media re-download references merge the same way: they
+        // are extracted from the original wire payload, and a
+        // rewrite of the creation whose payload is incomplete
+        // (the extractors refuse a partial reference) carries
+        // none. Letting the rewrite's empty reference overwrite
+        // the row would erase the only archived copy, and the
+        // media would be stranded in every later session with
+        // "no stored download reference", so a reference the
+        // rewrite does not carry falls back to the stored one;
+        // a reference it does carry (a re-delivered payload)
+        // wins. The view-once spends are unaffected: they clear
+        // through `clear_*_ref`, not through a rewrite, and a
+        // view-once upsert never carries a reference at all.
+        let photo_ref = msg
+            .photo_ref
+            .clone()
+            .or_else(|| stored_reactions.as_ref().and_then(|data| data.photo_ref.clone()));
+        let voice_ref = msg
+            .voice_ref
+            .clone()
+            .or_else(|| stored_reactions.as_ref().and_then(|data| data.voice_ref.clone()));
+        let video_ref = msg
+            .video_ref
+            .clone()
+            .or_else(|| stored_reactions.as_ref().and_then(|data| data.video_ref.clone()));
+        let poster_ref = msg
+            .poster_ref
+            .clone()
+            .or_else(|| stored_reactions.as_ref().and_then(|data| data.poster_ref.clone()));
+        let sticker_ref = msg
+            .sticker_ref
+            .clone()
+            .or_else(|| stored_reactions.as_ref().and_then(|data| data.sticker_ref.clone()));
+        let document_ref = msg
+            .document_ref
+            .clone()
+            .or_else(|| stored_reactions.as_ref().and_then(|data| data.document_ref.clone()));
         let data = MessageData {
             kind: stored_kind,
             sender_jid: msg.sender_jid.clone(),
@@ -288,22 +325,22 @@ impl Store {
             forwarded: msg.forwarded,
             forwarding_score: msg.forwarding_score,
             view_once: msg.view_once,
-            photo_ref: msg.photo_ref.clone(),
-            voice_ref: msg.voice_ref.clone(),
-            video_ref: msg.video_ref.clone(),
+            photo_ref,
+            voice_ref,
+            video_ref,
             video_thumbnail: msg.video_thumbnail.clone().or(preserved_thumbnail),
-            poster_ref: msg.poster_ref.clone(),
+            poster_ref,
             video_width: msg.video_width,
             video_height: msg.video_height,
             voice_waveform: msg.voice_waveform.clone(),
             mentions: msg.mentions.clone(),
             photo_thumbnail: msg.photo_thumbnail.clone(),
-            sticker_ref: msg.sticker_ref.clone(),
+            sticker_ref,
             gif_playback: msg.gif_playback,
             sticker_animated: msg.sticker_animated,
             sticker_lottie: msg.sticker_lottie,
             sticker_thumbnail: msg.sticker_thumbnail.clone(),
-            document_ref: msg.document_ref.clone(),
+            document_ref,
             document_name: msg.document_name.clone(),
             document_page_count: msg.document_page_count,
             document_thumbnail: msg.document_thumbnail.clone(),

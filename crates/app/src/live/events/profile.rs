@@ -33,9 +33,7 @@ fn apply_lookup_resolved(app: &mut App, chat: backend::LiveChat, alt_jid: Option
             // closed and reopened): it frees the slot and
             // opens nothing.
             let in_flight = app.session.username_lookup_in_flight.take();
-            if in_flight.is_some()
-                && in_flight == app.panels.new_chat.username_checking
-            {
+            if in_flight.is_some() && in_flight == app.panels.new_chat.username_checking {
                 app.apply_contact_resolved(chat, alt_jid);
             }
         }

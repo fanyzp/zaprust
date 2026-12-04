@@ -12,6 +12,7 @@ mod titlebar;
 mod viewer;
 
 use titlebar::TITLEBAR_H;
+pub(crate) use layout::panel_key_str;
 pub(crate) use viewer::{video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 
 /// How long the session-restore gate may hold the first paint

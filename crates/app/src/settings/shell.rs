@@ -106,6 +106,19 @@ impl App {
         let profile_open = self.panels.my_profile_open;
         let page_open =
             !profile_open && (self.shell.settings_dest_open || self.panels.settings_blocked_open);
+        // The drill key for the panel slide: the landing is
+        // depth 0, every page drilled into is depth 1, and the
+        // key names the page so a page-to-page step (Privacy to
+        // its blocked list) slides forward too.
+        let (page_key, page_depth) = if profile_open {
+            (crate::shell::panel_key_str("profile"), 1)
+        } else if self.panels.settings_blocked_open {
+            (crate::shell::panel_key_str("blocked"), 1)
+        } else if page_open {
+            (crate::shell::panel_key_str(self.settings.settings_tab), 1)
+        } else {
+            (0, 0)
+        };
         let mut profile_intents = crate::profile::MyProfileIntents::default();
         let panel = egui::Panel::left("settings_panel")
             .exact_size(width)
@@ -115,13 +128,17 @@ impl App {
                     .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
             .show(root, |ui| {
-                if profile_open {
-                    profile_intents = self.settings_my_profile_body(ui, t);
-                } else if page_open {
-                    self.settings_panel_page(ui, t);
-                } else {
-                    self.settings_panel_body(ui, t);
-                }
+                profile_intents = self.with_panel_slide(ui, page_key, page_depth, |this, ui| {
+                    let mut intents = crate::profile::MyProfileIntents::default();
+                    if profile_open {
+                        intents = this.settings_my_profile_body(ui, t);
+                    } else if page_open {
+                        this.settings_panel_page(ui, t);
+                    } else {
+                        this.settings_panel_body(ui, t);
+                    }
+                    intents
+                });
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         self.apply_my_profile_intents(profile_intents);
@@ -186,7 +203,12 @@ impl App {
                         .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
                 )
                 .show(root, |ui| {
-                    profile_intents = self.settings_my_profile_body(ui, t);
+                    profile_intents = self.with_panel_slide(
+                        ui,
+                        crate::shell::panel_key_str("profile"),
+                        1,
+                        |this, ui| this.settings_my_profile_body(ui, t),
+                    );
                 });
             self.apply_my_profile_intents(profile_intents);
             self.shell.settings_painted_frame = None;
@@ -200,19 +222,21 @@ impl App {
                         .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
                 )
                 .show(root, |ui| {
-                    if crate::widgets::icon_button(
-                        ui,
-                        t,
-                        crate::icons::Icon::ChevronLeft,
-                        32.0,
-                        &crate::i18n::t("settings.back_chats"),
-                        None,
-                    )
-                    .clicked()
-                    {
-                        self.shell.screen = crate::state::Screen::Chats;
-                    }
-                    self.settings_panel_body(ui, t);
+                    self.with_panel_slide(ui, 0, 0, |this, ui| {
+                        if crate::widgets::icon_button(
+                            ui,
+                            t,
+                            crate::icons::Icon::ChevronLeft,
+                            32.0,
+                            &crate::i18n::t("settings.back_chats"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            this.shell.screen = crate::state::Screen::Chats;
+                        }
+                        this.settings_panel_body(ui, t);
+                    });
                 });
             // A panel frame ends the page visit: clearing the
             // painted frame makes the next page frame count as
@@ -227,34 +251,41 @@ impl App {
                     .inner_margin(Margin::symmetric(28, SP_SECTION as i8)),
             )
             .show(root, |ui| {
-                // The Chats page draws its own native header
-                // (back arrow plus "Chat", whose back step is
-                // App::chats_back), so the shared single-pane
-                // header would double it; every other page
-                // keeps the shared header.
-                if self.settings.settings_tab != "Chats" {
-                    ui.horizontal(|ui| {
-                        if crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::ChevronLeft,
-                            32.0,
-                            &crate::i18n::t("common.back"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            self.shell.settings_page_open = false;
-                        }
-                        ui.add_space(SP_1);
-                        ui.label(
-                            RichText::new(tab_label(self.settings.settings_tab))
-                                .font(crate::theme::semibold(19.0)),
-                        );
-                    });
-                    ui.add_space(SP_3_5);
-                }
-                self.settings_page(ui, t);
+                let (page_key, page_depth) = if self.panels.settings_blocked_open {
+                    (crate::shell::panel_key_str("blocked"), 1)
+                } else {
+                    (crate::shell::panel_key_str(self.settings.settings_tab), 1)
+                };
+                self.with_panel_slide(ui, page_key, page_depth, |this, ui| {
+                    // The Chats page draws its own native header
+                    // (back arrow plus "Chat", whose back step is
+                    // App::chats_back), so the shared single-pane
+                    // header would double it; every other page
+                    // keeps the shared header.
+                    if this.settings.settings_tab != "Chats" {
+                        ui.horizontal(|ui| {
+                            if crate::widgets::icon_button(
+                                ui,
+                                t,
+                                crate::icons::Icon::ChevronLeft,
+                                32.0,
+                                &crate::i18n::t("common.back"),
+                                None,
+                            )
+                            .clicked()
+                            {
+                                this.shell.settings_page_open = false;
+                            }
+                            ui.add_space(SP_1);
+                            ui.label(
+                                RichText::new(tab_label(this.settings.settings_tab))
+                                    .font(crate::theme::semibold(19.0)),
+                            );
+                        });
+                        ui.add_space(SP_3_5);
+                    }
+                    this.settings_page(ui, t);
+                });
             });
     }
 

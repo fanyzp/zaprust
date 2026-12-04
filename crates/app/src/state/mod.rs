@@ -954,6 +954,24 @@ pub(crate) struct AnimState {
     /// [`Self::settings_fade`]. `None` until the first frame,
     /// which never fades.
     pub(crate) settings_key: Option<(&'static str, bool)>,
+    /// Running left-panel page drill (the WA panel slide), one
+    /// slot per family: the panel family (settings home and
+    /// pages, list-panel pages) and the sub family (a page's own
+    /// drill inside itself, the privacy sub-pages). A change of
+    /// the family's key between frames arms the run.
+    pub(crate) panel_slide: Option<crate::motion::Anim>,
+    /// The panel family's (key, depth) the last frame drew, and
+    /// the slide direction the armed run travels (+1 forward,
+    /// the new page enters from the right; -1 back, from the
+    /// left). `None` until the family's first frame, which
+    /// never slides.
+    pub(crate) panel_key: Option<(u64, u8)>,
+    pub(crate) panel_dir: f32,
+    /// The sub family's drill state, same shape as the panel
+    /// family's.
+    pub(crate) subpanel_slide: Option<crate::motion::Anim>,
+    pub(crate) subpanel_key: Option<(u64, u8)>,
+    pub(crate) subpanel_dir: f32,
 }
 
 /// Media state: decoded photo textures, the photo viewer and view-once tracking, and voice-note playback.
@@ -2217,6 +2235,12 @@ impl App {
                     screen_key: None,
                     settings_fade: None,
                     settings_key: None,
+                    panel_slide: None,
+                    panel_key: None,
+                    panel_dir: 1.0,
+                    subpanel_slide: None,
+                    subpanel_key: None,
+                    subpanel_dir: 1.0,
                 },
                 disappearing_open: false,
                 debug: DebugState {

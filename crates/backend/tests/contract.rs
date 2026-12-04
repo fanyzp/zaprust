@@ -7,7 +7,10 @@ use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::Duration;
 
-use backend::fake::{FAKE_DEXTER_JID, FAKE_DM_JID, FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY};
+use backend::fake::{
+    FAKE_CHANNEL_JID, FAKE_DEXTER_JID, FAKE_DM_JID, FAKE_LOCKED_HANDLE, FAKE_OWN_CHANNEL_JID,
+    FAKE_USERNAME_KEY,
+};
 use backend::{
     spawn_backend, AccountRestriction, AccountRestrictionKind, BackendChannels, BackendCommand,
     BackendConfig, BackendEvent, FakeBackend,

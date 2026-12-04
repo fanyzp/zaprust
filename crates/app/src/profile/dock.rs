@@ -567,6 +567,7 @@ pub(super) fn ephemeral_menu(
     resp: &egui::Response,
     current: u32,
     intents: &mut ProfileIntents,
+    ctx: &egui::Context,
 ) {
     egui::Popup::menu(resp)
         .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
@@ -582,7 +583,7 @@ pub(super) fn ephemeral_menu(
             }
         });
     crate::anim::stock_popup_enter(
-        resp.ctx(),
+        ctx,
         egui::Popup::default_response_id(resp),
         resp.rect.center(),
     );
@@ -741,7 +742,7 @@ pub(super) fn info_settings_rows(
         None,
         t.text_primary,
     );
-    ephemeral_menu(t, &resp, ephemeral_secs, intents);
+    ephemeral_menu(t, &resp, ephemeral_secs, intents, ui.ctx());
     if dock_info_row(
         ui,
         t,

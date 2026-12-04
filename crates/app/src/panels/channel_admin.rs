@@ -127,13 +127,15 @@ pub(crate) fn seed_channel_edit_form(
 /// follower count, description, role note, invite link
 /// and creation day from the metadata, then the admin
 /// count and follower sample from the info fetch. Moved
-/// out of the dialog unchanged.
+/// out of the dialog; the invite row copies its link
+/// and the copied URL is returned to the caller.
 pub(crate) fn draw_channel_info_facts(
     ui: &mut egui::Ui,
     t: Tokens,
     meta: Option<&backend::LiveChannel>,
     info: Option<&backend::LiveChannelInfo>,
-) {
+) -> Option<String> {
+    let mut copied: Option<String> = None;
     if let Some(m) = meta {
         ui.label(
             RichText::new(crate::channels::followers_text(m.followers))
@@ -155,12 +157,15 @@ pub(crate) fn draw_channel_info_facts(
         }
         if let Some(code) = &m.invite_code {
             ui.add_space(SP_2);
-            crate::channels::info_row(
+            let url = format!("https://whatsapp.com/channel/{code}");
+            if crate::channels::info_row_copyable(
                 ui,
                 t,
                 &crate::i18n::t("channels.info_invite"),
-                &format!("https://whatsapp.com/channel/{code}"),
-            );
+                &url,
+            ) {
+                copied = Some(url);
+            }
         }
         if m.created_at > 0 {
             crate::channels::info_row(
@@ -193,6 +198,7 @@ pub(crate) fn draw_channel_info_facts(
             }
         }
     }
+    copied
 }
 
 /// The channel info dialog's admin surface, for the

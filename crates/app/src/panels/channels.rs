@@ -1579,12 +1579,14 @@ impl crate::state::App {
                 // breathing margin.
                 let body_max = (ui.ctx().content_rect().height() - 76.0).max(140.0);
                 egui::ScrollArea::vertical().max_height(body_max).show(ui, |ui| {
-                    crate::channel_admin::draw_channel_info_facts(
+                    if let Some(url) = crate::channel_admin::draw_channel_info_facts(
                         ui,
                         t,
                         meta.as_ref(),
                         info.as_ref(),
-                    );
+                    ) {
+                        copy_invite = Some(url);
+                    }
                     if let Some(m) = &meta {
                         crate::channel_admin::draw_channel_admin_section(
                             ui,
@@ -1593,69 +1595,6 @@ impl crate::state::App {
                             m,
                             &mut admin_picks,
                         );
-                        if !m.description.is_empty() {
-                            ui.add_space(SP_1);
-                            ui.label(
-                                RichText::new(&m.description)
-                                    .size(12.0)
-                                    .color(rgb(t.text_secondary)),
-                            );
-                        }
-                        let role_note = match m.role {
-                            backend::LiveChannelRole::Owner => {
-                                Some(crate::i18n::t("channels.role_owner"))
-                            }
-                            backend::LiveChannelRole::Admin => {
-                                Some(crate::i18n::t("channels.role_admin"))
-                            }
-                            _ => None,
-                        };
-                        if let Some(note) = role_note {
-                            ui.add_space(SP_1);
-                            ui.label(RichText::new(note).size(12.0).color(rgb(t.accent)));
-                        }
-                        if let Some(code) = &m.invite_code {
-                            ui.add_space(SP_2);
-                            let url = format!("https://whatsapp.com/channel/{code}");
-                            if info_row_copyable(
-                                ui,
-                                t,
-                                &crate::i18n::t("channels.info_invite"),
-                                &url,
-                            ) {
-                                copy_invite = Some(url);
-                            }
-                        }
-                        if m.created_at > 0 {
-                            info_row(
-                                ui,
-                                t,
-                                &crate::i18n::t("channels.info_created"),
-                                &crate::live::fmt_day(m.created_at),
-                            );
-                        }
-                    }
-                    if let Some(info) = &info {
-                        if let Some(admins) = info.admin_count {
-                            ui.add_space(SP_2);
-                            info_row(
-                                ui,
-                                t,
-                                &crate::i18n::t("channels.info_admins"),
-                                &admins.to_string(),
-                            );
-                        }
-                        if !info.follower_names.is_empty() {
-                            ui.add_space(SP_2);
-                            ui.label(
-                                RichText::new(crate::i18n::t("channels.info_followers_sample"))
-                                    .size(12.0)
-                                    .color(rgb(t.text_secondary)),
-                            );
-                            for name in &info.follower_names {
-                                ui.label(RichText::new(name).size(12.0).color(rgb(t.text_primary)));
-                            }
-                        }
                     }
                 });
             });
@@ -1806,7 +1745,7 @@ pub(crate) fn info_row(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str) {
 /// The invite link's row: the value is a real control that
 /// copies the link, the way the communities dock copies its
 /// invite link. Returns true on the click.
-fn info_row_copyable(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str) -> bool {
+pub(crate) fn info_row_copyable(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str) -> bool {
     info_row_impl(ui, t, label, value, true)
 }
 

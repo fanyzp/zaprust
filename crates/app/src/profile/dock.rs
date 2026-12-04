@@ -726,7 +726,7 @@ pub(super) fn info_settings_rows(
     )
     .clicked()
     {
-        intents.toggle_lock = true;
+        intents.open_chat_lock = true;
     }
     if dock_info_row(
         ui,

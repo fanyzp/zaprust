@@ -11,9 +11,9 @@
 //! the hovered or selected glyph with [`draw_filled`], the
 //! reference client's two-style language.
 //!
-//! Five glyphs are not Material at all: Status, Channel,
-//! Communities, ChatPlus and ChatLines are WhatsApp's own WDS
-//! icons, compiled into the `whatsheaven-wds` and
+//! Seven glyphs are not Material at all: Status, Channel,
+//! Communities, ChatPlus, ChatLines, MetaAi and Verified are
+//! WhatsApp's own WDS icons, compiled into the `whatsheaven-wds` and
 //! `whatsheaven-wds-filled` fonts (registered in theme.rs) from
 //! the verbatim WDS SVG files in `packaging/wds/` by
 //! `packaging/wds-icons.py`. Their codepoints are private use
@@ -123,6 +123,8 @@ pub enum Icon {
     ArrowBack,
     AtSign,
     AddPhoto,
+    MetaAi,
+    Verified,
 }
 
 /// The icon size grid (design standard, icon discipline):
@@ -257,12 +259,16 @@ pub fn glyph(icon: Icon) -> char {
         Icon::ArrowBack => '\u{e5c4}',           // arrow_back
         Icon::AtSign => '\u{e0e6}',              // alternate_email
         Icon::AddPhoto => '\u{e439}',            // add_a_photo
+        // MetaAi and Verified never reach this font either:
+        // draw() routes them to the WDS fonts (see wds_glyph).
+        Icon::MetaAi => '\u{e65f}',              // auto_awesome (WDS in draw)
+        Icon::Verified => '\u{e8e8}',            // verified (WDS in draw)
     }
 }
 
 /// The WDS codepoint for `icon` in the bundled WDS fonts, or
 /// None when the icon is a Material glyph. The WDS fonts carry
-/// only the five WhatsApp-native glyphs; their codepoints are
+/// only the seven WhatsApp-native glyphs; their codepoints are
 /// private use values local to those fonts (see
 /// packaging/wds-icons.py, which carries the same table).
 pub fn wds_glyph(icon: Icon) -> Option<char> {
@@ -272,6 +278,8 @@ pub fn wds_glyph(icon: Icon) -> Option<char> {
         Icon::Communities => Some('\u{e003}'), // wds-ic-communities
         Icon::ChatPlus => Some('\u{e004}'),    // wds-ic-new-chat
         Icon::ChatLines => Some('\u{e005}'),   // wds-ic-chat
+        Icon::MetaAi => Some('\u{e006}'),      // wds-ic-logo-meta-ai
+        Icon::Verified => Some('\u{e007}'),    // wds-ic-verified
         _ => None,
     }
 }

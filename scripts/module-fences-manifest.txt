@@ -427,6 +427,7 @@ statefield SessionState event_batch
 statefield SessionState event_queue
 statefield SessionState export_rx
 statefield SessionState folder_unlocked
+statefield SessionState interactive_answers
 statefield SessionState live
 statefield SessionState live_mode
 statefield SessionState live_presence

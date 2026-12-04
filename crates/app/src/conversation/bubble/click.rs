@@ -176,36 +176,47 @@ pub(super) fn click_action(
                     // payload does that action; a
                     // plain button is a quick reply,
                     // answered by its wire id.
-                    Some(match &button.action {
+                    match &button.action {
                         Some(core::model::ButtonAction::Url(url)) => {
-                            BubbleAction::OpenExternal(url.clone())
+                            // A URL button opens web schemes
+                            // only. The shared opener also
+                            // admits tel:, but that allowance
+                            // exists for the call button's own
+                            // construction below; a sender's
+                            // URL value carrying tel: (or any
+                            // other scheme) must not reach a
+                            // local handler through this arm.
+                            let web = url.split_once(':').is_some_and(|(scheme, _)| {
+                                matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+                            });
+                            web.then(|| BubbleAction::OpenExternal(url.clone()))
                         }
                         Some(core::model::ButtonAction::Call(number)) => {
-                            BubbleAction::OpenExternal(format!("tel:{number}"))
+                            Some(BubbleAction::OpenExternal(format!("tel:{number}")))
                         }
                         Some(core::model::ButtonAction::CopyCode(code)) => {
-                            BubbleAction::CopyText(code.clone())
+                            Some(BubbleAction::CopyText(code.clone()))
                         }
-                        None => BubbleAction::InteractiveChoice(
+                        None => Some(BubbleAction::InteractiveChoice(
                             msg.id,
                             false,
                             button.id.clone(),
                             button.text.clone(),
-                        ),
-                    })
+                        )),
+                    }
                 } else {
                     None
                 }
             })
         }
-        MessageKind::ListMsg { ref description, ref footer, ref button_label, .. } if !mine => {
+        MessageKind::ListMsg { ref description, ref footer, .. } if !mine => {
             // A tap on the opener row opens the
             // selection sheet; the rows themselves live
             // in the sheet, not in the bubble. The walk
             // mirrors the paint pass's stack: title,
             // description, footer, opener row.
             response.interact_pointer_pos().and_then(|pos| {
-                if pos.x < rect.left() || pos.x > rect.right() || button_label.is_empty() {
+                if pos.x < rect.left() || pos.x > rect.right() {
                     return None;
                 }
                 let desc_h = if description.is_empty() {

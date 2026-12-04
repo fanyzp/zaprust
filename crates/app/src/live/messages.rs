@@ -1753,6 +1753,7 @@ impl crate::state::App {
         protocol_id: Option<&str>,
     ) {
         self.session.protocol_ids.remove(&msg_id);
+        self.session.interactive_answers.remove(&msg_id);
         if let Some(session) = &mut self.session.live {
             session.photo_refs.remove(&msg_id);
             // Every per-message map goes: media refs

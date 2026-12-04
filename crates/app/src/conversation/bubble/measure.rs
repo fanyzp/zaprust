@@ -471,7 +471,9 @@ pub(super) fn measure_kind(
             // the wider inner_max it wraps to fewer lines than
             // the paint pass gives it, and the bubble comes up
             // short.
-            let opener_w = measure_text(ui, button_label, FontId::proportional(15.0)) + 26.0;
+            let opener_w =
+                measure_text(ui, &list_opener_label(button_label), FontId::proportional(15.0))
+                    + 26.0;
             content_w = content_w.max(body_galley.size().x.max((opener_w + 24.0).min(inner_max)));
             let wrap_w = content_w.min(inner_max);
             let desc_h = if description.is_empty() {

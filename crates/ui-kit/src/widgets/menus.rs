@@ -86,32 +86,52 @@ pub fn menu_item_stacked(
     description: &str,
 ) -> egui::Response {
     let width = ui.available_width().max(120.0);
-    let height = if description.is_empty() { 38.0 } else { 54.0 };
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), menu_sense(ui));
-    menu_wash(ui, t, rect, &resp, title);
-    if description.is_empty() {
-        ui.painter().text(
-            egui::pos2(rect.left() + 16.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            title,
-            crate::theme::medium(13.0),
-            rgb(t.text_primary),
+    // Title and description wrap at the row's text width:
+    // both are sender-controlled (a list message's row text),
+    // and an unbounded single line would paint past the
+    // sheet's edge. The row's height comes from the laid-out
+    // galleys, keeping the rhythm the fixed heights encoded
+    // (38 title-only, 54 with a one-line description).
+    let text_w = (width - 32.0).max(0.0);
+    let wrap_job = |text: &str, font: FontId, color: Rgb| {
+        let mut job = egui::text::LayoutJob::single_section(
+            text.to_owned(),
+            egui::TextFormat { font_id: font, color: rgb(color), ..Default::default() },
         );
+        job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+            egui::TextWrapMode::Wrap,
+            text_w,
+        );
+        job
+    };
+    let title_galley =
+        ui.painter().layout_job(wrap_job(title, crate::theme::medium(13.0), t.text_primary));
+    let desc_galley = if description.is_empty() {
+        None
     } else {
-        ui.painter().text(
-            egui::pos2(rect.left() + 16.0, rect.top() + 15.0),
-            egui::Align2::LEFT_CENTER,
-            title,
-            crate::theme::medium(13.0),
-            rgb(t.text_primary),
-        );
-        ui.painter().text(
-            egui::pos2(rect.left() + 16.0, rect.top() + 36.0),
-            egui::Align2::LEFT_CENTER,
+        Some(ui.painter().layout_job(wrap_job(
             description,
             FontId::proportional(12.0),
-            rgb(t.text_faint),
-        );
+            t.text_faint,
+        )))
+    };
+    let height = match &desc_galley {
+        None => 38.0f32.max(title_galley.size().y + 22.0),
+        Some(galley) => title_galley.size().y + galley.size().y + 23.0,
+    };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), menu_sense(ui));
+    menu_wash(ui, t, rect, &resp, title);
+    let x = rect.left() + 16.0;
+    match &desc_galley {
+        None => {
+            let y = rect.center().y - title_galley.size().y / 2.0;
+            ui.painter().galley(egui::pos2(x, y), title_galley, rgb(t.text_primary));
+        }
+        Some(galley) => {
+            ui.painter().galley(egui::pos2(x, rect.top() + 10.0), title_galley, rgb(t.text_primary));
+            let desc_y = rect.top() + 13.0 + title_galley.size().y;
+            ui.painter().galley(egui::pos2(x, desc_y), galley.clone(), rgb(t.text_faint));
+        }
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

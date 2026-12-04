@@ -862,16 +862,19 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
                 id: "1".to_owned(),
                 text: "Deliver to the front desk instead".to_owned(),
                 action: None,
+                index: 0,
             },
             crate::LiveButton {
                 id: "2".to_owned(),
                 text: "Leave it with the neighbor at number 12".to_owned(),
                 action: None,
+                index: 1,
             },
             crate::LiveButton {
                 id: "3".to_owned(),
                 text: "Reschedule to next week, same time".to_owned(),
                 action: None,
+                index: 2,
             },
         ],
     };
@@ -1047,6 +1050,7 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
                     setup on Friday and cleanup on Monday morning"
                     .to_owned(),
                 action: None,
+                index: 0,
             },
             crate::LiveButton {
                 id: "2".to_owned(),
@@ -1054,8 +1058,9 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
                     parking arrangement first"
                     .to_owned(),
                 action: None,
+                index: 1,
             },
-            crate::LiveButton { id: "3".to_owned(), text: "Cancel".to_owned(), action: None },
+            crate::LiveButton { id: "3".to_owned(), text: "Cancel".to_owned(), action: None, index: 2 },
         ],
         flavor: crate::LiveButtonsFlavor::Buttons,
     };
@@ -1345,9 +1350,9 @@ pub(crate) fn scripted_group_messages() -> Vec<LiveMessage> {
         footer: "Tap to answer".to_owned(),
         flavor: crate::LiveButtonsFlavor::Buttons,
         buttons: vec![
-            crate::LiveButton { id: "1".to_owned(), text: "Yes".to_owned(), action: None },
-            crate::LiveButton { id: "2".to_owned(), text: "No".to_owned(), action: None },
-            crate::LiveButton { id: "3".to_owned(), text: "Maybe".to_owned(), action: None },
+            crate::LiveButton { id: "1".to_owned(), text: "Yes".to_owned(), action: None, index: 0 },
+            crate::LiveButton { id: "2".to_owned(), text: "No".to_owned(), action: None, index: 1 },
+            crate::LiveButton { id: "3".to_owned(), text: "Maybe".to_owned(), action: None, index: 2 },
         ],
     };
     // A business template message in the shape carriers send:
@@ -1372,6 +1377,7 @@ pub(crate) fn scripted_group_messages() -> Vec<LiveMessage> {
             id: "0".to_owned(),
             text: "Lihat Status Paket".to_owned(),
             action: None,
+            index: 0,
         }],
     };
     // A native-flow interactive message: a quick reply and a
@@ -1392,11 +1398,13 @@ pub(crate) fn scripted_group_messages() -> Vec<LiveMessage> {
                 id: "promo-1".to_owned(),
                 text: "Kirim promonya".to_owned(),
                 action: None,
+                index: 0,
             },
             crate::LiveButton {
                 id: String::new(),
                 text: "Lihat di situs IM3".to_owned(),
                 action: Some(crate::LiveButtonAction::Url("https://www.im3.id".to_owned())),
+                index: 1,
             },
         ],
     };

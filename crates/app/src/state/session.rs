@@ -6,6 +6,28 @@
 use super::{CodeError, CodePrompt, ContactPresence, PairMode};
 use core::model::Chat;
 
+/// The wire spec of one interactive answer, retained under
+/// its echo's app message ID in
+/// [`SessionState::interactive_answers`] so the answer's
+/// retry re-dispatches the answer itself, not its label.
+#[derive(Debug, Clone)]
+pub(crate) struct InteractiveAnswer {
+    /// Protocol ID of the message being answered.
+    pub(crate) message_id: String,
+    /// Author JID of the answered message, when known.
+    pub(crate) sender_jid: Option<String>,
+    /// The answer answers a list message (vs a buttons one).
+    pub(crate) is_list: bool,
+    /// The answer proto family the original arrived as.
+    pub(crate) flavor: backend::LiveButtonsFlavor,
+    /// The picked button's wire index (template answers).
+    pub(crate) choice_index: u32,
+    /// The picked row or button's wire id.
+    pub(crate) choice_id: String,
+    /// The picked row or button's label.
+    pub(crate) choice_text: String,
+}
+
 /// Live-session and sync state, partitioned out of the root
 /// `App` struct at modularization step 3a.
 pub(crate) struct SessionState {
@@ -150,6 +172,13 @@ pub(crate) struct SessionState {
     /// App message ID → author JID (live mode): the participant a
     /// reply quotes. Same lifecycle as `protocol_ids`.
     pub(crate) sender_jids: std::collections::HashMap<u64, String>,
+    /// Echo app message ID → the wire spec of the interactive
+    /// answer the echo stands for (live mode). An answer echoes
+    /// locally as a plain text message, so without this record
+    /// a failed answer's retry could only resend the picked
+    /// label as plain text and lose the answer's stanza
+    /// binding. Same lifecycle as `protocol_ids`.
+    pub(crate) interactive_answers: std::collections::HashMap<u64, InteractiveAnswer>,
     /// Author JID → the app message IDs that carry it: the
     /// inverse of `sender_jids`, kept in step by
     /// `note_sender_jid` / `drop_sender_jid`, so a sender rename

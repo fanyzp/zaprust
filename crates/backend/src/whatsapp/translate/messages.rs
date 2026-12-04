@@ -1676,8 +1676,13 @@ fn interactive_kind(
     let buttons = flow
         .buttons
         .iter()
-        .filter_map(|button| {
-            native_flow_button(button.name.as_deref()?, button.button_params_json.as_deref()?)
+        .enumerate()
+        .filter_map(|(index, button)| {
+            native_flow_button(
+                u32::try_from(index).unwrap_or(u32::MAX),
+                button.name.as_deref()?,
+                button.button_params_json.as_deref()?,
+            )
         })
         .collect();
     Some(LiveMessageKind::Buttons {
@@ -1695,7 +1700,7 @@ fn interactive_kind(
 /// `phone_number`, or `copy_code`. Anything else (an
 /// unparseable payload, a button without a label, a name
 /// this build does not know) yields None.
-fn native_flow_button(name: &str, params_json: &str) -> Option<crate::LiveButton> {
+fn native_flow_button(index: u32, name: &str, params_json: &str) -> Option<crate::LiveButton> {
     let params: serde_json::Value = serde_json::from_str(params_json).ok()?;
     let text = params.get("display_text")?.as_str().filter(|t| !t.trim().is_empty())?.to_owned();
     let field = |key: &str| {
@@ -1708,7 +1713,7 @@ fn native_flow_button(name: &str, params_json: &str) -> Option<crate::LiveButton
         "cta_copy" => (String::new(), Some(crate::LiveButtonAction::CopyCode(field("copy_code")))),
         _ => return None,
     };
-    Some(crate::LiveButton { id, text, action })
+    Some(crate::LiveButton { id, text, action, index })
 }
 
 /// The kind of a template message, when its words can be
@@ -1770,7 +1775,8 @@ fn hydrated_template_kind(
     let buttons = hydrated
         .hydrated_buttons
         .iter()
-        .filter_map(|button| {
+        .enumerate()
+        .filter_map(|(index, button)| {
             use whatsapp_rust::prelude::wa::__buffa::oneof::hydrated_template_button::HydratedButton;
             let (id, text, action) = match &button.hydrated_button {
                 Some(HydratedButton::QuickReplyButton(reply)) => (
@@ -1803,7 +1809,15 @@ fn hydrated_template_kind(
             if text.trim().is_empty() {
                 return None;
             }
-            Some(crate::LiveButton { id, text, action })
+            // The index is the wire position, counted before
+            // this filter dropped anything: a template answer
+            // names the picked button by it.
+            Some(crate::LiveButton {
+                id,
+                text,
+                action,
+                index: u32::try_from(index).unwrap_or(u32::MAX),
+            })
         })
         .collect();
     LiveMessageKind::Buttons {
@@ -1931,7 +1945,8 @@ fn classify_unwrapped_deep(
         let buttons = buttons_message
             .buttons
             .iter()
-            .filter_map(|button| {
+            .enumerate()
+            .filter_map(|(index, button)| {
                 let text = button
                     .button_text
                     .as_option()
@@ -1941,6 +1956,7 @@ fn classify_unwrapped_deep(
                     id: button.button_id.clone().unwrap_or_default(),
                     text,
                     action: None,
+                    index: u32::try_from(index).unwrap_or(u32::MAX),
                 })
             })
             .collect();

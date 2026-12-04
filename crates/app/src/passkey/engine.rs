@@ -63,9 +63,37 @@ async fn prepare(request: &PasskeyRequest) -> Result<GetAssertionRequest, Passke
     let settings = libwebauthn::ops::webauthn::RequestSettings {
         origin: libwebauthn::ops::webauthn::OriginValidation::Trust,
     };
-    GetAssertionRequest::prepare(&origin, &request.raw_options_json, &settings)
+    let options_json = normalized_options_json(&request.raw_options_json);
+    GetAssertionRequest::prepare(&origin, &options_json, &settings)
         .await
         .map_err(|e| PasskeyFailure::InvalidOptions(e.to_string()))
+}
+
+/// The library's base64url decoder requires unpadded input,
+/// while the server's options may carry padding the protocol
+/// parser accepts. Strip the padding from the challenge and
+/// the credential ids before the library sees them; the
+/// decoded bytes are unchanged. Anything unrecognized passes
+/// through verbatim and the library rejects it as before.
+fn normalized_options_json(raw: &str) -> String {
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return raw.to_owned();
+    };
+    if let Some(challenge) = value.get_mut("challenge").and_then(|c| c.as_str()) {
+        let unpadded = challenge.trim_end_matches('=').to_owned();
+        value["challenge"] = serde_json::Value::String(unpadded);
+    }
+    if let Some(credentials) =
+        value.get_mut("allowCredentials").and_then(|c| c.as_array_mut())
+    {
+        for credential in credentials {
+            if let Some(id) = credential.get_mut("id").and_then(|i| i.as_str()) {
+                let unpadded = id.trim_end_matches('=').to_owned();
+                credential["id"] = serde_json::Value::String(unpadded);
+            }
+        }
+    }
+    value.to_string()
 }
 
 /// The whole ceremony, under one outer budget so a wedged
@@ -212,7 +240,7 @@ async fn phone(
     }
     let mut device = PxpQrCodeDevice::new_transient(
         QrCodeOperationHint::GetAssertionRequest,
-        PxpTransports::CloudAssistedOrLocal,
+        PxpTransports::CloudAssistedOnly,
     )
     .map_err(|e| PasskeyFailure::Engine(format!("could not start the phone check: {e}")))?;
     ui.event(CeremonyEvent::PhoneQr(device.qr_code.to_string()));
@@ -508,6 +536,27 @@ mod tests {
         assert!(client_data.contains("\"origin\":\"https://web.whatsapp.com\""), "{client_data}");
         assert_eq!(prepared.relying_party_id, "web.whatsapp.com");
         assert_eq!(prepared.challenge, vec![7u8; 32]);
+    }
+
+    /// The server may pad its base64url values; the
+    /// protocol parser accepts that, and preparation must
+    /// too, with the decoded bytes unchanged.
+    #[test]
+    fn prepare_accepts_padded_base64url_options() {
+        let request = PasskeyRequest::parse(
+            &serde_json::json!({
+                "challenge": "AQ==",
+                "rpId": "web.whatsapp.com",
+                "timeout": 60000,
+                "userVerification": "required",
+                "allowCredentials": [{ "type": "public-key", "id": "BAUG" }],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let prepared = runtime.block_on(prepare(&request)).unwrap();
+        assert_eq!(prepared.challenge, vec![1]);
     }
 
     /// A library-shaped response assembles into the

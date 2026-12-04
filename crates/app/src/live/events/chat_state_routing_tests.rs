@@ -7710,7 +7710,7 @@ pub(super) fn connect_column_fits_the_minimum_window() {
         });
         out.textures_delta.clear();
         switch_rect = out.shapes.iter().find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(t) if t.galley.job.text.contains("Link with phone number") => {
+            egui::Shape::Text(t) if t.galley.job.text.contains("Log in with phone number") => {
                 Some(clipped.shape.visual_bounding_rect())
             }
             _ => None,

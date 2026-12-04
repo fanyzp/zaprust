@@ -54,6 +54,7 @@ mod chat_list;
 mod community;
 mod connect;
 mod connect_passkey;
+mod connect_shell;
 mod conversation;
 mod countries;
 mod crash_ui;

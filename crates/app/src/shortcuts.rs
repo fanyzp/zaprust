@@ -466,6 +466,20 @@ impl App {
         }
     }
 
+    /// Whether the connect gate currently holds: the link
+    /// flow is on screen and no session is linked, so no
+    /// chord may leave it. Native has no way into the chats
+    /// before connecting, and the connect screen paints no
+    /// exit either (see `draw_connect`); the chords that
+    /// switch screens (FocusSearch, OpenSettings) must not
+    /// become the back door. A linked session viewing its
+    /// connection state is already in, and its chords behave
+    /// as usual.
+    fn connect_gate_holds(&self) -> bool {
+        self.shell.screen == crate::state::Screen::Connect
+            && !self.session.live.as_ref().is_some_and(|s| s.status.is_linked())
+    }
+
     pub(crate) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         if self.session.code_prompt.is_some() || self.shell.ui_confirm.is_some() {
             return;
@@ -476,6 +490,9 @@ impl App {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.shell.shortcuts_open = false;
             }
+            return;
+        }
+        if self.connect_gate_holds() {
             return;
         }
         let fired = ctx.input(fired_shortcut);

@@ -154,15 +154,26 @@ pub(crate) fn status_create_menu(
 
 impl App {
     /// The Updates screen: a left list panel with the
-    /// conversation placeholder beside it in two-pane mode; in
-    /// single-pane modes the portrait combined surface takes
-    /// over (see `draw_updates_portrait` in portrait.rs: this
-    /// Status section over the Channels section, one scroll,
-    /// the phone client's Updates tab construction).
+    /// conversation placeholder beside it in two-pane mode,
+    /// the same content full-screen in single-pane modes,
+    /// and in portrait the phone client's combined surface
+    /// takes over (see `draw_updates_portrait` in
+    /// portrait.rs: the Status section over the Channels
+    /// section, one scroll).
     pub(crate) fn draw_updates(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        if self.shell.single_pane {
+        if self.shell.portrait {
             self.draw_updates_portrait(root);
+            return;
+        }
+        if self.shell.single_pane {
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::new()
+                        .fill(rgb(t.bg_panel))
+                        .inner_margin(Margin::symmetric(16, 10)),
+                )
+                .show(root, |ui| self.updates_content(ui, false));
             return;
         }
         let panel = self.list_panel(root);

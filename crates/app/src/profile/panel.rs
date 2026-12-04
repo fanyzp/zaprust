@@ -188,6 +188,9 @@ impl App {
         // The business Share row was clicked: the notice is
         // posted after the draw, like every dock outcome.
         let mut business_share = false;
+        // The business Add circle was clicked: the contact
+        // form opens after the draw, like every dock outcome.
+        let mut add_contact = false;
 
         // Member names for groups: the subtitle lists participants
         // in demo data; in live mode fall back to recent senders.
@@ -634,11 +637,11 @@ impl App {
                     ProfileKind::User => {
                         // The business surfaces lead the panel,
                         // as native orders them: the category
-                        // and open lines under the name, then
-                        // the business section in the upper
-                        // half, before the Media row. A contact
-                        // with no business profile gets none of
-                        // it and no mute toggle row.
+                        // and open lines and the Add / Share
+                        // circles under the name, then the
+                        // business section in the upper half,
+                        // before the Media row. A contact with
+                        // no business profile gets none of it.
                         let biz_profile = user_id_line.as_deref().and_then(|jid| {
                             super::business::business_profile(&self.panels.business, jid)
                         });
@@ -647,13 +650,17 @@ impl App {
                             let number = jid.split(['@', ':']).next().unwrap_or(&jid);
                             let share_text = format!("{header_title}\n+{number}");
                             if let Some(profile) = &biz_profile {
-                                if super::business::business_identity_lines(
+                                let actions = super::business::business_identity_lines(
                                     ui,
                                     t,
                                     profile,
                                     &share_text,
-                                ) {
+                                );
+                                if actions.share {
                                     business_share = true;
+                                }
+                                if actions.add {
+                                    add_contact = true;
                                 }
                             }
                             super::business::business_section(
@@ -674,6 +681,7 @@ impl App {
                             chat.locked,
                             chat.ephemeral_secs,
                             chat.muted,
+                            biz_profile.is_some(),
                             &common_groups,
                             &contact_rows,
                             &mut intents,
@@ -1615,6 +1623,25 @@ impl App {
         }
         if business_share {
             self.shell.notice = Some(Notice::info(crate::i18n::t("business.profile_copied")));
+        }
+        if add_contact {
+            // The Add circle opens the app's add-contact
+            // path, the new-contact form, prefilled with this
+            // contact's name and number; its save sends the
+            // SaveContact command. The dock closes onto it.
+            let number = user_id_line
+                .as_deref()
+                .map(|jid| jid.split(['@', ':']).next().unwrap_or(jid).to_owned())
+                .unwrap_or_default();
+            self.panels.new_chat.first_name = chat.title.clone();
+            self.panels.new_chat.surname = String::new();
+            self.panels.new_chat.phone = number;
+            self.panels.new_chat.save_error = None;
+            self.panels.new_chat.error = None;
+            self.panels.new_chat.not_found = None;
+            self.panels.new_chat.open = true;
+            self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
+            close = true;
         }
         if intents.clear_chat {
             // Same reset the chat-list and conversation entry

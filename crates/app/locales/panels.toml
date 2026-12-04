@@ -370,6 +370,7 @@
 "business.open_now" = "Open now"
 "business.closed_now" = "Closed"
 "business.share_profile" = "Share"
+"business.add" = "Add"
 "business.profile_copied" = "Business profile copied."
 "business.open_24h_short" = "Open 24 hours"
 "business.order_loading" = "Loading order details..."

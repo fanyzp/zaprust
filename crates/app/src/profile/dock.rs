@@ -907,7 +907,9 @@ pub(super) enum InfoDanger {
 
 /// The user (DM contact) body in the native contact-info
 /// structure: the contact's `@username` line when their
-/// public identity carries one, the Search action, the About
+/// public identity carries one, the Search action (personal
+/// contacts only; a business contact's identity area above
+/// carries its Add and Share circles instead), the About
 /// text when the contact carries one, the single Media,
 /// links, and docs row with its total count, the settings
 /// rows, the groups-in-common section, and the bottom action
@@ -926,6 +928,7 @@ pub(crate) fn profile_user_body(
     locked: bool,
     ephemeral_secs: u32,
     muted: bool,
+    business: bool,
     common_groups: &[super::contact::CommonGroup],
     contact: &ContactRows,
     intents: &mut ProfileIntents,
@@ -933,7 +936,12 @@ pub(crate) fn profile_user_body(
     if let Some(username) = username {
         super::identity::username_line(ui, t, username);
     }
-    super::contact::search_action_row(ui, t, intents);
+    // The Search circle is the personal panel's action; a
+    // business panel carries its Add and Share circles in
+    // the identity area instead, so it is not repeated here.
+    if !business {
+        super::contact::search_action_row(ui, t, intents);
+    }
     if let Some(about) = about {
         dock_card_section(ui, t, &crate::i18n::t("profile.about"), None, |ui| {
             dock_prose(ui, |ui| {

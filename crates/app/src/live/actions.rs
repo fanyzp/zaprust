@@ -4,6 +4,8 @@
 
 use super::*;
 
+pub(crate) mod username_lookup;
+
 impl crate::state::App {
     /// Applies a favorite toggle for one chat: the mirror flips
     /// at once, in live mode the flag is written through to the
@@ -1044,11 +1046,8 @@ impl crate::state::App {
         chat: backend::LiveChat,
         alt_jid: Option<String>,
     ) {
-        self.panels.new_chat.checking = None;
-        self.panels.new_chat.not_found = None;
-        self.panels.new_chat.error = None;
-        let target = self.resolve_contact_chat(&chat, alt_jid.as_deref());
-        self.close_new_chat();
+        self.panels.new_chat.clear_lookup_state();
+        let target = self.resolve_contact_chat(&chat, alt_jid.as_deref());        self.close_new_chat();
         self.select_chat_now(target);
     }
 
@@ -1062,9 +1061,7 @@ impl crate::state::App {
         self.panels.new_chat.step = crate::state::NewChatStep::Picker;
         self.panels.new_chat.search.clear();
         self.panels.new_chat.phone.clear();
-        self.panels.new_chat.checking = None;
-        self.panels.new_chat.not_found = None;
-        self.panels.new_chat.error = None;
+        self.panels.new_chat.clear_lookup_state();
         self.panels.new_chat.first_name.clear();
         self.panels.new_chat.surname.clear();
         self.panels.new_chat.also_save = true;

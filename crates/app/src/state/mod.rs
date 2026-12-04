@@ -7,8 +7,10 @@ use core::model::{Chat, Message};
 use core::theme::{ThemeId, Tokens};
 use eframe::egui::{self};
 
+mod new_chat;
 mod services;
 mod session;
+pub(crate) use new_chat::NewChatState;
 pub(crate) use services::Services;
 pub(crate) use session::SessionState;
 
@@ -1151,57 +1153,6 @@ pub(crate) struct NewChatContact {
     pub(crate) username: String,
     /// The roster chat to select on click, when one exists.
     pub(crate) chat_id: Option<u64>,
-}
-
-/// The unified new-chat popup's state: one popup for starting
-/// a chat, creating a group, and adding a contact (the flows
-/// the chat list used to split across separate dialogs). The
-/// three lookup outcomes stay distinct in the state itself: a
-/// check in flight, a definitive not-on-WhatsApp answer, and
-/// a failed lookup (an error, never reported as not found).
-pub(crate) struct NewChatState {
-    /// The popup is open.
-    pub(crate) open: bool,
-    /// The step the popup is showing.
-    pub(crate) step: NewChatStep,
-    /// The picker step's contact search text.
-    pub(crate) search: String,
-    /// The phone number as typed (any formatting; the backend
-    /// boundary normalizes it). The new-contact form's field,
-    /// and the input a picker-row lookup runs for a contact
-    /// with no roster chat yet.
-    pub(crate) phone: String,
-    /// The number whose lookup is in flight, as typed. The
-    /// outcome events carry the number back, and only an
-    /// outcome for this exact input moves the dialog.
-    pub(crate) checking: Option<String>,
-    /// The number the server answered is not on WhatsApp.
-    pub(crate) not_found: Option<String>,
-    /// The lookup failed, in user words, shown inline.
-    pub(crate) error: Option<String>,
-    /// New-contact form: the contact's first name (the
-    /// display name is derived from it).
-    pub(crate) first_name: String,
-    /// New-contact form: the contact's surname.
-    pub(crate) surname: String,
-    /// New-contact form: also save the contact to the
-    /// phone's own address book, not only to the WhatsApp
-    /// contact list.
-    pub(crate) also_save: bool,
-    /// The contact save in flight: the number as typed and
-    /// the request id the dispatch carried. The save outcome
-    /// events carry both back, and only an outcome matching
-    /// the pair moves the form (a late answer to an
-    /// abandoned save of the same number cannot be mistaken
-    /// for the current one).
-    pub(crate) saving: Option<(String, u64)>,
-    /// The per-session save counter: bumped on every save
-    /// dispatch, never reset, so request ids never repeat
-    /// within a session.
-    pub(crate) save_seq: u64,
-    /// The contact save failed, in user words, shown inline
-    /// in the form.
-    pub(crate) save_error: Option<String>,
 }
 
 /// A cross-message text selection: the anchor and
@@ -2453,25 +2404,7 @@ impl App {
                     create_name: String::new(),
                     create_members: String::new(),
                 },
-                new_chat: NewChatState {
-                    open: args.new_chat_open || args.new_contact_form,
-                    step: if args.new_contact_form {
-                        NewChatStep::ContactForm
-                    } else {
-                        NewChatStep::Picker
-                    },
-                    search: String::new(),
-                    phone: String::new(),
-                    checking: None,
-                    not_found: None,
-                    error: None,
-                    first_name: String::new(),
-                    surname: String::new(),
-                    also_save: true,
-                    saving: None,
-                    save_seq: 0,
-                    save_error: None,
-                },
+                new_chat: NewChatState::new(&args),
                 business: BusinessState::new(),
                 settings_blocked_open: args.blocked_page,
                 block_picker_open: false,
@@ -2574,6 +2507,8 @@ impl App {
                 privacy_state: std::collections::BTreeMap::new(),
                 contact_about: std::collections::HashMap::new(),
                 contact_about_requested: std::collections::HashSet::new(),
+                contact_info: std::collections::HashMap::new(),
+                contact_info_requested: std::collections::HashSet::new(),
                 privacy_exception_lists: std::collections::BTreeMap::new(),
                 privacy_exceptions_open: None,
                 protocol_ids: std::collections::HashMap::new(),

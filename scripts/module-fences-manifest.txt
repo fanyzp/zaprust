@@ -418,6 +418,8 @@ statefield SessionState code_prompt
 statefield SessionState connect_card_rect
 statefield SessionState contact_about
 statefield SessionState contact_about_requested
+statefield SessionState contact_info
+statefield SessionState contact_info_requested
 statefield SessionState country_anchor
 statefield SessionState country_picker_open
 statefield SessionState country_search

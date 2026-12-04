@@ -50,6 +50,7 @@ pub(crate) mod audio;
 pub(crate) mod callvideo;
 
 pub mod contract;
+mod contact_identity;
 mod data_dir;
 mod downloads;
 pub mod fake;
@@ -61,6 +62,7 @@ mod send_failure;
 #[cfg(feature = "whatsapp")]
 mod whatsapp;
 
+pub use contact_identity::ContactUserInfo;
 pub use contract::*;
 pub use downloads::{
     downloaded_media_stem, evict_video_cache, remove_download_for_message,

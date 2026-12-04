@@ -1358,6 +1358,29 @@ pub enum BackendCommand {
         /// The phone number as typed.
         phone: String,
     },
+    /// Resolve a Meta username (an `@handle`) to the account
+    /// behind it so a chat can be started with someone known
+    /// only by username. The handle is taken as typed (a
+    /// leading `@` is display-only and stripped). Some
+    /// accounts protect their username with a key: callers
+    /// pass it as `username_key` when the user supplied one.
+    /// Answered with exactly one of
+    /// [`BackendEvent::ContactResolved`] (the username
+    /// resolved; the chat is ready to open, titled with the
+    /// certified business name when one came back, else the
+    /// `@handle`), [`BackendEvent::UsernameNotFound`] (no
+    /// account answers to the handle: an answer, not an
+    /// error), [`BackendEvent::UsernameKeyRequired`] (the
+    /// account exists but withheld its identity until the
+    /// lookup repeats with its username key), or
+    /// [`BackendEvent::UsernameLookupFailed`] (the lookup
+    /// itself failed; never reported as not found).
+    LookupUsername {
+        /// The username as typed, with or without `@`.
+        username: String,
+        /// The account's username key, when supplied.
+        username_key: Option<String>,
+    },
     /// Save a contact under a name (the new-contact form's
     /// Save action): writes the contact app-state mutation
     /// the official clients write, so the name syncs to the user's other linked devices and, when
@@ -1472,6 +1495,18 @@ pub enum BackendCommand {
     /// failed: the three are indistinguishable on the wire and
     /// the panel simply shows no About section for all of them.
     FetchContactAbout {
+        /// Chat JID of the contact.
+        chat_jid: String,
+    },
+    /// Fetch one contact's public identity (the contacts
+    /// facade's user-info query): About, picture id, business
+    /// flag and certified name, username, and the person's
+    /// other address forms, in one round trip. Answered with
+    /// [`BackendEvent::ContactInfo`] (whose info is `None`
+    /// when the server holds no entry for the address: an
+    /// answer, not an error) or
+    /// [`BackendEvent::ContactInfoFailed`].
+    FetchContactInfo {
         /// Chat JID of the contact.
         chat_jid: String,
     },

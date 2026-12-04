@@ -17,19 +17,6 @@ pub fn scripted_saved_contacts() -> Vec<SavedContact> {
         .collect()
 }
 
-/// The fake's contact directory for number lookups: the numbers
-/// test mode knows, mapped to the person behind them. Sarah is
-/// already a roster chat; Emma and Mike resolve to chats the
-/// roster does not have yet.
-pub(super) fn directory_person(digits: &str) -> Option<(&'static str, &'static str)> {
-    match digits {
-        "10000000001" => Some(("10000000001@s.whatsapp.net", "Sarah Miller")),
-        "10000000004" => Some(("10000000004@s.whatsapp.net", "Mike Johnson")),
-        "10000000007" => Some(("10000000007@s.whatsapp.net", "Emma Wilson")),
-        _ => None,
-    }
-}
-
 #[allow(clippy::result_large_err)]
 pub(super) fn try_handle_contacts(
     ctx: &mut FakeCtx<'_>,
@@ -48,7 +35,7 @@ pub(super) fn try_handle_contacts(
                 .get(&digits)
                 .map(|(jid, name)| (jid.clone(), name.clone(), true))
                 .or_else(|| {
-                    directory_person(&digits)
+                    super::directory::directory_person(&digits)
                         .map(|(jid, name)| (jid.to_owned(), name.to_owned(), false))
                 }) {
                 Some((jid, name, from_save)) => {
@@ -141,6 +128,18 @@ pub(super) fn try_handle_contacts(
                     }
                 }
             }
+        }
+        BackendCommand::FetchContactInfo { chat_jid } => {
+            super::directory::answer_fetch_contact_info(
+                &ctx.events,
+                &ctx.chat_state,
+                ctx.demo_script,
+                take_failure(&mut ctx.fail_next, "FetchContactInfo"),
+                chat_jid,
+            );
+        }
+        BackendCommand::LookupUsername { username, username_key } => {
+            super::directory::answer_lookup_username(&ctx.events, &ctx.chat_state, username, username_key);
         }
         _ => return Err(cmd),
     }

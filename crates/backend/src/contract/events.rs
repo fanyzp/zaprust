@@ -1739,6 +1739,35 @@ pub enum BackendEvent {
         /// Why the lookup failed, in user words.
         message: String,
     },
+    /// A username lookup completed and no account answers
+    /// to the handle (answering
+    /// [`BackendCommand::LookupUsername`]). An answer, not
+    /// a failure.
+    UsernameNotFound {
+        /// The username that was looked up, as typed.
+        username: String,
+    },
+    /// A username exists but the server withheld the
+    /// identity behind it (answering
+    /// [`BackendCommand::LookupUsername`]): the lookup has
+    /// to be repeated with the account's username key.
+    UsernameKeyRequired {
+        /// The username that was looked up, as typed.
+        username: String,
+        /// The username as the server spelled it back,
+        /// when it did.
+        server_username: Option<String>,
+    },
+    /// A username lookup itself failed (answering
+    /// [`BackendCommand::LookupUsername`]): the handle
+    /// could not be one, the server refused the query, or
+    /// the connection failed. Never reported as not found.
+    UsernameLookupFailed {
+        /// The username that was looked up, as typed.
+        username: String,
+        /// Why the lookup failed, in user words.
+        message: String,
+    },
     /// A contact save landed (answering [`BackendCommand::SaveContact`]): the contact stands
     /// under the saved name from here on; the identity book's
     /// next saved-contacts report carries it like any other saved contact.
@@ -1807,6 +1836,28 @@ pub enum BackendEvent {
         chat_jid: String,
         /// The contact's About text.
         about: String,
+    },
+    /// A contact's public identity arrived, answering
+    /// [`BackendCommand::FetchContactInfo`]. `None` means
+    /// the server holds no entry for the address: an
+    /// answer, not an error.
+    ContactInfo {
+        /// Chat JID of the contact.
+        chat_jid: String,
+        /// The contact's public identity, when the
+        /// server holds one.
+        info: Option<crate::ContactUserInfo>,
+    },
+    /// A contact identity fetch failed (answering
+    /// [`BackendCommand::FetchContactInfo`]): the address
+    /// could not be one, the server refused the query, or
+    /// the connection failed. Nothing is known about the
+    /// contact, so the caller may ask again.
+    ContactInfoFailed {
+        /// Chat JID of the contact.
+        chat_jid: String,
+        /// Why the fetch failed, in user words.
+        message: String,
     },
     /// A business profile fetch failed.
     BusinessProfileFetchFailed {

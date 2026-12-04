@@ -1,10 +1,12 @@
 //! The signed-in account's own profile for the WhatsApp backend:
 //! reading the push name, About and picture back from the server,
 //! and applying editor changes through the library's profile API.
-//! The same module carries the two identity operations that are
+//! The same module carries the identity operations that are
 //! not about the account itself: setting or removing a group's
-//! picture (the picture domain's other write) and resolving a
-//! phone number to a person (the contacts facade's lookup).
+//! picture (the picture domain's other write), resolving a
+//! phone number to a person, fetching a contact's public
+//! identity, and resolving a username to a person (the
+//! contacts facade's lookups).
 //!
 //! The read-back is three separate sources, because that is how
 //! the protocol exposes a linked device's own profile: the push
@@ -27,7 +29,7 @@ use whatsapp_rust::{
     ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType, TextStatusExpiry,
 };
 
-use crate::OwnProfile;
+use crate::{BackendEvent, OwnProfile};
 
 /// Largest profile picture download accepted, in bytes. WhatsApp
 /// serves profile pictures at most a few hundred kilobytes; the
@@ -477,6 +479,130 @@ pub(super) async fn lookup_contact(client: &Client, digits: &str) -> ContactOutc
     }
 }
 
+/// Fetches one contact's public identity through the
+/// contacts facade's user-info query: About, picture id,
+/// business flag and certified name, username, and the
+/// person's other address forms in one round trip. The
+/// query is addressed as given (PN and LID forms are both
+/// eligible, unlike the phone-addressed picture lookup),
+/// so no LID-to-phone resolution gates it. `Ok(None)` is
+/// the server holding no entry for the address; an `Err`
+/// is the lookup itself failing, in user words.
+pub(super) async fn fetch_contact_info(
+    client: &Client,
+    jid_str: &str,
+) -> Result<Option<crate::ContactUserInfo>, String> {
+    let Ok(jid) = jid_str.parse::<Jid>() else {
+        return Err("That contact address is not usable.".to_owned());
+    };
+    let infos = client.contacts().get_user_info(std::slice::from_ref(&jid)).await.map_err(|e| {
+        format!("The contact info did not reach the server: {}", super::util::error_words(&e))
+    })?;
+    Ok(infos.into_values().next().map(|info| crate::ContactUserInfo {
+        jid: info.jid.to_string(),
+        pn_jid: info.pn_jid.as_ref().map(ToString::to_string),
+        lid: info.lid.as_ref().map(ToString::to_string),
+        about: info.status.clone().filter(|s| !s.trim().is_empty()),
+        picture_id: info.picture_id.clone().filter(|s| !s.is_empty()),
+        is_business: info.is_business,
+        verified_name: info
+            .verified_name
+            .as_ref()
+            .and_then(|verified| verified.name.clone())
+            .filter(|name| !name.trim().is_empty()),
+        username: info.username.as_ref().map(ToString::to_string).filter(|u| !u.is_empty()),
+    }))
+}
+
+/// The outcome of one [`lookup_username`] call, in the
+/// shapes the protocol boundary keeps distinct: a resolved
+/// person, a definitive no-such-username answer, an account
+/// that withheld its identity behind its username key, and
+/// a failed lookup (which must never be reported as the
+/// second).
+pub(super) enum UsernameOutcome {
+    /// The username resolved; the chat is ready to open,
+    /// with the person's other address form when disclosed.
+    Resolved { chat: crate::LiveChat, alt_jid: Option<String> },
+    /// No account answers to the username.
+    NotFound,
+    /// The account exists but withheld its identity until
+    /// the lookup repeats with its username key.
+    KeyRequired { server_username: Option<String> },
+    /// The lookup itself failed, in user words.
+    Failed(String),
+}
+
+/// Resolves one Meta username to the account behind it
+/// through the contacts facade. The chat's title is the
+/// certified business name the lookup returns when it
+/// returns one, else the `@handle` as the server spelled
+/// it (a name is never invented beyond the handle the user
+/// asked for). The chat is addressed by the JID the server
+/// returned (normally the person's LID, the form this
+/// query addresses by); the phone-number counterpart rides
+/// along so the app can find a roster chat that already
+/// exists under it.
+pub(super) async fn lookup_username(
+    client: &Client,
+    username: &str,
+    username_key: Option<&str>,
+) -> UsernameOutcome {
+    use whatsapp_rust::UsernameLookup;
+    let lookup = match client.contacts().find_by_username(username, username_key).await {
+        Ok(lookup) => lookup,
+        Err(e) => {
+            return UsernameOutcome::Failed(format!(
+                "The username lookup did not reach the server: {}",
+                super::util::error_words(&e)
+            ));
+        }
+    };
+    match lookup {
+        UsernameLookup::Found(user) => {
+            let alt_jid = user.pn_jid.as_ref().map(ToString::to_string);
+            let handle = user
+                .username
+                .as_ref()
+                .map(ToString::to_string)
+                .filter(|u| !u.is_empty())
+                .unwrap_or_else(|| username.trim_start_matches('@').to_owned());
+            let title = user
+                .verified_name
+                .as_ref()
+                .and_then(|verified| verified.name.clone())
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| format!("@{handle}"));
+            UsernameOutcome::Resolved {
+                chat: crate::LiveChat {
+                    jid: user.jid.to_string(),
+                    title,
+                    kind: crate::LiveChatKind::Dm,
+                    preview: String::new(),
+                    preview_sender: None,
+                    timestamp: 0,
+                    unread: 0,
+                    unread_reported: false,
+                    archived: false,
+                    locked: false,
+                    pinned: false,
+                    ephemeral_secs: 0,
+                    muted: false,
+                    mute_until: 0,
+                    parent_jid: None,
+                    is_parent: false,
+                    from_history: false,
+                },
+                alt_jid,
+            }
+        }
+        UsernameLookup::KeyRequired { username } => UsernameOutcome::KeyRequired {
+            server_username: username.as_ref().map(ToString::to_string).filter(|u| !u.is_empty()),
+        },
+        _ => UsernameOutcome::NotFound,
+    }
+}
+
 /// Saves one contact (digits only, international form; the
 /// caller normalized it) through the chat-actions facade: the
 /// contact app-state mutation the official clients write, so
@@ -545,32 +671,19 @@ pub(super) async fn try_handle_profile(
             );
         }
         BackendCommand::LookupContact { phone } => {
-            // Number lookup (see the command's docs).
-            // Runs as its own task: the usync round trip
-            // takes network time.
+            spawn_contact_lookup(ctx.client.clone(), ctx.events.clone(), phone);
+        }
+        BackendCommand::LookupUsername { username, username_key } => {
+            spawn_username_lookup(ctx.client.clone(), ctx.events.clone(), username, username_key);
+        }
+        BackendCommand::FetchContactInfo { chat_jid } => {
+            // Spawned like the lookups: the usync round
+            // trip takes network time and must not stall
+            // the serial dispatch loop.
             let client = ctx.client.clone();
             let events = ctx.events.clone();
             tokio::spawn(async move {
-                use super::profile::ContactOutcome;
-                match crate::phone_digits(&phone) {
-                    None => events.emit(BackendEvent::ContactLookupFailed {
-                        phone,
-                        message: "That does not look like a phone number: \
-                                  use the full international format, digits only."
-                            .to_owned(),
-                    }),
-                    Some(digits) => match super::profile::lookup_contact(&client, &digits).await {
-                        ContactOutcome::Resolved { chat, alt_jid } => {
-                            events.emit(BackendEvent::ContactResolved { chat, alt_jid });
-                        }
-                        ContactOutcome::NotFound => {
-                            events.emit(BackendEvent::ContactNotFound { phone });
-                        }
-                        ContactOutcome::Failed(message) => {
-                            events.emit(BackendEvent::ContactLookupFailed { phone, message });
-                        }
-                    },
-                }
+                fetch_and_emit_contact_info(&client, &events, chat_jid).await;
             });
         }
         BackendCommand::SaveContact {
@@ -626,6 +739,83 @@ use crate::{BackendCommand, BackendEvent};
 
 use super::heal_titles::heal_titles_with_retry;
 use super::util::spawn_latest;
+/// Spawns the number lookup as its own task (see
+/// [`spawn_username_lookup`]): the usync round trip takes
+/// network time, so it never blocks the command loop.
+pub(super) fn spawn_contact_lookup(
+    client: std::sync::Arc<Client>,
+    events: crate::EventSink,
+    phone: String,
+) {
+    // Number lookup (see the command's docs).
+    // Runs as its own task: the usync round trip
+    // takes network time.
+    tokio::spawn(async move {
+        match crate::phone_digits(&phone) {
+            None => events.emit(BackendEvent::ContactLookupFailed {
+                phone,
+                message: "That does not look like a phone number: \
+                          use the full international format, digits only."
+                    .to_owned(),
+            }),
+            Some(digits) => match lookup_contact(&client, &digits).await {
+                ContactOutcome::Resolved { chat, alt_jid } => {
+                    events.emit(BackendEvent::ContactResolved { chat, alt_jid });
+                }
+                ContactOutcome::NotFound => {
+                    events.emit(BackendEvent::ContactNotFound { phone });
+                }
+                ContactOutcome::Failed(message) => {
+                    events.emit(BackendEvent::ContactLookupFailed { phone, message });
+                }
+            },
+        }
+    });
+}
+
+/// Spawns the username lookup as its own task, like the
+/// number lookup.
+pub(super) fn spawn_username_lookup(
+    client: std::sync::Arc<Client>,
+    events: crate::EventSink,
+    username: String,
+    username_key: Option<String>,
+) {
+    // Username lookup (see the command's docs).
+    // Runs as its own task like the number lookup.
+    tokio::spawn(async move {
+        match lookup_username(&client, &username, username_key.as_deref()).await {
+            UsernameOutcome::Resolved { chat, alt_jid } => {
+                events.emit(BackendEvent::ContactResolved { chat, alt_jid });
+            }
+            UsernameOutcome::NotFound => {
+                events.emit(BackendEvent::UsernameNotFound { username });
+            }
+            UsernameOutcome::KeyRequired { server_username } => {
+                events.emit(BackendEvent::UsernameKeyRequired { username, server_username });
+            }
+            UsernameOutcome::Failed(message) => {
+                events.emit(BackendEvent::UsernameLookupFailed { username, message });
+            }
+        }
+    });
+}
+
+/// Fetches one contact's public identity and emits the
+/// answer: the identity (or the server's no-entry answer)
+/// as a ContactInfo event, a failure as ContactInfoFailed.
+pub(super) async fn fetch_and_emit_contact_info(
+    client: &Client,
+    events: &crate::EventSink,
+    chat_jid: String,
+) {
+    match fetch_contact_info(client, &chat_jid).await {
+        Ok(info) => events.emit(crate::BackendEvent::ContactInfo { chat_jid, info }),
+        Err(message) => {
+            events.emit(crate::BackendEvent::ContactInfoFailed { chat_jid, message });
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

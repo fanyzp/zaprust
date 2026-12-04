@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod session_mirrors;
+
 /// Whether the window is currently visible, as last
 /// reported by the shell's per-frame check: the
 /// backend wake hook reads it from the backend's threads,
@@ -906,6 +908,12 @@ impl crate::state::App {
         true
     }
 
+    /// Starts the new-chat picker's username lookup (see
+    /// `crate::live::actions::username_lookup`).
+    pub(crate) fn start_username_lookup(&mut self, username: String, with_key: bool) {
+        crate::live::actions::username_lookup::start_username_lookup(self, username, with_key);
+    }
+
     pub(crate) fn send_backend(&mut self, cmd: BackendCommand) {
         let _ = self.send_backend_outcome(cmd);
     }
@@ -1158,11 +1166,13 @@ impl crate::state::App {
         // fetched texts are a mirror and go at logout
         // (see end_live_session).
         self.session.contact_about_requested.clear();
+        self.session.contact_info_requested.clear();
         // A number lookup in flight belonged to the
         // ended run: its outcome events carry the number
         // back, and none can arrive now, so the dialog's
         // checking state would wait forever.
         self.panels.new_chat.checking = None;
+        self.panels.new_chat.username_checking = None;
         // A contact save in flight belonged to the ended
         // run the same way: its answer can never arrive
         // now, and the saving flag gates the form's save
@@ -1245,18 +1255,7 @@ impl crate::state::App {
             self.persist_settings();
         }
         teardown::clear_status_mirror(self);
-        // The fetched About texts and the reported
-        // privacy values are the ended account's mirrors
-        // too: the next session asks and adopts its own
-        // (the fetch-once marks went in
-        // release_in_flight_state). The exception lists
-        // follow their own contract: a fresh session
-        // starts from what it can see, not from what the
-        // ended session set.
-        self.session.contact_about.clear();
-        self.session.privacy_state.clear();
-        self.session.privacy_exception_lists.clear();
-        // The account's own business profile goes with
+        session_mirrors::clear_contact_and_privacy_mirrors(&mut self.session);        // The account's own business profile goes with
         // the account, like my_profile above: its ensure
         // gates on the value being present, so a survivor
         // would stand as the next account's own profile

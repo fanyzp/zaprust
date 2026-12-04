@@ -1578,25 +1578,33 @@ impl crate::state::App {
                 // height minus the frame, the header row and a
                 // breathing margin.
                 let body_max = (ui.ctx().content_rect().height() - 76.0).max(140.0);
-                egui::ScrollArea::vertical().max_height(body_max).show(ui, |ui| {
-                    if let Some(url) = crate::channel_admin::draw_channel_info_facts(
-                        ui,
-                        t,
-                        meta.as_ref(),
-                        info.as_ref(),
-                    ) {
-                        copy_invite = Some(url);
-                    }
-                    if let Some(m) = &meta {
-                        crate::channel_admin::draw_channel_admin_section(
+                // The body fills the dialog width: with the
+                // default shrink-to-content the area is only
+                // as wide as the widest fact row, so a wheel
+                // over the rest of the dialog misses it and
+                // the follower sample cannot be scrolled.
+                egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(body_max).show(
+                    ui,
+                    |ui| {
+                        if let Some(url) = crate::channel_admin::draw_channel_info_facts(
                             ui,
                             t,
-                            &mut self.panels,
-                            m,
-                            &mut admin_picks,
-                        );
-                    }
-                });
+                            meta.as_ref(),
+                            info.as_ref(),
+                        ) {
+                            copy_invite = Some(url);
+                        }
+                        if let Some(m) = &meta {
+                            crate::channel_admin::draw_channel_admin_section(
+                                ui,
+                                t,
+                                &mut self.panels,
+                                m,
+                                &mut admin_picks,
+                            );
+                        }
+                    },
+                );
             });
         if close {
             self.panels.channel_info_for = None;

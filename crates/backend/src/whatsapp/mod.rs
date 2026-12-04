@@ -27,6 +27,7 @@ pub(crate) mod favorites;
 mod group_permissions;
 mod groups;
 mod heal_titles;
+mod link_previews;
 mod history_page;
 mod privacy;
 mod profile;

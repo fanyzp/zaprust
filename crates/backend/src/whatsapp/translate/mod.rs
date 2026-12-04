@@ -119,6 +119,17 @@ pub(super) fn translate_event(
                 });
             }
         }
+        Event::DisableLinkPreviewsUpdate(update) => {
+            // App-state sync reporting the account's link
+            // preview preference: previews disabled on another
+            // device, or the state as a full sync delivers it.
+            // The library resolves the flag before dispatching,
+            // so the inversion here is exact. This is the only
+            // wire path that knows the setting; a change set
+            // from this client goes out as a command and applies
+            // locally at once.
+            sink.emit(BackendEvent::LinkPreviewsChanged { enabled: !update.previews_disabled });
+        }
         Event::MuteUpdate(update) => {
             // App-state sync reporting the account's mute state
             // for one chat: a mute or unmute from another device,
@@ -1111,6 +1122,9 @@ mod creation_upsert_tests;
 #[cfg(test)]
 #[path = "tests/embedded_link_preview_tests.rs"]
 mod embedded_link_preview_tests;
+#[cfg(test)]
+#[path = "tests/link_previews_translate_tests.rs"]
+mod link_previews_translate_tests;
 #[cfg(test)]
 #[path = "tests/live_pairing_fix_tests.rs"]
 mod live_pairing_fix_tests;

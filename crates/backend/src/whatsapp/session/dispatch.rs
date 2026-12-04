@@ -33,7 +33,13 @@ pub(super) async fn try_handle_core(
             super::dispatch_passkey::handle_passkey(ctx, cmd).await;
         }
         BackendCommand::SetLinkPreviews { enabled } => {
-            ctx.link_previews_enabled.store(enabled, std::sync::atomic::Ordering::Relaxed);
+            super::super::link_previews::sync_link_previews(
+                &ctx.link_previews_enabled,
+                &ctx.client,
+                &ctx.events,
+                enabled,
+            )
+            .await;
         }
         BackendCommand::SendText { .. }
         | BackendCommand::SendMedia { .. }

@@ -715,6 +715,18 @@ pub enum BackendEvent {
         /// New default timer in seconds (`0` is off).
         duration_secs: u32,
     },
+    /// The account's link-previews preference changed on
+    /// another device (the phone included): app-state sync
+    /// carries it as `setting_disableLinkPreviews`, and the app
+    /// adopts it into the persisted toggle the way it adopts a
+    /// pushed default timer. There is no fetch for this value;
+    /// this event is the only reconciliation channel, so a
+    /// change made while this client was offline is adopted
+    /// when the sync delivers it.
+    LinkPreviewsChanged {
+        /// True when outgoing link previews are generated.
+        enabled: bool,
+    },
     /// A chat's mute state changed on the server: muted or
     /// unmuted from another device, or the account state as a
     /// full sync reports it. This is the authoritative path for

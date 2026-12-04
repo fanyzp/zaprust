@@ -123,6 +123,11 @@ pub(super) fn try_handle_profile(
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("link_previews:{enabled}"));
             }
+            // The real backend hears its own change back
+            // through app-state sync; the fake answers with
+            // the same event so the app's adoption path runs
+            // in demo mode too.
+            ctx.events.emit(BackendEvent::LinkPreviewsChanged { enabled });
         }
         BackendCommand::FetchVerifiedName { jid } => {
             // The scripted business holds a certified

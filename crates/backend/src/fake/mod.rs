@@ -665,6 +665,10 @@ impl Backend for FakeBackend {
         while let Ok(cmd) = commands.recv() {
             match cmd {
                 BackendCommand::ConnectQr => {
+                    // A new flow retires any passkey stage a
+                    // previous flow left pending.
+                    ctx.passkey_gate_open = false;
+                    ctx.passkey_confirm_open = false;
                     ctx.events.emit(BackendEvent::QrCode {
                         payload: FAKE_QR_PAYLOAD.to_owned(),
                         // A test double: its one scripted code does
@@ -701,6 +705,8 @@ impl Backend for FakeBackend {
                     }
                 }
                 BackendCommand::ConnectPairCode { phone } => {
+                    ctx.passkey_gate_open = false;
+                    ctx.passkey_confirm_open = false;
                     ctx.events.emit(BackendEvent::PairCode { code: fake_pair_code(&phone) });
                     if ctx.passkey_required {
                         ctx.passkey_gate_open = true;
@@ -783,6 +789,8 @@ impl Backend for FakeBackend {
                     }
                 }
                 BackendCommand::Disconnect => {
+                    ctx.passkey_gate_open = false;
+                    ctx.passkey_confirm_open = false;
                     ctx.events.emit(BackendEvent::LoggedOut);
                 }
                 BackendCommand::Shutdown => {

@@ -1975,6 +1975,30 @@ fn passkey_gate_flow_links_only_after_confirmation() {
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
 
+/// A new connect flow retires a pending confirmation: a
+/// confirm issued against the previous flow's stage must
+/// not link the new flow, which has had no assertion yet.
+#[test]
+fn a_new_connect_flow_retires_a_pending_passkey_confirmation() {
+    let ch = start(FakeBackend { passkey_required: true, ..FakeBackend::auto() });
+    ch.commands.send(BackendCommand::ConnectQr).unwrap();
+    assert!(matches!(next(&ch), BackendEvent::QrCode { .. }));
+    assert!(matches!(next(&ch), BackendEvent::PasskeyRequired { .. }));
+    ch.commands
+        .send(BackendCommand::SubmitPasskeyAssertion {
+            assertion_json: vec![1, 2, 3],
+            credential_id: vec![4, 5],
+        })
+        .unwrap();
+    assert!(matches!(next(&ch), BackendEvent::PasskeyConfirmation { .. }));
+    ch.commands.send(BackendCommand::ConnectQr).unwrap();
+    assert!(matches!(next(&ch), BackendEvent::QrCode { .. }));
+    assert!(matches!(next(&ch), BackendEvent::PasskeyRequired { .. }));
+    ch.commands.send(BackendCommand::ConfirmPasskeyLink).unwrap();
+    assert!(matches!(next(&ch), BackendEvent::PasskeyFailed { continuation: true, .. }));
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
 /// Without an armed gate the passkey commands answer with
 /// typed failures instead of being silently swallowed, so a
 /// host bug (answering a gate that was never presented) is

@@ -45,7 +45,7 @@ pub(crate) fn followers_text(count: u64) -> String {
 /// the picker's own emoji table in a scrollable grid,
 /// grouped as the picker groups it. Returns the picked
 /// emoji; the popup closes on the pick.
-fn channel_emoji_pick(t: Tokens, anchor: &egui::Response) -> Option<String> {
+fn channel_emoji_pick(t: Tokens, anchor: &egui::Response, ctx: &egui::Context) -> Option<String> {
     let mut picked: Option<String> = None;
     egui::Popup::menu(anchor).frame(crate::theme::popup_frame(t)).width(272.0).show(|ui| {
         egui::ScrollArea::vertical().max_height(264.0).auto_shrink([false, false]).show(ui, |ui| {
@@ -76,6 +76,11 @@ fn channel_emoji_pick(t: Tokens, anchor: &egui::Response) -> Option<String> {
             ui.close();
         }
     });
+    crate::anim::stock_popup_enter(
+        ctx,
+        egui::Popup::default_response_id(anchor),
+        anchor.rect.center(),
+    );
     picked
 }
 
@@ -952,7 +957,7 @@ impl App {
                 &crate::i18n::t("emoji.tab"),
                 None,
             );
-            picked = channel_emoji_pick(t, &smile);
+            picked = channel_emoji_pick(t, &smile, ui.ctx());
             resp.has_focus()
         });
         let rect = row.response.rect;
@@ -996,7 +1001,7 @@ impl App {
                             &crate::i18n::t("emoji.tab"),
                             None,
                         );
-                        picked = channel_emoji_pick(t, &smile);
+                        picked = channel_emoji_pick(t, &smile, ui.ctx());
                     });
                 });
                 ui.add_space(SP_1);

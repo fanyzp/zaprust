@@ -363,7 +363,7 @@ impl App {
                             chat: group.clone(),
                             caption: group.community.clone(),
                             members_line,
-                            photo: self.chat_avatar(group),
+                            photo: self.chat_avatar_photo(&ctx, group),
                         }
                     })
                 })

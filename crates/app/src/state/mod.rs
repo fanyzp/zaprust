@@ -2645,6 +2645,11 @@ impl App {
             },
         };
         app.load_persisted_state();
+        // The persisted load recorded any stored language
+        // choice; resolve the UI locale now (stored choice,
+        // then the system language), before the first frame
+        // looks a string up.
+        crate::i18n::activate();
         app.shell.tokens = app.base_tokens();
         crate::update::cleanup_stale_backup();
         if !args.live {
@@ -3749,15 +3754,18 @@ mod tests {
         assert_eq!(reloaded.base_tokens(), Tokens::dark().adjust(1.0, 1.0).with_glow(false));
     }
 
-    /// The Indonesian locale was removed and the app ships
-    /// English only. A settings document written by an older
-    /// build still carries "language": "id"; it must load
-    /// tolerantly (the key is ignored, known keys still
-    /// apply), the UI strings resolve to English, and
-    /// settings_json never writes the key back, so the next
-    /// save scrubs it from the file.
+    /// The stored language choice is the locale override:
+    /// a settings document carrying "language": "id" (the
+    /// form older builds wrote) loads tolerantly (known keys
+    /// still apply), records the choice for the startup
+    /// locale resolution, and settings_json writes it back,
+    /// so the choice survives saves. With no stored choice
+    /// the document carries a null (the lock keys' shape),
+    /// the loader reads it as no override, and the install
+    /// follows the system language.
     #[test]
-    fn retired_language_key_in_a_stored_document_is_ignored() {
+    fn stored_language_key_is_honored_as_the_locale_override() {
+        crate::i18n::set_language_override(None);
         let fresh = reload_from_document(&serde_json::json!({
             "language": "id",
             "motion": "reduced",
@@ -3767,9 +3775,16 @@ mod tests {
             crate::motion::MotionSetting::Reduced,
             "known keys in the same document still apply"
         );
-        assert_eq!(crate::i18n::t("nav.chats"), "Chats", "strings resolve to English");
+        assert_eq!(crate::i18n::language_override(), Some(crate::i18n::Locale::Id));
         let doc = fresh.settings_json();
-        assert!(doc.get("language").is_none(), "the retired key is never written back");
+        assert_eq!(doc["language"], serde_json::json!("id"), "the choice is written back");
+        // No stored choice: no override, and the document's
+        // null reads back as no override too.
+        crate::i18n::set_language_override(None);
+        let plain = reload_from_document(&serde_json::json!({}));
+        assert_eq!(crate::i18n::language_override(), None);
+        assert!(plain.settings_json()["language"].is_null());
+        crate::i18n::set_language_override(None);
     }
 
     /// The GIF search removal upgrade path: a settings

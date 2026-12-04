@@ -298,9 +298,8 @@ impl App {
         if let Some(m) = v["motion"].as_str() {
             self.settings.motion = crate::motion::MotionSetting::from_str_or_full(m);
         }
-        // No "language" here: the app ships English only, so a
-        // stored language key from older builds is ignored by
-        // the loader and scrubbed on the next save.
+        // The stored language choice is the locale override.
+        crate::i18n::note_settings_language(&v["language"]);
         if let Some(u) = v["update_last_check"].as_u64() {
             self.services.update.last_check = u;
         }
@@ -444,6 +443,7 @@ impl App {
             // the legacy copy older builds wrote, on the next
             // save.
             "motion": self.settings.motion.as_str(),
+            "language": crate::i18n::language_override().map(|l| l.code()),
             // No "list_panel_width" here: the panel width is
             // fixed, so there is no split position to write;
             // a stored key from older builds is ignored by

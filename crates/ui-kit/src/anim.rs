@@ -931,13 +931,13 @@ mod tests {
 
     #[test]
     fn badge_pop_shape_hits_the_wa_keyframe_stops() {
-        assert!((badge_pop_shape(0.0) - 0.94).abs() < 1e-6, "dips to .94 at 0");
-        assert!((badge_pop_shape(0.6) - 1.04).abs() < 1e-6, "peaks 1.04 at .6");
-        assert!((badge_pop_shape(1.0) - 1.0).abs() < 1e-6, "settles at 1");
-        assert!(badge_pop_shape(0.3) > 0.94 && badge_pop_shape(0.3) < 1.04);
-        assert!(badge_pop_shape(0.8) > 1.0 && badge_pop_shape(0.8) < 1.04);
-        assert_eq!(badge_pop_shape(-1.0), badge_pop_shape(0.0), "clamped below");
-        assert_eq!(badge_pop_shape(2.0), 1.0, "clamped above");
+        assert!((super::badge_pop_shape(0.0) - 0.94).abs() < 1e-6, "dips to .94 at 0");
+        assert!((super::badge_pop_shape(0.6) - 1.04).abs() < 1e-6, "peaks 1.04 at .6");
+        assert!((super::badge_pop_shape(1.0) - 1.0).abs() < 1e-6, "settles at 1");
+        assert!(super::badge_pop_shape(0.3) > 0.94 && super::badge_pop_shape(0.3) < 1.04);
+        assert!(super::badge_pop_shape(0.8) > 1.0 && super::badge_pop_shape(0.8) < 1.04);
+        assert_eq!(super::badge_pop_shape(-1.0), super::badge_pop_shape(0.0), "clamped below");
+        assert_eq!(super::badge_pop_shape(2.0), 1.0, "clamped above");
     }
 
     #[test]

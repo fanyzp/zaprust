@@ -1940,3 +1940,56 @@ fn fake_privacy_exceptions_state_carries_the_confirmed_list() {
     }
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
+
+/// The armed passkey fixture models the server gate end to
+/// end: the QR event lands, then the passkey demand (never
+/// the linked script, even on an auto-connect fake), the
+/// assertion advances to the verification code, and only
+/// the confirmation links.
+#[test]
+fn passkey_gate_flow_links_only_after_confirmation() {
+    let ch = start(FakeBackend { passkey_required: true, ..FakeBackend::auto() });
+    ch.commands.send(BackendCommand::ConnectQr).unwrap();
+    assert!(matches!(next(&ch), BackendEvent::QrCode { .. }));
+    assert_eq!(
+        next(&ch),
+        BackendEvent::PasskeyRequired {
+            request_options_json: FAKE_PASSKEY_OPTIONS_JSON.to_owned(),
+        }
+    );
+    ch.commands
+        .send(BackendCommand::SubmitPasskeyAssertion {
+            assertion_json: vec![1, 2, 3],
+            credential_id: vec![4, 5],
+        })
+        .unwrap();
+    assert_eq!(
+        next(&ch),
+        BackendEvent::PasskeyConfirmation {
+            code: FAKE_PASSKEY_CODE.to_owned(),
+            skip_handoff_ux: false
+        }
+    );
+    ch.commands.send(BackendCommand::ConfirmPasskeyLink).unwrap();
+    assert!(matches!(next(&ch), BackendEvent::Connected { .. }));
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
+/// Without an armed gate the passkey commands answer with
+/// typed failures instead of being silently swallowed, so a
+/// host bug (answering a gate that was never presented) is
+/// visible in tests.
+#[test]
+fn passkey_commands_fail_honestly_without_an_armed_gate() {
+    let ch = start(FakeBackend::auto());
+    ch.commands
+        .send(BackendCommand::SubmitPasskeyAssertion {
+            assertion_json: Vec::new(),
+            credential_id: Vec::new(),
+        })
+        .unwrap();
+    assert!(matches!(next(&ch), BackendEvent::PasskeyFailed { continuation: false, .. }));
+    ch.commands.send(BackendCommand::ConfirmPasskeyLink).unwrap();
+    assert!(matches!(next(&ch), BackendEvent::PasskeyFailed { continuation: true, .. }));
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}

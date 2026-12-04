@@ -11,7 +11,12 @@
 //! data). With `auto_connect` set, it then emits `Connected`, three
 //! chats, and a few messages. `ConnectPairCode` emits a deterministic
 //! 8-character code derived from the phone digits, then (with
-//! `auto_connect`) the same linked script. `SendText` echoes the
+//! `auto_connect`) the same linked script. With
+//! [`FakeBackend::passkey_required`] armed, both connect commands
+//! instead emit `PasskeyRequired` after their code event, and the
+//! link completes only through `SubmitPasskeyAssertion` (which
+//! reports the fixture verification code) and `ConfirmPasskeyLink`.
+//! `SendText` echoes the
 //! message back as an upsert and, in the scripted DM, produces one
 //! scripted reply.
 //!
@@ -73,6 +78,18 @@ use crate::{
 pub const FAKE_QR_PAYLOAD: &str = "2@FAKE0PAYLOAD,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=,\
      BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=,\
      CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=,1";
+/// The WebAuthn request options the fake backend presents when
+/// its passkey fixture is armed (see
+/// [`FakeBackend::passkey_required`]): a syntactically valid
+/// `PublicKeyCredentialRequestOptions` JSON, encoding no real
+/// server challenge.
+pub const FAKE_PASSKEY_OPTIONS_JSON: &str = "{\"challenge\":\"AAECAwQFBgcICQoLDA0ODw\",\
+     \"rpId\":\"whatsapp.com\",\"userVerification\":\"preferred\",\"timeout\":60000,\
+     \"allowCredentials\":[]}";
+
+/// The verification code the fake backend's passkey fixture
+/// reports once an assertion is submitted.
+pub const FAKE_PASSKEY_CODE: &str = "1234-5678";
 
 /// JID of the fake account itself (the "me" of the script).
 pub const FAKE_OWN_JID: &str = "10000000000@s.whatsapp.net";
@@ -197,6 +214,15 @@ pub struct FakeBackend {
     /// devices FAQ lists adding and deleting status as
     /// unsupported on linked devices).
     pub business_account: bool,
+    /// Whether pairing is gated behind a passkey check
+    /// (SHORTCAKE_PASSKEY): the connect commands emit
+    /// `PasskeyRequired` after their code event instead of
+    /// linking, `SubmitPasskeyAssertion` advances the flow to
+    /// the verification code, and `ConfirmPasskeyLink` runs the
+    /// linked script. Off by default, so the standard fixtures
+    /// (and every screenshot pair built on them) are unchanged
+    /// unless a test arms the gate.
+    pub passkey_required: bool,
     /// Simulated round-trip delay before a fetched history
     /// page lands, so the app's loading state is a real state
     /// and not a one-frame flash. Tests that assert page
@@ -222,6 +248,7 @@ impl FakeBackend {
             demo_script: false,
             fail_next: Vec::new(),
             business_account: false,
+            passkey_required: false,
             history_page_delay: Duration::from_millis(900),
             script_rate: 1,
         }
@@ -237,6 +264,7 @@ impl FakeBackend {
             demo_script: false,
             fail_next: Vec::new(),
             business_account: false,
+            passkey_required: false,
             history_page_delay: Duration::from_millis(900),
             script_rate: 1,
         }
@@ -251,6 +279,7 @@ impl FakeBackend {
             demo_script: false,
             fail_next: Vec::new(),
             business_account: false,
+            passkey_required: false,
             history_page_delay: Duration::from_millis(900),
             script_rate: 1,
         }
@@ -267,6 +296,7 @@ impl FakeBackend {
             demo_script: true,
             fail_next: env_failures(),
             business_account: false,
+            passkey_required: false,
             history_page_delay: Duration::from_millis(900),
             script_rate: 1,
         }
@@ -337,6 +367,9 @@ pub(super) struct FakeCtx<'a> {
     pub(super) command_log: Option<std::sync::Arc<std::sync::Mutex<Vec<String>>>>,
     pub(super) demo_script: bool,
     pub(super) auto_connect: bool,
+    pub(super) passkey_required: bool,
+    pub(super) passkey_gate_open: bool,
+    pub(super) passkey_confirm_open: bool,
     pub(super) history_page_delay: Duration,
     pub(super) script_rate: u32,
     pub(super) fail_next: Vec<&'static str>,
@@ -621,6 +654,9 @@ impl Backend for FakeBackend {
             script_started,
             demo_script: self.demo_script,
             auto_connect: self.auto_connect,
+            passkey_required: self.passkey_required,
+            passkey_gate_open: false,
+            passkey_confirm_open: false,
             history_page_delay: self.history_page_delay,
             script_rate: self.script_rate,
             fail_next: self.fail_next.clone(),
@@ -635,7 +671,17 @@ impl Backend for FakeBackend {
                         // not rotate, so the window is nominal.
                         valid_for: std::time::Duration::from_secs(3600),
                     });
-                    if ctx.auto_connect {
+                    if ctx.passkey_required {
+                        // The armed gate intercepts the link the
+                        // way the server does: the code event
+                        // lands, then the passkey demand, and
+                        // nothing links until the flow is driven
+                        // to its confirmation.
+                        ctx.passkey_gate_open = true;
+                        ctx.events.emit(BackendEvent::PasskeyRequired {
+                            request_options_json: FAKE_PASSKEY_OPTIONS_JSON.to_owned(),
+                        });
+                    } else if ctx.auto_connect {
                         emit_linked_script(
                             &ctx.events,
                             &ctx.call_state,
@@ -656,7 +702,12 @@ impl Backend for FakeBackend {
                 }
                 BackendCommand::ConnectPairCode { phone } => {
                     ctx.events.emit(BackendEvent::PairCode { code: fake_pair_code(&phone) });
-                    if ctx.auto_connect {
+                    if ctx.passkey_required {
+                        ctx.passkey_gate_open = true;
+                        ctx.events.emit(BackendEvent::PasskeyRequired {
+                            request_options_json: FAKE_PASSKEY_OPTIONS_JSON.to_owned(),
+                        });
+                    } else if ctx.auto_connect {
                         emit_linked_script(
                             &ctx.events,
                             &ctx.call_state,
@@ -673,6 +724,62 @@ impl Backend for FakeBackend {
                                 .spawn(move || demo_script_ticker(tick_events, alive, rate))
                                 .ok();
                         }
+                    }
+                }
+                BackendCommand::SubmitPasskeyAssertion { .. } => {
+                    // The fixture accepts any assertion bytes: it
+                    // models the server accepting the prologue,
+                    // not the WebAuthn verification itself (which
+                    // no test double can rehearse).
+                    if take_failure(&mut ctx.fail_next, "SubmitPasskeyAssertion") {
+                        ctx.events.emit(BackendEvent::PasskeyFailed {
+                            message: "connection lost".to_owned(),
+                            continuation: false,
+                        });
+                    } else if ctx.passkey_gate_open {
+                        ctx.passkey_gate_open = false;
+                        ctx.passkey_confirm_open = true;
+                        ctx.events.emit(BackendEvent::PasskeyConfirmation {
+                            code: FAKE_PASSKEY_CODE.to_owned(),
+                            skip_handoff_ux: false,
+                        });
+                    } else {
+                        ctx.events.emit(BackendEvent::PasskeyFailed {
+                            message: "This test backend did not ask for a passkey.".to_owned(),
+                            continuation: false,
+                        });
+                    }
+                }
+                BackendCommand::ConfirmPasskeyLink => {
+                    if take_failure(&mut ctx.fail_next, "ConfirmPasskeyLink") {
+                        ctx.events.emit(BackendEvent::PasskeyFailed {
+                            message: "connection lost".to_owned(),
+                            continuation: true,
+                        });
+                    } else if ctx.passkey_confirm_open {
+                        ctx.passkey_confirm_open = false;
+                        emit_linked_script(
+                            &ctx.events,
+                            &ctx.call_state,
+                            &ctx.privacy_state,
+                            &ctx.own_profile_state,
+                        );
+                        if ctx.demo_script && !ctx.script_started {
+                            ctx.script_started = true;
+                            let tick_events = ctx.events.clone();
+                            let alive = ctx.call_alive.clone();
+                            let rate = ctx.script_rate;
+                            std::thread::Builder::new()
+                                .name("whatsheaven-fake-demo-script".to_owned())
+                                .spawn(move || demo_script_ticker(tick_events, alive, rate))
+                                .ok();
+                        }
+                    } else {
+                        ctx.events.emit(BackendEvent::PasskeyFailed {
+                            message: "There is no passkey link waiting for confirmation."
+                                .to_owned(),
+                            continuation: true,
+                        });
                     }
                 }
                 BackendCommand::Disconnect => {

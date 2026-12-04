@@ -389,7 +389,6 @@ impl Anim {
         }
         p
     }
-
 }
 
 #[cfg(test)]

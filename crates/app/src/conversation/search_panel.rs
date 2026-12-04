@@ -797,18 +797,25 @@ fn days_in_month(y: i64, m: u32) -> u32 {
 /// `text`, under the same case fold the matcher applies:
 /// the text is folded char by char with a byte map back
 /// into the original, so a range always addresses the
-/// original string.
+/// original string. A match that ends inside one char's
+/// fold expansion (İ folds to two chars) still covers
+/// that whole char: the end maps to the end of the
+/// original char the folded match ends in, not to that
+/// char's start.
 fn match_ranges(text: &str, needle: &str) -> Vec<(usize, usize)> {
     if needle.is_empty() || text.is_empty() {
         return Vec::new();
     }
     let mut folded = String::with_capacity(text.len());
     let mut map: Vec<usize> = Vec::with_capacity(text.len() + 1);
+    let mut ends: Vec<usize> = Vec::with_capacity(text.len());
     for (orig, ch) in text.char_indices() {
+        let char_end = orig + ch.len_utf8();
         for low in ch.to_lowercase() {
             folded.push(low);
             for _ in 0..low.len_utf8() {
                 map.push(orig);
+                ends.push(char_end);
             }
         }
     }
@@ -818,7 +825,7 @@ fn match_ranges(text: &str, needle: &str) -> Vec<(usize, usize)> {
     while let Some(pos) = folded[from..].find(needle) {
         let start = from + pos;
         let end = start + needle.len();
-        out.push((map[start], map[end]));
+        out.push((map[start], ends[end - 1]));
         from = end;
     }
     out
@@ -944,6 +951,16 @@ mod tests {
         );
         assert!(match_ranges("nothing here", "gift").is_empty());
         assert!(match_ranges("gift", "").is_empty());
+    }
+
+    #[test]
+    fn ranges_cover_the_whole_char_on_fold_expansion() {
+        // İ (U+0130, two bytes) folds to two chars (i plus
+        // a combining dot): a match on the folded "i" must
+        // highlight the whole original char, not collapse
+        // to an empty range at its start.
+        assert_eq!(match_ranges("\u{130}x", "i"), vec![(0, 2)]);
+        assert_eq!(match_ranges("\u{130}", "i\u{307}"), vec![(0, 2)]);
     }
 
     #[test]

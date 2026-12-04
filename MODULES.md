@@ -144,6 +144,10 @@ path if it grows past its ceiling.
 4. `ui-kit` knows nothing about `App`, `Services`, or the backend.
 5. Locale strings are per domain: `crates/app/locales/<domain>.toml`
    (from step 1). Adding a key edits the domain's own file only.
+   Translations mirror the same split one level down
+   (`crates/app/locales/id/<domain>.toml`); the fence counts the
+   seven top-level source files, and the i18n tests hold the
+   translations to the same key ownership.
 6. New `.rs` files over 1,000 lines (production) or 2,500 lines
    (dedicated test files) cannot land; see the fences. A file over
    1,500 lines must carry a split plan in this document.

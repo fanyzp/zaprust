@@ -1410,16 +1410,16 @@ impl App {
     /// (the saved contacts merged with the roster's direct
     /// chats; see `App::new_chat_contacts`). New group routes
     /// into the existing create-group dialog; New contact
-    /// opens the new-contact form as the panel's second step;
-    /// New community routes to the Communities screen's
-    /// existing create flow. The header's grid button opens
-    /// the phone-number dialpad step.
+    /// opens the phone-number dialpad step, the native flow
+    /// (the new-contact form stays reachable from the chat
+    /// list's Add contact action); New community routes to
+    /// the Communities screen's existing create flow. The
+    /// header's grid button opens the dialpad step too.
     pub(crate) fn draw_new_chat_panel(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let mut back = false;
         let mut close = false;
         let mut open_group = false;
-        let mut open_form = false;
         let mut open_community = false;
         let mut open_dialpad = false;
         let mut open_self = false;
@@ -1526,7 +1526,7 @@ impl App {
                         ui,
                         t,
                         &mut open_group,
-                        &mut open_form,
+                        &mut open_dialpad,
                         &mut open_community,
                         &mut open_self,
                         &mut picked,
@@ -1544,18 +1544,6 @@ impl App {
         if open_group {
             self.close_new_chat();
             self.panels.groups.create_open = true;
-        }
-        if open_form {
-            // The form's number starts from the picker search
-            // when what was typed there is a number: the user
-            // searched a number that is not a contact yet and
-            // chose New contact for exactly that number.
-            let digits: String =
-                self.panels.new_chat.search.chars().filter(char::is_ascii_digit).collect();
-            if digits.len() >= 7 {
-                self.panels.new_chat.phone = self.panels.new_chat.search.trim().to_owned();
-            }
-            self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
         }
         if open_community {
             self.close_new_chat();
@@ -1635,7 +1623,7 @@ impl App {
         ui: &mut egui::Ui,
         t: core::theme::Tokens,
         open_group: &mut bool,
-        open_form: &mut bool,
+        open_dialpad: &mut bool,
         open_community: &mut bool,
         open_self: &mut bool,
         picked: &mut Option<crate::state::NewChatContact>,
@@ -1648,11 +1636,16 @@ impl App {
             &mut self.panels.new_chat.search,
         );
         ui.add_space(SP_1_5);
+        // The action glyphs draw at 36 on the 59 px disc: on
+        // the native frame the group, person and trio inks span
+        // 33 to 36 px of the disc (0.56 to 0.61), and each of
+        // the three glyphs inks close to its full draw width,
+        // so one draw size carries all three.
         if new_chat_action_row(
             ui,
             t,
             crate::icons::Icon::GroupAdd,
-            crate::icons::SIZE_MENU,
+            36.0,
             &crate::i18n::t("chats.new_group"),
         ) {
             *open_group = true;
@@ -1661,20 +1654,25 @@ impl App {
             ui,
             t,
             crate::icons::Icon::PersonAdd,
-            crate::icons::SIZE_MENU,
+            36.0,
             &crate::i18n::t("chats.new_contact_row"),
         ) {
-            *open_form = true;
+            // New contact opens the phone-number dialpad step,
+            // the native flow: the number starts from the
+            // picker search when what was typed there is a
+            // number (the user searched a number that is not a
+            // contact yet and chose New contact for exactly
+            // that number).
+            if crate::live::dialpad_can_submit(&self.panels.new_chat.search) {
+                self.panels.new_chat.phone = self.panels.new_chat.search.trim().to_owned();
+            }
+            *open_dialpad = true;
         }
-        // The communities trio fills its disc in the native panel: measured on
-        // the native frame, the trio's ink spans 35 px of the 58 px disc (0.60),
-        // and the vector construction spans 0.87 of its draw size, so the trio
-        // draws at 28 (ink 24.4 of the 40 px disc, 0.61), the font glyphs at SIZE_MENU.
         if new_chat_action_row(
             ui,
             t,
             crate::icons::Icon::Communities,
-            28.0,
+            36.0,
             &crate::i18n::t("community.new"),
         ) {
             *open_community = true;
@@ -1817,12 +1815,13 @@ impl App {
         start: &mut bool,
     ) {
         // The number input: a rounded field with the green
-        // outline, the native dialpad construction.
+        // outline, the native dialpad construction (52 px
+        // tall on the reference frame, radius 16).
         let width = ui.available_width();
         let frame = egui::Frame::new()
             .stroke(egui::Stroke::new(1.5, rgb(t.accent)))
-            .corner_radius(egui::CornerRadius::same(10))
-            .inner_margin(egui::Margin::symmetric(12, 10));
+            .corner_radius(egui::CornerRadius::same(16))
+            .inner_margin(egui::Margin::symmetric(12, 16));
         frame.show(ui, |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.panels.new_chat.phone)
@@ -1843,11 +1842,11 @@ impl App {
         {
             *start = true;
         }
-        ui.add_space(SP_2);
+        ui.add_space(30.0);
         ui.vertical_centered(|ui| {
             ui.label(
                 RichText::new(crate::i18n::t("chats.enter_phone_start"))
-                    .size(13.0)
+                    .size(14.0)
                     .color(rgb(t.text_secondary)),
             );
         });
@@ -1872,9 +1871,14 @@ impl App {
             ui.add_space(SP_1);
             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
         }
-        ui.add_space(SP_2);
+        ui.add_space(24.0);
         // The keypad: three columns, digits carrying their
-        // letter groups, then '+', 0 and backspace.
+        // letter groups, then '+', 0 and backspace. The cells
+        // pitch at the native 105 px (a 101 px cell plus the
+        // layout's 4 px row spacing): on the reference frame
+        // the digit rows sit 105 px apart, the digits' cap
+        // height measures 20 px (a 28 px font) and the letter
+        // groups centre 37 px below the digits.
         const KEYS: [(&str, &str); 12] = [
             ("1", ""),
             ("2", "ABC"),
@@ -1894,7 +1898,7 @@ impl App {
             ui.columns(3, |cols| {
                 for (col, (main, sub)) in cols.iter_mut().zip(row.iter()) {
                     let (rect, resp) = col.allocate_exact_size(
-                        Vec2::new(col.available_width(), 64.0),
+                        Vec2::new(col.available_width(), 101.0),
                         egui::Sense::click(),
                     );
                     let hov =
@@ -1910,7 +1914,7 @@ impl App {
                     if *main == "<" {
                         // Backspace: a tag outline with an X,
                         // painted (no glyph in the icon subset).
-                        let outline = egui::Rect::from_center_size(center, Vec2::new(26.0, 18.0));
+                        let outline = egui::Rect::from_center_size(center, Vec2::new(30.0, 21.0));
                         let stroke = egui::Stroke::new(1.5, rgb(t.text_primary));
                         let tip = egui::pos2(outline.left() - 6.0, center.y);
                         col.painter()
@@ -1944,19 +1948,25 @@ impl App {
                             stroke,
                         );
                     } else {
+                        // The bottom row's keys carry no letter
+                        // groups in any column, so they centre in
+                        // the cell; every other digit sits on the
+                        // digit line with its group beneath.
+                        let digit_y =
+                            if matches!(*main, "+" | "0") { center.y } else { center.y - 13.0 };
                         col.painter().text(
-                            egui::pos2(center.x, center.y - 6.0),
+                            egui::pos2(center.x, digit_y),
                             Align2::CENTER_CENTER,
                             main,
-                            egui::FontId::proportional(24.0),
+                            egui::FontId::proportional(28.0),
                             rgb(t.text_primary),
                         );
                         if !sub.is_empty() {
                             col.painter().text(
-                                egui::pos2(center.x, center.y + 14.0),
+                                egui::pos2(center.x, center.y + 24.0),
                                 Align2::CENTER_CENTER,
                                 sub,
-                                egui::FontId::proportional(11.0),
+                                egui::FontId::proportional(13.0),
                                 rgb(t.text_secondary),
                             );
                         }
@@ -2115,7 +2125,10 @@ impl App {
 
 /// One action row of the new-chat popup's picker step: an accent disc
 /// carrying the action's glyph in the avatar slot, its label in the text
-/// column, on the shared list row wash. Returns true when clicked.
+/// column, on the shared list row wash. Returns true when clicked. The
+/// geometry is the native panel's, measured on the owner's reference
+/// frame: the disc spans 59 px, the rows pitch at 80 px, and the label
+/// starts 23 px past the disc's right edge.
 fn new_chat_action_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -2127,12 +2140,12 @@ fn new_chat_action_row(
         ui,
         t,
         ("new_chat_action", label.to_owned()),
-        56.0,
+        76.0,
         false,
         egui::Sense::click(),
     );
     let center = row.avatar_center();
-    ui.painter().circle_filled(center, 20.0, rgb(t.accent));
+    ui.painter().circle_filled(center, 29.5, rgb(t.accent));
     // Native person_add and group_add are filled silhouettes, so those rows
     // take the filled draw; the WDS trio keeps its measured resting draw.
     let draw = if matches!(icon, crate::icons::Icon::PersonAdd | crate::icons::Icon::GroupAdd) {
@@ -2142,10 +2155,10 @@ fn new_chat_action_row(
     };
     draw(ui.painter(), icon, center, glyph_size, rgb(t.on_accent()), rgb(t.accent));
     ui.painter().text(
-        egui::Pos2::new(row.text_left(), row.rect.center().y),
+        egui::Pos2::new(center.x + 29.5 + 23.0, row.rect.center().y),
         Align2::LEFT_CENTER,
         label,
-        crate::theme::medium(15.0),
+        crate::theme::medium(19.0),
         rgb(t.text_primary),
     );
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()

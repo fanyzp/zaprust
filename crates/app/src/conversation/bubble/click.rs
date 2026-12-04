@@ -361,6 +361,22 @@ pub(super) fn click_action(
                 None
             })
         }
+        MessageKind::Text | MessageKind::System => {
+            // The link embed card rides above the body text;
+            // a click on the card opens its URL, the action
+            // the card's button-like paint promises. Clicks
+            // on the text itself stay with the text
+            // (selection), and the target still passes the
+            // shared scheme allowlist when the action lands.
+            let embed = frame.embed.as_ref()?;
+            let preview = msg.link_preview.as_ref()?;
+            let pos = response.interact_pointer_pos()?;
+            let card = Rect::from_min_size(
+                Pos2::new(rect.left() + pad_x, rect.top() + pad_top + sender_h + quote_h),
+                Vec2::new(inner_w, embed.card_h),
+            );
+            card.contains(pos).then(|| BubbleAction::OpenExternal(preview.url.clone()))
+        }
         _ => None,
     }
 }

@@ -109,11 +109,14 @@ impl App {
         // The drill key for the panel slide: the landing is
         // depth 0, every page drilled into is depth 1, and the
         // key names the page so a page-to-page step (Privacy to
-        // its blocked list) slides forward too.
+        // its blocked list) slides forward too. The blocked
+        // list is Privacy's own sub-page, so it sits one depth
+        // deeper: the step in slides forward and the step back
+        // out slides back, instead of both reading as forward.
         let (page_key, page_depth) = if profile_open {
             (crate::shell::panel_key_str("profile"), 1)
         } else if self.panels.settings_blocked_open {
-            (crate::shell::panel_key_str("blocked"), 1)
+            (crate::shell::panel_key_str("blocked"), 2)
         } else if page_open {
             (crate::shell::panel_key_str(self.settings.settings_tab), 1)
         } else {
@@ -252,7 +255,7 @@ impl App {
             )
             .show(root, |ui| {
                 let (page_key, page_depth) = if self.panels.settings_blocked_open {
-                    (crate::shell::panel_key_str("blocked"), 1)
+                    (crate::shell::panel_key_str("blocked"), 2)
                 } else {
                     (crate::shell::panel_key_str(self.settings.settings_tab), 1)
                 };

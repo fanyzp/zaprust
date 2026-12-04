@@ -18,7 +18,7 @@
 //! messages only, live as the query changes, through the
 //! one matcher (`core::filter::message_text_matches`).
 
-use crate::state::App;
+use crate::state::{App, SearchHit};
 use crate::theme::{self, rgb, SP_1, SP_2, SP_2_5, SP_3, SP_HALF};
 use core::model::ChatKind;
 use core::theme::Tokens;
@@ -74,8 +74,8 @@ impl App {
     /// (the slot is gliding shut or being taken over).
     pub(crate) fn draw_chat_search_dock(&mut self, ui: &mut egui::Ui, exiting: bool) {
         let t = self.tokens();
-        self.refresh_search_session();
         let today = crate::live::local_day(crate::state::now_unix() as i64);
+        self.refresh_search_session(today);
         self.draw_search_header(ui, t, exiting);
         ui.add_space(SP_2);
         let cal_anchor = self.draw_search_toolbar(ui, t, exiting);
@@ -99,15 +99,19 @@ impl App {
     /// chat switch resets the session (a search never carries
     /// across chats), live mode pages the whole archive in
     /// (the search covers every stored message, not the
-    /// loaded window), and a changed cache key recomputes the
-    /// match list.
-    fn refresh_search_session(&mut self) {
+    /// loaded window), a changed cache key recomputes the
+    /// match list, and a changed key or day rebuilds the
+    /// day groups the results list paints (the grouping is
+    /// cached, not redone per frame).
+    fn refresh_search_session(&mut self, today: i64) {
         if self.conversation.chat_search.chat_id != self.chatlist.selected_chat {
             let cs = &mut self.conversation.chat_search;
             cs.chat_id = self.chatlist.selected_chat;
             cs.query.clear();
             cs.matches.clear();
             cs.cache_key = (String::new(), 0, 0, 0, 0);
+            cs.groups.clear();
+            cs.groups_key = ((String::new(), 0, 0, 0, 0), 0);
             cs.cal_open = false;
             cs.cal_month = 0;
         }
@@ -130,6 +134,13 @@ impl App {
                 .map(|m| m.id)
                 .collect();
             self.conversation.chat_search.cache_key = key;
+        }
+        let groups_key = (self.conversation.chat_search.cache_key.clone(), today);
+        if groups_key != self.conversation.chat_search.groups_key {
+            let groups = self.search_groups(today);
+            let cs = &mut self.conversation.chat_search;
+            cs.groups = groups;
+            cs.groups_key = groups_key;
         }
     }
 
@@ -328,19 +339,6 @@ impl App {
     }
 }
 
-/// One search hit, snapshotted out of the conversation so
-/// the results list can render without holding the borrow.
-struct SearchHit {
-    id: u64,
-    /// The sender's display name in a group (None for my own
-    /// messages and direct chats render no name line anyway).
-    sender: Option<String>,
-    /// The text the matcher matched on (body, media caption
-    /// or document name).
-    text: String,
-    delivery: Option<core::model::Delivery>,
-}
-
 /// What the calendar popup asks the panel to do after it
 /// renders (the popup borrows the session while drawing).
 enum CalAction {
@@ -359,7 +357,7 @@ impl App {
         if self.conversation.chat_search.query.trim().is_empty() {
             return;
         }
-        let groups = self.search_groups(today);
+        let groups = &self.conversation.chat_search.groups;
         let group_chat = self
             .chatlist
             .chats
@@ -383,7 +381,7 @@ impl App {
                     });
                     return;
                 }
-                for (ordinal, hits) in &groups {
+                for (ordinal, hits) in groups {
                     ui.add_space(SP_2);
                     ui.label(
                         RichText::new(day_header(*ordinal))
@@ -406,10 +404,12 @@ impl App {
         }
     }
 
-    /// The matches grouped by day, newest first: the day
-    /// ordinal of each match (from its canonical day label)
-    /// heads its group, and hits inside a group run newest
-    /// first, the native list order.
+    /// Builds the day groups the session caches (see
+    /// `ChatSearch::groups`): the matches grouped by day,
+    /// newest first: the day ordinal of each match (from
+    /// its canonical day label) heads its group, and hits
+    /// inside a group run newest first, the native list
+    /// order.
     fn search_groups(&self, today: i64) -> Vec<(i64, Vec<SearchHit>)> {
         let matched: std::collections::HashSet<u64> =
             self.conversation.chat_search.matches.iter().copied().collect();

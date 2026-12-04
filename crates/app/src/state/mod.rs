@@ -2059,6 +2059,16 @@ pub(crate) struct ChatSearch {
     pub(crate) cache_key: (String, usize, u64, u64, u64),
     /// Matching message ids in conversation order.
     pub(crate) matches: Vec<u64>,
+    /// The day groups the results list paints, built from
+    /// `matches`: rebuilt only when the key below or the
+    /// day moves, so a broad search does not regroup (and
+    /// re-clone every hit's sender and text) on every
+    /// frame.
+    pub(crate) groups: Vec<(i64, Vec<SearchHit>)>,
+    /// The (cache key, day) `groups` were built under:
+    /// day ordinals are relative to the current day, so
+    /// the day is part of the key.
+    pub(crate) groups_key: ((String, usize, u64, u64, u64), i64),
     /// The query field takes focus on the next draw (armed
     /// wherever the panel opens).
     pub(crate) focus_armed: bool,
@@ -2074,6 +2084,20 @@ pub(crate) struct ChatSearch {
     /// draw once the slot has fully closed, or when the
     /// profile dock takes the slot.
     pub(crate) in_dock: bool,
+}
+
+/// One in-chat search hit, snapshotted out of the
+/// conversation so the results list can render without
+/// holding the borrow.
+pub(crate) struct SearchHit {
+    pub(crate) id: u64,
+    /// The sender's display name in a group (None for my own
+    /// messages and direct chats render no name line anyway).
+    pub(crate) sender: Option<String>,
+    /// The text the matcher matched on (body, media caption
+    /// or document name).
+    pub(crate) text: String,
+    pub(crate) delivery: Option<core::model::Delivery>,
 }
 
 /// The photo editor's aspect presets (section 25). `Free`

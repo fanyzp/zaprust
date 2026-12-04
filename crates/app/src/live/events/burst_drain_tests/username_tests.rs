@@ -192,3 +192,69 @@ fn username_lookup_resolving_to_a_locked_chat_does_not_open_it() {
     );
     assert!(!app.shell.conversation_open, "no conversation opens for the locked chat");
 }
+
+/// A username success that lands after the picker was
+/// closed and reopened for another handle is the old
+/// lookup's stale answer: it opens nothing, and it frees
+/// the in-flight slot so the new lookup can start and its
+/// own success opens its chat.
+#[test]
+fn stale_username_success_after_reopen_opens_nothing_and_frees_the_slot() {
+    let (mut app, tx, ctx, cmd_rx) = live_app();
+    app.panels.new_chat.open = true;
+    crate::live::actions::username_lookup::start_username_lookup(
+        &mut app,
+        "@emma.wilson".to_owned(),
+        false,
+    );
+    let _ = cmd_rx.try_recv();
+    // The picker closes and reopens; a lookup for another
+    // handle cannot start while Emma's task is in flight.
+    app.close_new_chat();
+    app.panels.new_chat.open = true;
+    crate::live::actions::username_lookup::start_username_lookup(
+        &mut app,
+        "@sarah.miller".to_owned(),
+        false,
+    );
+    assert!(app.panels.new_chat.username_checking.is_none(), "the second lookup waits");
+    assert!(cmd_rx.try_recv().is_err(), "no second lookup command was sent");
+    // Emma's late success: stale, opens nothing, frees the
+    // slot.
+    tx.send(BackendEvent::ContactResolved {
+        chat: resolved_dm("10000000007@s.whatsapp.net", "Emma Wilson", false),
+        alt_jid: None,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_ne!(
+        app.chatlist.selected_chat,
+        jid_id("10000000007@s.whatsapp.net"),
+        "the stale success opens nothing"
+    );
+    assert!(app.session.username_lookup_in_flight.is_none(), "the slot is free again");
+    // Sarah's lookup now starts, and its success opens her
+    // chat.
+    crate::live::actions::username_lookup::start_username_lookup(
+        &mut app,
+        "@sarah.miller".to_owned(),
+        false,
+    );
+    match cmd_rx.try_recv() {
+        Ok(BackendCommand::LookupUsername { username, .. }) => {
+            assert_eq!(username, "@sarah.miller");
+        }
+        other => panic!("expected a LookupUsername, got {other:?}"),
+    }
+    tx.send(BackendEvent::ContactResolved {
+        chat: resolved_dm("10000000001@s.whatsapp.net", "Sarah Miller", false),
+        alt_jid: None,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(
+        app.chatlist.selected_chat,
+        jid_id("10000000001@s.whatsapp.net"),
+        "the current lookup's success opens its chat"
+    );
+}

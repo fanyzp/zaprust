@@ -70,3 +70,7 @@
 "e2ee.calls_prefix" = "Panggilan pribadi Anda "
 "e2ee.communities_prefix" = "Pesan pribadi Anda di komunitas "
 "e2ee.phrase" = "terenkripsi secara end-to-end"
+
+# ---- error banner + shared confirm (post-catalog additions) ----
+"common.ok" = "OK"
+"error.banner_title" = "Terjadi kesalahan"

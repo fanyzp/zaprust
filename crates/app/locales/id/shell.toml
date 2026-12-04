@@ -63,3 +63,6 @@
 
 # ---- labels (P10) ----
 "nav.labels" = "Label"
+
+# ---- meta ai rail entry ----
+"nav.meta_ai" = "Meta AI"

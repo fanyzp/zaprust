@@ -96,3 +96,17 @@
 "labels.menu" = "Label"
 "labels.on_chat" = "Label pada chat ini"
 "labels.on_message" = "Label pada pesan ini"
+
+# ---- mark all read + lists (post-catalog additions) ----
+"chats.mark_all_read" = "Tandai Semua Sudah Dibaca"
+"lists.new_entry" = "Daftar baru"
+"lists.intro_title" = "Kelola obrolan Anda dengan Daftar"
+"lists.intro_filters" = "Semua daftar yang Anda buat menjadi filter di bagian atas tab Chat."
+"lists.intro_private" = "Hanya Anda yang bisa melihat daftar Anda."
+"lists.intro_edit" = "Edit daftar kapan saja di Pengaturan di telepon."
+"lists.continue" = "Lanjut"
+"lists.create_title" = "Buat daftar baru"
+"lists.name_label" = "Nama daftar"
+"lists.includes" = "Termasuk"
+"lists.add_people" = "Tambah orang atau grup"
+"lists.create_action" = "Buat daftar"

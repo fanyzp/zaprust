@@ -387,6 +387,14 @@ pub(super) async fn run_async(
     // handler below, whose own logout is what ends the run.
     let logged_out_flag = logged_out.clone();
     let logged_out_for_ctx = logged_out_flag.clone();
+    // Whether outgoing text messages get a generated link preview (Settings
+    // > Privacy & Security > Link previews). Defaults to on, matching the
+    // persisted setting's own default; the app re-sends the stored value when
+    // the session starts and whenever the toggle changes. Behind an atomic
+    // because the per-chat send drains (below) read it from their own tasks
+    // while the dispatch loop writes it.
+    let link_previews_enabled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let link_previews_events = link_previews_enabled.clone();
 
     let bot = match Bot::builder()
         .with_backend(store)
@@ -824,6 +832,7 @@ pub(super) async fn run_async(
             let identities = identities_events.clone();
             let favorites = favorites_events.clone();
             let restriction_checks = restriction_checks_events.clone();
+            let link_previews_enabled = link_previews_events.clone();
             #[cfg(feature = "calls")]
             let incoming_slot = call_incoming_events.clone();
             async move {
@@ -855,6 +864,19 @@ pub(super) async fn run_async(
                     }
                     _ => None,
                 };
+                // A link-previews change from another device
+                // reaches the send gate here: translate_event
+                // only reports it to the app (which adopts it
+                // into its persisted toggle), and nothing else
+                // writes this gate except the SetLinkPreviews
+                // command, so without this store a remote
+                // change would never gate a send.
+                if let Event::DisableLinkPreviewsUpdate(update) = &*event {
+                    link_previews_enabled.store(
+                        !update.previews_disabled,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                }
                 let (unresolved, marks, learned_mappings) = {
                     let mut book =
                         identities.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -946,14 +968,6 @@ pub(super) async fn run_async(
     // Channels whose live updates this session has armed (WatchChannel): one
     // renewal loop per channel, so a repeated watch is a no-op.
     let mut watched_channels: std::collections::HashSet<String> = std::collections::HashSet::new();
-
-    // Whether outgoing text messages get a generated link preview (Settings
-    // > Privacy & Security > Link previews). Defaults to on, matching the
-    // persisted setting's own default; the app re-sends the stored value when
-    // the session starts and whenever the toggle changes. Behind an atomic
-    // because the per-chat send drains (below) read it from their own tasks
-    // while the dispatch loop writes it.
-    let link_previews_enabled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
 
     // Privacy exception lists this session has set, per
     // category: the server's dhash after the last successful

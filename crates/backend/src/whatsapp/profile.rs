@@ -735,7 +735,7 @@ pub(super) async fn try_handle_profile(
     Ok(())
 }
 
-use crate::{BackendCommand, BackendEvent};
+use crate::BackendCommand;
 
 use super::heal_titles::heal_titles_with_retry;
 use super::util::spawn_latest;

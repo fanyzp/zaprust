@@ -59,7 +59,7 @@ pub(super) fn measure_kind(
             content_w = content_w.max(body_galley.size().x);
             kind_h = body_galley.size().y;
         }
-        MessageKind::Text | MessageKind::System => {
+        MessageKind::Text | MessageKind::System | MessageKind::Notice(_) => {
             let est = crate::markdown::measure_for_mentions(
                 ui,
                 msg.id,

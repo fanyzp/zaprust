@@ -1088,6 +1088,13 @@ pub(crate) struct LiveSession {
     /// instead of re-reading a page that cannot exist. Set
     /// only from a real store answer, never guessed.
     pub(crate) paged_to_start: std::collections::HashSet<u64>,
+    /// Chats whose history transfer reported that the phone
+    /// still holds older messages beyond the transferred
+    /// window (the backend's `HistoryBoundary` event): the
+    /// stream shows the native "use your phone to see older
+    /// messages" pill at the top of these conversations until
+    /// a fetched page reports the history exhausted.
+    pub(crate) history_boundary: std::collections::HashSet<u64>,
     /// Per-voter poll ballots per numeric message ID, seeded
     /// from the archive at start and extended by every vote
     /// event. A vote replaces the voter's whole previous ballot
@@ -2675,6 +2682,23 @@ pub(crate) fn to_kind(kind: &backend::LiveMessageKind) -> MessageKind {
             MessageKind::Unsupported { label: label.clone() }
         }
         backend::LiveMessageKind::Unavailable => MessageKind::Unavailable,
+        // An official notice keeps its kind across the
+        // conversion: it renders as the notice family's
+        // centred card, never as a bubble or a plain system
+        // line.
+        backend::LiveMessageKind::Notice(kind) => MessageKind::Notice(notice_kind_of(*kind)),
+    }
+}
+
+/// The core notice kind a backend notice kind carries
+/// across the conversion (see the `Notice` arm of
+/// [`to_kind`]).
+fn notice_kind_of(kind: backend::LiveNoticeKind) -> core::model::NoticeKind {
+    match kind {
+        backend::LiveNoticeKind::Encryption => core::model::NoticeKind::Encryption,
+        backend::LiveNoticeKind::Business => core::model::NoticeKind::Business,
+        backend::LiveNoticeKind::MetaAi => core::model::NoticeKind::MetaAi,
+        backend::LiveNoticeKind::OneTimeCode => core::model::NoticeKind::OneTimeCode,
     }
 }
 

@@ -10,7 +10,7 @@ mod stream;
 
 /// The stream's centered system pill, shared with the bubble
 /// renderer (its system-message fallback draws the same pill).
-pub(crate) use stream::{system_pill, SystemPillKind};
+pub(crate) use stream::{notice_card, otp_notice_bubble, system_pill, SystemPillKind};
 
 /// The floating composer's lift off the bottom edge of the
 /// conversation panel: the composer stack, the stream's bottom

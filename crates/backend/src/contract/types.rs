@@ -491,6 +491,40 @@ pub enum LiveMessageKind {
     /// undecryptable placeholder in its place, and a later
     /// successful decryption upserts the real message over it under the same protocol id.
     Unavailable,
+    /// An official notice the service placed in the
+    /// conversation: a history-sync stub entry whose stub type
+    /// is one of the notice types (the encryption notice, the
+    /// business-platform disclosures, the Meta AI
+    /// disclosure). The body carries the notice's own text,
+    /// composed from the stub type at translation time. It is
+    /// not a participant message: no sender, no quoting, no
+    /// reactions, and it never counts as unread.
+    Notice(LiveNoticeKind),
+}
+
+/// Which official notice a [`LiveMessageKind::Notice`]
+/// carries: the card's tone and icon follow the kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum LiveNoticeKind {
+    /// The end-to-end encryption notice (stub types
+    /// `E2E_ENCRYPTED` and `E2E_ENCRYPTED_NOW`).
+    Encryption,
+    /// The business-platform disclosure (the `BIZ_*` privacy
+    /// mode and intro stubs and the verified `BLUE_MSG_*`
+    /// family): the business uses a service from Meta or
+    /// other companies to manage the chat.
+    Business,
+    /// The Meta AI disclosure (the `BIZ_BOT_*` messaging
+    /// stubs): AI receives and generates messages for the
+    /// business.
+    MetaAi,
+    /// The one-time passcode notice: the business content
+    /// placeholder whose type is `MASK_LINKED_DEVICES` (the
+    /// service withheld the message's content from linked
+    /// devices). Unlike the stub notices this one is a real
+    /// message in the stream, with a sender and a timestamp,
+    /// and renders in the incoming-bubble silhouette.
+    OneTimeCode,
 }
 
 /// Media kinds carried by [`LiveMessageKind::Media`].

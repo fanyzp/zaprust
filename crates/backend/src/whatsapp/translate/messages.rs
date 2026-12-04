@@ -4,7 +4,8 @@
 use whatsapp_rust::prelude::*;
 
 use crate::{
-    BackendEvent, EventSink, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LivePreview,
+    BackendEvent, EventSink, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind, LiveNoticeKind,
+    LivePreview,
 };
 
 use super::*;
@@ -224,6 +225,13 @@ pub(super) fn translate_history_conversation(
     let mut messages: Vec<LiveMessage> = Vec::new();
     for entry in &conv.messages {
         if let Some(info) = entry.message.as_option() {
+            // An official notice entry (a stub with no message
+            // payload) becomes a notice message; every other
+            // entry takes the ordinary message path.
+            if let Some(msg) = history_notice_message(&chat_jid, info, book) {
+                messages.push(msg);
+                continue;
+            }
             if let Some(msg) = history_message(&chat_jid, info, book, resolved_senders) {
                 messages.push(msg);
             }
@@ -319,6 +327,28 @@ pub(super) fn translate_history_conversation(
     for msg in messages {
         sink.emit(BackendEvent::MessageUpsert(msg));
     }
+    // The transfer's end marker is the session boundary the
+    // native client renders as the "use your phone to see
+    // older messages" pill: the transfer is complete, but the
+    // phone still holds older messages this payload did not
+    // carry. The exhausted marker (and an absent one) latches
+    // nothing.
+    {
+        use whatsapp_rust::prelude::wa::conversation::EndOfHistoryTransferType as End;
+        if matches!(
+            conv.end_of_history_transfer_type,
+            Some(
+                End::CompleteButMoreMessagesRemainOnPrimary
+                    | End::CompleteOnDemandSyncButMoreMsgRemainOnPrimary
+                    | End::CompleteOnDemandSyncWithMoreMsgOnPrimaryButNoAccess
+            )
+        ) {
+            sink.emit(BackendEvent::HistoryBoundary {
+                chat_jid: chat_jid.clone(),
+                more_on_phone: true,
+            });
+        }
+    }
     if title_unresolved
         && matches!(kind, LiveChatKind::Dm | LiveChatKind::Group | LiveChatKind::Channel)
     {
@@ -328,9 +358,148 @@ pub(super) fn translate_history_conversation(
     }
 }
 
+/// Translates one history-carried official notice: an entry
+/// whose stub type is one of the notice types (see
+/// [`notice_for_stub`]). Stub entries carry no message
+/// payload, so the ordinary message path drops them; this is
+/// the only door they enter through. The notice has no
+/// sender: it is the service speaking, not a participant.
+pub(super) fn history_notice_message(
+    chat_jid: &str,
+    info: &whatsapp_rust::prelude::wa::WebMessageInfo,
+    book: &IdentityBook,
+) -> Option<LiveMessage> {
+    if info.ignore == Some(true) {
+        return None;
+    }
+    let stub = info.message_stub_type?;
+    // The business's name, for the notices whose text names
+    // it: the entry's own certified name first, then the
+    // book's name for the chat.
+    let biz_name = info
+        .verified_biz_name
+        .clone()
+        .filter(|n| !n.trim().is_empty())
+        .or_else(|| book.name_for(chat_jid));
+    let (kind, body) = notice_for_stub(stub, biz_name.as_deref())?;
+    let key = info.key.as_option()?;
+    let id = key.id.clone()?;
+    let timestamp = i64::try_from(info.message_timestamp.unwrap_or(0)).unwrap_or(0);
+    let mut msg = LiveMessage::text(id, chat_jid.to_owned(), None, body, timestamp, false);
+    msg.from_history = true;
+    msg.kind = LiveMessageKind::Notice(kind);
+    Some(msg)
+}
+
+/// The notice a history stub type carries, with its text:
+/// the wording is the native client's own for each type
+/// (the texts WA Web composes for the same stub subtypes in
+/// its notification-template formatters), never a local
+/// paraphrase. A stub type outside the table carries no
+/// notice this client renders and returns `None`: the
+/// business transition matrix beyond the rows below (whose
+/// texts branch on the client's displayed-name state) and
+/// the business intro's top card stay unrendered rather
+/// than approximated. A text that names the business needs
+/// the name; without one the notice is skipped, never
+/// rendered with a broken template.
+pub(super) fn notice_for_stub(
+    stub: whatsapp_rust::prelude::wa::web_message_info::StubType,
+    biz_name: Option<&str>,
+) -> Option<(LiveNoticeKind, String)> {
+    use whatsapp_rust::prelude::wa::web_message_info::StubType as Stub;
+    let (kind, body) = match stub {
+        Stub::E2eEncrypted => (
+            LiveNoticeKind::Encryption,
+            "Messages and calls are end-to-end encrypted. Only people in this chat can read, \
+             listen to, or share them. Click to learn more"
+                .to_owned(),
+        ),
+        Stub::E2eEncryptedNow => (
+            LiveNoticeKind::Encryption,
+            "Messages and calls are now end-to-end encrypted. Only people in this chat can \
+             read, listen to, or share them. Click to learn more"
+                .to_owned(),
+        ),
+        Stub::BizBot1pMessagingEnabled => (
+            LiveNoticeKind::MetaAi,
+            "AI from Meta receives messages to improve AI quality and generate messages for \
+             this business. Click to learn more"
+                .to_owned(),
+        ),
+        Stub::BizBot3pMessagingEnabled => (
+            LiveNoticeKind::MetaAi,
+            "This AI is from a third-party developer. Meta receives your AI chats to improve \
+             its AI quality. Tap to learn more"
+                .to_owned(),
+        ),
+        _ => return business_notice_for_stub(stub, biz_name),
+    };
+    Some((kind, body))
+}
+
+/// The business-platform half of the notice table: the
+/// privacy-mode, intro and verified-account stub families,
+/// all in the business voice. See [`notice_for_stub`] for
+/// the wording rule and the rows deliberately left out.
+fn business_notice_for_stub(
+    stub: whatsapp_rust::prelude::wa::web_message_info::StubType,
+    biz_name: Option<&str>,
+) -> Option<(LiveNoticeKind, String)> {
+    use whatsapp_rust::prelude::wa::web_message_info::StubType as Stub;
+    let named = |template: &str| biz_name.map(|name| template.replace("{name}", name));
+    let body = match stub {
+        Stub::BizPrivacyModeInitFb => "This business uses a secure service from Meta to \
+             manage this chat. Click to learn more."
+            .to_owned(),
+        Stub::BizPrivacyModeInitBsp => "This business works with other companies to manage \
+             this chat. Click to learn more."
+            .to_owned(),
+        Stub::BizPrivacyModeToFb => "This business is now using a secure service from Meta \
+             to manage this chat. Click to learn more."
+            .to_owned(),
+        Stub::BizPrivacyModeToBsp => "This business is now working with other companies to \
+             manage this chat. Click to learn more."
+            .to_owned(),
+        Stub::BizIntroBottom | Stub::BizTwoTierMigrationBottom => {
+            "This chat is with a business account. Click for more info.".to_owned()
+        }
+        Stub::BizTwoTierMigrationTop => {
+            named("This chat is with {name}'s verified account. Click for more info.")?
+        }
+        Stub::BlueMsgBspFbUnverified => "This chat is with a business account that uses \
+             Facebook and other companies to manage its WhatsApp conversations. Click to \
+             learn more about privacy in this chat."
+            .to_owned(),
+        Stub::BlueMsgBspPremiseUnverified => "This chat is with a business account that uses \
+             other companies to manage its WhatsApp conversations. Click to learn more \
+             about privacy in this chat."
+            .to_owned(),
+        Stub::BlueMsgSelfFbUnverified => "This chat is with a business account that uses \
+             Facebook to manage its WhatsApp conversations. Click to learn more about \
+             privacy in this chat."
+            .to_owned(),
+        Stub::BlueMsgSelfPremiseUnverified => {
+            "This chat is with a business account. Click to learn more.".to_owned()
+        }
+        Stub::BlueMsgToBspFb => named(
+            "{name} now uses Facebook and other companies to manage its WhatsApp \
+             conversations. Click to learn how this changes privacy in this chat.",
+        )?,
+        Stub::BlueMsgToSelfFb => named(
+            "{name} now uses Facebook to manage its WhatsApp conversations. Click to learn \
+             how this changes privacy in this chat.",
+        )?,
+        Stub::BlueMsgToConsumer => named("{name} is no longer registered as a business account.")?,
+        _ => return None,
+    };
+    Some((LiveNoticeKind::Business, body))
+}
+
 /// Translates one history-carried message. Stub entries and
 /// messages the phone marked to ignore carry no displayable
-/// payload and are skipped. Sender names resolve through the
+/// payload and are skipped (the notice stubs among them are
+/// taken earlier, by [`history_notice_message`]). Sender names resolve through the
 /// payload's identity book (saved contact name, then push name,
 /// then the formatted phone number from the LID-to-phone
 /// mapping); a name resolved from the book is reported back in
@@ -720,6 +889,18 @@ pub(in super::super) fn body_for(
         // The placeholder carries no body: every surface
         // derives the standard sentence from the kind.
         LiveMessageKind::Unavailable => String::new(),
+        // The passcode notice's body is the one sentence the
+        // native client derives from the placeholder type,
+        // with the learn-more span it appends; the stub
+        // notices compose their bodies at translation time
+        // and ride the message itself, so the generic
+        // fallback is never reached for one.
+        LiveMessageKind::Notice(LiveNoticeKind::OneTimeCode) => {
+            "You received a one-time passcode. For added security, you can only see it \
+             on your primary device for WhatsApp. Learn more"
+                .to_owned()
+        }
+        LiveMessageKind::Notice(_) => "Notice".to_owned(),
         LiveMessageKind::Text => "Message".to_owned(),
     }
 }
@@ -1764,6 +1945,19 @@ fn classify_unwrapped_deep(
     msg: &whatsapp_rust::prelude::wa::Message,
     depth: u32,
 ) -> (LiveMessageKind, bool) {
+    // A business content placeholder: the service withheld
+    // the message's own content from linked devices. The
+    // one type the wire defines masks a one-time passcode,
+    // and WA Web classifies it as its own message kind (the
+    // passcode notice), never as text: classify it here,
+    // from the type the message carries, before any other
+    // arm can claim the empty body.
+    if let Some(placeholder) = msg.placeholder_message.as_option() {
+        use whatsapp_rust::prelude::wa::message::placeholder_message::PlaceholderType;
+        if placeholder.r#type == Some(PlaceholderType::MaskLinkedDevices) {
+            return (LiveMessageKind::Notice(LiveNoticeKind::OneTimeCode), false);
+        }
+    }
     if depth < 4 {
         // A channel comment wraps the comment's own body in
         // its `message` field (the library's comments feature

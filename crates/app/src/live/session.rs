@@ -262,6 +262,7 @@ impl crate::state::App {
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),
             paged_to_start: std::collections::HashSet::new(),
+            history_boundary: std::collections::HashSet::new(),
             poll_ballots: HashMap::new(),
             event_ballots: HashMap::new(),
         };
@@ -2071,6 +2072,7 @@ mod qr_gate_tests {
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),
             paged_to_start: std::collections::HashSet::new(),
+            history_boundary: std::collections::HashSet::new(),
             poll_ballots: HashMap::new(),
             event_ballots: HashMap::new(),
         };
@@ -2334,6 +2336,7 @@ mod logout_tests {
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),
             paged_to_start: std::collections::HashSet::new(),
+            history_boundary: std::collections::HashSet::new(),
             poll_ballots: HashMap::new(),
             event_ballots: HashMap::new(),
         });

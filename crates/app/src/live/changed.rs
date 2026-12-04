@@ -1130,6 +1130,7 @@ mod star_pin_tests {
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),
             paged_to_start: std::collections::HashSet::new(),
+            history_boundary: std::collections::HashSet::new(),
         });
         app.session.live_mode = true;
         (app, evt_tx, ctx, cmd_rx)

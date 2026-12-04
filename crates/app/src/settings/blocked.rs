@@ -394,6 +394,7 @@ mod tests {
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),
             paged_to_start: std::collections::HashSet::new(),
+            history_boundary: std::collections::HashSet::new(),
             poll_ballots: HashMap::new(),
             event_ballots: HashMap::new(),
         }

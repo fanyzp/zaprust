@@ -81,6 +81,8 @@ WANTED = [
     ("Database", ["database", "storage"]),
     ("Info", ["info"]),
     ("Check", ["check"]),
+    ("Block", ["block"]),
+    ("CheckCircle", ["check_circle"]),
     ("ChevronLeft", ["chevron_left"]),
     ("ChevronRight", ["chevron_right"]),
     ("Sparkles", ["auto_awesome"]),

@@ -18,10 +18,10 @@ use eframe::egui::{
 /// table, not from per-call literals, so the card, the stepper, the status slot, and the pairing fields can never drift out
 /// of alignment with each other. The centered column's width; the card, stepper, and status
 /// slot all span exactly it.
-const COL_W: f32 = 360.0;
+pub(crate) const COL_W: f32 = 360.0;
 /// The wide card's width at desktop widths: instructions on the
 /// left, the QR or pairing code on the right, in one card.
-const WIDE_W: f32 = 720.0;
+pub(crate) const WIDE_W: f32 = 720.0;
 /// The instruction pane's width inside the wide card; the code
 /// pane takes what remains after the card margins and the gap.
 const WIDE_STEPS_W: f32 = 296.0;
@@ -33,7 +33,7 @@ const PAGE_MARGIN: f32 = 16.0;
 /// column, which is the only arrangement a portrait or narrow window can hold without crushing either part. The threshold
 /// is the card's own width plus the page margin on both sides: below it the wide card would overhang the window and squeeze
 /// the QR slot under its spec size.
-fn connect_wide(width: f32) -> bool {
+pub(crate) fn connect_wide(width: f32) -> bool {
     width >= WIDE_W + 2.0 * PAGE_MARGIN
 }
 /// The QR slot's edge: a square that holds the plate, its 10pt

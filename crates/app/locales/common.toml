@@ -29,6 +29,7 @@
 "error.copy_details" = "Copy error details"
 "error.report" = "Report"
 "error.copied" = "Error details copied to your clipboard."
+"error.banner_title" = "Something went wrong"
 "notice.report_sent" = "Reported. Thanks for letting us know about"
 "notice.group_created" = "Group created."
 "notice.creating_poll" = "Creating poll…"

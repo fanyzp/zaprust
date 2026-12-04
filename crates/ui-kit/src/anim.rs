@@ -364,11 +364,13 @@ pub fn pop_scale(ui: &egui::Ui, key: impl std::hash::Hash + std::fmt::Debug, val
     });
     let Some(start) = start else { return 1.0 };
     // The span is seconds, like every other run in this file:
-    // dividing elapsed seconds by the millisecond constant (as
-    // this once did) stretched the pop to 260 seconds, so the
-    // badge never visibly swelled and every count change asked
-    // for repaints for minutes. Reduced shortens the span.
-    let span = current_motion(ui).duration(f64::from(dur::POP)) / 1000.0;
+    // duration() counts in the millisecond table, so the
+    // seconds constant scales up on the way in and the result
+    // scales back down, the conversion bool_factor uses. (An
+    // earlier form fed the seconds value straight in, which
+    // shrank the span to 0.00026s: the badge painted its dip
+    // for one frame and was done.) Reduced shortens the span.
+    let span = current_motion(ui).duration(f64::from(dur::POP) * 1000.0) / 1000.0;
     let p = if span <= 0.0 { 1.0 } else { ((now - start) / span) as f32 };
     if p >= 1.0 {
         return 1.0;
@@ -383,6 +385,12 @@ pub fn pop_scale(ui: &egui::Ui, key: impl std::hash::Hash + std::fmt::Debug, val
 /// and values are the sourced part).
 fn badge_pop_shape(p: f32) -> f32 {
     let p = p.clamp(0.0, 1.0);
+    if p >= 1.0 {
+        // The settle is exactly 1: the interpolated form
+        // (1.04 - 0.04 * ((p - 0.6) / 0.4)) lands a hair under
+        // in f32, and the keyframe's last stop is 1.
+        return 1.0;
+    }
     if p < 0.6 {
         0.94 + (1.04 - 0.94) * (p / 0.6)
     } else {

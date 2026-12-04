@@ -557,32 +557,6 @@ pub(super) fn ephemeral_value(secs: u32) -> String {
     }
 }
 
-/// The duration picker the native Disappearing row opens,
-/// anchored to the row's response: one menu item per duration
-/// the wire carries, the current one checked. A pick lands in
-/// `intents.ephemeral_pick`, applied by the panel like the old
-/// radio section's picks.
-pub(super) fn ephemeral_menu(
-    t: Tokens,
-    resp: &egui::Response,
-    current: u32,
-    intents: &mut ProfileIntents,
-) {
-    egui::Popup::menu(resp)
-        .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-        .width(208.0)
-        .show(|ui| {
-            for secs in core::model::EPHEMERAL_OPTIONS {
-                let label = crate::extras::ephemeral_duration_label(secs);
-                let check = if secs == current { Some("✓") } else { None };
-                if crate::widgets::menu_item_icon(ui, t, None, &label, check).clicked() {
-                    intents.ephemeral_pick = Some(secs);
-                    ui.close();
-                }
-            }
-        });
-}
-
 /// The verify-security-code panel body. It paints only real
 /// safety-number material: the backend exposes no safety
 /// number for any chat in demo or live mode today, so the
@@ -683,7 +657,8 @@ pub(super) fn profile_counts_section(
 
 /// The shared settings rows of the native info panels, in
 /// native order: Starred messages, Disappearing messages
-/// (value under the label, picker on click), Chat lock (state
+/// (value under the label, click swaps the dock body to the
+/// disappearing-messages panel), Chat lock (state
 /// under the label, click flips it), Encryption (subtitle
 /// variant picked by the caller, click opens the verify
 /// panel). Used by the contact body; the group body composes
@@ -727,7 +702,7 @@ pub(super) fn info_settings_rows(
             intents.toggle_mute = true;
         }
     }
-    let resp = dock_info_row(
+    if dock_info_row(
         ui,
         t,
         Some((Icon::Schedule, t.text_secondary)),
@@ -735,8 +710,11 @@ pub(super) fn info_settings_rows(
         Some(&ephemeral_value(ephemeral_secs)),
         None,
         t.text_primary,
-    );
-    ephemeral_menu(t, &resp, ephemeral_secs, intents);
+    )
+    .clicked()
+    {
+        intents.open_disappearing = true;
+    }
     if dock_info_row(
         ui,
         t,

@@ -70,18 +70,30 @@ impl MotionSetting {
 
 /// Standard durations in milliseconds. Everything animated in the
 /// app picks one of these; surfaces do not invent their own. The
-/// values snap to the canonical token set (design standard):
-/// 100 micro, 180 standard, 260 base, 450 slow, 600 page. Exits
-/// run shorter than entrances so closing feels decisive instead
-/// of lagging behind the pointer.
+/// menu, modal, panel and wash spans are sourced from WA Web's
+/// own stylesheet (the vendored build audited in
+/// zaprust-scratch/slicing-motion-audit/REPORT.md): the signature
+/// easing cubic-bezier(.1,.82,.25,1) runs its transform and
+/// opacity transitions at .3s, the small-surface duration token
+/// is .2s, and the exit span is the .15s duration class. Spans
+/// with no WA source yet (theme blend, viewer, badge pop) keep
+/// their earlier values and are marked as such where defined.
+/// Exits run shorter than entrances so closing feels decisive
+/// instead of lagging behind the pointer.
 pub mod dur {
-    /// Modal and popup fade-ins.
-    pub const FADE: f64 = 180.0;
-    /// Popup and menu exits: shorter than the entrance.
-    pub const EXIT: f64 = 100.0;
-    /// The shared confirmation modal: scale 0.96 to 1 at the
-    /// base span (the canonical modal treatment).
-    pub const MODAL: f64 = 260.0;
+    /// Menu and popup entrances: WA Web's .2s small-surface
+    /// duration token (--x1f8z2tz in the vendored stylesheet).
+    pub const FADE: f64 = 200.0;
+    /// Popup and menu exits: shorter than the entrance, on WA
+    /// Web's .15s duration class.
+    pub const EXIT: f64 = 150.0;
+    /// The shared confirmation modal: WA Web's modal family runs
+    /// at .3s (the backdrop declaration is visibility and opacity
+    /// at .3s on the signature easing).
+    pub const MODAL: f64 = 300.0;
+    /// Left-panel page drills: WA Web's panel family transitions
+    /// transform at .3s on the signature easing.
+    pub const PANEL: f64 = 300.0;
     /// The theme crossfade: a scheme or accent change blends
     /// over the canonical slow span.
     pub const THEME: f64 = 450.0;
@@ -93,10 +105,13 @@ pub mod dur {
     pub const PULSE: f64 = 180.0;
     /// A new message fading and rising into the stream.
     pub const ENTER: f64 = 180.0;
-    /// Hover washes on rows and chips.
-    pub const HOVER: f64 = 100.0;
-    /// Pressed washes (snappier than hover).
-    pub const PRESS: f64 = 100.0;
+    /// Hover washes on rows and chips: WA Web's background-color
+    /// transitions run at .15s ease.
+    pub const HOVER: f64 = 150.0;
+    /// Pressed washes and the press scale: WA Web's WDS press
+    /// motion runs transform at .12s (the pressTransformDuration
+    /// token).
+    pub const PRESS: f64 = 120.0;
     /// The unread badge pop when its count changes.
     pub const POP: f64 = 260.0;
     /// The bottom navigation icon pop on tab activation: a
@@ -119,13 +134,26 @@ pub mod dur {
 
 /// Scale and distance tokens. Durations live in `dur` above;
 /// these are the dimensionless or pixel values the same
-/// canonical treatments need, so call sites never invent them.
-/// Press dip for the shared button: 0.97 at full press.
-pub const PRESS_SCALE: f32 = 0.97;
-/// Modal and photo-viewer entrance scale: 0.96 to 1.
+/// treatments need, so call sites never invent them.
+/// Press dip for the shared button: WA Web's WDS press scale
+/// for medium elements is 0.96 (pressTransformScaleMedium).
+pub const PRESS_SCALE: f32 = 0.96;
+/// Photo-viewer entrance scale: 0.96 to 1. (Modal panels use
+/// the rise treatment instead, MODAL_RISE_PX below.)
 pub const MODAL_SCALE: f32 = 0.96;
-/// Menu entrance slide: menus rise 6 px into place.
-pub const MENU_SLIDE_PX: f32 = 6.0;
+/// Menu entrance: WA Web's menu keyframe (xk3v6an-B in the
+/// vendored stylesheet) fades in while rising 8 px and scaling
+/// from 0.96 to 1.
+pub const MENU_SLIDE_PX: f32 = 8.0;
+/// Menu entrance start scale (see MENU_SLIDE_PX).
+pub const MENU_SCALE: f32 = 0.96;
+/// Generic popup entrance start scale: WA Web's popover
+/// keyframe (x1k48ry3-B) fades in while scaling from 0.95 to 1,
+/// with no rise.
+pub const POPUP_SCALE: f32 = 0.95;
+/// Modal panel entrance rise: WA Web's modal keyframes
+/// (x1k870oc-B, x1n29qb0-B) fade in while rising 20 px to rest.
+pub const MODAL_RISE_PX: f32 = 20.0;
 /// Media picker entrance rise: 12 px, its own (larger) rise,
 /// not the menu slide.
 pub const PICKER_RISE_PX: f32 = 12.0;
@@ -165,6 +193,96 @@ pub fn ease_out_cubic(t: f64) -> f64 {
 pub fn ease_out_circ(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     (1.0 - (t - 1.0).powi(2)).sqrt()
+}
+
+/// Evaluates a CSS cubic-bezier(x1, y1, x2, y2) easing at `t`:
+/// solves the curve's x parameter for `t` (Newton iterations
+/// with a bisection fallback) and returns the y value. `t` is
+/// clamped to [0, 1] and the endpoints are exact, like every
+/// easing in this module.
+#[must_use]
+pub fn cubic_bezier_ease(x1: f64, y1: f64, x2: f64, y2: f64, t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    if t <= 0.0 {
+        return 0.0;
+    }
+    if t >= 1.0 {
+        return 1.0;
+    }
+    // One axis of the curve with control points 0, p1, p2, 1.
+    let axis = |u: f64, p1: f64, p2: f64| {
+        let v = 1.0 - u;
+        3.0 * v * v * u * p1 + 3.0 * v * u * u * p2 + u * u * u
+    };
+    let slope = |u: f64, p1: f64, p2: f64| {
+        let v = 1.0 - u;
+        3.0 * v * v * p1 + 6.0 * v * u * (p2 - p1) + 3.0 * u * u * (1.0 - p2)
+    };
+    let mut u = t;
+    for _ in 0..8 {
+        let err = axis(u, x1, x2) - t;
+        if err.abs() < 1e-6 {
+            break;
+        }
+        let d = slope(u, x1, x2);
+        if d.abs() < 1e-6 {
+            break;
+        }
+        u = (u - err / d).clamp(0.0, 1.0);
+    }
+    if (axis(u, x1, x2) - t).abs() > 1e-4 {
+        // Newton did not settle (near-flat slope): bisect, which
+        // always converges on a monotonic x axis.
+        let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+        for _ in 0..32 {
+            u = (lo + hi) / 2.0;
+            if axis(u, x1, x2) < t {
+                lo = u;
+            } else {
+                hi = u;
+            }
+        }
+    }
+    axis(u, y1, y2)
+}
+
+/// WA Web's signature easing, the --xi237gd token in the
+/// vendored stylesheet: cubic-bezier(.1,.82,.25,1). It is the
+/// curve WA runs its panel slides, drawer transitions and modal
+/// backdrop fades on, and now the curve our menus, popups,
+/// modals and panel drills run on.
+#[must_use]
+pub fn ease_wa_signature(t: f64) -> f64 {
+    cubic_bezier_ease(0.1, 0.82, 0.25, 1.0, t)
+}
+
+/// WA Web's WDS press easing, the pressTransformTimingFunction
+/// token: cubic-bezier(.2,0,0,1). Runs the press scale.
+#[must_use]
+pub fn ease_wa_press(t: f64) -> f64 {
+    cubic_bezier_ease(0.2, 0.0, 0.0, 1.0, t)
+}
+
+/// The CSS ease-in-out curve, cubic-bezier(.42,0,.58,1): WA
+/// Web's glimmer (skeleton) timing function.
+#[must_use]
+pub fn ease_css_in_out(t: f64) -> f64 {
+    cubic_bezier_ease(0.42, 0.0, 0.58, 1.0, t)
+}
+
+/// WA Web's glimmer (skeleton placeholder) as a 0..1 factor at
+/// absolute time `time` (seconds): the vendored stylesheet sets
+/// the glimmer animation to 1s, ease-in-out, direction
+/// alternate, so the factor eases up over one second and back
+/// down over the next, forever. `stagger` shifts the phase per
+/// element (WA staggers by -.1s steps). Callers map the factor
+/// onto their placeholder tone; a surface that is not loading
+/// never calls this, so an idle app never repaints for it.
+#[must_use]
+pub fn glimmer_factor(time: f64, stagger: f64) -> f32 {
+    let phase = (time + stagger).rem_euclid(2.0);
+    let leg = if phase < 1.0 { phase } else { 2.0 - phase };
+    ease_css_in_out(leg) as f32
 }
 
 /// One running animation, driven by absolute time (seconds, from
@@ -302,6 +420,47 @@ mod tests {
         // canonical band too.
         assert_eq!(dur::VIEWER, 260.0);
         assert!((100.0..=600.0).contains(&MotionSetting::Reduced.duration(dur::VIEWER)));
+    }
+
+    #[test]
+    fn wa_curves_have_exact_endpoints_and_are_monotonic() {
+        for curve in [ease_wa_signature, ease_wa_press, ease_css_in_out] {
+            assert_eq!(curve(0.0), 0.0);
+            assert_eq!(curve(1.0), 1.0);
+            assert_eq!(curve(-1.0), 0.0, "clamped below");
+            assert_eq!(curve(2.0), 1.0, "clamped above");
+            let mut prev = 0.0;
+            for i in 0..=40 {
+                let v = curve(f64::from(i) / 40.0);
+                assert!(v >= prev - 1e-9, "monotonic at step {i}: {v} after {prev}");
+                assert!((0.0..=1.0).contains(&v), "in range at step {i}");
+                prev = v;
+            }
+        }
+        // The signature curve attacks fast: past halfway by the
+        // quarter mark, the long tail WA's panels settle on.
+        assert!(ease_wa_signature(0.25) > 0.5);
+        // The linear bezier (0,0,1,1) is the identity.
+        for i in 0..=10 {
+            let t = f64::from(i) / 10.0;
+            assert!((cubic_bezier_ease(0.0, 0.0, 1.0, 1.0, t) - t).abs() < 1e-4);
+        }
+        // ease-in-out is symmetric around the midpoint.
+        assert!((ease_css_in_out(0.5) - 0.5).abs() < 1e-6);
+        assert!((ease_css_in_out(0.25) + ease_css_in_out(0.75) - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn glimmer_factor_alternates_on_a_two_second_cycle() {
+        assert_eq!(glimmer_factor(0.0, 0.0), 0.0);
+        assert!((glimmer_factor(0.5, 0.0) - 0.5).abs() < 1e-6, "mid-leg is the midpoint");
+        assert_eq!(glimmer_factor(1.0, 0.0), 1.0, "peak at one second");
+        assert!((glimmer_factor(1.5, 0.0) - 0.5).abs() < 1e-6, "eases back down");
+        assert_eq!(glimmer_factor(2.0, 0.0), 0.0, "cycle restarts");
+        // A negative stagger (WA's per-element offset) only
+        // shifts the phase.
+        assert_eq!(glimmer_factor(0.1, -0.1), 0.0);
+        assert!(glimmer_factor(0.6, -0.1) > 0.0);
     }
 
     #[test]

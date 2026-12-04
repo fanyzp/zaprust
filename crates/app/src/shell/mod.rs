@@ -202,11 +202,11 @@ impl eframe::App for App {
             if self.portrait_calls_fab_visible() {
                 self.draw_calls_fab(ui);
             }
+        } else if self.shell.screen == Screen::Updates {
+            self.draw_updates(ui);
             if self.portrait_updates_fab_visible() {
                 self.draw_updates_fab(ui);
             }
-        } else if self.shell.screen == Screen::Updates {
-            self.draw_updates(ui);
         } else if self.shell.screen == Screen::Settings {
             // Settings lives in the left panel in both layouts:
             // the menu list, with a picked row's page drilled

@@ -154,15 +154,40 @@ pub(crate) fn status_create_menu(
 
 impl App {
     /// The Updates screen: a left list panel with the
-    /// conversation placeholder beside it in two-pane mode; in
-    /// single-pane modes the portrait combined surface takes
-    /// over (see `draw_updates_portrait` in portrait.rs: this
-    /// Status section over the Channels section, one scroll,
-    /// the phone client's Updates tab construction).
+    /// conversation placeholder beside it in two-pane mode,
+    /// the same content full-screen in single-pane modes,
+    /// and in portrait the phone client's combined surface
+    /// takes over (see `draw_updates_portrait` in
+    /// portrait.rs: the Status section over the Channels
+    /// section, one scroll).
     pub(crate) fn draw_updates(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        if self.shell.single_pane {
+        if self.shell.portrait {
             self.draw_updates_portrait(root);
+            return;
+        }
+        if self.shell.single_pane {
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::new()
+                        .fill(rgb(t.bg_panel))
+                        .inner_margin(Margin::symmetric(16, 10)),
+                )
+                .show(root, |ui| {
+                    // The content renders its rows directly
+                    // with no scroll of its own, so the
+                    // single-pane surface wraps it in the
+                    // panel-edge vertical scroll the other
+                    // list panels use: without it a feed
+                    // taller than the window leaves its lower
+                    // rows unreachable.
+                    crate::widgets::show_scroll_area_at_panel_edge(
+                        ui,
+                        "updates_single_pane",
+                        egui::ScrollArea::vertical().auto_shrink([false, false]),
+                        |ui| self.updates_content(ui, false),
+                    );
+                });
             return;
         }
         let panel = self.list_panel(root);
@@ -3508,7 +3533,7 @@ mod tests {
             time: Some(1.0),
             ..Default::default()
         };
-        let out = ctx.run_ui(input, |ctx| {
+        let mut out = ctx.run_ui(input, |ctx| {
             let mut root = egui::Ui::new(
                 ctx.clone(),
                 egui::Id::unique("portrait_updates_test_root"),
@@ -3517,6 +3542,11 @@ mod tests {
             );
             app.draw_updates(&mut root);
         });
+        // The headless frame's texture deltas (the font
+        // atlas on a fresh context) have no renderer to
+        // apply them; clear them, as the other frame
+        // drivers do, so the drop does not panic.
+        out.textures_delta.clear();
         painted_texts(&out.shapes)
     }
 
@@ -3573,7 +3603,7 @@ mod tests {
             time: Some(1.0),
             ..Default::default()
         };
-        let out = ctx.run_ui(input, |ctx| {
+        let mut out = ctx.run_ui(input, |ctx| {
             let mut root = egui::Ui::new(
                 ctx.clone(),
                 egui::Id::unique("portrait_updates_cover_test_root"),
@@ -3582,6 +3612,7 @@ mod tests {
             );
             app.draw_updates(&mut root);
         });
+        out.textures_delta.clear();
         let cover = egui::Color32::from_rgb(0x00, 0xA8, 0x84);
         let found = out.shapes.iter().any(|s| match &s.shape {
             egui::Shape::Rect(r) => {

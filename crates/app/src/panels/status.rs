@@ -665,6 +665,7 @@ impl App {
             &painter,
             center,
             STATUS_CARD_AVATAR_R,
+            &row.name,
             false,
             (crate::live::jid_id(&row.author_jid) & 0xff) as u8,
         );
@@ -780,12 +781,13 @@ impl App {
         let badge_center = center + Vec2::new(15.0, 15.0);
         painter.circle_filled(badge_center, 10.5, rgb(t.bg_panel));
         painter.circle_filled(badge_center, 8.5, egui::Color32::from_rgb(250, 250, 250));
-        crate::icons::paint_icon(
+        crate::icons::draw(
             painter,
             crate::icons::Icon::Plus,
             badge_center,
             11.0,
             egui::Color32::from_rgb(18, 18, 18),
+            egui::Color32::from_rgb(250, 250, 250),
         );
         let galley = painter.layout(
             crate::i18n::t("updates.add_status"),
@@ -818,7 +820,7 @@ impl App {
         let status = &entry.status;
         if let Some(tex) = self.status_cover_texture(ui, entry) {
             let painter = ui.painter();
-            paint_cover_image(&painter, &tex, rect);
+            paint_cover_image(ui, &tex, rect);
             paint_card_scrim(&painter, rect);
             return true;
         }
@@ -1284,54 +1286,37 @@ fn status_age_label(now: i64, ts: i64) -> String {
     }
 }
 
-/// The egui color of a status's wire background (an ARGB
-/// word), for the text stage.
 /// Paints `tex` into `rect` covering it (centre-cropped)
-/// with the status card's rounded corners: a textured
-/// mesh fanned over a tessellated rounded-rect boundary,
-/// the bubble renderer's chevron construction. The rect
-/// to UV mapping is affine, so the fan's per-triangle
-/// interpolation reproduces it exactly.
-fn paint_cover_image(painter: &egui::Painter, tex: &egui::TextureHandle, rect: egui::Rect) {
+/// with the status card's rounded corners, through the
+/// image painter's own cover fit.
+fn paint_cover_image(ui: &egui::Ui, tex: &egui::TextureHandle, rect: egui::Rect) {
     let size = tex.size_vec2();
     if size.x <= 0.0 || size.y <= 0.0 {
         return;
     }
-    let scale = (rect.width() / size.x).max(rect.height() / size.y);
-    let uv = egui::Rect::from_center_size(
-        Pos2::new(0.5, 0.5),
-        Vec2::new(rect.width() / scale / size.x, rect.height() / scale / size.y),
-    );
-    let r = STATUS_CARD_RADIUS.min(rect.width() / 2.0).min(rect.height() / 2.0);
-    let corners = [
-        (Pos2::new(rect.right() - r, rect.top() + r), 0.0),
-        (Pos2::new(rect.right() - r, rect.bottom() - r), std::f32::consts::FRAC_PI_2),
-        (Pos2::new(rect.left() + r, rect.bottom() - r), std::f32::consts::PI),
-        (Pos2::new(rect.left() + r, rect.top() + r), std::f32::consts::PI * 1.5),
-    ];
-    let mut boundary: Vec<Pos2> = Vec::new();
-    for (center, start) in corners {
-        for step in 0..=4 {
-            let ang = start + (step as f32 / 4.0) * std::f32::consts::FRAC_PI_2;
-            boundary.push(Pos2::new(center.x + r * ang.sin(), center.y - r * ang.cos()));
-        }
-    }
-    let uv_at = |p: Pos2| {
-        Pos2::new(
-            uv.left() + (p.x - rect.left()) / rect.width() * uv.width(),
-            uv.top() + (p.y - rect.top()) / rect.height() * uv.height(),
+    egui::Image::new((tex.id(), size))
+        .uv(cover_uv(size.x / size.y, rect.width() / rect.height()))
+        .corner_radius(CornerRadius::same(STATUS_CARD_RADIUS as u8))
+        .paint_at(ui, rect);
+}
+
+/// The cover-fit UV rect: the centred sub-rectangle of a
+/// texture with aspect `aspect` (width over height) that
+/// fills a target of aspect `target` without distortion.
+fn cover_uv(aspect: f32, target: f32) -> egui::Rect {
+    if aspect > target {
+        let w = target / aspect;
+        egui::Rect::from_min_max(
+            Pos2::new((1.0 - w) / 2.0, 0.0),
+            Pos2::new((1.0 + w) / 2.0, 1.0),
         )
-    };
-    let mut mesh = egui::Mesh::with_texture(tex.id());
-    mesh.textured_vertex(rect.center(), uv_at(rect.center()));
-    for p in &boundary {
-        mesh.textured_vertex(*p, uv_at(*p));
+    } else {
+        let h = aspect / target;
+        egui::Rect::from_min_max(
+            Pos2::new(0.0, (1.0 - h) / 2.0),
+            Pos2::new(1.0, (1.0 + h) / 2.0),
+        )
     }
-    for i in 0..boundary.len() {
-        let next = (i + 1) % boundary.len();
-        mesh.indices.extend([0, (i + 1) as u32, (next + 1) as u32]);
-    }
-    painter.add(egui::Shape::mesh(mesh));
 }
 
 /// The status card's bottom scrim: the flat translucent
@@ -1351,6 +1336,8 @@ fn paint_card_scrim(painter: &egui::Painter, rect: egui::Rect) {
     );
 }
 
+/// The egui color of a status's wire background (an ARGB
+/// word), for the text stage.
 fn argb_color(argb: u32) -> egui::Color32 {
     egui::Color32::from_rgb(
         ((argb >> 16) & 0xff) as u8,
@@ -3494,23 +3481,21 @@ mod tests {
     /// Every text a frame painted, recursively: the
     /// portrait composition tests read the surface by what
     /// is actually on it.
-    fn painted_texts(shapes: &[egui::ClippedShape]) -> Vec<String> {
-        let mut out = Vec::new();
-        for shape in shapes {
-            match &shape.shape {
+    fn painted_texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
+        fn collect(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
                 egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
                 egui::Shape::Vec(shapes) => {
-                    let nested: Vec<egui::ClippedShape> = shapes
-                        .iter()
-                        .map(|s| egui::ClippedShape {
-                            clip_rect: shape.clip_rect,
-                            shape: s.clone(),
-                        })
-                        .collect();
-                    out.extend(painted_texts(&nested));
+                    for shape in shapes {
+                        collect(shape, out);
+                    }
                 }
                 _ => {}
             }
+        }
+        let mut out = Vec::new();
+        for shape in shapes {
+            collect(&shape.shape, &mut out);
         }
         out
     }
@@ -3601,8 +3586,8 @@ mod tests {
         let found = out.shapes.iter().any(|s| match &s.shape {
             egui::Shape::Rect(r) => {
                 r.fill == cover
-                    && (r.rect.width() - STATUS_CARD_W).abs() < 0.5
-                    && (r.rect.height() - STATUS_CARD_H).abs() < 0.5
+                    && (r.rect.width() - super::STATUS_CARD_W).abs() < 0.5
+                    && (r.rect.height() - super::STATUS_CARD_H).abs() < 0.5
             }
             _ => false,
         });

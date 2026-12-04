@@ -267,6 +267,7 @@ impl App {
     /// discovery block's own suggestion row. Returns the
     /// JID whose Follow was clicked.
     fn channels_search_suggestions(&mut self, ui: &mut egui::Ui, query: &str) -> Option<String> {
+        let t = self.tokens();
         let suggestions: Vec<backend::LiveChannel> = self
             .channel_suggestions()
             .into_iter()
@@ -274,7 +275,7 @@ impl App {
             .collect();
         let mut follow = None;
         for suggestion in &suggestions {
-            if self.draw_channel_suggestion_row(ui, suggestion) {
+            if self.draw_channel_suggestion_row(ui, t, suggestion) {
                 follow = Some(suggestion.jid.clone());
             }
         }

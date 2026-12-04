@@ -2850,20 +2850,20 @@ mod reaction_tests {
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }
 
-    /// a group creation whose dispatch fails
-    /// keeps its form, arms no pending flag and leaves the
-    /// dispatch error standing, so no later unrelated
-    /// group upsert can falsely claim the creation.
+    /// A group creation whose dispatch fails keeps its form and
+    /// arms no pending flag; the error stands for the page.
     #[test]
     fn a_group_creation_whose_dispatch_fails_keeps_its_form() {
         let (mut app, _tx, _ctx, cmd_rx) = live_app();
+        app.chatlist.chats = core::model::demo_chats();
+        let guest = app.new_chat_contacts().into_iter().next().expect("a demo contact");
         app.panels.groups.create_name = "Study".to_owned();
-        app.panels.groups.create_members = "+62000".to_owned();
+        app.panels.groups.create_participants = vec![guest];
         drop(cmd_rx);
-        assert!(!app.do_create_group(), "the dialog stays open on a dispatch failure");
+        assert!(!app.do_create_group(), "the page stays open on a dispatch failure");
         assert!(!app.panels.groups.create_pending);
         assert_eq!(app.panels.groups.create_name, "Study");
-        assert_eq!(app.panels.groups.create_members, "+62000");
+        assert_eq!(app.panels.groups.create_participants.len(), 1);
         let notice = app.shell.notice.as_ref().expect("a notice stands");
         assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));
     }

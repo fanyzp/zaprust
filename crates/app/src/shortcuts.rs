@@ -513,7 +513,7 @@ impl App {
                 self.panels.new_chat.open = true;
             }
             ShortcutAction::NewGroup => {
-                self.panels.groups.create_open = true;
+                crate::rich_ui::group_create::start_new_group(self);
             }
             ShortcutAction::NextChat => self.step_chat(1),
             ShortcutAction::PrevChat => self.step_chat(-1),
@@ -528,7 +528,6 @@ impl App {
                     && !self.panels.profile_open
                     && !self.panels.my_profile_open
                     && !self.panels.new_chat.open
-                    && !self.panels.groups.create_open
                     && self.media.viewing_photo.is_none()
                     && self.panels.business.label_picker.is_none()
                 {

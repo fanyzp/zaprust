@@ -1053,13 +1053,14 @@ impl crate::state::App {
         self.select_chat_now(target);
     }
 
-    /// Closes the new-chat popup and resets it to a fresh
-    /// picker: no half-typed form, no stale lookup outcome,
-    /// and an in-flight check or save abandoned (their
+    /// Closes the new-chat popup and resets it to a fresh picker:
+    /// no half-typed form, no stale lookup outcome, no half-built
+    /// group draft, and an in-flight check or save abandoned (their
     /// outcome events key off the tracked inputs, which this
     /// clears, so a late answer changes nothing).
     pub(crate) fn close_new_chat(&mut self) {
         self.panels.new_chat.open = false;
+        crate::rich_ui::group_create::reset_group_draft(self);
         self.panels.new_chat.step = crate::state::NewChatStep::Picker;
         self.panels.new_chat.search.clear();
         self.panels.new_chat.phone.clear();

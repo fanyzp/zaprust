@@ -9,6 +9,7 @@ mod channel_confirm;
 mod contact_confirm;
 pub(crate) mod emoji;
 mod event;
+pub(crate) mod group_create;
 pub(crate) mod group_join;
 mod interactive;
 mod menus;
@@ -737,9 +738,10 @@ impl App {
 
     /// All conversation popups: context menu, reaction picker,
     /// message info, poll builder, rich menu, picker shell, and
-    /// the quote chip.
+    /// the quote chip. (Group creation is not here: it is a
+    /// pair of pages inside the new-chat panel, so it renders
+    /// with no conversation open too.)
     pub(crate) fn draw_conversation_popups(&mut self, ctx: &egui::Context) {
-        self.draw_create_group_dialog(ctx);
         self.draw_channel_info_dialog(ctx);
         self.draw_channel_poll_composer(ctx);
         self.draw_join_group_dialog(ctx);
@@ -1528,8 +1530,9 @@ impl App {
 
 impl App {
     /// Executes the create-group form. Returns false when
-    /// validation fails; the dialog then stays open with the error
-    /// shown inline instead of closing on a transient notice.
+    /// validation fails; the group-info page then stays open
+    /// with the error shown inline instead of closing on a
+    /// transient notice.
     pub(crate) fn do_create_group(&mut self) -> bool {
         let name = self.panels.groups.create_name.trim().to_owned();
         if name.is_empty() {
@@ -1537,14 +1540,11 @@ impl App {
             return false;
         }
         self.panels.groups.create_error = None;
-        let participants: Vec<String> = self
-            .panels
-            .groups
-            .create_members
-            .split(',')
-            .map(|p| p.trim().to_owned())
-            .filter(|p| !p.is_empty())
-            .collect();
+        // The participants come from the picker page, never
+        // from typed text (see group_create for the address
+        // each picked contact sends).
+        let participants =
+            group_create::participant_addresses(&self.panels.groups.create_participants);
         if self.session.live.is_some() {
             let dispatched = self.send_backend_outcome(backend::BackendCommand::CreateGroup {
                 name: name.clone(),
@@ -1556,12 +1556,12 @@ impl App {
                 // stands: an unanswered Busy would strand,
                 // and the next unrelated group upsert would
                 // falsely claim this creation.
-                // False keeps the dialog open, as a
+                // False keeps the page open, as a
                 // validation failure does.
                 return false;
             }
             self.panels.groups.create_name.clear();
-            self.panels.groups.create_members.clear();
+            self.panels.groups.create_participants.clear();
             // Busy while the command is in flight; the
             // answering group upsert replaces it with the Info
             // outcome, so the banner never reads "Creating…"
@@ -1571,7 +1571,7 @@ impl App {
             return true;
         }
         self.panels.groups.create_name.clear();
-        self.panels.groups.create_members.clear();
+        self.panels.groups.create_participants.clear();
         // Demo: a local group entry at the top of the list.
         let new_id = self.chatlist.chats.iter().map(|c| c.id).max().unwrap_or(0) + 1;
         let subtitle = if participants.is_empty() {

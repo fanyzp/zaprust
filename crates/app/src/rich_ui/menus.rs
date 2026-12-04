@@ -1,4 +1,4 @@
-//! Conversation menus and dialogs: the message context menu, the reaction picker, message info, the rich-message menu, and the create-group dialog.
+//! Conversation menus and dialogs: the message context menu, the reaction picker, message info, and the rich-message menu.
 
 /// Where the message context menu hangs from its anchor
 /// bubble: the pivot corner for the menu's area and the point
@@ -31,12 +31,24 @@ fn menu_placement(
     }
 }
 
+/// One level of leaving inside the new-chat panel: from the
+/// picker step the panel closes, from any sub-step it goes
+/// back to the picker. The Escape key and the header's back
+/// button mean the same thing and share this.
+fn panel_back_or_close(step: crate::state::NewChatStep, close: &mut bool, back: &mut bool) {
+    if step == crate::state::NewChatStep::Picker {
+        *close = true;
+    } else {
+        *back = true;
+    }
+}
+
 use super::*;
 use crate::conversation::{mute_apply, mute_sheet, pin_sheet};
 use crate::state::MenuChoice;
 
 mod new_chat;
-use new_chat::{new_chat_section_key, new_chat_seed};
+pub(crate) use new_chat::{new_chat_section_key, new_chat_seed};
 
 /// One message-info state row: the receipt's glyph from the
 /// shared icon font beside its word, never a text checkmark.
@@ -1265,126 +1277,6 @@ MenuChoice::ListPick { .. } => {
         }
     }
 
-    /// The "New group" dialog: name + comma-separated participants.
-    /// Live mode creates the group through the backend; demo mode
-    /// creates a local group entry. One group at a time, created by
-    /// the user in the UI (no bulk creation path exists).
-    pub(crate) fn draw_create_group_dialog(&mut self, ctx: &egui::Context) {
-        let Some(grp_p) = crate::anim::popup_phase(
-            ctx,
-            "create_group",
-            self.panels.groups.create_open,
-            self.settings.motion,
-        ) else {
-            return;
-        };
-        let exiting = !self.panels.groups.create_open;
-        let t = self.shell.tokens;
-        let mut create = false;
-        let mut close = false;
-        egui::Area::new(egui::Id::unique("create_group"))
-            .pivot(Align2::CENTER_CENTER)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                if grp_p < 0.999 {
-                    ui.set_opacity(grp_p);
-                }
-                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
-                    ui.set_width(300.0);
-                    ui.add_enabled_ui(!exiting, |ui| {
-                        ui.label(
-                            RichText::new(crate::i18n::t("groups.new_title")).size(15.0).strong(),
-                        );
-                        ui.add_space(SP_1_5);
-                        ui.label(
-                            RichText::new(crate::i18n::t("groups.name_label"))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
-                        );
-                        crate::widgets::text_field(
-                            ui,
-                            t,
-                            &mut self.panels.groups.create_name,
-                            "",
-                            280.0,
-                        );
-                        ui.label(
-                            RichText::new(crate::i18n::t("groups.participants_label"))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
-                        );
-                        crate::widgets::text_field(
-                            ui,
-                            t,
-                            &mut self.panels.groups.create_members,
-                            "",
-                            280.0,
-                        );
-                        if !self.session.live_mode {
-                            ui.label(
-                                RichText::new(crate::i18n::t("groups.demo_note"))
-                                    .size(10.0)
-                                    .color(rgb(t.text_faint)),
-                            );
-                        }
-                        if let Some(error) = &self.panels.groups.create_error {
-                            ui.add_space(SP_1);
-                            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-                        }
-                        ui.add_space(SP_2);
-                        ui.horizontal(|ui| {
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                &crate::i18n::t("common.cancel"),
-                                crate::widgets::Btn::Secondary,
-                            )
-                            .clicked()
-                            {
-                                close = true;
-                            }
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                &crate::i18n::t("groups.create"),
-                                crate::widgets::Btn::Primary,
-                            )
-                            .clicked()
-                            {
-                                create = true;
-                            }
-                        });
-                        ui.add_space(SP_1_5);
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("groups.join_with_link"),
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            close = true;
-                            self.panels.groups.join_link_open = true;
-                        }
-                    });
-                });
-            });
-        crate::anim::popup_transform(
-            ctx,
-            egui::Id::unique("create_group"),
-            ctx.content_rect().center(),
-            grp_p,
-        );
-        if create && self.do_create_group() {
-            close = true;
-        }
-        if close {
-            self.panels.groups.create_open = false;
-            self.panels.groups.create_error = None;
-        }
-    }
-
     /// The join dialog's action. The first press fetches the
     /// invite preview (what the link points at, like the
     /// official client shows before a join) and keeps the
@@ -1524,14 +1416,11 @@ MenuChoice::ListPick { .. } => {
         let mut dial_start = false;
         let mut lookup_username = false;
         let mut retry_username_key = false;
+        let mut group_next = false;
+        let mut group_create = false;
         if root.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
-            // Escape leaves one level at a time: a sub-step
-            // returns to the picker, the picker closes.
-            if self.panels.new_chat.step == crate::state::NewChatStep::Picker {
-                close = true;
-            } else {
-                back = true;
-            }
+            // Escape leaves one level at a time.
+            panel_back_or_close(self.panels.new_chat.step, &mut close, &mut back);
         }
         let step = self.panels.new_chat.step;
         // The drill key for the panel slide, the settings
@@ -1546,6 +1435,12 @@ MenuChoice::ListPick { .. } => {
             }
             crate::state::NewChatStep::ContactForm => {
                 (crate::shell::panel_key_str("new_chat_form"), 2)
+            }
+            crate::state::NewChatStep::GroupParticipants => {
+                (crate::shell::panel_key_str("new_chat_group"), 2)
+            }
+            crate::state::NewChatStep::GroupInfo => {
+                (crate::shell::panel_key_str("new_chat_group_info"), 3)
             }
         };
         let panel = self
@@ -1586,6 +1481,12 @@ MenuChoice::ListPick { .. } => {
                             }
                             crate::state::NewChatStep::Dialpad => {
                                 crate::i18n::t("chats.phone_number")
+                            }
+                            crate::state::NewChatStep::GroupParticipants => {
+                                crate::i18n::t("groups.add_participants")
+                            }
+                            crate::state::NewChatStep::GroupInfo => {
+                                crate::i18n::t("groups.new_title")
                             }
                         };
                         ui.label(
@@ -1671,13 +1572,32 @@ MenuChoice::ListPick { .. } => {
                         crate::state::NewChatStep::Dialpad => {
                             this.new_chat_dialpad_body(ui, t, &mut dial_start);
                         }
+                        crate::state::NewChatStep::GroupParticipants => {
+                            super::group_create::draw_participants_page(
+                                this,
+                                ui,
+                                t,
+                                &mut group_next,
+                            );
+                        }
+                        crate::state::NewChatStep::GroupInfo => {
+                            super::group_create::draw_info_page(
+                                this,
+                                ui,
+                                t,
+                                &mut group_create,
+                            );
+                        }
                     }
                 });
             });
         let _ = panel;
         if open_group {
-            self.close_new_chat();
-            self.panels.groups.create_open = true;
+            // The group flow is two more pages of this same
+            // panel (see rich_ui::group_create): the panel
+            // stays open and the step moves, so the flow
+            // renders with no conversation open.
+            super::group_create::start_new_group(self);
         }
         if open_form {
             // The form's number starts from the picker search
@@ -1704,6 +1624,20 @@ MenuChoice::ListPick { .. } => {
         }
         if let Some(contact) = picked {
             self.open_new_chat_contact(&contact);
+        }
+        // The group flow's transitions and Back, applied by
+        // the flow's own module; on the group pages it owns
+        // Back, so the generic outcome pass must not also
+        // consume it.
+        if matches!(
+            step,
+            crate::state::NewChatStep::GroupParticipants
+                | crate::state::NewChatStep::GroupInfo
+        ) {
+            super::group_create::apply_panel_actions(
+                self, step, back, group_next, group_create,
+            );
+            back = false;
         }
         new_chat::apply_new_chat_outcomes(
             self,
@@ -2945,12 +2879,22 @@ mod tests {
     }
 
     fn run_new_chat(app: &mut App, ctx: &egui::Context, time: f64) -> egui::FullOutput {
+        run_new_chat_events(app, ctx, Vec::new(), time)
+    }
+
+    fn run_new_chat_events(
+        app: &mut App,
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        time: f64,
+    ) -> egui::FullOutput {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(900.0, 700.0),
             )),
             time: Some(time),
+            events,
             ..Default::default()
         };
         let mut out = ctx.run_ui(input, |ctx| {
@@ -3030,6 +2974,81 @@ mod tests {
         let painted = run_new_chat(&mut app, &ctx, 0.10);
         assert!(frame_has_text(&painted, "@t3z4 (You)"), "the self row shows the @username form");
         assert!(frame_has_text(&painted, "Message yourself"), "the self row's subtitle paints");
+    }
+
+    /// The regression this flow fix exists for: with NO
+    /// conversation open, clicking the picker's New group row
+    /// used to close the panel and arm a dialog flag that only
+    /// the conversation's popup pass ever rendered, so the
+    /// click landed on the plain chat list (a dead end, and
+    /// the dialog then surfaced uninvited when any chat was
+    /// opened later). The row now moves the panel itself to
+    /// the participant-picker page.
+    #[test]
+    fn new_group_row_opens_the_participant_picker_with_no_conversation_open() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        assert!(!app.shell.conversation_open, "the test runs with no conversation open");
+        app.panels.new_chat.open = true;
+        let _ = run_new_chat(&mut app, &ctx, 0.0);
+        let _ = run_new_chat(&mut app, &ctx, 0.05);
+        let painted = run_new_chat(&mut app, &ctx, 0.10);
+        let at = label_centre(&painted, "New group").expect("the picker paints the New group row");
+        let press = vec![
+            egui::Event::PointerMoved(at),
+            egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ];
+        let _ = run_new_chat_events(&mut app, &ctx, press, 0.15);
+        let release = vec![egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }];
+        let _ = run_new_chat_events(&mut app, &ctx, release, 0.20);
+        assert!(app.panels.new_chat.open, "the panel stays open for the group flow");
+        assert_eq!(
+            app.panels.new_chat.step,
+            crate::state::NewChatStep::GroupParticipants,
+            "the click lands on the participant picker page"
+        );
+        let settled = run_new_chat(&mut app, &ctx, 0.25);
+        assert!(
+            frame_has_text(&settled, "Add participants"),
+            "the participant picker page paints its title"
+        );
+    }
+
+    /// The flow's plumbing end to end in demo mode: enter the
+    /// flow, pick a participant (a second tap unpicks), name
+    /// the group on the info page, and the create carries the
+    /// picked participant and clears the draft.
+    #[test]
+    fn group_flow_creates_a_group_from_the_picked_participants() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        let mom = picker_contact(&app, "Mom");
+        crate::rich_ui::group_create::start_new_group(&mut app);
+        assert!(app.panels.new_chat.open);
+        assert_eq!(app.panels.new_chat.step, crate::state::NewChatStep::GroupParticipants);
+        crate::rich_ui::group_create::toggle_participant(&mut app, &mom);
+        assert_eq!(app.panels.groups.create_participants.len(), 1);
+        crate::rich_ui::group_create::toggle_participant(&mut app, &mom);
+        assert!(app.panels.groups.create_participants.is_empty(), "a second tap unpicks");
+        crate::rich_ui::group_create::toggle_participant(&mut app, &mom);
+        app.panels.new_chat.step = crate::state::NewChatStep::GroupInfo;
+        app.panels.groups.create_name = "Family".to_owned();
+        assert!(app.do_create_group());
+        let created =
+            app.chatlist.chats.iter().find(|c| c.title == "Family").expect("the group exists");
+        assert_eq!(created.kind, core::model::ChatKind::Group);
+        assert!(created.subtitle.contains("Mom"), "the picked participant rides the create");
+        assert!(app.panels.groups.create_participants.is_empty(), "the draft clears after create");
     }
 
     /// The dialpad step paints the native content only: the

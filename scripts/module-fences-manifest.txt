@@ -355,6 +355,7 @@ statefield PanelState channel_create_name
 statefield PanelState channel_create_open
 statefield PanelState channel_find_open
 statefield PanelState channel_find_text
+statefield PanelState channel_follow_pending
 statefield PanelState channel_found
 statefield PanelState channel_info_for
 statefield PanelState channel_panel_notice

@@ -112,6 +112,26 @@ pub(super) fn answer_fetch_contact_info_ctx(ctx: &mut super::FakeCtx<'_>, chat_j
     answer_fetch_contact_info(&ctx.events, &ctx.chat_state, ctx.demo_script, failed, chat_jid);
 }
 
+/// Answers one of the fake's contact identity commands
+/// (the public-identity fetch or the username lookup)
+/// from a handler context, returning any other command
+/// to the caller untouched.
+pub(super) fn try_answer_identity_command(
+    ctx: &mut super::FakeCtx<'_>,
+    cmd: crate::BackendCommand,
+) -> Result<(), crate::BackendCommand> {
+    match cmd {
+        crate::BackendCommand::FetchContactInfo { chat_jid } => {
+            answer_fetch_contact_info_ctx(ctx, chat_jid);
+        }
+        crate::BackendCommand::LookupUsername { username, username_key } => {
+            answer_lookup_username(&ctx.events, &ctx.chat_state, username, username_key);
+        }
+        other => return Err(other),
+    }
+    Ok(())
+}
+
 /// Answers the fake's username lookup from the username
 /// directory: a known handle resolves, the key-protected
 /// handle withholds its identity until the key matches,

@@ -22,6 +22,10 @@ pub(super) fn try_handle_contacts(
     ctx: &mut FakeCtx<'_>,
     cmd: BackendCommand,
 ) -> Result<ArmFlow, BackendCommand> {
+    let cmd = match super::directory::try_answer_identity_command(ctx, cmd) {
+        Ok(()) => return Ok(ArmFlow::Done),
+        Err(cmd) => cmd,
+    };
     match cmd {
         BackendCommand::LookupContact { phone } => match crate::phone_digits(&phone) {
             None => ctx.events.emit(BackendEvent::ContactLookupFailed {
@@ -122,17 +126,6 @@ pub(super) fn try_handle_contacts(
                     }
                 }
             }
-        }
-        BackendCommand::FetchContactInfo { chat_jid } => {
-            super::directory::answer_fetch_contact_info_ctx(ctx, chat_jid);
-        }
-        BackendCommand::LookupUsername { username, username_key } => {
-            super::directory::answer_lookup_username(
-                &ctx.events,
-                &ctx.chat_state,
-                username,
-                username_key,
-            );
         }
         _ => return Err(cmd),
     }

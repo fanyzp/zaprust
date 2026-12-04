@@ -312,8 +312,7 @@ pub enum BackendEvent {
         /// Protocol ID of the deleted status.
         message_id: String,
     },
-    /// A [`BackendCommand::DeleteStatus`] never reached the
-    /// server. The status stays in My Status and the app shows
+    /// A [`BackendCommand::DeleteStatus`] never reached the server. The status stays in My Status and the app shows
     /// `message` where the delete was attempted.
     StatusDeleteFailed {
         /// Protocol ID of the status that could not be deleted.
@@ -328,54 +327,46 @@ pub enum BackendEvent {
         /// The channels, in the server's order.
         channels: Vec<LiveChannel>,
     },
-    /// A [`BackendCommand::FetchChannels`] failed; the app
-    /// keeps the channel cache it already had.
+    /// A [`BackendCommand::FetchChannels`] failed; the app keeps the channel cache it already had.
     ChannelsListFailed {
         /// Why the list failed, in user words.
         message: String,
     },
-    /// A channel lookup by invite code landed (answering
-    /// [`BackendCommand::LookupChannel`]).
+    /// A channel lookup by invite code landed (answering [`BackendCommand::LookupChannel`]).
     ChannelFound {
         /// The channel behind the invite code.
         channel: LiveChannel,
     },
-    /// A [`BackendCommand::LookupChannel`] found nothing or
-    /// failed; `message` says which, in user words.
+    /// A [`BackendCommand::LookupChannel`] found nothing or failed; `message` says which, in user words.
     ChannelLookupFailed {
         /// Why the lookup failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::FollowChannel`] landed: the
-    /// account now follows the channel.
+    /// A [`BackendCommand::FollowChannel`] landed: the account now follows the channel.
     ChannelFollowed {
         /// The channel, with its post-follow role.
         channel: LiveChannel,
     },
-    /// A [`BackendCommand::FollowChannel`] failed; the
-    /// account's role in the channel is unchanged.
+    /// A [`BackendCommand::FollowChannel`] failed; the account's role in the channel is unchanged.
     ChannelFollowFailed {
         /// Channel JID that could not be followed.
         jid: String,
         /// Why the follow failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::UnfollowChannel`] landed: the
-    /// account no longer follows the channel.
+    /// A [`BackendCommand::UnfollowChannel`] landed: the account no longer follows the channel.
     ChannelUnfollowed {
         /// Channel JID that was unfollowed.
         jid: String,
     },
-    /// A [`BackendCommand::UnfollowChannel`] failed; the
-    /// account still follows the channel.
+    /// A [`BackendCommand::UnfollowChannel`] failed; the account still follows the channel.
     ChannelUnfollowFailed {
         /// Channel JID that could not be unfollowed.
         jid: String,
         /// Why the unfollow failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::CreateChannel`] landed: the
-    /// account owns a new channel.
+    /// A [`BackendCommand::CreateChannel`] landed: the account owns a new channel.
     ChannelCreated {
         /// The new channel.
         channel: LiveChannel,

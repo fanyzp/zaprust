@@ -18,8 +18,7 @@ pub(super) fn baseline_privacy_state() -> std::collections::BTreeMap<String, Str
     privacy.insert("groupadd".to_owned(), "contacts".to_owned());
     privacy.insert("readreceipts".to_owned(), "all".to_owned());
     // The categories the Privacy page has no row for are part
-    // of the account state too: the real backend's `privacy_map`
-    // carries them, so the fake's baseline does as well.
+    // of the account state too: the real backend's `privacy_map` carries them, so the fake's baseline does as well.
     privacy.insert("calladd".to_owned(), "known".to_owned());
     privacy.insert("messages".to_owned(), "contacts".to_owned());
     privacy.insert("defense".to_owned(), "off".to_owned());
@@ -33,8 +32,7 @@ pub(super) fn baseline_privacy_state() -> std::collections::BTreeMap<String, Str
 pub(super) fn baseline_own_profile() -> OwnProfile {
     OwnProfile {
         name: "Fake User".to_owned(),
-        // The fake publishes its own addresses like the real
-        // backend does, so the app's exact-address self chat
+        // The fake publishes its own addresses like the real backend does, so the app's exact-address self chat
         // matching runs in test mode too.
         jid: FAKE_OWN_JID.to_owned(),
         lid: FAKE_OWN_LID.to_owned(),
@@ -89,10 +87,8 @@ pub(super) fn try_handle_profile(
                     }
                 }
             }
-            // Mirrors the real backend (and the library
-            // behind it): an empty name is refused before
-            // anything is applied, the failure is reported,
-            // and the unchanged profile is re-emitted so
+            // Mirrors the real backend (and the library behind it): an empty name is refused before
+            // anything is applied, the failure is reported, and the unchanged profile is re-emitted so
             // the UI reconciles with what was kept.
             if name.as_deref().is_some_and(|n| n.trim().is_empty()) {
                 ctx.events.emit(BackendEvent::OwnProfileSaveFailed {
@@ -113,18 +109,15 @@ pub(super) fn try_handle_profile(
             }
         }
         BackendCommand::SetLinkPreviews { enabled } => {
-            // The fake never fetches a page (demo mode is
-            // offline by construction), so the flag is only
+            // The fake never fetches a page (demo mode is offline by construction), so the flag is only
             // recorded like the other preference commands:
-            // the app's plumbing is exercised, nothing is
-            // generated.
+            // the app's plumbing is exercised, nothing is generated.
             if let Some(log) = &ctx.command_log {
                 log.lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("link_previews:{enabled}"));
             }
-            // The real backend hears its own change back
-            // through app-state sync; the fake answers with
+            // The real backend hears its own change back through app-state sync; the fake answers with
             // the same event so the app's adoption path runs
             // in demo mode too.
             ctx.events.emit(BackendEvent::LinkPreviewsChanged { enabled });

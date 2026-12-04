@@ -55,6 +55,7 @@
 "updates.media_read_error" = "That file could not be read."
 
 # ---- channels ----
+"channels.empty" = "No channels yet. Find one by invite link or start your own."
 "channels.search_hint" = "Search"
 "channels.discover_title" = "Stay updated on your favorite topics"
 "channels.discover_sub" = "Find channels to follow below"
@@ -241,6 +242,7 @@
 "community.deactivated" = "Community deactivated"
 
 # ---- communities overview ----
+"communities.empty" = "No communities yet"
 "communities.title" = "Communities"
 "communities.empty_title" = "Stay connected with communities"
 "communities.empty_body" = "Communities bring members together in topic-based groups and make it easy to receive admin announcements. Any community you join will appear here."

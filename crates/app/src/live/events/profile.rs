@@ -3,6 +3,8 @@
 use super::*;
 use crate::state::App;
 
+mod identity;
+
 /// Routes a number lookup's resolution to the surface
 /// that owns the check: the new-chat dialog (its answer
 /// opens the conversation) or the Calls dial sheet (its

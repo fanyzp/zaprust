@@ -607,6 +607,29 @@ pub enum BackendCommand {
         /// True = composing, false = paused.
         typing: bool,
     },
+    /// Send (or stop) a "recording audio" chat-state for a chat,
+    /// the voice-note counterpart of [`BackendCommand::SetTyping`].
+    /// The app sends this while a voice note is being recorded in
+    /// the composer, following the same lifecycle: recording on
+    /// start, paused on send or cancel.
+    SetRecording {
+        /// Chat JID.
+        chat_jid: String,
+        /// True = recording, false = paused.
+        recording: bool,
+    },
+    /// Publish this account's own presence: available while the
+    /// app is in the foreground, unavailable when it leaves it.
+    /// The app owns every transition (the library is built with
+    /// a manual presence policy, so it never announces on its
+    /// own) and only asks for `available` when the account's
+    /// stored `online` privacy value allows being seen online;
+    /// the server additionally enforces that privacy setting for
+    /// every watcher.
+    SetOwnPresence {
+        /// True = available (online), false = unavailable.
+        available: bool,
+    },
     /// Subscribe to (or unsubscribe from) a contact's presence
     /// updates. The app watches exactly one contact at a time:
     /// the DM conversation currently open. While subscribed,

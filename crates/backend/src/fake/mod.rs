@@ -204,8 +204,8 @@ pub struct FakeBackend {
     pub auto_connect: bool,
     /// Optional command log (privacy/state-machine tests): the fake
     /// appends one line per command it records, among them
-    /// MarkAsRead / SetTyping / SetPrivacy / SetPresenceSubscription
-    /// and PostTextStatus.
+    /// MarkAsRead / SetTyping / SetRecording / SetOwnPresence /
+    /// SetPrivacy / SetPresenceSubscription and PostTextStatus.
     pub command_log: Option<std::sync::Arc<std::sync::Mutex<Vec<String>>>>,
     /// Whether the scheduled incoming-event script ([`demo_script`])
     /// plays after the linked script. Only the app demo enables
@@ -706,6 +706,10 @@ impl Backend for FakeBackend {
             config,
         };
         while let Ok(cmd) = commands.recv() {
+            // The recording chat state and own presence are
+            // logged before the dispatch (see
+            // `log_presence_command`); their match arm is a no-op.
+            log_presence_command(&cmd, &command_log);
             match cmd {
                 BackendCommand::ConnectQr => {
                     // A new flow retires any passkey stage a
@@ -857,3 +861,24 @@ impl Backend for FakeBackend {
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+/// Records the recording chat-state and own-presence commands
+/// in the fake's command log. The fake has no presence or
+/// chat-state surface of its own, so the log is the whole
+/// behavior: it is how app tests observe that the composer and
+/// foreground lifecycles dispatched these commands.
+fn log_presence_command(
+    cmd: &BackendCommand,
+    command_log: &Option<std::sync::Arc<std::sync::Mutex<Vec<String>>>>,
+) {
+    let line = match cmd {
+        BackendCommand::SetRecording { chat_jid, recording } => {
+            format!("recording:{chat_jid}:{recording}")
+        }
+        BackendCommand::SetOwnPresence { available } => format!("own_presence:{available}"),
+        _ => return,
+    };
+    if let Some(log) = command_log {
+        log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(line);
+    }
+}

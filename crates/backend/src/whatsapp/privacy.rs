@@ -501,3 +501,77 @@ mod tests {
         assert!(!map.contains_key("last_exceptions"));
     }
 }
+
+/// The library's status privacy setting for one post, from
+/// the spelling the post commands carry. An unknown spelling
+/// falls back to the contacts setting, the library's own
+/// default, rather than refusing a post over a label.
+pub(super) fn status_privacy_setting(spelling: &str) -> whatsapp_rust::StatusPrivacySetting {
+    match spelling {
+        "allowlist" => whatsapp_rust::StatusPrivacySetting::AllowList,
+        "denylist" => whatsapp_rust::StatusPrivacySetting::DenyList,
+        _ => whatsapp_rust::StatusPrivacySetting::Contacts,
+    }
+}
+
+/// Sends the recording (or paused) chat-state for a chat, the
+/// voice-note counterpart of the session's typing sends. An
+/// unparseable address answers with the same invalid-address
+/// error the typing path uses.
+pub(super) async fn apply_recording_chatstate(
+    client: &Client,
+    chat_jid: &str,
+    recording: bool,
+    events: &EventSink,
+) {
+    match chat_jid.parse::<Jid>() {
+        Ok(jid) => {
+            if recording {
+                let _ = client.chatstate().send_recording(&jid).await;
+            } else {
+                let _ = client.chatstate().send_paused(&jid).await;
+            }
+        }
+        Err(e) => events.emit(BackendEvent::Error {
+            message: format!("Invalid chat address: {}", error_words(&e)),
+        }),
+    }
+}
+
+/// Publishes the account's own presence. A failed send
+/// (mid-reconnect, or no push name yet) is dropped like the
+/// chat-state sends: the app re-asserts its current foreground
+/// state whenever it changes, and a reconnect under the manual
+/// policy announces nothing until the app does.
+pub(super) async fn apply_own_presence(client: &Client, available: bool) {
+    if available {
+        let _ = client.presence().set_available().await;
+    } else {
+        let _ = client.presence().set_unavailable().await;
+    }
+}
+
+/// Subscribes to (or unsubscribes from) a contact's presence
+/// updates. The library tracks the subscription and
+/// re-subscribes on its own after a reconnect; a failed send
+/// (mid-reconnect) is dropped like the typing sends, and the
+/// app re-asks when the link state settles.
+pub(super) async fn apply_presence_subscription(
+    client: &Client,
+    chat_jid: &str,
+    subscribed: bool,
+    events: &EventSink,
+) {
+    match chat_jid.parse::<Jid>() {
+        Ok(jid) => {
+            if subscribed {
+                let _ = client.presence().subscribe(jid).await;
+            } else {
+                let _ = client.presence().unsubscribe(&jid).await;
+            }
+        }
+        Err(e) => events.emit(BackendEvent::Error {
+            message: format!("Invalid chat address: {}", error_words(&e)),
+        }),
+    }
+}

@@ -125,52 +125,6 @@ fn retired_follows(
     follows
 }
 
-/// The forms one saved-contacts report proves changed
-/// hands from an owner who left the saved set, as bare form
-/// strings. The old entry carried a LID form and no LID
-/// form of it survives in the new report (a LID is never
-/// recycled, so its absence is the owner leaving, not
-/// moving), while the form itself stands in the new report
-/// under an entry that carries its own LID form, a
-/// different identified person. No follow can be learned
-/// for such a form (its owner stands nowhere in the new
-/// report), so a stored entry naming it names nobody now:
-/// the heals drop it rather than let it resolve through
-/// the current form map to the form's new holder. A form
-/// whose new holder carries no LID form is not provable
-/// either way (the holder may be the same person whose
-/// pairing the book has not relearned), so it is left
-/// alone: the evidence boundary of this learning.
-fn orphaned_forms(
-    old_forms: &std::collections::HashMap<String, String>,
-    new_forms: &std::collections::HashMap<String, String>,
-) -> Vec<String> {
-    let new_people = forms_by_person(new_forms);
-    let mut orphans = Vec::new();
-    for entry_forms in forms_by_person(old_forms).into_values() {
-        let carried_lid = entry_forms.iter().any(|form| form.ends_with("@lid"));
-        let lid_survives = entry_forms
-            .iter()
-            .filter(|form| form.ends_with("@lid"))
-            .any(|form| new_forms.contains_key(form));
-        if !carried_lid || lid_survives {
-            continue;
-        }
-        for form in &entry_forms {
-            let Some(owner) = new_forms.get(form) else {
-                continue;
-            };
-            let holder_identified = new_people
-                .get(owner)
-                .is_some_and(|holder_forms| holder_forms.iter().any(|held| held.ends_with("@lid")));
-            if holder_identified {
-                orphans.push(form.clone());
-            }
-        }
-    }
-    orphans
-}
-
 mod calls;
 mod chat_merge;
 mod groups;
@@ -198,7 +152,8 @@ mod reaction_batch_tests;
 mod restriction_tests;
 #[cfg(test)]
 mod settle_regression_tests;
-
+#[cfg(test)]
+mod presence_tests;
 impl crate::state::App {
     /// Records the call on screen at a session boundary (the
     /// backend crashed, or the session is being torn down):
@@ -423,9 +378,30 @@ impl crate::state::App {
         // reconciling it here, once per frame, covers every
         // selection path without each one having to know.
         self.sync_presence_watch();
-        // Pairing codes die after about three minutes. Clear an
-        // expired code and return the panel to the request form so a
-        // dead code is never presented as live.
+        // Own presence follows the window's foreground state
+        // (and the account's online privacy value), reconciled
+        // in the same once-per-frame pass.
+        self.sync_own_presence(ctx);
+        self.sweep_pair_code_expiry();
+        if let Some(id) = self.chatlist.pending_select_chat {
+            // The deferred selection resolves only to the exact
+            // chat id it was given. There is deliberately no
+            // fallback: an earlier version treated a small id as
+            // a 1-based index into the chat list, which silently
+            // opened an unrelated chat when the requested one
+            // never arrived. An id that never
+            // resolves simply stays pending.
+            if self.chatlist.chats.iter().any(|c| c.id == id) {
+                self.chatlist.pending_select_chat = None;
+                self.select_chat_now(id);
+            }
+        }
+    }
+
+    /// Pairing codes die after about three minutes. Clear an
+    /// expired code and return the panel to the request form so a
+    /// dead code is never presented as live.
+    pub(super) fn sweep_pair_code_expiry(&mut self) {
         if let Some(session) = &mut self.session.live {
             let expired = session.pair_code.is_some()
                 && session.pair_code_at.is_some_and(|at| at.elapsed() > PAIR_CODE_TTL);
@@ -450,19 +426,6 @@ impl crate::state::App {
                         "That pairing code expired. Request a new one.".to_owned(),
                     ));
                 }
-            }
-        }
-        if let Some(id) = self.chatlist.pending_select_chat {
-            // The deferred selection resolves only to the exact
-            // chat id it was given. There is deliberately no
-            // fallback: an earlier version treated a small id as
-            // a 1-based index into the chat list, which silently
-            // opened an unrelated chat when the requested one
-            // never arrived. An id that never
-            // resolves simply stays pending.
-            if self.chatlist.chats.iter().any(|c| c.id == id) {
-                self.chatlist.pending_select_chat = None;
-                self.select_chat_now(id);
             }
         }
     }

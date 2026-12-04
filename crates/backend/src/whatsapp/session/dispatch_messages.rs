@@ -536,6 +536,18 @@ pub(super) async fn try_handle_messages(
                 message: format!("Invalid chat address: {}", error_words(&e)),
             }),
         },
+        BackendCommand::SetRecording { chat_jid, recording } => {
+            super::super::privacy::apply_recording_chatstate(
+                &ctx.client,
+                &chat_jid,
+                recording,
+                &ctx.events,
+            )
+            .await;
+        }
+        BackendCommand::SetOwnPresence { available } => {
+            super::super::privacy::apply_own_presence(&ctx.client, available).await;
+        }
         BackendCommand::SetPresenceSubscription { chat_jid, subscribed } => {
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {

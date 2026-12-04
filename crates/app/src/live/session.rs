@@ -877,6 +877,55 @@ impl crate::state::App {
         }
     }
 
+    /// Publishes this account's own presence from the app's
+    /// foreground state, once per frame from `poll_backend`.
+    /// Available is earned only while the session is linked, the
+    /// window is in the foreground, and the account's fetched
+    /// `online` privacy value allows being seen online: with
+    /// `online` set to `none` the app never announces available
+    /// at all, so a stored privacy choice is never contradicted
+    /// (the server enforces the same setting for watchers, this
+    /// is the sending side honoring it too). While the privacy
+    /// state has not been fetched yet nothing is announced
+    /// either: an unknown value must not be read as permission.
+    /// Leaving the foreground, losing the link, or tightening
+    /// the privacy value publishes unavailable; a dropped link
+    /// also forgets what was sent, so the next link starts from
+    /// a clean slate instead of trusting a stale marker.
+    pub(super) fn sync_own_presence(&mut self, ctx: &egui::Context) {
+        let foreground = ctx.input(|i| i.viewport().focused.unwrap_or(false))
+            && crate::chat_list::window_visible(ctx);
+        self.sync_own_presence_foreground(foreground);
+    }
+
+    pub(super) fn sync_own_presence_foreground(&mut self, foreground: bool) {
+        let linked = self.session.live.as_ref().is_some_and(|s| s.status.is_linked());
+        if !linked {
+            self.session.own_presence_sent = None;
+            return;
+        }
+        let privacy_allows = !self.session.privacy_state.is_empty()
+            && self.session.privacy_state.get("online").map(String::as_str) != Some("none");
+        let desired = foreground && privacy_allows;
+        if self.session.own_presence_sent == Some(desired) {
+            return;
+        }
+        if !desired && self.session.own_presence_sent.is_none() {
+            // Nothing was ever announced this link, so there is
+            // no availability to withdraw: the state is recorded
+            // without a send, and a later foreground earns the
+            // real transition.
+            self.session.own_presence_sent = Some(false);
+            return;
+        }
+        // The marker stands only when the command actually
+        // left, like the presence watch: on a dead channel
+        // nothing was published, and a later frame re-earns it.
+        if self.send_backend_outcome(BackendCommand::SetOwnPresence { available: desired }) {
+            self.session.own_presence_sent = Some(desired);
+        }
+    }
+
     /// Dispatches one command and reports whether it
     /// reached the backend worker. Send paths that file a
     /// local echo read the outcome: an echo filed for a
@@ -2691,70 +2740,6 @@ mod logout_tests {
         app.poll_backend(&ctx);
         assert!(app.session.live.is_some(), "the failure state is kept");
         assert!(!app.session.logged_out);
-    }
-}
-
-#[cfg(test)]
-mod start_fresh_tests {
-    use super::{move_stranded_data_aside, stranded_files};
-
-    pub(super) fn temp_data_dir(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir()
-            .join(format!("whatsheaven-start-fresh-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("data dir");
-        dir
-    }
-
-    /// The inventory is exactly the fail-closed set: both
-    /// databases (with sidecars) and the key file. Settings and
-    /// other artifacts are not stranded and must not be listed.
-    #[test]
-    pub(super) fn stranded_files_cover_both_databases_and_the_key_file() {
-        let dir = temp_data_dir("inventory");
-        std::fs::write(dir.join("archive.db"), b"a").unwrap();
-        std::fs::write(dir.join("archive.db-wal"), b"a").unwrap();
-        std::fs::write(dir.join("db.key"), b"k").unwrap();
-        let account = dir.join("accounts").join("default");
-        std::fs::create_dir_all(&account).unwrap();
-        std::fs::write(account.join("session.db"), b"s").unwrap();
-        std::fs::write(dir.join("settings.json"), b"{}").unwrap();
-        let names: Vec<String> = stranded_files(&dir)
-            .iter()
-            .map(|p| p.strip_prefix(&dir).unwrap().display().to_string())
-            .collect();
-        assert!(names.contains(&"archive.db".to_owned()), "{names:?}");
-        assert!(names.contains(&"archive.db-wal".to_owned()), "{names:?}");
-        assert!(names.contains(&"db.key".to_owned()), "{names:?}");
-        assert!(names.contains(&"accounts/default/session.db".to_owned()), "{names:?}");
-        assert!(!names.contains(&"settings.json".to_owned()), "settings stay: {names:?}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// The move preserves the data (bytes and layout) inside the
-    /// backup folder, leaves unrelated files in place, and
-    /// leaves nothing stranded behind, which is what lets the
-    /// next key load mint a fresh key.
-    #[test]
-    pub(super) fn start_fresh_move_keeps_the_data_and_clears_the_way() {
-        let dir = temp_data_dir("move");
-        std::fs::write(dir.join("archive.db"), b"archive").unwrap();
-        std::fs::write(dir.join("db.key"), b"malformed").unwrap();
-        let account = dir.join("accounts").join("default");
-        std::fs::create_dir_all(&account).unwrap();
-        std::fs::write(account.join("session.db"), b"session").unwrap();
-        std::fs::write(dir.join("settings.json"), b"{}").unwrap();
-        let backup = move_stranded_data_aside(&dir).expect("move");
-        assert!(backup.starts_with(&dir));
-        assert_eq!(std::fs::read(backup.join("archive.db")).unwrap(), b"archive");
-        assert_eq!(std::fs::read(backup.join("db.key")).unwrap(), b"malformed");
-        assert_eq!(std::fs::read(backup.join("accounts/default/session.db")).unwrap(), b"session");
-        assert!(!dir.join("archive.db").exists());
-        assert!(!dir.join("db.key").exists());
-        assert!(!account.join("session.db").exists());
-        assert!(dir.join("settings.json").exists(), "unrelated files stay put");
-        assert!(stranded_files(&dir).is_empty(), "nothing stranded remains");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

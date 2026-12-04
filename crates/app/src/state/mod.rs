@@ -2343,6 +2343,7 @@ impl App {
                 forward_from: None,
                 forward_source_chat: None,
                 typing_sent_for: None,
+                recording_sent_for: None,
             },
             panels: PanelState {
                 starred_search: String::new(),
@@ -2505,6 +2506,7 @@ impl App {
                 archive_load_gen: 0,
                 archive_reopen: None,
                 privacy_state: std::collections::BTreeMap::new(),
+                own_presence_sent: None,
                 contact_about: std::collections::HashMap::new(),
                 contact_about_requested: std::collections::HashSet::new(),
                 contact_info: std::collections::HashMap::new(),

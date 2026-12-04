@@ -1047,7 +1047,19 @@ impl crate::state::App {
         alt_jid: Option<String>,
     ) {
         self.panels.new_chat.clear_lookup_state();
-        let target = self.resolve_contact_chat(&chat, alt_jid.as_deref());        self.close_new_chat();
+        let target = self.resolve_contact_chat(&chat, alt_jid.as_deref());
+        // A locked target stays behind the locked folder's
+        // gate, exactly as the contact list treats it: the
+        // lookup must not route around the gate by opening
+        // the chat directly. The dialog closes with no
+        // selection made; the chat opens from the folder
+        // once the folder itself is unlocked.
+        let target_locked = chat.locked
+            || self.chatlist.chats.iter().find(|c| c.id == target).is_some_and(|c| c.locked);
+        self.close_new_chat();
+        if target_locked && !self.session.folder_unlocked {
+            return;
+        }
         self.select_chat_now(target);
     }
 

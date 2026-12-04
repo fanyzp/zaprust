@@ -6,8 +6,9 @@ use eframe::egui::{self, Align, Layout, Sense, Vec2};
 
 impl App {
     // Rail: the reference client's left-edge navigation
-    // column. Single-pane mode has no rail at all (the bottom
-    // bar takes its place).
+    // column. The phone arrangement (portrait mode) has no
+    // rail at all (the bottom bar takes its place); every
+    // other mode draws it, single-pane included.
     //
     // Lower-rail disposition: the reference rail's lower set is
     // not shipped as dead buttons. Its gallery icon opens the

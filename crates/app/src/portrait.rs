@@ -1,16 +1,17 @@
-//! The single-pane phone arrangement: in every single-pane
-//! window (see `LayoutMode` in state.rs) the rail gives way
+//! The phone arrangement: in a phone-shaped window
+//! (portrait mode, see `LayoutMode` in state.rs) the rail
+//! gives way
 //! to the phone bottom navigation bar with the four phone
 //! tabs (Chat, Updates, Communities, Calls), and the chat
 //! list grows a phone header and an archived row
-//! (chat_list.rs). Portrait windows (taller than wide) go one
-//! step further: a new-chat FAB floats over the chat list,
+//! (chat_list.rs). Portrait windows go one
+//! step further than the plainer single-pane mode: a new-chat FAB floats over the chat list,
 //! and the Calls tab is re-sliced to the phone reference
 //! (calls.rs). Content (an open conversation, a community
 //! home) plus the non-tab pages (Starred, Archived, Settings)
 //! take the full screen with the bar hidden, the way a phone
-//! app behaves. Two-pane windows keep the rail shell; the bar
-//! never draws there.
+//! app behaves. Every other window, two-pane and single-pane
+//! alike, keeps the rail shell; the bar never draws there.
 
 use crate::state::{App, Screen};
 use crate::theme::rgb;
@@ -77,13 +78,17 @@ fn fab_rect(content: Rect, size: f32) -> Rect {
 
 impl App {
     /// Whether the bottom navigation bar is on screen this
-    /// frame: single-pane mode, on one of the tab screens,
+    /// frame: portrait mode (the phone shape), on one of the
+    /// tab screens,
     /// with no full-screen content over it. An open
     /// conversation or community home hides the bar; so do
     /// Starred, Archived and Settings, which are full-screen
-    /// pages, not tabs.
+    /// pages, not tabs. The bar follows the portrait flag
+    /// alone, so it and the phone arrangement always switch
+    /// together: a plainer single-pane window keeps its rail
+    /// and never grows the bar.
     pub(crate) fn bottom_nav_visible(&self) -> bool {
-        self.shell.single_pane
+        self.shell.portrait
             && !self.content_visible()
             && matches!(
                 self.shell.screen,

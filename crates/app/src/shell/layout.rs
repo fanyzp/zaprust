@@ -157,8 +157,10 @@ impl App {
     /// first frame, so a default would freeze the panel at
     /// whatever width the window happened to open with. In
     /// single-pane mode the panel spans the full available
-    /// width (the whole window: the rail gives way to the
-    /// bottom navigation bar there), since the list is then
+    /// width (in portrait the whole window, since the rail
+    /// gives way to the bottom navigation bar there; in the
+    /// plainer single-pane mode the width beside the rail),
+    /// since the list is then
     /// the only pane.
     pub(crate) fn list_panel(&self, root: &egui::Ui) -> egui::Panel {
         if self.shell.single_pane {

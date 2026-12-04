@@ -160,12 +160,14 @@ impl eframe::App for App {
             self.draw_ui_confirm(&ctx);
             return;
         }
-        if self.shell.single_pane {
-            // No rail in single-pane mode: the bottom
+        if self.shell.portrait {
+            // No rail in the phone arrangement: the bottom
             // navigation bar takes its place. The bar is drawn
-            // as an overlay after the screens, so single-pane
-            // has no rail here and the screens render
-            // full-width.
+            // as an overlay after the screens, so portrait has
+            // no rail here and the screens render full-width.
+            // Every other mode keeps the rail, single-pane
+            // included: below the phone shape the rail stays
+            // the navigation, beside the one pane on screen.
         } else {
             self.draw_rail(ui);
         }

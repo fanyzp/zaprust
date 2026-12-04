@@ -96,6 +96,11 @@ pub(crate) struct ProfileIntents {
     /// A disappearing-messages duration was picked (user and
     /// group variants): seconds, `0` for off.
     pub ephemeral_pick: Option<u32>,
+    /// The Disappearing messages row was clicked: swap the
+    /// dock body to the disappearing-messages panel, the
+    /// native surface for this choice (the same panel the
+    /// conversation header menu opens).
+    pub open_disappearing: bool,
     /// The Encryption row was clicked: swap the dock body to
     /// the verify-security-code panel.
     pub open_verify: bool,

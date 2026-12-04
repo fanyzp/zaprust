@@ -4,9 +4,9 @@
 //! dock gathers (group edits, participant ops, block toggles).
 
 use super::dock::{
-    dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator, ephemeral_menu,
-    ephemeral_value, info_bottom_rows, on_off, profile_ai_body, profile_counts_section,
-    profile_header, profile_user_body, InfoDanger, DOCK_LABEL_X,
+    dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator, ephemeral_value,
+    info_bottom_rows, on_off, profile_ai_body, profile_counts_section, profile_header,
+    profile_user_body, InfoDanger, DOCK_LABEL_X,
 };
 use super::{
     group_permissions::{draw_group_mode_rows, draw_group_permission_rows},
@@ -759,7 +759,7 @@ impl App {
                             {
                                 intents.open_verify = true;
                             }
-                            let resp = dock_info_row(
+                            if dock_info_row(
                                 ui,
                                 t,
                                 Some((Icon::Schedule, t.text_secondary)),
@@ -767,8 +767,11 @@ impl App {
                                 Some(&ephemeral_value(chat.ephemeral_secs)),
                                 None,
                                 t.text_primary,
-                            );
-                            ephemeral_menu(t, &resp, chat.ephemeral_secs, &mut intents);
+                            )
+                            .clicked()
+                            {
+                                intents.open_disappearing = true;
+                            }
                             if dock_info_row(
                                 ui,
                                 t,
@@ -1568,6 +1571,9 @@ impl App {
         }
         if let Some(secs) = intents.ephemeral_pick {
             self.set_disappearing_timer(chat.id, secs);
+        }
+        if intents.open_disappearing {
+            self.shell.disappearing_open = true;
         }
         if intents.export {
             export = true;

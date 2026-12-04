@@ -106,6 +106,14 @@ pub(crate) struct PanelState {
     /// panel instead of the info body (opened from the info
     /// body's Encryption row).
     pub(crate) profile_verify: bool,
+    /// The profile dock is showing this chat's starred
+    /// messages instead of the info body (opened from the
+    /// info body's Starred messages row).
+    pub(crate) profile_starred: bool,
+    /// The profile dock is showing the chat lock page instead
+    /// of the info body (opened from the info body's Chat lock
+    /// row).
+    pub(crate) profile_chat_lock: bool,
     /// "My profile" editor state: the signed-in user's own name,
     /// about line and photo, seeded from settings.json at startup
     /// (extras.rs) and written back on the panel's save intent.

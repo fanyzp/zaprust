@@ -423,6 +423,8 @@
 "profile.phone_number" = "Phone number"
 "profile.starred_messages" = "Starred messages"
 "profile.chat_lock" = "Chat lock"
+"profile.chat_lock_body" = "When chat lock is on, this chat asks for your chat lock code before it opens."
+"profile.starred_empty" = "No starred messages in this chat."
 "profile.on" = "On"
 "profile.off" = "Off"
 "profile.encryption" = "Encryption"

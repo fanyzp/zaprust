@@ -28,6 +28,7 @@ pub(crate) mod members;
 mod members_panel;
 mod my_profile;
 mod panel;
+mod subpages;
 
 pub use my_profile::{
     draw_my_profile_body, my_profile_sync_photo, paint_my_avatar_disc, prepare_profile_jpeg,
@@ -104,15 +105,19 @@ pub(crate) struct ProfileIntents {
     /// The Encryption row was clicked: swap the dock body to
     /// the verify-security-code panel.
     pub open_verify: bool,
-    /// The Starred messages row was clicked: open the starred
-    /// panel.
+    /// The Starred messages row was clicked: swap the dock
+    /// body to this chat's starred-messages page.
     pub open_starred: bool,
     /// The favorites row was clicked: flip the chat's favorite
     /// state through the same path the chat-list menu uses.
     pub toggle_favorite: bool,
-    /// The Chat lock row was clicked: flip the chat's lock
-    /// state through the lock entry point (which runs the
-    /// create-code prompt first when no code exists).
+    /// The Chat lock row was clicked: swap the dock body to
+    /// the chat lock page. (The page's own switch flips the
+    /// lock state through this same intent.)
+    pub open_chat_lock: bool,
+    /// The chat lock page's switch was flipped: flip the
+    /// chat's lock state through the lock entry point (which
+    /// runs the create-code prompt first when no code exists).
     pub toggle_lock: bool,
     /// The mute toggle row was flipped (business contact
     /// variant): the shell routes it through the same

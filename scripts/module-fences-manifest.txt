@@ -394,6 +394,8 @@ statefield PanelState profile_dock_overlay
 statefield PanelState profile_form_for
 statefield PanelState profile_open
 statefield PanelState profile_verify
+statefield PanelState profile_starred
+statefield PanelState profile_chat_lock
 statefield PanelState qa_community_scroll
 statefield PanelState settings_blocked_open
 statefield PanelState starred_memo

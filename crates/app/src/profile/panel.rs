@@ -147,6 +147,8 @@ impl App {
             if matches!(self.panels.profile_form_for, Some(prev) if prev != chat.id) {
                 self.panels.gallery_section = None;
                 self.shell.disappearing_open = false;
+                self.panels.profile_starred = false;
+                self.panels.profile_chat_lock = false;
             }
             self.panels.profile_form_for = Some(chat.id);
             self.panels.group_subject_edit = chat.title.clone();
@@ -178,6 +180,8 @@ impl App {
         let mut gallery_actions = super::gallery::GalleryActions::default();
         // Disappearing-panel clicks, applied the same way.
         let mut disappearing_actions = super::disappearing::DisappearingActions::default();
+        // Dock sub-page clicks (starred page), applied the same way.
+        let mut subpage_actions = super::subpages::DockSubpageActions::default();
         // Backend commands the business surfaces queue during
         // the draw; sent when the draw is done.
         let mut dock_commands: Vec<backend::BackendCommand> = Vec::new();
@@ -363,16 +367,21 @@ impl App {
         // add forms): all go through `allocate_ui_with_layout`
         // with an explicit height.
         if !takeover {
-            // Native header anatomy: the close (or, on the verify
-            // panel, back) button sits at the left edge and the
-            // title follows it. The verify panel's header is two
-            // lines: its title and the chat's display name under it.
+            // Native header anatomy: the close (or, on a drilled
+            // sub-page, back) button sits at the left edge and
+            // the title follows it. The verify panel's header is
+            // two lines: its title and the chat's display name
+            // under it; the starred and chat lock pages carry
+            // their own one-line titles the same way.
             let verify = self.panels.profile_verify;
+            let starred_page = self.panels.profile_starred;
+            let lock_page = self.panels.profile_chat_lock;
+            let subpage = verify || starred_page || lock_page;
             ui.allocate_ui_with_layout(
                 egui::vec2(ui.available_width(), if verify { 40.0 } else { 28.0 }),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
-                    let (btn_icon, btn_tip) = if verify {
+                    let (btn_icon, btn_tip) = if subpage {
                         (Icon::ArrowBack, crate::i18n::t("common.back"))
                     } else {
                         (Icon::X, crate::i18n::t("common.close"))
@@ -382,6 +391,10 @@ impl App {
                     {
                         if verify {
                             self.panels.profile_verify = false;
+                        } else if starred_page {
+                            self.panels.profile_starred = false;
+                        } else if lock_page {
+                            self.panels.profile_chat_lock = false;
                         } else {
                             close = true;
                         }
@@ -400,6 +413,17 @@ impl App {
                                     .color(rgb(t.text_secondary)),
                             );
                         });
+                    } else if starred_page || lock_page {
+                        let page_title = crate::i18n::t(if starred_page {
+                            "profile.starred_messages"
+                        } else {
+                            "profile.chat_lock"
+                        });
+                        ui.label(
+                            RichText::new(page_title)
+                                .font(crate::theme::semibold(15.0))
+                                .color(rgb(t.text_primary)),
+                        );
                     } else {
                         ui.label(
                             RichText::new(info_title)
@@ -461,6 +485,10 @@ impl App {
                 self.shell.disappearing_open = false;
             } else if self.panels.gallery_section.is_some() {
                 self.panels.gallery_section = None;
+            } else if self.panels.profile_starred {
+                self.panels.profile_starred = false;
+            } else if self.panels.profile_chat_lock {
+                self.panels.profile_chat_lock = false;
             } else if self.panels.profile_verify {
                 self.panels.profile_verify = false;
             } else {
@@ -504,6 +532,24 @@ impl App {
                         chat.ephemeral_secs,
                         &mut disappearing_actions,
                     );
+                    return;
+                }
+                if self.panels.profile_starred {
+                    // The starred page takes the dock body over
+                    // from the Starred messages row: this chat's
+                    // starred entries only, read from the same
+                    // message source the info body's counts use
+                    // (the open conversation's working copy),
+                    // borrowed, not cloned per repaint.
+                    let source = self.profile_count_source(&chat);
+                    super::subpages::starred_dock_body(ui, t, source, &mut subpage_actions);
+                    return;
+                }
+                if self.panels.profile_chat_lock {
+                    // The chat lock page takes the dock body
+                    // over from the Chat lock row: the
+                    // explanation and the switch.
+                    super::subpages::chat_lock_body(ui, t, chat.locked, &mut intents);
                     return;
                 }
                 if self.panels.profile_verify {
@@ -749,19 +795,6 @@ impl App {
                             if dock_info_row(
                                 ui,
                                 t,
-                                Some((Icon::Lock, t.text_secondary)),
-                                &crate::i18n::t("profile.encryption"),
-                                Some(&crate::i18n::t("profile.encryption_more")),
-                                None,
-                                t.text_primary,
-                            )
-                            .clicked()
-                            {
-                                intents.open_verify = true;
-                            }
-                            if dock_info_row(
-                                ui,
-                                t,
                                 Some((Icon::Schedule, t.text_secondary)),
                                 &crate::i18n::t("profile.disappearing"),
                                 Some(&ephemeral_value(chat.ephemeral_secs)),
@@ -783,7 +816,20 @@ impl App {
                             )
                             .clicked()
                             {
-                                intents.toggle_lock = true;
+                                intents.open_chat_lock = true;
+                            }
+                            if dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Lock, t.text_secondary)),
+                                &crate::i18n::t("profile.encryption"),
+                                Some(&crate::i18n::t("profile.encryption_more")),
+                                None,
+                                t.text_primary,
+                            )
+                            .clicked()
+                            {
+                                intents.open_verify = true;
                             }
                             dock_separator(ui, t);
                         }
@@ -1537,7 +1583,19 @@ impl App {
             self.panels.profile_verify = true;
         }
         if intents.open_starred {
-            self.shell.screen = crate::state::Screen::Starred;
+            self.panels.profile_starred = true;
+        }
+        if intents.open_chat_lock {
+            self.panels.profile_chat_lock = true;
+        }
+        if let Some(msg_id) = subpage_actions.open_message {
+            // A starred entry click locates the message in the
+            // conversation and closes the dock onto it, the way
+            // the global starred panel treats the open chat.
+            self.conversation.scroll_to_message = Some(msg_id);
+            self.conversation.highlight_message = Some(msg_id);
+            self.conversation.highlight_started = None;
+            self.panels.profile_starred = false;
             close = true;
         }
         if intents.toggle_favorite {
@@ -1655,6 +1713,8 @@ impl App {
             self.panels.business.catalog_open_for = None;
             self.panels.gallery_section = None;
             self.shell.disappearing_open = false;
+            self.panels.profile_starred = false;
+            self.panels.profile_chat_lock = false;
             self.panels.profile_form_for = None;
             self.panels.groups.members_requested.remove(&chat.id);
             if let Some(jid) = self.live_jid(chat.id) {

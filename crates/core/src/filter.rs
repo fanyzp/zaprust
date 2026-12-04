@@ -229,6 +229,21 @@ pub fn starred_messages(chats: &[Chat]) -> Vec<(u64, &str, &crate::model::Messag
     out
 }
 
+/// The starred messages of one message list, newest first:
+/// [`starred_messages`] for a borrowed slice, so a caller
+/// holding only the messages (the profile dock reads the
+/// open chat's working copy) does not have to rebuild a
+/// chat around them just to filter and order them.
+#[must_use]
+pub fn starred_in_messages<'a>(
+    messages: &'a [crate::model::Message],
+) -> Vec<&'a crate::model::Message> {
+    let mut out: Vec<&crate::model::Message> =
+        messages.iter().filter(|msg| msg.starred).collect();
+    out.sort_by_key(|msg| std::cmp::Reverse(starred_sort_key(msg)));
+    out
+}
+
 /// The chronological key for one starred message: (day ordinal,
 /// minute of day). Relative day labels get ordinals far above
 /// any real civil date, keeping "Today" first and "Yesterday"

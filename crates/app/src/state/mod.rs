@@ -148,6 +148,12 @@ pub(crate) struct Args {
     /// QA hook (--verify): open the profile dock on the
     /// verify-security-code panel (screenshots).
     verify: bool,
+    /// QA hook (--dock-starred): open the profile dock on its
+    /// starred-messages page (screenshots).
+    dock_starred: bool,
+    /// QA hook (--chat-lock): open the profile dock on its
+    /// chat lock page (screenshots).
+    chat_lock: bool,
     header_menu: bool,
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
@@ -234,6 +240,8 @@ impl Args {
             picker: None,
             profile: false,
             verify: false,
+            dock_starred: false,
+            chat_lock: false,
             header_menu: false,
             community: None,
             calls_missed: false,
@@ -478,6 +486,14 @@ impl Args {
                 }
                 "--verify" => {
                     args.verify = true;
+                    args.profile = true;
+                }
+                "--dock-starred" => {
+                    args.dock_starred = true;
+                    args.profile = true;
+                }
+                "--chat-lock" => {
+                    args.chat_lock = true;
                     args.profile = true;
                 }
                 "--catalog" => {
@@ -2479,6 +2495,8 @@ impl App {
                 profile_open: args.profile,
                 profile_dock_overlay: false,
                 profile_verify: args.verify,
+                profile_starred: args.dock_starred,
+                profile_chat_lock: args.chat_lock,
                 my_profile: crate::profile::MyProfileState::default(),
                 my_profile_open: false,
                 joined_community_groups: std::collections::HashSet::new(),

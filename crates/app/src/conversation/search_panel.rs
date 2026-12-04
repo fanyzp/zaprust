@@ -71,11 +71,17 @@ impl App {
 
     /// Draws the in-chat search panel into the dock slot.
     /// `exiting` renders the content without acting on it
-    /// (the slot is gliding shut or being taken over).
+    /// (the slot is gliding shut or being taken over): the
+    /// session refresh is skipped on those frames, since it
+    /// pages the archive and resets the session on a chat
+    /// switch, work that belongs to the live panel, not to
+    /// the closing one rendering out its last frames.
     pub(crate) fn draw_chat_search_dock(&mut self, ui: &mut egui::Ui, exiting: bool) {
         let t = self.tokens();
         let today = crate::live::local_day(crate::state::now_unix() as i64);
-        self.refresh_search_session(today);
+        if !exiting {
+            self.refresh_search_session(today);
+        }
         self.draw_search_header(ui, t, exiting);
         ui.add_space(SP_2);
         let cal_anchor = self.draw_search_toolbar(ui, t, exiting);

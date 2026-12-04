@@ -58,6 +58,7 @@ SLOTS = [
     ("Communities", "wds-ic-communities", "wds-ic-communities-filled", 0xE003),
     ("ChatPlus", "wds-ic-new-chat", "wds-ic-new-chat-filled", 0xE004),
     ("ChatLines", "wds-ic-chat", "wds-ic-chat-filled", 0xE005),
+    ("CalendarSearch", "wds-ic-calendar-search", "wds-ic-calendar-search", 0xE006),
 ]
 
 

@@ -11,9 +11,9 @@
 //! the hovered or selected glyph with [`draw_filled`], the
 //! reference client's two-style language.
 //!
-//! Five glyphs are not Material at all: Status, Channel,
-//! Communities, ChatPlus and ChatLines are WhatsApp's own WDS
-//! icons, compiled into the `whatsheaven-wds` and
+//! Six glyphs are not Material at all: Status, Channel,
+//! Communities, ChatPlus, ChatLines and CalendarSearch are
+//! WhatsApp's own WDS icons, compiled into the `whatsheaven-wds` and
 //! `whatsheaven-wds-filled` fonts (registered in theme.rs) from
 //! the verbatim WDS SVG files in `packaging/wds/` by
 //! `packaging/wds-icons.py`. Their codepoints are private use
@@ -65,6 +65,7 @@ pub enum Icon {
     ChevronDown,
     ChevronUp,
     CalendarMonth,
+    CalendarSearch,
     Reply,
     Copy,
     Edit,
@@ -198,7 +199,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::Pause => '\u{e034}',               // pause
         Icon::ChevronDown => '\u{e5cf}',         // expand_more
         Icon::ChevronUp => '\u{e5ce}',           // expand_less
-        Icon::CalendarMonth => '\u{ebcc}',       // calendar_month
+        Icon::CalendarMonth | Icon::CalendarSearch => '\u{ebcc}', // calendar_month (CalendarSearch is WDS in draw)
         Icon::Reply => '\u{e15e}',               // reply
         Icon::Copy => '\u{e14d}',                // content_copy
         Icon::Edit => '\u{f097}',                // edit
@@ -272,6 +273,7 @@ pub fn wds_glyph(icon: Icon) -> Option<char> {
         Icon::Communities => Some('\u{e003}'), // wds-ic-communities
         Icon::ChatPlus => Some('\u{e004}'),    // wds-ic-new-chat
         Icon::ChatLines => Some('\u{e005}'),   // wds-ic-chat
+        Icon::CalendarSearch => Some('\u{e006}'), // wds-ic-calendar-search
         _ => None,
     }
 }

@@ -744,10 +744,16 @@ impl crate::state::App {
     /// keeps the composer: admins and owners post, followers
     /// and guests get the bar, and a channel whose metadata
     /// has not landed yet gets the bar too (channels are
-    /// one-way until the role proves otherwise).
+    /// one-way until the role proves otherwise). With no live
+    /// session no metadata can land at all: the roster
+    /// presents its channels as ones the user follows, so
+    /// the follower bar stands there too.
     pub(crate) fn channel_composer_blocked(&self, chat: &Chat) -> Option<backend::LiveChannelRole> {
-        if chat.kind != ChatKind::Channel || !self.session.live_mode {
+        if chat.kind != ChatKind::Channel {
             return None;
+        }
+        if !self.session.live_mode {
+            return Some(backend::LiveChannelRole::Follower);
         }
         let role = self
             .channel_meta_for(chat.id)

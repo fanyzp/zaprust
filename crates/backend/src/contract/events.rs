@@ -2,6 +2,7 @@
 //! app.
 
 use super::types::*;
+use crate::send_failure::{AccountRestriction, SendFailure};
 
 /// One person's answer to an event invitation. Responses are encrypted per responder under the event's creation
 /// secret; the app aggregates the decrypted answers into the tallies on [`LiveMessageKind::Event`].
@@ -86,6 +87,14 @@ pub enum BackendEvent {
         /// Server ban reason code.
         code: u32,
     },
+    /// The account itself is under a WhatsApp reachout restriction right now (see
+    /// [`AccountRestriction`]). The backend reports this only from the server's own restriction
+    /// state, read back after a restriction-shaped send failure or once at session connect; it is
+    /// never inferred from a generic send error.
+    AccountRestricted {
+        /// The confirmed restriction.
+        restriction: AccountRestriction,
+    },
     /// A chat appeared or changed.
     ChatUpsert(LiveChat),
     /// A community was created by this client (the answer to [`BackendCommand::CreateCommunity`]). The community's
@@ -138,10 +147,9 @@ pub enum BackendEvent {
         /// Community (parent group) JID.
         community_jid: String,
     },
-    /// The communities this account participates in (the answer
-    /// to [`BackendCommand::FetchParticipatingCommunities`]).
-    /// This is the server's set: the host replaces its locally
-    /// derived community set with exactly these entries.
+    /// The communities this account participates in (the answer to
+    /// [`BackendCommand::FetchParticipatingCommunities`]). This is the server's set: the host
+    /// replaces its locally derived community set with exactly these entries.
     ParticipatingCommunities {
         /// One overview per participating community.
         communities: Vec<CommunityOverview>,
@@ -253,13 +261,11 @@ pub enum BackendEvent {
         /// Their current emoji; empty means removed.
         emoji: String,
     },
-    /// A [`BackendCommand::React`] never reached the server: the
-    /// target was invalid (a group target without its author) or
-    /// the send itself failed. The app rolls the optimistic
-    /// reaction back to the last state the server confirmed and
-    /// shows `message` as the notice. Deliberately not the generic
-    /// [`BackendEvent::Error`]: that path also fails pending
-    /// message echoes, which a refused reaction must not touch.
+    /// A [`BackendCommand::React`] never reached the server: the target was invalid (a group target
+    /// without its author) or the send itself failed. The app rolls the optimistic reaction back to
+    /// the last state the server confirmed and shows `message` as the notice. Deliberately not the
+    /// generic [`BackendEvent::Error`]: that path also fails pending message echoes, which a
+    /// refused reaction must not touch.
     ReactionFailed {
         /// Chat JID.
         chat_jid: String,
@@ -268,15 +274,12 @@ pub enum BackendEvent {
         /// Why the reaction failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::StarMessage`] never reached the
-    /// server: the target was invalid (a group target without
-    /// its author) or the send itself failed. The app rolls the
-    /// optimistic star back to the last state the server
-    /// confirmed and shows `message` as the notice. Deliberately
-    /// not the generic [`BackendEvent::Error`], for the same
-    /// reason as [`BackendEvent::ReactionFailed`]: that path
-    /// also fails pending message echoes, which a refused star
-    /// must not touch, and it cannot name the message to roll back.
+    /// A [`BackendCommand::StarMessage`] never reached the server: the target was invalid (a group
+    /// target without its author) or the send itself failed. The app rolls the optimistic star back
+    /// to the last state the server confirmed and shows `message` as the notice. Deliberately not
+    /// the generic [`BackendEvent::Error`], for the same reason as
+    /// [`BackendEvent::ReactionFailed`]: that path also fails pending message echoes, which a
+    /// refused star must not touch, and it cannot name the message to roll back.
     StarFailed {
         /// Chat JID.
         chat_jid: String,
@@ -350,14 +353,11 @@ pub enum BackendEvent {
         /// The posted status.
         status: Box<LiveStatus>,
     },
-    /// A status update arrived: someone in the account's
-    /// audience posted one, the account's own post was delivered
-    /// back, or history sync redelivered one the server still
-    /// holds. Statuses arrive while the client is linked (and
-    /// through history sync at link time); there is no fetch for
-    /// them, so a status posted and expired while the client was
-    /// offline never appears. Re-delivery of a status the app
-    /// already holds carries the same ID and replaces it.
+    /// A status update arrived: someone in the account's audience posted one, the account's own
+    /// post was delivered back, or history sync redelivered one the server still holds. Statuses
+    /// arrive while the client is linked (and through history sync at link time); there is no fetch
+    /// for them, so a status posted and expired while the client was offline never appears.
+    /// Re-delivery of a status the app already holds carries the same ID and replaces it.
     StatusReceived {
         /// The received status.
         status: Box<LiveStatus>,

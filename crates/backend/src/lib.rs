@@ -56,6 +56,7 @@ pub mod fake;
 pub(crate) mod favorites;
 
 pub mod qr;
+mod send_failure;
 
 #[cfg(feature = "whatsapp")]
 mod whatsapp;
@@ -68,6 +69,9 @@ pub use downloads::{
 pub use fake::{FakeBackend, FAKE_DM_JID, FAKE_GROUP_JID};
 
 pub use qr::{qr_matrix, QrMatrix};
+pub use send_failure::{
+    AccountRestriction, AccountRestrictionKind, SendFailure, SendFailureKind, SendFailureStage,
+};
 
 #[cfg(feature = "whatsapp")]
 pub use whatsapp::WhatsappBackend;
@@ -106,17 +110,14 @@ impl BackendConfig {
     }
 }
 
-/// Whether a stored session exists for this account, probed
-/// synchronously and cheaply: the library's session store file
-/// is present and non-empty. The store file is where the linked
-/// device's identity lives, so its presence is the truthful
-/// pre-start signal that a previous link exists to restore.
+/// Whether a stored session exists for this account, probed synchronously and cheaply: the
+/// library's session store file is present and non-empty. The store file is where the linked
+/// device's identity lives, so its presence is the truthful pre-start signal that a previous link
+/// exists to restore.
 ///
-/// The probe deliberately answers nothing more. Whether the
-/// stored session still links (it may have been logged out from
-/// the phone while the app was closed) is decided by the
-/// backend's own outcome events once it starts; callers use
-/// this only to choose the first paint, never as proof of a
+/// The probe deliberately answers nothing more. Whether the stored session still links (it may have
+/// been logged out from the phone while the app was closed) is decided by the backend's own outcome
+/// events once it starts; callers use this only to choose the first paint, never as proof of a
 /// linked session.
 #[must_use]
 pub fn stored_session_exists(config: &BackendConfig) -> bool {
@@ -132,14 +133,11 @@ pub fn data_dir() -> PathBuf {
 
 pub use data_dir::set_data_dir_override;
 
-/// Normalizes a phone number as typed into the digit string
-/// the protocol addresses: formatting characters (spaces,
-/// dashes, parentheses, a leading `+`) are stripped, and the
-/// result must be 7 to 15 digits (the international format's
-/// bounds) to be a number at all. Shared by every backend so
-/// the fake and the real backend accept exactly the same
-/// numbers. `None` when what was typed cannot be a phone
-/// number.
+/// Normalizes a phone number as typed into the digit string the protocol addresses: formatting
+/// characters (spaces, dashes, parentheses, a leading `+`) are stripped, and the result must be 7
+/// to 15 digits (the international format's bounds) to be a number at all. Shared by every backend
+/// so the fake and the real backend accept exactly the same numbers. `None` when what was typed
+/// cannot be a phone number.
 #[must_use]
 pub fn phone_digits(raw: &str) -> Option<String> {
     let digits: String = raw.chars().filter(char::is_ascii_digit).collect();

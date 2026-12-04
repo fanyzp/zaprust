@@ -225,6 +225,14 @@ pub struct FakeBackend {
     /// devices FAQ lists adding and deleting status as
     /// unsupported on linked devices).
     pub business_account: bool,
+    /// A confirmed account restriction the linked script
+    /// reports right after connecting, the way the real backend
+    /// reports the server's restriction state at connect. `None`
+    /// (the default) is an unrestricted account. The app demo
+    /// seeds it from `WHATSHAVEN_FAKE_RESTRICTION` (`timelock`
+    /// or `cap`) so the restriction surfaces are reachable in QA
+    /// captures.
+    pub restriction: Option<crate::AccountRestriction>,
     /// Whether pairing is gated behind a passkey check
     /// (SHORTCAKE_PASSKEY): the connect commands emit
     /// `PasskeyRequired` after their code event instead of
@@ -259,6 +267,7 @@ impl FakeBackend {
             demo_script: false,
             fail_next: Vec::new(),
             business_account: false,
+            restriction: None,
             passkey_required: false,
             history_page_delay: Duration::from_millis(900),
             script_rate: 1,
@@ -275,6 +284,7 @@ impl FakeBackend {
             demo_script: false,
             fail_next: Vec::new(),
             business_account: false,
+            restriction: None,
             passkey_required: false,
             history_page_delay: Duration::from_millis(900),
             script_rate: 1,
@@ -290,6 +300,7 @@ impl FakeBackend {
             demo_script: false,
             fail_next: Vec::new(),
             business_account: false,
+            restriction: None,
             passkey_required: false,
             history_page_delay: Duration::from_millis(900),
             script_rate: 1,
@@ -307,6 +318,7 @@ impl FakeBackend {
             demo_script: true,
             fail_next: env_failures(),
             business_account: false,
+            restriction: env_restriction(),
             passkey_required: false,
             history_page_delay: Duration::from_millis(900),
             script_rate: 1,
@@ -378,6 +390,7 @@ pub(super) struct FakeCtx<'a> {
     pub(super) command_log: Option<std::sync::Arc<std::sync::Mutex<Vec<String>>>>,
     pub(super) demo_script: bool,
     pub(super) auto_connect: bool,
+    pub(super) restriction: Option<crate::AccountRestriction>,
     pub(super) passkey_required: bool,
     pub(super) passkey_gate_open: bool,
     pub(super) passkey_confirm_open: bool,
@@ -681,6 +694,7 @@ impl Backend for FakeBackend {
             script_started,
             demo_script: self.demo_script,
             auto_connect: self.auto_connect,
+            restriction: self.restriction,
             passkey_required: self.passkey_required,
             passkey_gate_open: false,
             passkey_confirm_open: false,
@@ -718,6 +732,7 @@ impl Backend for FakeBackend {
                             &ctx.call_state,
                             &ctx.privacy_state,
                             &ctx.own_profile_state,
+                            ctx.restriction,
                         );
                         if ctx.demo_script && !ctx.script_started {
                             ctx.script_started = true;
@@ -746,6 +761,7 @@ impl Backend for FakeBackend {
                             &ctx.call_state,
                             &ctx.privacy_state,
                             &ctx.own_profile_state,
+                            ctx.restriction,
                         );
                         if ctx.demo_script && !ctx.script_started {
                             ctx.script_started = true;
@@ -796,6 +812,7 @@ impl Backend for FakeBackend {
                             &ctx.call_state,
                             &ctx.privacy_state,
                             &ctx.own_profile_state,
+                            ctx.restriction,
                         );
                         if ctx.demo_script && !ctx.script_started {
                             ctx.script_started = true;

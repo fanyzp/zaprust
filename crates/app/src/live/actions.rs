@@ -1168,6 +1168,7 @@ impl crate::state::App {
                 phone,
                 username: String::new(),
                 chat_id: Some(chat.id),
+                jid: jid.map(str::to_owned).unwrap_or_default(),
             });
         }
         if let Some(s) = session {
@@ -1187,6 +1188,7 @@ impl crate::state::App {
                     phone,
                     username: String::new(),
                     chat_id: None,
+                    jid: jid.clone(),
                 });
             }
         }
@@ -2025,6 +2027,7 @@ mod new_chat_tests {
             phone: phone.to_owned(),
             username: String::new(),
             chat_id,
+            jid: String::new(),
         }
     }
 

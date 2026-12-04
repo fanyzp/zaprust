@@ -2855,6 +2855,7 @@ mod tests {
             phone: "15550101010".to_owned(),
             username: String::new(),
             chat_id: None,
+            jid: String::new(),
         };
         assert_eq!(
             app.new_chat_contact_photo(&ctx, &mom),
@@ -2867,6 +2868,7 @@ mod tests {
             phone: "15559999999".to_owned(),
             username: String::new(),
             chat_id: None,
+            jid: String::new(),
         };
         assert_eq!(app.new_chat_contact_photo(&ctx, &stranger), None);
         let no_number = crate::state::NewChatContact {
@@ -2874,6 +2876,7 @@ mod tests {
             phone: String::new(),
             username: String::new(),
             chat_id: None,
+            jid: String::new(),
         };
         assert_eq!(app.new_chat_contact_photo(&ctx, &no_number), None);
     }

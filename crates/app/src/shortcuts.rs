@@ -514,6 +514,14 @@ impl App {
             }
             ShortcutAction::NewGroup => {
                 crate::rich_ui::group_create::start_new_group(self);
+                // The flow lives in the list zone: in
+                // single-pane an open conversation covers that
+                // zone, so close it or the flow opens out of
+                // sight (the FocusSearch landing below does the
+                // same for its list-zone target).
+                if self.shell.single_pane {
+                    self.shell.conversation_open = false;
+                }
             }
             ShortcutAction::NextChat => self.step_chat(1),
             ShortcutAction::PrevChat => self.step_chat(-1),

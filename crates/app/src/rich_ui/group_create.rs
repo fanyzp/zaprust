@@ -35,21 +35,37 @@ pub(crate) fn reset_group_draft(app: &mut crate::state::App) {
 /// group shortcut) starts from a fresh draft.
 pub(crate) fn start_new_group(app: &mut crate::state::App) {
     reset_group_draft(app);
+    // The group flow takes over the shared new-chat state:
+    // abandon any lookup or save the step being left had in
+    // flight, so its late outcome cannot act on the panel
+    // (a resolved lookup would open the found chat over the
+    // picker and discard the draft being started).
+    app.panels.new_chat.checking = None;
+    app.panels.new_chat.saving = None;
     app.panels.new_chat.open = true;
     app.panels.new_chat.step = crate::state::NewChatStep::GroupParticipants;
 }
 
+/// Whether two picker contacts are the same participant:
+/// the full identity (chat, JID, name, phone), never the
+/// (name, phone) pair alone, which two distinct contacts
+/// can share (the same name and no known number, reached
+/// through different chats or JIDs).
+pub(crate) fn same_participant(
+    a: &crate::state::NewChatContact,
+    b: &crate::state::NewChatContact,
+) -> bool {
+    a.chat_id == b.chat_id && a.jid == b.jid && a.name == b.name && a.phone == b.phone
+}
+
 /// Toggles one contact in the group draft's participant
-/// selection: identity is the (name, phone) pair the picker
-/// rows key on.
+/// selection, keyed on the full participant identity.
 pub(crate) fn toggle_participant(
     app: &mut crate::state::App,
     contact: &crate::state::NewChatContact,
 ) {
     let selected = &mut app.panels.groups.create_participants;
-    if let Some(pos) =
-        selected.iter().position(|c| c.name == contact.name && c.phone == contact.phone)
-    {
+    if let Some(pos) = selected.iter().position(|c| same_participant(c, contact)) {
         selected.remove(pos);
     } else {
         selected.push(contact.clone());
@@ -57,14 +73,24 @@ pub(crate) fn toggle_participant(
 }
 
 /// The addresses the create sends for the picked
-/// participants: each one's phone number (the backend
-/// normalises numbers and JIDs alike); a contact with no
-/// known number (a demo roster entry) sends its display
-/// name, which is all the demo create has ever carried.
+/// participants: each one's phone number when known (the
+/// backend normalises numbers and JIDs alike), else the
+/// person's own JID. A display name is not an address the
+/// backend can parse, so it goes out only for a contact
+/// with neither (a demo roster entry), which is all the
+/// demo create has ever carried.
 pub(crate) fn participant_addresses(participants: &[crate::state::NewChatContact]) -> Vec<String> {
     participants
         .iter()
-        .map(|c| if c.phone.trim().is_empty() { c.name.clone() } else { c.phone.clone() })
+        .map(|c| {
+            if !c.phone.trim().is_empty() {
+                c.phone.clone()
+            } else if !c.jid.trim().is_empty() {
+                c.jid.clone()
+            } else {
+                c.name.clone()
+            }
+        })
         .collect()
 }
 
@@ -208,7 +234,7 @@ fn draw_participant_list(app: &mut crate::state::App, ui: &mut egui::Ui, t: core
                 .groups
                 .create_participants
                 .iter()
-                .any(|c| c.name == contact.name && c.phone == contact.phone);
+                .any(|c| same_participant(c, contact));
             if contact_row(ui, t, contact, *photo, selected) {
                 toggle_participant(app, contact);
             }
@@ -233,69 +259,14 @@ pub(crate) fn draw_info_page(
         if action_button(ui, t, crate::icons::Icon::Check) {
             *create = true;
         }
-        ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
+        // The content scrolls under the pinned create
+        // button: the photo circle, the subject field, and
+        // one row per participant are taller than a short
+        // panel, and unscrolled they clip with no way to
+        // reach the lower rows.
+        egui::ScrollArea::vertical().id_salt("new_group_info").show(ui, |ui| {
             ui.set_width(ui.available_width());
-            // The photo circle: the group's avatar
-            // placeholder with the camera affordance, the
-            // native page's centrepiece. (Picking a real
-            // photo is not wired in this client yet; the
-            // circle is the honest placeholder, not a
-            // control that pretends to work.)
-            ui.vertical_centered(|ui| {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(120.0), egui::Sense::hover());
-                ui.painter().circle_filled(rect.center(), 60.0, rgb(t.bg_panel_alt));
-                crate::icons::draw(
-                    ui.painter(),
-                    crate::icons::Icon::PhotoCamera,
-                    rect.center(),
-                    crate::icons::SIZE_LARGE,
-                    rgb(t.text_secondary),
-                    rgb(t.bg_panel_alt),
-                );
-            });
-            ui.add_space(SP_3);
-            subject_field(
-                ui,
-                t,
-                &mut app.panels.groups.create_name,
-                &crate::i18n::t("groups.name_label"),
-            );
-            if !app.session.live_mode {
-                ui.add_space(SP_1);
-                ui.label(
-                    RichText::new(crate::i18n::t("groups.demo_note"))
-                        .size(10.0)
-                        .color(rgb(t.text_faint)),
-                );
-            }
-            if let Some(error) = &app.panels.groups.create_error {
-                ui.add_space(SP_1);
-                ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-            }
-            let count = app.panels.groups.create_participants.len();
-            if count > 0 {
-                ui.add_space(SP_3);
-                let count_label = if count == 1 {
-                    crate::i18n::t("groups.participant_one")
-                } else {
-                    crate::i18n::tf("groups.participants_count", "count", &count.to_string())
-                };
-                ui.label(RichText::new(count_label).size(12.0).color(rgb(t.text_secondary)));
-                // The picked participants as rows (avatar
-                // and name), the native listing; picking and
-                // unpicking live on the participants page.
-                // (Cloned out of the app first: the photo
-                // resolver needs the app mutably.)
-                let picked = app.panels.groups.create_participants.clone();
-                let photos: Vec<Option<egui::TextureId>> = picked
-                    .iter()
-                    .map(|contact| app.new_chat_contact_photo(ui.ctx(), contact))
-                    .collect();
-                for (contact, photo) in picked.iter().zip(photos.iter()) {
-                    ui.add_space(SP_1);
-                    participant_row(ui, t, contact, *photo);
-                }
-            }
+            draw_info_content(app, ui, t);
         });
     });
 }
@@ -477,4 +448,72 @@ fn action_button(ui: &mut egui::Ui, t: core::theme::Tokens, icon: crate::icons::
         rgb(t.accent),
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+
+/// The group-info page's content: the photo circle, the
+/// subject field, and the picked participants as rows.
+/// Drawn inside the page's scroll area (see draw_info_page).
+fn draw_info_content(app: &mut crate::state::App, ui: &mut egui::Ui, t: core::theme::Tokens) {
+    // The photo circle: the group's avatar
+    // placeholder with the camera affordance, the
+    // native page's centrepiece. (Picking a real
+    // photo is not wired in this client yet; the
+    // circle is the honest placeholder, not a
+    // control that pretends to work.)
+    ui.vertical_centered(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(120.0), egui::Sense::hover());
+        ui.painter().circle_filled(rect.center(), 60.0, rgb(t.bg_panel_alt));
+        crate::icons::draw(
+            ui.painter(),
+            crate::icons::Icon::PhotoCamera,
+            rect.center(),
+            crate::icons::SIZE_LARGE,
+            rgb(t.text_secondary),
+            rgb(t.bg_panel_alt),
+        );
+    });
+    ui.add_space(SP_3);
+    subject_field(
+        ui,
+        t,
+        &mut app.panels.groups.create_name,
+        &crate::i18n::t("groups.name_label"),
+    );
+    if !app.session.live_mode {
+        ui.add_space(SP_1);
+        ui.label(
+            RichText::new(crate::i18n::t("groups.demo_note"))
+                .size(10.0)
+                .color(rgb(t.text_faint)),
+        );
+    }
+    if let Some(error) = &app.panels.groups.create_error {
+        ui.add_space(SP_1);
+        ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+    }
+    let count = app.panels.groups.create_participants.len();
+    if count > 0 {
+        ui.add_space(SP_3);
+        let count_label = if count == 1 {
+            crate::i18n::t("groups.participant_one")
+        } else {
+            crate::i18n::tf("groups.participants_count", "count", &count.to_string())
+        };
+        ui.label(RichText::new(count_label).size(12.0).color(rgb(t.text_secondary)));
+        // The picked participants as rows (avatar
+        // and name), the native listing; picking and
+        // unpicking live on the participants page.
+        // (Cloned out of the app first: the photo
+        // resolver needs the app mutably.)
+        let picked = app.panels.groups.create_participants.clone();
+        let photos: Vec<Option<egui::TextureId>> = picked
+            .iter()
+            .map(|contact| app.new_chat_contact_photo(ui.ctx(), contact))
+            .collect();
+        for (contact, photo) in picked.iter().zip(photos.iter()) {
+            ui.add_space(SP_1);
+            participant_row(ui, t, contact, *photo);
+        }
+    }
 }

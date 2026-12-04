@@ -1374,6 +1374,13 @@ pub(crate) struct NewChatContact {
     pub(crate) username: String,
     /// The roster chat to select on click, when one exists.
     pub(crate) chat_id: Option<u64>,
+    /// The person's own JID (a phone JID or an @lid), when a
+    /// source reported one. Group creation addresses a
+    /// participant by this when no phone number is known: the
+    /// backend parses JIDs, where a display name would fail
+    /// the whole create. Empty for a demo roster entry, which
+    /// has no address but its name.
+    pub(crate) jid: String,
 }
 
 /// A cross-message text selection: the anchor and

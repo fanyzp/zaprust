@@ -864,6 +864,7 @@ impl crate::state::App {
             s.channel_infos.get(jid).cloned()
         });
         let mut close = false;
+        let mut copy_invite: Option<String> = None;
         egui::Window::new(crate::i18n::t("channels.info_title"))
             .title_bar(false)
             .collapsible(false)
@@ -970,12 +971,15 @@ impl crate::state::App {
                         }
                         if let Some(code) = &m.invite_code {
                             ui.add_space(SP_2);
-                            info_row(
+                            let url = format!("https://whatsapp.com/channel/{code}");
+                            if info_row_copyable(
                                 ui,
                                 t,
                                 &crate::i18n::t("channels.info_invite"),
-                                &format!("https://whatsapp.com/channel/{code}"),
-                            );
+                                &url,
+                            ) {
+                                copy_invite = Some(url);
+                            }
                         }
                         if m.created_at > 0 {
                             info_row(
@@ -1012,6 +1016,10 @@ impl crate::state::App {
             });
         if close {
             self.panels.channel_info_for = None;
+        }
+        if let Some(url) = copy_invite {
+            ctx.copy_text(url);
+            self.shell.notice = Some(Notice::info(crate::i18n::t("profile.link_copied")));
         }
     }
 
@@ -1146,6 +1154,18 @@ impl crate::state::App {
 
 /// One label/value row in the channel info dialog.
 fn info_row(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str) {
+    info_row_impl(ui, t, label, value, false);
+}
+
+/// The invite link's row: the value is a real control that
+/// copies the link, the way the communities dock copies its
+/// invite link. Returns true on the click.
+fn info_row_copyable(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str) -> bool {
+    info_row_impl(ui, t, label, value, true)
+}
+
+fn info_row_impl(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str, copyable: bool) -> bool {
+    let mut clicked = false;
     ui.horizontal(|ui| {
         // The value is a truncating galley bounded by
         // the row's width minus the label's painted
@@ -1180,9 +1200,14 @@ fn info_row(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str) {
             value_max,
         );
         let galley = ui.painter().layout_job(job);
-        let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+        let sense = if copyable { egui::Sense::click() } else { egui::Sense::hover() };
+        let (rect, response) = ui.allocate_exact_size(galley.size(), sense);
         ui.painter().galley(rect.min, galley, rgb(t.text_primary));
+        if copyable {
+            clicked = response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+        }
     });
+    clicked
 }
 
 /// A Channels row context-menu pick, applied after the

@@ -13092,6 +13092,121 @@ pub(super) fn channel_info_dialog_keeps_the_invite_link_on_screen() {
     );
 }
 
+/// Clicking the channel info dialog's invite link copies
+/// it: the row used to paint as two plain labels with
+/// hover sense only, so the click the link invites did
+/// nothing. The copy lands in the frame's copied text
+/// and the confirmation notice stands.
+#[test]
+pub(super) fn channel_info_invite_link_copies_on_click() {
+    const CHANNEL_JID: &str = "120363000000000003@newsletter";
+    const NAME: &str = "City News";
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    tx.send(BackendEvent::ChatUpsert(LiveChat {
+        jid: CHANNEL_JID.to_owned(),
+        title: NAME.to_owned(),
+        kind: LiveChatKind::Channel,
+        preview: String::new(),
+        preview_sender: None,
+        timestamp: BASE_TS,
+        unread: 0,
+        unread_reported: false,
+        archived: false,
+        locked: false,
+        pinned: false,
+        ephemeral_secs: 0,
+        muted: false,
+        mute_until: 0,
+        parent_jid: None,
+        is_parent: false,
+        from_history: false,
+    }))
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    let chat_id = jid_id(CHANNEL_JID);
+    app.session.live.as_mut().unwrap().channel_meta.insert(
+        CHANNEL_JID.to_owned(),
+        backend::LiveChannel {
+            jid: CHANNEL_JID.to_owned(),
+            name: NAME.to_owned(),
+            description: String::new(),
+            followers: 42,
+            verified: true,
+            role: backend::LiveChannelRole::Guest,
+            muted: false,
+            invite_code: Some("WeekendBuildsDemo".to_owned()),
+            created_at: 0,
+        },
+    );
+    app.panels.channel_info_for = Some(chat_id);
+    app.settings.motion = crate::motion::MotionSetting::Off;
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    let mut out = None;
+    for _ in 0..4 {
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut pass = ctx.run_pass(input, |ctx| {
+            app.draw_channel_info_dialog(ctx);
+        });
+        pass.textures_delta.clear();
+        out = Some(pass);
+    }
+    let out = out.expect("the info dialog pass paints");
+    let invite = out
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text.contains("whatsapp.com/channel/") => {
+                Some(clipped.shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .expect("the invite link paints");
+    let at = invite.center();
+    let press = egui::RawInput {
+        screen_rect: Some(screen),
+        events: vec![egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..Default::default()
+    };
+    let mut press_out = ctx.run_pass(press, |ctx| {
+        app.draw_channel_info_dialog(ctx);
+    });
+    press_out.textures_delta.clear();
+    let release = egui::RawInput {
+        screen_rect: Some(screen),
+        events: vec![egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..Default::default()
+    };
+    let mut release_out = ctx.run_pass(release, |ctx| {
+        app.draw_channel_info_dialog(ctx);
+    });
+    release_out.textures_delta.clear();
+    let copied: Vec<&str> = release_out
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            egui::OutputCommand::CopyText(s) => Some(s.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        copied,
+        ["https://whatsapp.com/channel/WeekendBuildsDemo"],
+        "the click copies the invite link"
+    );
+    assert!(app.shell.notice.is_some(), "the copy is confirmed by a notice");
+}
+
 /// The Updates feed row ellipsizes
 /// the status preview to the FULL row budget and then
 /// appends " · {count/age subtitle}" outside that

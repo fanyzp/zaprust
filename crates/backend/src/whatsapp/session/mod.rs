@@ -872,9 +872,9 @@ pub(super) async fn run_async(
                 // command, so without this store a remote
                 // change would never gate a send.
                 if let Event::DisableLinkPreviewsUpdate(update) = &*event {
-                    link_previews_enabled.store(
-                        !update.previews_disabled,
-                        std::sync::atomic::Ordering::Relaxed,
+                    super::link_previews::note_remote_link_previews(
+                        &link_previews_enabled,
+                        update.previews_disabled,
                     );
                 }
                 let (unresolved, marks, learned_mappings) = {

@@ -235,7 +235,11 @@ impl App {
     /// chat list's field) with the magnifier inside at the
     /// left and, while the query is non-empty, the clear
     /// button inside at the right. The accent ring shows
-    /// while the editor holds focus.
+    /// while the editor holds focus. The editor fills the
+    /// field's height, so its galley is centered vertically
+    /// (egui top-aligns it by default, which left the query
+    /// riding high against the centered glyph and clear
+    /// button).
     fn draw_search_field(&mut self, ui: &mut egui::Ui, t: Tokens, exiting: bool) {
         let hint = crate::i18n::t("search.in_chat_hint");
         let has_query = !self.conversation.chat_search.query.is_empty();
@@ -263,6 +267,7 @@ impl App {
                     egui::TextEdit::singleline(&mut self.conversation.chat_search.query)
                         .id(egui::Id::unique("in_chat_search_field"))
                         .frame(egui::Frame::NONE)
+                        .align(egui::Align2::LEFT_CENTER)
                         .font(FontId::proportional(15.0))
                         .text_color(rgb(t.text_primary))
                         .hint_text(

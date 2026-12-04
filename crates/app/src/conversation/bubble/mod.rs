@@ -175,6 +175,10 @@ pub(super) struct BubbleFrame<'a> {
     embed: Option<EmbedLayout>,
     sender_h: f32,
     quote_h: f32,
+    /// Whether the chat is the Meta AI chat: its bodies route
+    /// through the math layout (see `crate::latex`) when they
+    /// carry formulas.
+    meta_ai: bool,
 }
 
 /// Width of the group sender-avatar column reserved at the left
@@ -791,6 +795,7 @@ pub(crate) fn message_bubble(
         embed,
         sender_h,
         quote_h,
+        meta_ai: chat.meta_ai,
     };
     let measured = measure::measure_kind(ui, &frame, &media, sender_w.max(quote_w));
     let body_galley = measured.body_galley;
@@ -800,7 +805,11 @@ pub(crate) fn message_bubble(
 
     // WhatsApp puts the time inside the bubble's last text line when the
     // last line leaves room for it; otherwise the meta gets its own row.
-    let last_line_w = body_galley.rows.last().map_or(0.0, |r| r.row.size.x);
+    // A math body was measured in rows, not a galley: its last
+    // row's width comes from the measure pass instead.
+    let last_line_w = measured
+        .body_last_line_w
+        .unwrap_or_else(|| body_galley.rows.last().map_or(0.0, |r| r.row.size.x));
     // Text bubbles keep the meta on the last line by widening the
     // bubble to fit it (WhatsApp's rule): a one-word message stays
     // one compact line instead of growing a second meta row.

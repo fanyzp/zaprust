@@ -79,6 +79,9 @@ sha2 = "0.10"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 toml = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# Typeset math for Meta AI answers (see src/latex.rs): pure
+# Rust TeX box model, STIX Two Math embedded, PNG rasterizer.
+latex-rust = { version = "2.1", features = ["png"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 notify-rust = "4"
 

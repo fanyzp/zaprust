@@ -148,8 +148,7 @@ impl App {
             egui::Rect::from_min_size(
                 area.min,
                 Vec2::new(
-                    crate::state::RAIL_WIDTH
-                        + crate::state::list_panel_width(area.width()),
+                    crate::state::RAIL_WIDTH + crate::state::list_panel_width(area.width()),
                     area.height(),
                 ),
             )

@@ -760,8 +760,7 @@ pub(crate) fn list_panel_width(window_width: f32) -> f32 {
 /// itself, 1054, and every window under it fell back to
 /// the full-width list: the left side the owner flagged
 /// as too wide.)
-pub(crate) const SINGLE_PANE_BREAKPOINT: f32 =
-    RAIL_WIDTH + LIST_PANEL_MIN_WIDTH + CHAT_FLOOR_WIDTH;
+pub(crate) const SINGLE_PANE_BREAKPOINT: f32 = RAIL_WIDTH + LIST_PANEL_MIN_WIDTH + CHAT_FLOOR_WIDTH;
 
 /// The phone-shape gate for the portrait mode: the height
 /// must clear the width by this factor before the window

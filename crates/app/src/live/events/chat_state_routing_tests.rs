@@ -13143,6 +13143,7 @@ pub(super) fn channel_info_invite_link_copies_on_click() {
             verified: true,
             role: backend::LiveChannelRole::Guest,
             muted: false,
+            follower_muted: false,
             invite_code: Some("WeekendBuildsDemo".to_owned()),
             created_at: 0,
         },

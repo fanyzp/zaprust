@@ -81,7 +81,7 @@ fn body_text(msg: &Message) -> String {
         return "[this message was deleted]".to_string();
     }
     let mut text = match &msg.kind {
-        MessageKind::Text | MessageKind::System => msg.body.clone(),
+        MessageKind::Text | MessageKind::System | MessageKind::Notice(_) => msg.body.clone(),
         MessageKind::Image { caption, view_once } => {
             if *view_once {
                 // Unreachable through the export entry points

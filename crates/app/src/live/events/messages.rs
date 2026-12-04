@@ -1182,6 +1182,9 @@ pub(super) fn try_apply(
             if let Some(session) = &mut app.session.live {
                 if end_of_history {
                     session.history.insert(id, HistoryFetch::Exhausted);
+                    // The phone holds nothing older: the
+                    // boundary pill's reason is gone.
+                    session.history_boundary.remove(&id);
                 } else {
                     session.history.remove(&id);
                 }
@@ -1190,6 +1193,9 @@ pub(super) fn try_apply(
             if app.chatlist.selected_chat == id && app.session.live_mode {
                 app.sync_conversation();
             }
+        }
+        BackendEvent::HistoryBoundary { chat_jid, more_on_phone } => {
+            apply_history_boundary(app, &chat_jid, more_on_phone);
         }
         BackendEvent::HistoryFetchFailed { chat_jid, message } => {
             // Back to idle, never latched (section 22): the
@@ -1396,4 +1402,24 @@ pub(super) fn try_apply(
         event => return Some(event),
     }
     None
+}
+
+/// Latches (or clears) one chat's history boundary: the
+/// transfer's end marker said the phone still holds older
+/// messages for the chat. The stream draws the boundary
+/// pill while the latch stands and the history is not
+/// exhausted (a fetched page reporting exhaustion clears
+/// the latch in the `HistoryPageFetched` arm above).
+fn apply_history_boundary(app: &mut App, chat_jid: &str, more_on_phone: bool) {
+    let id = jid_id(chat_jid);
+    if let Some(session) = &mut app.session.live {
+        if more_on_phone {
+            session.history_boundary.insert(id);
+        } else {
+            session.history_boundary.remove(&id);
+        }
+    }
+    if app.chatlist.selected_chat == id && app.session.live_mode {
+        app.sync_conversation();
+    }
 }

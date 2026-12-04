@@ -2158,6 +2158,7 @@ mod avatar_photo_tests {
             history_armed: HashSet::new(),
             paged_chats: HashSet::new(),
             paged_to_start: HashSet::new(),
+            history_boundary: HashSet::new(),
             poll_ballots: HashMap::new(),
             event_ballots: HashMap::new(),
         }

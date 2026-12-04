@@ -295,6 +295,7 @@ fn contact_row(
             ui.painter(),
             row.avatar_center(),
             25.0,
+            &contact.name,
             false,
             super::menus::new_chat_seed(&contact.name, &contact.phone),
         );
@@ -349,6 +350,7 @@ fn participant_chip(
                         ui.painter(),
                         rect.center(),
                         12.0,
+                        &contact.name,
                         false,
                         super::menus::new_chat_seed(&contact.name, &contact.phone),
                     );
@@ -414,6 +416,7 @@ fn participant_row(
             ui.painter(),
             center,
             20.0,
+            &contact.name,
             false,
             super::menus::new_chat_seed(&contact.name, &contact.phone),
         );

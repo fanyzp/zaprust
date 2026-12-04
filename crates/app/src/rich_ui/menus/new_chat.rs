@@ -141,7 +141,7 @@ pub(super) fn apply_new_chat_outcomes(
 /// '#' for a name starting with a digit or symbol (a
 /// raw-number contact included), else the uppercased first
 /// letter.
-pub(super) fn new_chat_section_key(name: &str) -> char {
+pub(crate) fn new_chat_section_key(name: &str) -> char {
     match name.chars().next() {
         Some(c) if c.is_alphabetic() => c.to_uppercase().next().unwrap_or('#'),
         _ => '#',
@@ -151,7 +151,7 @@ pub(super) fn new_chat_section_key(name: &str) -> char {
 /// The avatar color seed for a picker row: a stable hash of
 /// the person's name and number, so a contact wears the
 /// same disc color in every frame and session.
-pub(super) fn new_chat_seed(name: &str, phone: &str) -> u8 {
+pub(crate) fn new_chat_seed(name: &str, phone: &str) -> u8 {
     let mut hash: u32 = 0;
     for byte in name.bytes().chain(phone.bytes()) {
         hash = hash.wrapping_mul(31).wrapping_add(u32::from(byte));

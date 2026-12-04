@@ -166,7 +166,7 @@ impl App {
                     crate::widgets::empty_state(ui, t, &crate::i18n::t("labels.empty"));
                 }
                 if !labels.is_empty() || self.panels.business.label_editor.is_some() {
-                    crate::widgets::show_scroll_area(
+                    crate::widgets::show_scroll_area_at_panel_edge(
                         ui,
                         "labels_list",
                         egui::ScrollArea::vertical().auto_shrink([false, false]),

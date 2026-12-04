@@ -239,36 +239,44 @@ pub(crate) const DOCK_WIDTH: f32 = 360.0;
 
 /// Whether the info dock overlays the conversation zone
 /// instead of taking layout space inside it (owner ruling,
-/// 1 Dec 2026): when the zone beside the chat list cannot
-/// hold the conversation at its minimum plus the dock at
-/// its full width, the three columns do not all fit, so the
-/// dock docks over the conversation area at the zone's right
-/// edge, the chat list stays fully visible, and closing the
-/// dock returns to the conversation. At or above the sum the
-/// inline three-column layout stands. Pure, so the decision
-/// is testable without a frame.
+/// 4 Dec 2026): at desktop widths the dock is a real third
+/// column and the conversation shrinks to fit it, so the
+/// dock takes layout space whenever the zone beside the
+/// chat list can hold a conversation at its minimum at
+/// all. Only a genuinely narrow zone, one under that
+/// minimum, keeps the overlay placement (owner ruling,
+/// 1 Dec 2026): the dock docks over the conversation area
+/// at the zone's right edge, the chat list stays fully
+/// visible, and closing the dock returns to the
+/// conversation. (The first cut overlaid below the
+/// conversation minimum plus the dock width, which covered
+/// the conversation on ordinary desktop windows; the owner
+/// struck that with a live screenshot.) Pure, so the
+/// decision is testable without a frame.
 pub(crate) fn dock_overlays(zone_width: f32) -> bool {
-    zone_width < CHAT_MIN_WIDTH + DOCK_WIDTH
+    zone_width < CHAT_MIN_WIDTH
 }
 
 #[cfg(test)]
 mod dock_overlay_tests {
 
-    /// The dock overlay threshold: the dock takes layout
-    /// space only while the zone beside the list holds the
-    /// conversation at its minimum plus the dock at full
-    /// width; below that sum it docks over the conversation.
+    /// The dock overlay threshold (owner ruling, 4 Dec
+    /// 2026): the dock is a column whenever the zone beside
+    /// the list holds a conversation at its minimum, even
+    /// though the dock's share then leaves the conversation
+    /// under that minimum; only a zone under the minimum
+    /// overlays.
     #[test]
-    fn dock_overlays_below_chat_minimum_plus_dock_width() {
+    fn dock_overlays_only_below_the_chat_minimum() {
         use crate::state::{dock_overlays, CHAT_MIN_WIDTH, DOCK_WIDTH};
-        let fit = CHAT_MIN_WIDTH + DOCK_WIDTH;
-        assert!(!dock_overlays(fit), "at the sum the three columns fit inline");
-        assert!(!dock_overlays(fit + 200.0), "a wide zone keeps the inline dock");
-        assert!(dock_overlays(fit - 1.0), "one point under the sum overlays");
-        // The narrow rig band: a 1100-wide window leaves a
-        // 550-wide zone beside its 474-wide list, far under
-        // the sum, so its dock overlays.
-        assert!(dock_overlays(550.0), "the narrow band overlays");
+        assert!(!dock_overlays(CHAT_MIN_WIDTH), "at the minimum the dock is a column");
+        assert!(!dock_overlays(CHAT_MIN_WIDTH + DOCK_WIDTH), "the old overlay sum is a column now");
+        assert!(!dock_overlays(1_200.0), "a wide zone keeps the inline dock");
+        assert!(dock_overlays(CHAT_MIN_WIDTH - 1.0), "one point under the minimum overlays");
+        // The owner's live case: a desktop window whose zone
+        // held the conversation minimum but not the minimum
+        // plus the dock overlaid and covered the bubbles.
+        assert!(!dock_overlays(614.0), "a desktop zone takes the column dock");
     }
 }
 

@@ -187,8 +187,15 @@ impl App {
                     // plus its gap, so
                     // the pill's width never changes when
                     // the button morphs between microphone
-                    // and send: zero reflow.
-                    let pill_w = (ui.available_width() - (disc_d + 8.0)).max(160.0);
+                    // and send: zero reflow. The floor is the
+                    // pill's own hard parts (its margins, the
+                    // two icon buttons, and a minimal field),
+                    // not 160: with the info dock inline at
+                    // the zone minimum the conversation
+                    // column is 190 wide, and a 160 floor
+                    // plus the slot would paint the morph
+                    // disc into the dock.
+                    let pill_w = (ui.available_width() - (disc_d + 8.0)).max(120.0);
                     let pill_rect = {
                         // The pill is the flagship glass
                         // surface: the panel-alt base
@@ -598,7 +605,16 @@ impl App {
                                     // call below.
                                     let icons = 2.0;
                                     let consumed = icons * (36.0 + ui.spacing().item_spacing.x);
-                                    let field_w = (ui.available_width() - consumed - 8.0).max(80.0);
+                                    // The 80 floor yields at
+                                    // narrow columns (the
+                                    // dock-inline minimum
+                                    // leaves the field what
+                                    // the icons do not take);
+                                    // at ordinary widths the
+                                    // computed width is far
+                                    // above either floor.
+                                    let field_w =
+                                        (ui.available_width() - consumed - 8.0).max(24.0);
                                     let rows = composer_visual_rows(
                                         ui,
                                         active_text,
@@ -688,7 +704,7 @@ impl App {
                                                 })
                                                 .desired_rows(clamped_composer_rows(field_rows))
                                                 .desired_width(
-                                                    (ui.available_width() - 8.0).max(80.0),
+                                                    (ui.available_width() - 8.0).max(24.0),
                                                 )
                                                 .frame(
                                                     egui::Frame::NONE

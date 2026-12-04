@@ -159,12 +159,16 @@ impl App {
     /// single-pane mode the panel spans the full available
     /// width (the whole window: the rail gives way to the
     /// bottom navigation bar there), since the list is then
-    /// the only pane.
+    /// the only pane. Resizable is off in both shapes:
+    /// egui's panel defaults it on, which registers a resize
+    /// handle on the panel's right edge (the resize cursor
+    /// and a highlighted seam on hover) even at an exact
+    /// size, the drag affordance the owner's ruling removed.
     pub(crate) fn list_panel(&self, root: &egui::Ui) -> egui::Panel {
         if self.shell.single_pane {
-            egui::Panel::left("chat_list").exact_size(root.available_width())
+            egui::Panel::left("chat_list").exact_size(root.available_width()).resizable(false)
         } else {
-            egui::Panel::left("chat_list").exact_size(LIST_PANEL_WIDTH)
+            egui::Panel::left("chat_list").exact_size(LIST_PANEL_WIDTH).resizable(false)
         }
     }
 }

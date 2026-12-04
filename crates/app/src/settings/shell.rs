@@ -7,6 +7,7 @@ impl App {
         let t = self.tokens();
         let panel = egui::Panel::left("simple_list")
             .exact_size(280.0)
+            .resizable(false)
             .frame(
                 egui::Frame::new()
                     .fill(rgb(t.bg_panel))
@@ -109,6 +110,7 @@ impl App {
         let mut profile_intents = crate::profile::MyProfileIntents::default();
         let panel = egui::Panel::left("settings_panel")
             .exact_size(width)
+            .resizable(false)
             .frame(
                 egui::Frame::new()
                     .fill(rgb(t.bg_panel))
@@ -163,7 +165,7 @@ impl App {
             });
             ui.add_space(SP_3_5);
         }
-        self.settings_page(ui, t);
+        self.settings_page(ui, t, true);
     }
 
     /// Single-pane Settings: the panel takes the whole width
@@ -254,7 +256,7 @@ impl App {
                     });
                     ui.add_space(SP_3_5);
                 }
-                self.settings_page(ui, t);
+                self.settings_page(ui, t, false);
             });
     }
 
@@ -369,7 +371,7 @@ impl App {
         // scroll area above it takes what remains.
         let logout_h = 52.0;
         let scroll_h = (ui.available_height() - logout_h).max(80.0);
-        crate::widgets::show_scroll_area(
+        crate::widgets::show_scroll_area_at_panel_edge(
             ui,
             "settings_panel",
             egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(scroll_h),
@@ -611,8 +613,12 @@ impl App {
     /// The selected category's page in its scroll area, shared
     /// by the two-pane layout (inside the left panel, under
     /// the shared back header) and the single-pane layout
-    /// (the whole width).
-    fn settings_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+    /// (the whole width). `at_panel_edge` is the two-pane
+    /// case: the page's bar then hugs the left panel's right
+    /// edge (see `show_scroll_area_at_panel_edge`); the
+    /// single-pane page sits in its own wider frame, where
+    /// the plain area stands.
+    fn settings_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, at_panel_edge: bool) {
         // A tab switch (or the blocked page opening or closing)
         // crossfades the page in on the motion system's SWITCH
         // run, the way screen switches fade in the shell: the
@@ -632,62 +638,68 @@ impl App {
         }
         let now = ui.ctx().input(|i| i.time);
         let fade_p = crate::motion::Anim::drive(&mut self.shell.anim.settings_fade, ui.ctx(), now);
-        crate::widgets::show_scroll_area(
-            ui,
-            "settings_page",
-            egui::ScrollArea::vertical().auto_shrink([false, false]),
-            |ui| {
-                if fade_p < 0.999 {
-                    ui.set_opacity(fade_p);
+        let page_area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        let page_body = |ui: &mut egui::Ui| {
+            if fade_p < 0.999 {
+                ui.set_opacity(fade_p);
+            }
+            // The page itself is a vertical stack whatever
+            // layout the hosting scroll area inherits, so
+            // force it here.
+            ui.vertical(|ui| {
+                // The 680 cap holds when the window offers
+                // it; below that the column takes what the
+                // window actually has, so the page shrinks
+                // instead of clipping at the window edge
+                // under display scaling.
+                ui.set_max_width(ui.available_width().min(680.0));
+                // The Shortcuts visit ends the same way:
+                // showing any other page re-arms the page's
+                // once-per-visit raise of the shortcuts
+                // dialog.
+                if self.settings.settings_tab != "Shortcuts" {
+                    self.shell.shortcuts_page_seen = false;
                 }
-                // The page itself is a vertical stack whatever
-                // layout the hosting scroll area inherits, so
-                // force it here.
-                ui.vertical(|ui| {
-                    // The 680 cap holds when the window offers
-                    // it; below that the column takes what the
-                    // window actually has, so the page shrinks
-                    // instead of clipping at the window edge
-                    // under display scaling.
-                    ui.set_max_width(ui.available_width().min(680.0));
-                    // The Shortcuts visit ends the same way:
-                    // showing any other page re-arms the page's
-                    // once-per-visit raise of the shortcuts
-                    // dialog.
-                    if self.settings.settings_tab != "Shortcuts" {
-                        self.shell.shortcuts_page_seen = false;
-                    }
-                    if self.panels.settings_blocked_open {
-                        // The blocked-contacts page lives inside
-                        // the settings panel (reached from Privacy
-                        // & Security): a left list panel like every
-                        // secondary surface, never a full screen.
-                        self.page_blocked(ui, t);
-                    } else {
-                        // Settings pages carry the reference
-                        // client's 24 px content inset: the page
-                        // title, the section headers and the row
-                        // titles all share that one left axis, and
-                        // controls end the same distance from the
-                        // right edge. The blocked page above is a
-                        // list panel and keeps the list geometry.
-                        egui::Frame::new().inner_margin(Margin::symmetric(24, 0)).show(ui, |ui| {
-                            match self.settings.settings_tab {
-                                "Account" => self.page_account(ui, t),
-                                "Appearance" => self.page_appearance(ui, t),
-                                "Chats" => self.page_chats(ui, t),
-                                "Notifications" => self.page_notifications(ui, t),
-                                "Privacy & Security" => self.page_privacy(ui, t),
-                                "Shortcuts" => self.page_shortcuts(ui, t),
-                                "Help" => self.page_help(ui, t),
-                                _ => self.page_about(ui, t),
-                            }
-                        });
-                    }
-                    ui.add_space(SP_3);
-                });
-            },
-        );
+                if self.panels.settings_blocked_open {
+                    // The blocked-contacts page lives inside
+                    // the settings panel (reached from Privacy
+                    // & Security): a left list panel like every
+                    // secondary surface, never a full screen.
+                    self.page_blocked(ui, t);
+                } else {
+                    // Settings pages carry the reference
+                    // client's 24 px content inset: the page
+                    // title, the section headers and the row
+                    // titles all share that one left axis, and
+                    // controls end the same distance from the
+                    // right edge. The blocked page above is a
+                    // list panel and keeps the list geometry.
+                    egui::Frame::new().inner_margin(Margin::symmetric(24, 0)).show(ui, |ui| {
+                        match self.settings.settings_tab {
+                            "Account" => self.page_account(ui, t),
+                            "Appearance" => self.page_appearance(ui, t),
+                            "Chats" => self.page_chats(ui, t),
+                            "Notifications" => self.page_notifications(ui, t),
+                            "Privacy & Security" => self.page_privacy(ui, t),
+                            "Shortcuts" => self.page_shortcuts(ui, t),
+                            "Help" => self.page_help(ui, t),
+                            _ => self.page_about(ui, t),
+                        }
+                    });
+                }
+                ui.add_space(SP_3);
+            });
+        };
+        if at_panel_edge {
+            crate::widgets::show_scroll_area_at_panel_edge(
+                ui,
+                "settings_page",
+                page_area,
+                page_body,
+            );
+        } else {
+            crate::widgets::show_scroll_area(ui, "settings_page", page_area, page_body);
+        }
     }
 
     /// Jumps to one settings row, the search field's

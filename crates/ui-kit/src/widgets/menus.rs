@@ -128,8 +128,8 @@ pub fn menu_item_stacked(
             ui.painter().galley(egui::pos2(x, y), title_galley, rgb(t.text_primary));
         }
         Some(galley) => {
-            ui.painter().galley(egui::pos2(x, rect.top() + 10.0), title_galley, rgb(t.text_primary));
             let desc_y = rect.top() + 13.0 + title_galley.size().y;
+            ui.painter().galley(egui::pos2(x, rect.top() + 10.0), title_galley, rgb(t.text_primary));
             ui.painter().galley(egui::pos2(x, desc_y), galley.clone(), rgb(t.text_faint));
         }
     }

@@ -10,6 +10,7 @@
 # translations must keep the same placeholders. See docs/I18N.md.
 # ---- common actions ----
 "common.cancel" = "Cancel"
+"common.ok" = "OK"
 "common.edit" = "Edit"
 "common.actions" = "Actions"
 "common.close" = "Close"

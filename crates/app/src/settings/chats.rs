@@ -1,7 +1,9 @@
 //! The Chats settings page: the native Chat settings
-//! panel. Display holds the theme row (a chevron onto the
-//! Appearance page's real theme choice, its value label
-//! naming the current choice) and the default chat
+//! panel. Display holds the theme row (a chevron whose
+//! value label names the current choice; the click opens
+//! the native theme chooser dialog, the popup the native
+//! client shows for this choice, not a page) and the
+//! default chat
 //! background row (a chevron onto the Appearance page's
 //! doodle toggle, the conversation background the app
 //! actually has; per-chat themes are not a surface the
@@ -79,6 +81,7 @@ impl App {
         ui.add_space(SP_4);
         chats_group_label(ui, t, &crate::i18n::t("chats_page.display"));
         let mut jump: Option<(&'static str, &'static str)> = None;
+        let mut open_theme = false;
         chats_group(ui, |ui| {
             let theme_value = match self.shell.theme_choice {
                 ThemeId::Auto => crate::i18n::t("chats_page.theme_system_default"),
@@ -93,7 +96,9 @@ impl App {
                 &crate::i18n::t("appearance.theme"),
                 &theme_value,
             ) {
-                jump = Some(("Appearance", "appearance.theme"));
+                // The native client answers this row with
+                // its theme chooser dialog, not a page jump.
+                open_theme = true;
             }
             divider(ui, t);
             if nav_row(
@@ -165,6 +170,9 @@ impl App {
                 self.persist_settings();
             }
         });
+        if open_theme {
+            self.open_theme_dialog();
+        }
         if let Some((tab, id)) = jump {
             let now = ui.ctx().input(|i| i.time);
             self.open_setting(tab, id, now);

@@ -224,7 +224,7 @@ impl eframe::App for App {
         crate::profile::my_profile_sync_photo(&ctx, &mut self.panels.my_profile, profile_mode);
         self.draw_account_menu(ui);
         self.draw_label_picker(&ctx);
-        self.draw_shortcuts_dialog(&ctx);
+        self.draw_settings_dialogs(&ctx);
         self.draw_order_dialog(&ctx);
         self.draw_status_composer(&ctx);
         self.draw_status_viewer(&ctx);
@@ -244,6 +244,14 @@ impl eframe::App for App {
 }
 
 impl App {
+    /// The settings-family modal dialogs (the keyboard
+    /// shortcuts dialog and the theme chooser), drawn over
+    /// the finished screens like every other modal.
+    fn draw_settings_dialogs(&mut self, ctx: &egui::Context) {
+        self.draw_shortcuts_dialog(ctx);
+        self.draw_theme_dialog(ctx);
+    }
+
     /// The Ui the banner pass draws into: the
     /// notice strip positions itself from the Ui's top edge,
     /// and with the custom titlebar that edge must be the

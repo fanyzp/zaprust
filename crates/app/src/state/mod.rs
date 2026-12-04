@@ -2185,6 +2185,8 @@ impl App {
                 settings_painted_frame: None,
                 shortcuts_open: false,
                 shortcuts_page_seen: false,
+                theme_dialog_open: false,
+                theme_dialog_pick: args.theme,
                 account_menu_open: args.account_menu,
                 account_menu_open_frame: None,
                 profile_anchor: None,

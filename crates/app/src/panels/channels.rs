@@ -14,8 +14,9 @@
 //! carries the plus; creation is a dedicated page in the
 //! panel that replaces the list while it is open. The
 //! forms are pure local state and open without a session;
-//! only their submission rides the backend, so in demo
-//! mode a submit simply goes nowhere.
+//! only their submission rides the backend, and in demo
+//! mode a channel submit creates the channel locally,
+//! the way demo community creation lands at once.
 //!
 //! A channel conversation is one-way for followers: the
 //! composer is replaced by a bar that says so (with the
@@ -510,13 +511,57 @@ impl App {
             if name.is_empty() {
                 self.panels.channel_create_error = Some(crate::i18n::t("channels.name_required"));
                 self.panels.channel_create_error_reportable = false;
-            } else {
+            } else if self.session.live.is_some() {
                 self.panels.channel_create_error = None;
                 self.panels.channel_create_error_reportable = false;
                 self.send_backend(BackendCommand::CreateChannel {
                     name,
                     description: self.panels.channel_create_desc.trim().to_owned(),
                 });
+            } else {
+                // Demo mode creates the channel locally, the
+                // way demo community creation lands at once:
+                // the roster gains the channel row, the page
+                // closes and clears like the live created
+                // event lands it, and the new channel opens.
+                // The silent no-op this replaces left the
+                // submit looking accepted while nothing was
+                // created anywhere.
+                self.panels.channel_create_error = None;
+                self.panels.channel_create_error_reportable = false;
+                let id = self.chatlist.chats.iter().map(|c| c.id).max().unwrap_or(0) + 1;
+                let mut chat = core::model::Chat {
+                    id,
+                    kind: ChatKind::Channel,
+                    title: name,
+                    subtitle: String::new(),
+                    preview: String::new(),
+                    preview_sender: None,
+                    preview_mine: false,
+                    preview_delivery: None,
+                    preview_media: None,
+                    time: String::new(),
+                    unread: 0,
+                    mentions: 0,
+                    pinned: false,
+                    muted: true,
+                    mute_until: 0,
+                    favorite: false,
+                    avatar_seed: (id * 71 % 251) as u8,
+                    verified: false,
+                    meta_ai: false,
+                    community: None,
+                    archived: false,
+                    locked: false,
+                    ephemeral_secs: 0,
+                    messages: Vec::new(),
+                };
+                chat.sync_preview_from_last();
+                self.chatlist.chats.push(chat);
+                self.panels.channel_create_open = false;
+                self.panels.channel_create_name.clear();
+                self.panels.channel_create_desc.clear();
+                self.select_chat_now(id);
             }
         }
     }
@@ -1223,6 +1268,85 @@ enum ChannelPick {
 #[cfg(test)]
 mod tests {
     use super::guest_notice_stacks;
+
+    /// One headless frame of the channel create page at a
+    /// fixed screen size.
+    fn run_create_page(
+        app: &mut crate::state::App,
+        ctx: &egui::Context,
+        frame: &mut u32,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        *frame += 1;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(f64::from(*frame) * 0.05),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("channel_create_test_root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.draw_channel_create_page(&mut root);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    fn painted_rect(out: &egui::FullOutput, needle: &str) -> Option<egui::Rect> {
+        out.shapes.iter().find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text.contains(needle) => {
+                Some(clipped.shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+    }
+
+    /// A demo-mode channel submit creates the channel
+    /// locally: the regression test for the submit that
+    /// rode a backend with no session behind it and
+    /// silently went nowhere.
+    #[test]
+    fn demo_channel_create_lands_a_local_channel() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.panels.channel_create_open = true;
+        app.panels.channel_create_name = "Weekend Builds".to_owned();
+        let mut frame = 0;
+        let mut out = run_create_page(&mut app, &ctx, &mut frame, Vec::new());
+        for _ in 0..3 {
+            out = run_create_page(&mut app, &ctx, &mut frame, Vec::new());
+        }
+        let action = painted_rect(&out, "Create channel").expect("the create action paints");
+        let at = action.center();
+        run_create_page(&mut app, &ctx, &mut frame, vec![egui::Event::PointerMoved(at)]);
+        let event = |pressed: bool| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run_create_page(&mut app, &ctx, &mut frame, vec![event(true)]);
+        run_create_page(&mut app, &ctx, &mut frame, vec![event(false)]);
+        run_create_page(&mut app, &ctx, &mut frame, Vec::new());
+        let created = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.title == "Weekend Builds")
+            .expect("the channel exists in the roster");
+        assert_eq!(created.kind, core::model::ChatKind::Channel);
+        assert!(!app.panels.channel_create_open, "the create page closes");
+        assert!(app.panels.channel_create_name.is_empty(), "the form clears");
+        assert_eq!(app.chatlist.selected_chat, created.id, "the new channel opens");
+    }
 
     #[test]
     fn the_guest_notice_stacks_only_below_the_row_width() {

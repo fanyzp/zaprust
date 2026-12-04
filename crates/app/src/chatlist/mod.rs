@@ -37,6 +37,20 @@ use rows::{RowPick, ROW_MENU_MIN_W};
 
 impl App {
     pub(crate) fn draw_chat_list(&mut self, root: &mut egui::Ui) {
+        // The lists create page (the filter dropdown's
+        // new-list door) replaces the list while its draft
+        // is open, the channel create page's pattern.
+        if self.panels.business.lists_create.is_some() {
+            self.draw_lists_create_page(root);
+            return;
+        }
+        // The lists intro dialog overlays this panel (it
+        // can only be opened from here); its Areas sit on
+        // the foreground layer, above the list painted
+        // below.
+        if self.panels.business.lists_intro_open {
+            self.draw_lists_intro(root.ctx());
+        }
         // Channels, Groups and Archived are modes of this list,
         // not separate screens: the header swaps to the filtered
         // construction (back chevron plus the destination's own
@@ -466,20 +480,14 @@ impl App {
                     // pick filters the list by that label
                     // over the All base (the Labels panel's
                     // row-click contract); the create door
-                    // opens the label editor there.
+                    // opens the lists create flow.
                     match label_pick {
                         filters::FilterLabelPick::Filter(id) => {
                             self.panels.business.label_filter = Some(id);
                             self.chatlist.filter = ChatFilter::All;
                         }
                         filters::FilterLabelPick::Create => {
-                            self.panels.business.label_editor = Some(crate::state::LabelForm {
-                                id: None,
-                                name: String::new(),
-                                color: 5,
-                            });
-                            self.panels.business.label_editor_error = None;
-                            self.shell.screen = crate::state::Screen::Labels;
+                            self.open_lists_create();
                         }
                         filters::FilterLabelPick::None => {}
                     }

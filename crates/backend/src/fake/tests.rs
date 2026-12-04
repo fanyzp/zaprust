@@ -2162,8 +2162,18 @@ fn recording_and_own_presence_are_logged_by_the_fake() {
     ch.commands.send(BackendCommand::SetOwnPresence { available: true }).unwrap();
     ch.commands.send(BackendCommand::SetOwnPresence { available: false }).unwrap();
     ch.commands.send(BackendCommand::Shutdown).unwrap();
-    std::thread::sleep(Duration::from_millis(300));
-    let lines = log.lock().unwrap().join("\n");
+    // The commands are processed on the fake's own thread:
+    // wait until all four log entries have landed (bounded,
+    // so a lost entry still fails) instead of sleeping a
+    // fixed span and reading whatever has arrived by then.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let lines = loop {
+        let lines = log.lock().unwrap().join("\n");
+        if lines.contains("own_presence:false") || std::time::Instant::now() > deadline {
+            break lines;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
     assert!(lines.contains(&format!("recording:{FAKE_DM_JID}:true")), "log: {lines}");
     assert!(lines.contains(&format!("recording:{FAKE_DM_JID}:false")), "log: {lines}");
     assert!(lines.contains("own_presence:true"), "log: {lines}");

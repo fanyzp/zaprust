@@ -96,7 +96,7 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
     SettingEntry {
         id: "chats.chat_background",
         tab: "Chats",
-        title_en: "Default chat background",
+        title_en: "Default chat theme",
         keywords: "wallpaper doodle pattern background",
     },
     SettingEntry {
@@ -114,7 +114,7 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
     SettingEntry {
         id: "chats.enter_sends",
         tab: "Chats",
-        title_en: "Enter sends",
+        title_en: "Enter to send",
         keywords: "ctrl enter keyboard",
     },
     SettingEntry {

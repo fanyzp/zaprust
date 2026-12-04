@@ -1454,9 +1454,14 @@ impl App {
         };
         let status = entry.status.clone();
         let text = viewer.reply.trim().to_owned();
-        if text.is_empty() || status.from_me || self.session.live.is_none() {
+        if text.is_empty() || status.from_me {
             return;
         }
+        // Demo mode lands the same local echo with nothing
+        // dispatched, like every other demo send; the early
+        // return this replaces swallowed the typed reply
+        // whole, with no echo, no save, and no explanation.
+        let live = self.session.live.is_some();
         let quoted = backend::QuotedRef {
             message_id: status.id.clone(),
             sender_jid: Some(status.author_jid.clone()),
@@ -1464,13 +1469,14 @@ impl App {
             remote_jid: Some(crate::live::STATUS_BROADCAST_JID.to_owned()),
         };
         let proto_id = backend::mint_message_id();
-        let dispatched = self.send_backend_outcome(backend::BackendCommand::SendText {
-            chat_jid: status.author_jid.clone(),
-            send_id: Some(proto_id.clone()),
-            body: text.clone(),
-            quoted: Some(quoted),
-            ephemeral_secs: 0,
-        });
+        let dispatched = live
+            && self.send_backend_outcome(backend::BackendCommand::SendText {
+                chat_jid: status.author_jid.clone(),
+                send_id: Some(proto_id.clone()),
+                body: text.clone(),
+                quoted: Some(quoted),
+                ephemeral_secs: 0,
+            });
         // The local echo, the composer's own pattern: a Sending
         // message in the author's conversation, filed under the
         // protocol ID minted here and archived at once, so a
@@ -1480,15 +1486,78 @@ impl App {
         self.conversation.sent_counter += 1;
         let echo_id = crate::live::message_id(&status.author_jid, &proto_id);
         let mut echo = core::model::Message::mine(echo_id, text.clone(), "\u{2026}");
-        echo.delivery = Some(if dispatched {
-            core::model::Delivery::Sending
+        // A live echo wears its dispatch state; a demo echo
+        // wears the demo composer's settled state and the
+        // demo clock's stamp.
+        if live {
+            echo.delivery = Some(if dispatched {
+                core::model::Delivery::Sending
+            } else {
+                core::model::Delivery::Failed
+            });
         } else {
-            core::model::Delivery::Failed
-        });
+            echo.delivery = Some(core::model::Delivery::Delivered);
+            echo.time = self.demo_send_stamp().0;
+        }
         echo.quoted_sender = status.author_name.clone();
         echo.quoted_body = Some(status.body.chars().take(200).collect());
-        self.session.protocol_ids.insert(echo_id, proto_id.clone());
-        self.push_local_message(chat_id, now, echo);
+        if live {
+            self.session.protocol_ids.insert(echo_id, proto_id.clone());
+        }
+        if live {
+            self.push_local_message(chat_id, now, echo);
+        } else {
+            // The demo landing, the demo composer's own
+            // pattern: the echo joins the author's stored
+            // messages (the sync below rebuilds the open
+            // conversation from that store when it is this
+            // chat). A status author with no chat yet gains
+            // the direct chat a reply starts, the way the
+            // real client opens one.
+            match self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
+                Some(chat) => {
+                    chat.messages.push(echo);
+                    chat.sync_preview_from_last();
+                }
+                None => {
+                    let title = status
+                        .author_name
+                        .clone()
+                        .filter(|name| !name.trim().is_empty())
+                        .unwrap_or_else(|| {
+                            status.author_jid.split('@').next().unwrap_or_default().to_owned()
+                        });
+                    let mut chat = core::model::Chat {
+                        id: chat_id,
+                        kind: core::model::ChatKind::Dm,
+                        title,
+                        subtitle: String::new(),
+                        preview: String::new(),
+                        preview_sender: None,
+                        preview_mine: false,
+                        preview_delivery: None,
+                        preview_media: None,
+                        time: String::new(),
+                        unread: 0,
+                        mentions: 0,
+                        pinned: false,
+                        muted: false,
+                        mute_until: 0,
+                        favorite: false,
+                        avatar_seed: (chat_id.wrapping_mul(53) % 251) as u8,
+                        verified: false,
+                        meta_ai: false,
+                        community: None,
+                        archived: false,
+                        locked: false,
+                        ephemeral_secs: 0,
+                        messages: vec![echo],
+                    };
+                    chat.sync_preview_from_last();
+                    self.chatlist.chats.push(chat);
+                }
+            }
+        }
         if let Some(session) = &mut self.session.live {
             if let Some(store) = &session.store {
                 let mut archived = backend::LiveMessage::text(
@@ -1530,24 +1599,30 @@ impl App {
     /// The reaction targets the status under the broadcast,
     /// with the author as its sender.
     pub(crate) fn react_to_status(&mut self, status: &backend::LiveStatus, emoji: &str) {
-        if status.from_me || self.session.live.is_none() {
+        if status.from_me {
             return;
         }
         let previous = status.my_reaction.clone();
         let next = if previous.as_deref() == Some(emoji) { "" } else { emoji };
-        // Dispatch first: the optimistic write
-        // and its rollback snapshot land only once the
-        // command has left.
-        if !self.send_backend_outcome(backend::BackendCommand::React {
-            chat_jid: crate::live::STATUS_BROADCAST_JID.to_owned(),
-            message_id: status.id.clone(),
-            sender_jid: Some(status.author_jid.clone()),
-            from_me: false,
-            emoji: next.to_owned(),
-        }) {
-            return;
+        if self.session.live.is_some() {
+            // Dispatch first: the optimistic write
+            // and its rollback snapshot land only once the
+            // command has left.
+            if !self.send_backend_outcome(backend::BackendCommand::React {
+                chat_jid: crate::live::STATUS_BROADCAST_JID.to_owned(),
+                message_id: status.id.clone(),
+                sender_jid: Some(status.author_jid.clone()),
+                from_me: false,
+                emoji: next.to_owned(),
+            }) {
+                return;
+            }
+            self.panels.updates.reaction_pending.insert(status.id.clone(), previous);
         }
-        self.panels.updates.reaction_pending.insert(status.id.clone(), previous);
+        // In demo mode the write below is the whole action:
+        // the reaction lands on the local status, like a
+        // demo post. The early return this replaces made the
+        // viewer's emoji row inert without a session.
         if let Some(entry) = self.find_status_mut(status.id.as_str()) {
             entry.status.my_reaction = if next.is_empty() { None } else { Some(next.to_owned()) };
         }
@@ -2841,6 +2916,58 @@ mod tests {
         assert_eq!(app.panels.updates.mine.len(), 1);
         assert!(app.panels.updates.error.is_some());
         assert!(app.panels.updates.composer_open);
+    }
+
+    /// The viewer's reply in demo mode lands as a local echo
+    /// in the author's chat: the regression test for the
+    /// send that used to return early without a session and
+    /// swallow the typed text whole.
+    #[test]
+    fn demo_status_reply_lands_in_the_authors_chat() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.apply_status_received(status("s1", SARAH, "Sarah", "hello status", 1_000, false));
+        app.open_status_viewer(Some(SARAH.to_owned()), false, 0);
+        app.panels.updates.viewer.as_mut().unwrap().reply = "  nice one  ".to_owned();
+        app.send_status_reply();
+        assert!(
+            app.panels.updates.viewer.as_ref().unwrap().reply.is_empty(),
+            "the reply field clears once the reply lands"
+        );
+        let chat_id = crate::live::jid_id(SARAH);
+        let chat = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == chat_id)
+            .expect("the reply opens the author's direct chat");
+        let echo = chat.messages.last().expect("the echo landed in the chat");
+        assert_eq!(echo.body, "nice one");
+        assert_eq!(echo.quoted_body.as_deref(), Some("hello status"));
+    }
+
+    /// A demo-mode reaction lands on the local status and a
+    /// second tap of the same emoji takes it back: the
+    /// regression test for the emoji row that was inert
+    /// without a session.
+    #[test]
+    fn demo_status_reaction_lands_on_the_status() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.apply_status_received(status("s1", SARAH, "Sarah", "hello status", 1_000, false));
+        let shown = app.panels.updates.feed[0].status.clone();
+        app.react_to_status(&shown, "\u{2764}");
+        assert_eq!(
+            app.panels.updates.feed[0].status.my_reaction.as_deref(),
+            Some("\u{2764}"),
+            "the reaction lands on the local status"
+        );
+        let shown = app.panels.updates.feed[0].status.clone();
+        app.react_to_status(&shown, "\u{2764}");
+        assert_eq!(
+            app.panels.updates.feed[0].status.my_reaction, None,
+            "the same emoji again removes it"
+        );
     }
 
     #[test]

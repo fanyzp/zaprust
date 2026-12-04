@@ -201,7 +201,20 @@ fn button_impl(
         0.0
     };
     let cur = core::theme::mix(core::theme::mix(fill, hovered, hov), active, press);
-    let scale = 1.0 - (1.0 - crate::motion::PRESS_SCALE) * press;
+    // The scale runs on WDS's press motion (its own curve and
+    // the medium press scale), not the wash's factor: WDS
+    // animates a pressed control's transform separately from
+    // its color.
+    let press_scale = if enabled {
+        crate::anim::press_scale_factor(
+            ui,
+            ("button", label, kind_key),
+            response.is_pointer_button_down_on(),
+        )
+    } else {
+        0.0
+    };
+    let scale = 1.0 - (1.0 - crate::motion::PRESS_SCALE) * press_scale;
     let prect = egui::Rect::from_center_size(rect.center(), rect.size() * scale);
     let radius = CornerRadius::same((prect.height() / 2.0).round() as u8);
     let painter = ui.painter();

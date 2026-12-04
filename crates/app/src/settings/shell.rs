@@ -668,7 +668,12 @@ impl App {
             _ => {}
         }
         let now = ui.ctx().input(|i| i.time);
-        let fade_p = crate::motion::Anim::drive(&mut self.shell.anim.settings_fade, ui.ctx(), now);
+        let fade_p = crate::motion::Anim::drive_with(
+            &mut self.shell.anim.settings_fade,
+            ui.ctx(),
+            now,
+            crate::motion::ease_wa_signature,
+        );
         let page_area = egui::ScrollArea::vertical().auto_shrink([false, false]);
         let page_body = |ui: &mut egui::Ui| {
             if fade_p < 0.999 {

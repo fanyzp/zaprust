@@ -444,7 +444,12 @@ impl App {
             self.shell.anim.chat_fade =
                 Some(self.fresh_anim(crate::motion::dur::SWITCH, root.ctx()));
         }
-        let switch_p = crate::motion::Anim::drive(&mut self.shell.anim.chat_fade, root.ctx(), now);
+        let switch_p = crate::motion::Anim::drive_with(
+            &mut self.shell.anim.chat_fade,
+            root.ctx(),
+            now,
+            crate::motion::ease_wa_signature,
+        );
         // Read-by-action engagement detected during this draw
         // (scroll to the newest messages, composer use, a sent
         // reply). Flushed after the panel; see live.rs.

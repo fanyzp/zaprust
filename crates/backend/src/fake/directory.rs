@@ -116,6 +116,7 @@ pub(super) fn answer_fetch_contact_info_ctx(ctx: &mut super::FakeCtx<'_>, chat_j
 /// (the public-identity fetch or the username lookup)
 /// from a handler context, returning any other command
 /// to the caller untouched.
+#[allow(clippy::result_large_err)]
 pub(super) fn try_answer_identity_command(
     ctx: &mut super::FakeCtx<'_>,
     cmd: crate::BackendCommand,

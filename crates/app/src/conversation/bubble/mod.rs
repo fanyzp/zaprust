@@ -43,8 +43,8 @@ use media::{
 use poll::poll_option_row_h;
 use system::{
     buttons_block_h, event_card_h, event_desc_h, event_row_h, event_show_guests, event_tally_line,
-    interactive_line_h, list_block_h, list_row_h_for, order_summary_line, EVENT_GUESTS_H,
-    EVENT_LINE_H, EVENT_RSVP_H, INTERACTIVE_CHIP_H, INTERACTIVE_GAP,
+    interactive_line_h, list_block_h, order_summary_line, BUTTON_ROW_PITCH, EVENT_GUESTS_H,
+    EVENT_LINE_H, EVENT_RSVP_H,
 };
 use text::{
     clock_span, layout_text, measure_text, meta_display_text, meta_glyph_reserve,
@@ -97,6 +97,11 @@ pub(crate) enum BubbleAction {
     /// than buttons, and the choice's wire id and display
     /// text.
     InteractiveChoice(u64, bool, String, String),
+    /// Open the selection sheet of the list message `u64`
+    /// (its opener row was tapped): the sheet names the
+    /// message's sections and rows, and a pick answers
+    /// through [`BubbleAction::InteractiveChoice`].
+    OpenListSheet(u64),
     /// Answer the event message `u64` with this response.
     Rsvp(u64, core::model::EventRsvp),
     /// Change my extra-guest count on the event message `u64`
@@ -986,7 +991,7 @@ pub(crate) fn message_bubble(
 mod tests {
     use super::{
         album_grid, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, doc_card_h,
-        doc_dl_rect, human_size, is_placeholder_time, list_row_h_for, meta_display_text,
+        doc_dl_rect, human_size, is_placeholder_time, meta_display_text,
         meta_glyph_reserve, poll_option_row_h, preview_site, reaction_strip_layout, tail_points,
         tick_span, view_once_special_size, voice_dl_rect, voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H,
         ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE, CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X,
@@ -1203,17 +1208,6 @@ mod tests {
         assert_eq!(poll_option_row_h(20.0), 36.0);
         assert_eq!(poll_option_row_h(34.0), 50.0);
         assert_eq!(poll_option_row_h(51.0), 67.0);
-    }
-
-    #[test]
-    fn list_rows_grow_with_the_title_wrap() {
-        // One-line rows keep their historical heights; a
-        // wrapped title adds its full height so the
-        // description always clears the title's last line.
-        assert_eq!(list_row_h_for(17.0, 0.0), 26.0);
-        assert_eq!(list_row_h_for(17.0, 14.0), 37.0);
-        assert_eq!(list_row_h_for(34.0, 0.0), 40.0);
-        assert_eq!(list_row_h_for(34.0, 14.0), 54.0);
     }
 
     #[test]

@@ -412,11 +412,29 @@ pub(super) fn measure_kind(
                         + 8.0
                 };
         }
-        MessageKind::Buttons { footer, buttons } => {
-            body_galley = layout_text(ui, body_text, body_font.clone(), text_color, inner_max);
+        MessageKind::Buttons { footer, buttons, .. } => {
+            // The body is WhatsApp-formatted text and takes
+            // the markdown path, like a plain text body: the
+            // plain layout showed the raw markers.
+            body_galley = crate::markdown::galley_leading_for_mentions(
+                ui,
+                msg.id,
+                body_text,
+                crate::theme::TEXT_BODY,
+                text_color,
+                rgb(t.bg_panel_alt),
+                mention_color,
+                inner_max,
+                Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                &layout.mention_spans,
+            );
+            // A button row spans the bubble's full width; its
+            // label (icon plus text, centred) sets a floor on
+            // the content width so a long label never starts
+            // life ellipsized.
             let widest = buttons
                 .iter()
-                .map(|b| measure_text(ui, &b.text, FontId::proportional(15.0)))
+                .map(|b| measure_text(ui, &b.text, FontId::proportional(15.0)) + 26.0)
                 .fold(0.0, f32::max);
             content_w = content_w.max(body_galley.size().x.max((widest + 24.0).min(inner_max)));
             let footer_h = if footer.is_empty() {
@@ -430,14 +448,22 @@ pub(super) fn measure_kind(
             };
             kind_h = body_galley.size().y + 6.0 + buttons_block_h(buttons.len(), footer_h);
         }
-        MessageKind::ListMsg { description, button_label, footer, sections } => {
-            body_galley = layout_text(ui, body_text, body_font.clone(), text_color, inner_max);
-            let widest = sections
-                .iter()
-                .flat_map(|s| &s.rows)
-                .map(|r| measure_text(ui, &r.title, FontId::proportional(15.0)))
-                .fold(0.0, f32::max);
-            content_w = content_w.max(body_galley.size().x.max((widest + 24.0).min(inner_max)));
+        MessageKind::ListMsg { description, button_label, footer, .. } => {
+            // Title and description are WhatsApp-formatted
+            // text and take the markdown path, like a plain
+            // text body.
+            body_galley = crate::markdown::galley_leading_for_mentions(
+                ui,
+                msg.id,
+                body_text,
+                crate::theme::TEXT_BODY,
+                text_color,
+                rgb(t.bg_panel_alt),
+                mention_color,
+                inner_max,
+                Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                &layout.mention_spans,
+            );
             // The block's elements are laid out at the width
             // the paint pass will give them: this arm's final
             // content width, capped at the bubble cap. The
@@ -445,19 +471,39 @@ pub(super) fn measure_kind(
             // the wider inner_max it wraps to fewer lines than
             // the paint pass gives it, and the bubble comes up
             // short.
+            let opener_w =
+                measure_text(ui, button_label, FontId::proportional(15.0)) + 26.0;
+            content_w =
+                content_w.max(body_galley.size().x.max((opener_w + 24.0).min(inner_max)));
             let wrap_w = content_w.min(inner_max);
             let desc_h = if description.is_empty() {
                 0.0
             } else {
-                layout_text(ui, description, FontId::proportional(12.0), text_color, wrap_w)
-                    .size()
-                    .y
+                crate::markdown::galley_leading_for(
+                    ui,
+                    msg.id,
+                    &core::bidi::display(description),
+                    12.0,
+                    secondary,
+                    rgb(t.bg_panel_alt),
+                    mention_color,
+                    wrap_w,
+                    None,
+                )
+                .size()
+                .y
                     + 4.0
             };
-            kind_h = body_galley.size().y
-                + desc_h
-                + 6.0
-                + list_block_h(ui, sections, button_label, footer, wrap_w, text_color, secondary);
+            let footer_h = if footer.is_empty() {
+                0.0
+            } else {
+                interactive_line_h(
+                    layout_text(ui, footer, FontId::proportional(12.0), secondary, wrap_w)
+                        .size()
+                        .y,
+                )
+            };
+            kind_h = body_galley.size().y + desc_h + 6.0 + list_block_h(footer_h);
         }
         MessageKind::Unsupported { .. } => {
             // The not-supported line is the whole text, in the

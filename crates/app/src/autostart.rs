@@ -271,6 +271,23 @@ mod tests {
         assert!(iss.contains("uninsdeletevalue"));
     }
 
+    /// The installer's Run entry is cleanup-only: installation
+    /// must not create or replace the value (autostart is
+    /// default-off and only the app's own setting writes it),
+    /// so the entry carries `ValueType: none`, no `ValueData`,
+    /// and keeps `uninsdeletevalue` for uninstall cleanup.
+    #[test]
+    fn installer_run_entry_is_cleanup_only() {
+        let iss = include_str!("../../../packaging/windows/whatsheaven.iss");
+        let entry = iss
+            .lines()
+            .find(|line| line.contains("CurrentVersion\\Run") && line.contains("ValueName:"))
+            .expect("the installer carries the Run entry");
+        assert!(entry.contains("ValueType: none"), "cleanup-only entry: {entry}");
+        assert!(!entry.contains("ValueData"), "no value is written: {entry}");
+        assert!(entry.contains("uninsdeletevalue"), "uninstall still cleans up: {entry}");
+    }
+
     #[test]
     fn write_if_changed_and_remove_if_present_round_trip() {
         let dir =

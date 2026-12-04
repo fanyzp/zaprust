@@ -71,10 +71,13 @@ Name: "{userdesktop}\WhatsHeaven"; Filename: "{app}\whatsheaven.exe"; IconFilena
 [Registry]
 ; The app writes this Run value itself when the start at login
 ; setting is on (see autostart.rs; the value name there and here
-; are a matched pair, pinned by an app test). The installer owns
-; the cleanup, so uninstalling removes the value even though the
-; running app created it.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "WhatsHeaven"; ValueData: """{app}\whatsheaven.exe"""; Flags: uninsdeletevalue
+; are a matched pair, pinned by an app test). The entry here is
+; cleanup-only (ValueType: none writes nothing): installation
+; must not create or replace the value, because autostart is
+; default-off and only the user's own setting turns it on. The
+; installer owns the cleanup, so uninstalling removes the
+; value even though the running app created it.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "WhatsHeaven"; Flags: uninsdeletevalue
 
 ; The link schemes: whatsheaven is primary, whatshaven is the
 ; pre-rename legacy alias. The portable executable writes the

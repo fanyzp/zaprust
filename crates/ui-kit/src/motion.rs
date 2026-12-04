@@ -172,10 +172,6 @@ pub const RECORDING_PULSE_RATE: f64 = 2.4;
 /// local tempo literals.
 pub const TYPING_WAVE_RATE: f64 = 3.2;
 pub const TYPING_REPAINT_MS: u64 = 33;
-/// The GIF picker's pending-preview skeleton tiles: a slightly
-/// slower breath than the recording dot, so a grid of tiles reads
-/// as quietly loading rather than blinking in chorus.
-pub const SKELETON_PULSE_RATE: f64 = 2.2;
 
 /// Ease-out cubic: fast start, gentle landing. `t` is clamped to
 /// [0, 1]; the endpoints are exact.

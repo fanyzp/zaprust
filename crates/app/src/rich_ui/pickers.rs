@@ -324,12 +324,31 @@ impl App {
                         .clicked()
                     }),
                     None => tile_add(ui, t, |ui| {
-                        // The pack tiles' skeleton language: a
-                        // resting placeholder while the bytes
-                        // are on their way.
+                        // The pack tiles' skeleton language: the
+                        // same WA glimmer as the sticker tiles
+                        // (see the pulse there), staggered by the
+                        // tile's hash, frozen under Motion Off.
                         let (rect, resp) =
                             ui.allocate_exact_size(Vec2::new(52.0, 52.0), egui::Sense::click());
-                        ui.painter().rect_filled(rect, CornerRadius::same(8), rgb(t.bg_panel_alt));
+                        let now = ui.ctx().input(|i| i.time);
+                        let pulse = if !self.settings.motion.fades() {
+                            0.55
+                        } else {
+                            let step = hash.bytes().map(u32::from).sum::<u32>() % 10;
+                            0.25 + 0.60
+                                * crate::motion::glimmer_factor(now, -0.1 * f64::from(step))
+                        };
+                        let base = rgb(t.bg_panel_alt);
+                        ui.painter().rect_filled(
+                            rect,
+                            CornerRadius::same(8),
+                            egui::Color32::from_rgba_unmultiplied(
+                                base.r(),
+                                base.g(),
+                                base.b(),
+                                (255.0 * pulse) as u8,
+                            ),
+                        );
                         ui.painter().text(
                             rect.center(),
                             egui::Align2::CENTER_CENTER,
@@ -437,16 +456,29 @@ impl App {
                                         Vec2::new(52.0, 52.0),
                                         egui::Sense::click(),
                                     );
-                                    // The skeleton pulse (a failed preview
-                                    // rests at full strength instead).
+                                    // The skeleton pulse: WA Web's glimmer
+                                    // (1s ease-in-out, alternate) over the
+                                    // tile tone's alpha range, staggered
+                                    // per tile like WA's -.1s steps (the
+                                    // step here derives from the sticker
+                                    // name so it is stable per tile). A
+                                    // failed preview rests at full strength
+                                    // instead, and Motion Off freezes the
+                                    // glimmer at its midpoint, the same
+                                    // stillness WA's reduced-motion rule
+                                    // gives its own glimmer.
                                     let now = ui.ctx().input(|i| i.time);
                                     let pulse = if failed {
                                         1.0
+                                    } else if !self.settings.motion.fades() {
+                                        0.55
                                     } else {
-                                        0.55 + 0.3
-                                            * f32::sin(
-                                                (now * crate::motion::SKELETON_PULSE_RATE) as f32,
-                                            )
+                                        let step = name.bytes().map(u32::from).sum::<u32>() % 10;
+                                        let g = crate::motion::glimmer_factor(
+                                            now,
+                                            -0.1 * f64::from(step),
+                                        );
+                                        0.25 + 0.60 * g
                                     };
                                     let base = rgb(t.bg_panel_alt);
                                     ui.painter().rect_filled(

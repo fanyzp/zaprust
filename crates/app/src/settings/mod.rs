@@ -166,28 +166,40 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "disappearing ephemeral timer",
     },
     SettingEntry {
+        id: "privacy.last_seen",
+        tab: "Privacy & Security",
+        title_en: "Last seen and online",
+        keywords: "last seen online presence who can see",
+    },
+    SettingEntry {
+        id: "privacy.profile_photo",
+        tab: "Privacy & Security",
+        title_en: "Profile photo",
+        keywords: "profile photo picture who can see",
+    },
+    SettingEntry {
+        id: "privacy.about_row",
+        tab: "Privacy & Security",
+        title_en: "About",
+        keywords: "about info who can see",
+    },
+    SettingEntry {
+        id: "privacy.groups",
+        tab: "Privacy & Security",
+        title_en: "Groups",
+        keywords: "groups group adds who can add me",
+    },
+    SettingEntry {
         id: "privacy.call_adds",
         tab: "Privacy & Security",
-        title_en: "Call adds",
-        keywords: "call adds known contacts",
-    },
-    SettingEntry {
-        id: "privacy.messages_row",
-        tab: "Privacy & Security",
-        title_en: "Messages",
-        keywords: "who can message me anti brigading",
-    },
-    SettingEntry {
-        id: "privacy.defense_mode",
-        tab: "Privacy & Security",
-        title_en: "Defense mode",
-        keywords: "defense mode protection",
+        title_en: "Calls",
+        keywords: "calls call adds known contacts who can add me",
     },
     SettingEntry {
         id: "privacy.status_privacy",
         tab: "Privacy & Security",
-        title_en: "Status privacy",
-        keywords: "status audience except share with story",
+        title_en: "Status",
+        keywords: "status privacy audience except share with story",
     },
     // The row (and its search hit) exists only where a tray
     // backend exists (Linux ksni, Windows and macOS tray-icon),
@@ -571,6 +583,59 @@ pub(super) fn row_hl(
 ) {
     let rect = row_with(ui, t, title, desc, control);
     paint_highlight(ui, hl, motion, id, rect, t);
+}
+
+/// One native chevron row: the title and its current
+/// value stacked on the left, the chevron on the shared
+/// right edge. The whole row is the click target (the
+/// switch rows' grammar: hover and press washes, the
+/// search-jump highlight) and the click is reported to
+/// the caller, which owns the destination.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn nav_row(
+    ui: &mut egui::Ui,
+    hl: &mut Option<SettingHighlight>,
+    motion: crate::motion::MotionSetting,
+    id: &str,
+    t: core::theme::Tokens,
+    title: &str,
+    value: &str,
+) -> bool {
+    let width = ui.available_width();
+    let label_w = (width - 208.0).max(120.0);
+    let height = row_height(ui, title, value, label_w);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    let hov = crate::anim::hover_factor(ui, ("nav_row", id), response.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("nav_row", id), response.is_pointer_button_down_on());
+    if press > 0.001 {
+        let fill =
+            core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
+        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+    } else if hov > 0.001 {
+        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
+        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+    }
+    let label_rect =
+        egui::Rect::from_min_max(rect.min, Pos2::new(rect.left() + label_w, rect.bottom()));
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(label_rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            label_column(ui, t, title, value);
+        },
+    );
+    crate::icons::draw(
+        ui.painter(),
+        crate::icons::Icon::ChevronRight,
+        Pos2::new(rect.right() - 14.0, rect.center().y),
+        crate::icons::SIZE_TAB,
+        rgb(t.text_secondary),
+        rgb(t.bg_panel),
+    );
+    paint_highlight(ui, hl, motion, id, rect, t);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// `row_hl` with the control stacked under the label, for
@@ -1031,15 +1096,6 @@ fn row_with(
     resp.response.rect
 }
 
-/// Whether a two-button control of the given width must
-/// stack under its row's label: side by side it paints
-/// left from the row's right edge, and a control wider
-/// than the row minus the label column's floor reaches
-/// the title glyphs and past the row's left edge.
-pub(super) fn two_button_row_stacks(row_w: f32, control_w: f32) -> bool {
-    control_w > row_w - 128.0
-}
-
 /// Whether a single-control row must stack its control
 /// under the label: the control paints left from the row's
 /// right edge, so when the title, a gap and the control
@@ -1076,43 +1132,6 @@ fn row_with_stacked(
         },
     );
     resp.response.rect
-}
-
-/// The stacked row for a control that is itself a pair
-/// too wide to share one line: the label, then
-/// the control's own scope, a top-down column in which
-/// the caller paints each part on its own right-aligned
-/// line. A pair painted on one right-to-left line wider
-/// than the row runs past the row's left edge, off the
-/// card and, in the widest locale, off the window.
-fn row_with_stacked_pair(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    title: &str,
-    desc: &str,
-    control: impl FnOnce(&mut egui::Ui),
-) -> egui::Rect {
-    let width = ui.available_width();
-    let label_h = row_height(ui, title, desc, width);
-    let resp = ui.allocate_ui_with_layout(
-        Vec2::new(width, label_h + 92.0),
-        egui::Layout::top_down(egui::Align::Min),
-        |ui| {
-            label_column(ui, t, title, desc);
-            ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                control(ui);
-            });
-        },
-    );
-    resp.response.rect
-}
-
-/// Whether a stacked two-button control must split onto
-/// two lines: the pair paints left from the row's right
-/// edge on one line, so a pair wider than the row itself
-/// escapes the row's left edge.
-pub(super) fn two_button_pair_splits(row_w: f32, control_w: f32) -> bool {
-    control_w > row_w
 }
 
 /// Whether a wrapped-text row stacks its text under the
@@ -1450,31 +1469,6 @@ mod tests {
     }
 
     #[test]
-    fn two_button_row_stacks_when_the_control_reaches_the_label() {
-        // The widest privacy pair (value plus exceptions,
-        // measured at 292) stacks at the minimum row and
-        // sits beside the label at desktop widths.
-        assert!(two_button_row_stacks(232.0, 292.0));
-        assert!(two_button_row_stacks(400.0, 292.0));
-        assert!(!two_button_row_stacks(592.0, 292.0));
-        // A lone value button never stacks.
-        assert!(!two_button_row_stacks(232.0, 100.0));
-    }
-
-    #[test]
-    fn two_button_pair_splits_when_wider_than_the_row() {
-        // The Indonesian exception-list pair
-        // (152.1 + 8 + 132.9 = 293.0) is wider than the
-        // 232 minimum row and must split; the English
-        // contacts pair (239.7) splits too; a pair that
-        // fits the row stays on one line.
-        assert!(two_button_pair_splits(232.0, 293.0));
-        assert!(two_button_pair_splits(232.0, 239.7));
-        assert!(!two_button_pair_splits(232.0, 200.0));
-        assert!(!two_button_pair_splits(592.0, 293.0));
-    }
-
-    #[test]
     fn wrapped_text_stacks_below_the_column_fit() {
         assert!(wrapped_text_stacks(232.0));
         assert!(wrapped_text_stacks(419.0));
@@ -1499,10 +1493,26 @@ mod tests {
     #[test]
     fn search_finds_the_new_privacy_rows() {
         assert!(result_ids("call adds").contains(&("Privacy & Security", "privacy.call_adds")));
-        assert!(result_ids("defense").contains(&("Privacy & Security", "privacy.defense_mode")));
+        assert!(result_ids("last seen").contains(&("Privacy & Security", "privacy.last_seen")));
+        assert!(
+            result_ids("profile photo").contains(&("Privacy & Security", "privacy.profile_photo"))
+        );
         assert!(result_ids("status privacy")
             .contains(&("Privacy & Security", "privacy.status_privacy")));
         assert!(result_ids("audience").contains(&("Privacy & Security", "privacy.status_privacy")));
+        // The Messages and Defense mode rows left the page
+        // with the native-anatomy rebuild (the native
+        // Privacy page carries neither), so their registry
+        // entries went with them: the queries that used to
+        // find them must not surface a dead result.
+        for query in ["defense", "anti brigading"] {
+            assert!(
+                !result_ids(query)
+                    .iter()
+                    .any(|(_, id)| *id == "privacy.defense_mode" || *id == "privacy.messages_row"),
+                "the removed rows must not surface for {query:?}"
+            );
+        }
     }
 
     #[test]

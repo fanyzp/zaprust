@@ -260,59 +260,6 @@ fn chats_group(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(SP_4);
 }
 
-/// One native chevron row: the title and its current
-/// value stacked on the left, the chevron on the shared
-/// right edge. The whole row is the click target (the
-/// switch rows' grammar: hover and press washes, the
-/// search-jump highlight) and the click is reported to
-/// the caller, which owns the destination.
-#[allow(clippy::too_many_arguments)]
-fn nav_row(
-    ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
-    id: &str,
-    t: core::theme::Tokens,
-    title: &str,
-    value: &str,
-) -> bool {
-    let width = ui.available_width();
-    let label_w = (width - 208.0).max(120.0);
-    let height = row_height(ui, title, value, label_w);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("nav_row", id), response.hovered());
-    let press =
-        crate::anim::press_factor(ui, ("nav_row", id), response.is_pointer_button_down_on());
-    if press > 0.001 {
-        let fill =
-            core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
-        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
-    }
-    let label_rect =
-        egui::Rect::from_min_max(rect.min, Pos2::new(rect.left() + label_w, rect.bottom()));
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(label_rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        |ui| {
-            label_column(ui, t, title, value);
-        },
-    );
-    crate::icons::draw(
-        ui.painter(),
-        crate::icons::Icon::ChevronRight,
-        Pos2::new(rect.right() - 14.0, rect.center().y),
-        crate::icons::SIZE_TAB,
-        rgb(t.text_secondary),
-        rgb(t.bg_panel),
-    );
-    paint_highlight(ui, hl, motion, id, rect, t);
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-}
-
 /// The spell check toggle row: the shared switch row's
 /// grammar plus the personal dictionary's expansion
 /// affordance on the row itself. While spell check is on,

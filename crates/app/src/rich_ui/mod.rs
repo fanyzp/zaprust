@@ -1181,9 +1181,10 @@ impl App {
                 self.panels.profile_form_for = None;
                 self.panels.groups.members_requested.remove(&chat_id);
             }
-            Some(UiConfirm::ReplaceExceptionList { category, .. }) => {
-                self.cycle_privacy(&category);
-            }
+            Some(UiConfirm::ReplaceExceptionList { category, target, .. }) => match target {
+                Some(value) => self.set_privacy(&category, &value),
+                None => self.cycle_privacy(&category),
+            },
             Some(UiConfirm::LogOut) => {
                 self.log_out();
             }

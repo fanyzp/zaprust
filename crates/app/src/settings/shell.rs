@@ -697,6 +697,14 @@ impl App {
     pub(crate) fn open_setting(&mut self, tab: &'static str, id: &'static str, now: f64) {
         self.settings.settings_tab = tab;
         self.panels.settings_blocked_open = false;
+        // The jump lands on the surface that paints the row:
+        // every registered row anchors on its page's top level
+        // except the lock code, which lives inside the app
+        // lock subpage. Open that subpage for it, and clear
+        // any stale subpage for the rest, or the highlight
+        // would fire on a surface that is not on screen.
+        self.panels.privacy_subpage =
+            if id == "privacy.lock_code" { Some("app_lock") } else { None };
         self.shell.settings_dest_open = true;
         self.shell.settings_page_open = true;
         self.settings.settings_highlight =

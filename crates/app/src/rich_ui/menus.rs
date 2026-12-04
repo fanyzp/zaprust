@@ -1516,6 +1516,20 @@ MenuChoice::ListPick { .. } => {
             }
         }
         let step = self.panels.new_chat.step;
+        // The drill key for the panel slide, the settings
+        // shell's scheme on the shared panel family: the
+        // picker is this panel's landing at depth 1 (it
+        // drills in over the chat list's root), and the
+        // dialpad and the contact form sit one step deeper.
+        let (page_key, page_depth) = match step {
+            crate::state::NewChatStep::Picker => (crate::shell::panel_key_str("new_chat"), 1),
+            crate::state::NewChatStep::Dialpad => {
+                (crate::shell::panel_key_str("new_chat_dialpad"), 2)
+            }
+            crate::state::NewChatStep::ContactForm => {
+                (crate::shell::panel_key_str("new_chat_form"), 2)
+            }
+        };
         let panel = self
             .list_panel(root)
             .frame(
@@ -1524,102 +1538,123 @@ MenuChoice::ListPick { .. } => {
                     .inner_margin(egui::Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
             .show(root, |ui| {
-                // Header: back arrow, the step's title, and on
-                // the picker step the dialpad grid button at
-                // the top-right, the native construction.
-                ui.horizontal(|ui| {
-                    if crate::widgets::icon_button(
-                        ui,
-                        t,
-                        crate::icons::Icon::ArrowBack,
-                        28.0,
-                        &crate::i18n::t("common.back"),
-                        None,
-                    )
-                    .clicked()
-                    {
+                self.with_panel_slide(ui, page_key, page_depth, |this, ui| {
+                    // Header: back arrow, the step's title, and on
+                    // the picker step the dialpad grid button at
+                    // the top-right, the native construction.
+                    ui.horizontal(|ui| {
+                        if crate::widgets::icon_button(
+                            ui,
+                            t,
+                            crate::icons::Icon::ArrowBack,
+                            28.0,
+                            &crate::i18n::t("common.back"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            if step == crate::state::NewChatStep::Picker {
+                                close = true;
+                            } else {
+                                back = true;
+                            }
+                        }
+                        let title = match step {
+                            crate::state::NewChatStep::Picker => {
+                                crate::i18n::t("chats.new_chat_title")
+                            }
+                            crate::state::NewChatStep::ContactForm => {
+                                crate::i18n::t("chats.new_contact_title")
+                            }
+                            crate::state::NewChatStep::Dialpad => {
+                                crate::i18n::t("chats.phone_number")
+                            }
+                        };
+                        ui.label(
+                            RichText::new(title)
+                                .font(crate::theme::medium(15.0))
+                                .color(rgb(t.text_primary)),
+                        );
                         if step == crate::state::NewChatStep::Picker {
-                            close = true;
-                        } else {
-                            back = true;
-                        }
-                    }
-                    let title = match step {
-                        crate::state::NewChatStep::Picker => crate::i18n::t("chats.new_chat_title"),
-                        crate::state::NewChatStep::ContactForm => {
-                            crate::i18n::t("chats.new_contact_title")
-                        }
-                        crate::state::NewChatStep::Dialpad => crate::i18n::t("chats.phone_number"),
-                    };
-                    ui.label(
-                        RichText::new(title)
-                            .font(crate::theme::medium(15.0))
-                            .color(rgb(t.text_primary)),
-                    );
-                    if step == crate::state::NewChatStep::Picker {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            // The dialpad button: a 3x3 dot grid,
-                            // painted (the bundled icon font has
-                            // no dialpad glyph in its subset).
-                            let (rect, resp) =
-                                ui.allocate_exact_size(Vec2::splat(32.0), egui::Sense::click());
-                            let hov =
-                                crate::anim::hover_factor(ui, "new_chat_dialpad", resp.hovered());
-                            if hov > 0.001 {
-                                ui.painter().circle_filled(
-                                    rect.center(),
-                                    16.0,
-                                    crate::theme::glass_wash(
-                                        t,
-                                        t.bg_panel_alt,
-                                        (hov * 115.0) as u8,
-                                    ),
-                                );
-                            }
-                            let c = rect.center();
-                            for row in 0..3 {
-                                for col in 0..3 {
-                                    ui.painter().circle_filled(
-                                        egui::pos2(
-                                            c.x + (col as f32 - 1.0) * 7.0,
-                                            c.y + (row as f32 - 1.0) * 7.0,
-                                        ),
-                                        1.8,
-                                        rgb(t.text_primary),
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    // The dialpad button: a 3x3 dot grid,
+                                    // painted (the bundled icon font has
+                                    // no dialpad glyph in its subset).
+                                    let (rect, resp) = ui.allocate_exact_size(
+                                        Vec2::splat(32.0),
+                                        egui::Sense::click(),
                                     );
-                                }
-                            }
-                            if resp
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text(crate::i18n::t("chats.phone_number"))
-                                .clicked()
-                            {
-                                open_dialpad = true;
-                            }
-                        });
+                                    let hov = crate::anim::hover_factor(
+                                        ui,
+                                        "new_chat_dialpad",
+                                        resp.hovered(),
+                                    );
+                                    if hov > 0.001 {
+                                        ui.painter().circle_filled(
+                                            rect.center(),
+                                            16.0,
+                                            crate::theme::glass_wash(
+                                                t,
+                                                t.bg_panel_alt,
+                                                (hov * 115.0) as u8,
+                                            ),
+                                        );
+                                    }
+                                    let c = rect.center();
+                                    for row in 0..3 {
+                                        for col in 0..3 {
+                                            ui.painter().circle_filled(
+                                                egui::pos2(
+                                                    c.x + (col as f32 - 1.0) * 7.0,
+                                                    c.y + (row as f32 - 1.0) * 7.0,
+                                                ),
+                                                1.8,
+                                                rgb(t.text_primary),
+                                            );
+                                        }
+                                    }
+                                    if resp
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .on_hover_text(crate::i18n::t("chats.phone_number"))
+                                        .clicked()
+                                    {
+                                        open_dialpad = true;
+                                    }
+                                },
+                            );
+                        }
+                    });
+                    ui.add_space(SP_2);
+                    match step {
+                        crate::state::NewChatStep::Picker => this.new_chat_picker_body(
+                            ui,
+                            t,
+                            &mut open_group,
+                            &mut open_form,
+                            &mut open_community,
+                            &mut open_self,
+                            &mut picked,
+                            &mut lookup_username,
+                            &mut retry_username_key,
+                        ),
+                        crate::state::NewChatStep::ContactForm => {
+                            let width = ui.available_width() + 20.0;
+                            this.new_chat_form_body(
+                                ui,
+                                t,
+                                width,
+                                &mut back,
+                                &mut message,
+                                &mut save,
+                            );
+                        }
+                        crate::state::NewChatStep::Dialpad => {
+                            this.new_chat_dialpad_body(ui, t, &mut dial_start);
+                        }
                     }
                 });
-                ui.add_space(SP_2);
-                match step {
-                    crate::state::NewChatStep::Picker => self.new_chat_picker_body(
-                        ui,
-                        t,
-                        &mut open_group,
-                        &mut open_form,
-                        &mut open_community,
-                        &mut open_self,
-                        &mut picked,
-                        &mut lookup_username,
-                        &mut retry_username_key,
-                    ),
-                    crate::state::NewChatStep::ContactForm => {
-                        let width = ui.available_width() + 20.0;
-                        self.new_chat_form_body(ui, t, width, &mut back, &mut message, &mut save);
-                    }
-                    crate::state::NewChatStep::Dialpad => {
-                        self.new_chat_dialpad_body(ui, t, &mut dial_start);
-                    }
-                }
             });
         let _ = panel;
         if open_group {
